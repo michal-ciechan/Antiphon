@@ -353,6 +353,14 @@ public static class ReviewSelectionSteps
                 .Append(finding.FilePath).Append(": ").AppendLine(finding.Title);
         }
 
+        // GitHub #115: what the fix check found this iteration, so reviewers do not re-raise a fixed finding and can challenge a verdict.
+        var fixCheck = ReviewFixVerifySteps.PackSection(ReviewFixVerifySteps.Report(walk));
+        if (fixCheck.Length > 0)
+            text.Append(fixCheck);
+        else if (open.Count > 0)
+            text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
+                + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
+
         text.AppendLine().AppendLine("## Changed files");
         foreach (var file in scope.Files)
             text.AppendLine(ReviewIntake.FileLine(file));

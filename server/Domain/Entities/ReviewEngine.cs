@@ -359,6 +359,14 @@ public sealed class ReviewFinding
     public ReviewFindingStatus Status { get; set; }
     public int RoundRaised { get; set; } = 1;
     public bool Posted { get; set; }
+
+    // Metadata for the outbox on the save that records the posting or observed resolution.
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? PostingMode { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? ObservedResolvedThreadId { get; set; }
+
     public ReviewSyncState SyncState { get; set; }
     public string? ExternalThreadUrl { get; set; }
 
@@ -379,6 +387,13 @@ public sealed class ReviewFindingEvent
     public Guid Id { get; set; }
     public Guid FindingId { get; set; }
     public ReviewFindingAction Action { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? ImportedCommentId { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? ObservedResolvedThreadId { get; set; }
+
     public string ActorLogin { get; set; } = "";
     public string? ActorDisplayName { get; set; }
     public ReviewReasonCategory? ReasonCategory { get; set; }

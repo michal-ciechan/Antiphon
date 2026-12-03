@@ -11,7 +11,8 @@ internal static class ReviewWorkflowPolicy
         if (policy.OnFailure.TryGetValue(node.Id, out var configured) && !string.IsNullOrWhiteSpace(configured))
             return new(FailureAction(configured), WorkflowPolicySource.InstanceOverride);
         if (node.StringParam("onFailure") is { } authored)
-            return new(FailureAction(authored), WorkflowPolicySource.WorkflowRevision);
+            return new(node.Kind == ReviewNodeKind.Extension && authored == "default" ? authored : FailureAction(authored),
+                WorkflowPolicySource.WorkflowRevision);
         return new("stop", WorkflowPolicySource.StepDefault);
     }
 

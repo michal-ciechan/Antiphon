@@ -166,7 +166,7 @@ public class CompletionModelTests
     public async Task A_rate_limited_proxy_falls_back_to_the_anthropic_messages_api_in_the_chain()
     {
         var handler = new Handler(r => r.RequestUri!.Host == "llm.example"
-            ? Json(HttpStatusCode.TooManyRequests, """{ "error": { "message": "slow down" } }""")
+            ? Json(HttpStatusCode.TooManyRequests, """{ "error": { "message": "slow down test-echo-credential" } }""")
             : Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
             {
                 model = "claude-haiku-5-5",
@@ -177,6 +177,7 @@ public class CompletionModelTests
         var settings = Settings(s =>
         {
             s.Providers["litellm-chat"] = LiteLlm();
+            s.Providers["litellm-chat"].ApiKey = "test-echo-credential";
             s.Providers["anthropic"] = new ReviewCompletionProvider
             {
                 Dialect = ReviewCompletionDialects.AnthropicMessages, Model = "claude-haiku-5-5", ApiKey = "sk-ant-test",
@@ -188,12 +189,24 @@ public class CompletionModelTests
         var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings), new AnthropicMessagesCompletionModel(http, settings)],
             settings, NullLogger<CompletionChain>.Instance);
 
+        var artifacts = new MemoryArtifacts();
+        using var capture = ReviewModelCallArtifacts.Enter(artifacts, default);
+
         var result = await chain.CompleteAsync("completions-cheap", Request, CancellationToken.None);
 
         result.Text.ShouldBe(Answer);
         result.Calls.Select(c => (c.Provider, c.Outcome)).ShouldBe([("litellm-chat", nameof(DecisionFailureKind.RateLimited)), ("anthropic", "ok")]);
         result.ServedBy.ShouldBe(new DecisionServedBy("anthropic", "Http", "claude-haiku-5-5"));
         result.CostUsd.ShouldBe((1000 * 0.10m + 60 * 0.50m) / 1_000_000m);
+        artifacts.Parts.Keys.OrderBy(key => key.Attempt).ThenBy(key => key.Part).ShouldBe(
+            [(1, "input"), (1, "output"), (2, "input"), (2, "output")]);
+        artifacts.Parts[(1, "input")].ShouldBe(handler.Sent.First().Body);
+        artifacts.Parts[(1, "output")].ShouldContain("slow down ***");
+        artifacts.Parts[(1, "output")].ShouldNotContain("test-echo-credential");
+        artifacts.Parts[(2, "input")].ShouldBe(handler.Sent.Last().Body);
+        artifacts.Parts[(2, "output")].ShouldContain("\"model\":\"claude-haiku-5-5\"");
+        ReviewModelCallCapture.Current.ShouldBeNull();
+
         var sent = handler.Sent.Last();
         sent.Uri.ShouldBe("https://api.anthropic.com/v1/messages");
         sent.Headers["x-api-key"].ShouldBe("sk-ant-test");
@@ -203,6 +216,55 @@ public class CompletionModelTests
         body.RootElement.GetProperty("max_tokens").GetInt32().ShouldBe(AnthropicMessagesCompletionModel.DefaultMaxTokens);
         body.RootElement.GetProperty("output_config").GetProperty("effort").GetString().ShouldBe("low");
         body.RootElement.TryGetProperty("temperature", out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Cli_transcripts_track_partial_timeout_and_success_snapshots_by_attempt()
+    {
+        var artifacts = new MemoryArtifacts();
+        var firstSession = Guid.NewGuid();
+        var secondSession = Guid.NewGuid();
+        var settings = Settings(s =>
+        {
+            s.Providers["primary"] = new() { Dialect = ReviewCompletionDialects.ClaudeCli, Model = "primary" };
+            s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.ClaudeCli, Model = "fallback" };
+            s.Chains["completions-cheap"] =
+                [new() { Provider = "primary", Transport = "OneShot" }, new() { Provider = "fallback", Transport = "OneShot" }];
+        });
+        var cli = new StreamingCli(async request =>
+        {
+            var primary = request.Model == "primary";
+            var attempt = primary ? 1 : 2;
+            var line = JsonSerializer.Serialize(new
+            {
+                type = "system", session_id = primary ? firstSession : secondSession, token = "synthetic-credential",
+            });
+            await request.CaptureEventLineAsync!(line);
+            using var partial = Snapshot(attempt);
+            partial.RootElement.GetProperty("status").GetString().ShouldBe("partial");
+            request.CaptureOutput?.Invoke(new ClaudeCliRawOutput(primary ? 1 : 0, line, ""));
+            if (primary)
+                throw new ClaudeCliException("Timed out.", ClaudeCliFailureKind.Timeout);
+            await request.CaptureEventLineAsync!("""{"type":"result","result":"done"}""");
+            return new ClaudeCliResult(Answer, request.Model, 0, 0, 0);
+        });
+        var chain = new CompletionChain([new ClaudeCliCompletionModel(cli, settings)], settings, NullLogger<CompletionChain>.Instance);
+        using var capture = ReviewModelCallArtifacts.Enter(artifacts, default);
+
+        (await chain.CompleteAsync("completions-cheap", Request, CancellationToken.None)).Text.ShouldBe(Answer);
+
+        using var timedOut = Snapshot(1);
+        timedOut.RootElement.GetProperty("status").GetString().ShouldBe("timed_out");
+        timedOut.RootElement.GetProperty("sessionId").GetGuid().ShouldBe(firstSession);
+        using var completed = Snapshot(2);
+        completed.RootElement.GetProperty("status").GetString().ShouldBe("completed");
+        completed.RootElement.GetProperty("sessionId").GetGuid().ShouldBe(secondSession);
+        completed.RootElement.GetProperty("eventOffset").GetInt64().ShouldBe(2);
+        artifacts.Parts[(1, "transcript")].ShouldNotContain("synthetic-credential");
+        artifacts.Parts[(1, "output")].ShouldNotContain("synthetic-credential");
+        artifacts.Parts[(2, "output")].ShouldContain("See transcript artifact.");
+
+        JsonDocument Snapshot(int attempt) => JsonDocument.Parse(artifacts.Parts[(attempt, "transcript")].Split('\n')[0]);
     }
 
     [Test]
@@ -350,6 +412,33 @@ public class CompletionModelTests
     {
         Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example/", Model = "luna", ApiKey = "sk-jev",
     };
+
+    private sealed class MemoryArtifacts : IReviewArtifactStore
+    {
+        public bool Enabled => true;
+        public int MaxBytes => int.MaxValue;
+        public Dictionary<(int Attempt, string Part), string> Parts { get; } = [];
+
+        public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
+        {
+            Parts[(attempt, part)] = text;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewArtifactPart>>(Parts.Keys.Select(key => new ReviewArtifactPart(key.Attempt, key.Part)).ToArray());
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            Task.FromResult(Parts.GetValueOrDefault((attempt, part)));
+    }
+
+    private sealed class StreamingCli(Func<ClaudeCliRequest, Task<ClaudeCliResult>> run) : IClaudeCli
+    {
+        public Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct) => run(request);
+    }
 
     private static CompletionChain TwoProviderChain(Func<CompletionOptions, CompletionResult> complete)
     {

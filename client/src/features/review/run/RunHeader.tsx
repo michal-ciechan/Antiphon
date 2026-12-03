@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
-import { TbAlertTriangle, TbArrowLeft, TbChecks, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
+import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -160,6 +160,10 @@ export function RunHeader({
             </Box>
             <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
               Refresh
+            </Button>
+            <Button component="a" href={`/api/review-runs/${encodeURIComponent(run.id)}/artifacts.zip`} download
+              size="xs" variant="default" leftSection={<TbDownload size={14} />}>
+              Download artifacts
             </Button>
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
             {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (

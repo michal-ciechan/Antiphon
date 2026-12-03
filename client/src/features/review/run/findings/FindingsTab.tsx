@@ -3,6 +3,8 @@ import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReviewFindingDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
+import { useByoaSelection } from '../../../byoa/byoaContext'
+import { findingSelection } from '../../../byoa/pageContexts'
 import { BlastPanel } from '../../components/Blast'
 import { SectionLabel } from '../../components/SectionLabel'
 import { personLabel } from '../../reviewFormat'
@@ -53,6 +55,8 @@ export function FindingsTab({
   const hostless = run.subject.host === 'Local'
   const groups = useMemo(() => groupFindings(findings, hostless), [findings, hostless])
   const selected = findings.find((f) => f.id === selectedId) ?? groups[0]?.items[0]
+  // GitHub #113: the selected finding goes into the BYOA drawer's context.
+  useByoaSelection(selected ? findingSelection(selected, run.id) : null)
   const gate = openGate(run) ?? lastDecidedGate(run)
   const isAuthor = viewer.login === run.subject.authorLogin
   const viewerName = personLabel(viewer.login, viewer.displayName)

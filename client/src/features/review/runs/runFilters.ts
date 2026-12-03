@@ -4,6 +4,18 @@ import { displayedRunStatus } from '../reviewMeta'
 
 export const IN_REVIEW_STATUSES: ReviewRunStatus[] = ['Queued', 'Running']
 
+/** GitHub #116: always finished; a Failed run is finished only after the failed window (`isFinishedRun`). */
+export const FINISHED_STATUSES: ReviewRunStatus[] = ['Merged', 'Closed']
+
+/** GitHub #116: the server's default for `Review:RunsList:FailedActiveDays`. */
+export const DEFAULT_FAILED_ACTIVE_DAYS = 7
+
+/** GitHub #116: the server's active/finished rule (ReviewRunActivityRule), for the fake API. */
+export function isFinishedRun(run: Pick<ReviewRunSummaryDto, 'status' | 'updatedAt'>, now: number, failedActiveDays = DEFAULT_FAILED_ACTIVE_DAYS): boolean {
+  if (FINISHED_STATUSES.includes(run.status)) return true
+  return run.status === 'Failed' && Date.parse(run.updatedAt) < now - failedActiveDays * 24 * 60 * 60_000
+}
+
 export const STATUS_ORDER: ReviewRunStatus[] = ['Queued', 'Running', 'AwaitingFixes', 'AtGate', 'Approved', 'AwaitingMerge', 'Merged', 'Closed', 'Failed']
 
 /** The board's columns: statuses grouped by whose move it is. */

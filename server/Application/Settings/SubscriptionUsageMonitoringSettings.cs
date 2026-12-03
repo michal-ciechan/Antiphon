@@ -1,3 +1,5 @@
+using Antiphon.SessionRunner.Contracts;
+
 namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
@@ -7,8 +9,20 @@ namespace Antiphon.Server.Application.Settings;
 /// </summary>
 public sealed class SubscriptionUsageMonitoringSettings
 {
-    /// <summary>The whole feature gate. Default false.</summary>
+    /// <summary>The legacy live-session poll gate. Default false.</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>Independent opt-in for runner-bound accounts, with one attempt per UTC half hour.</summary>
+    public bool StandingCodexEnabled { get; set; }
+
+    public CodexQuotaEnrollment[] CodexEnrollments { get; set; } = [];
+
+    public bool HasValidCodexEnrollments() =>
+        !StandingCodexEnabled || (CodexEnrollments is { Length: > 0 and <= CodexQuotaReadRequest.MaxEnrollments }
+            && CodexEnrollments.All(e => e is not null && e.BindingId != Guid.Empty && e.Generation > 0
+                && e.RunnerStoreId != Guid.Empty && e.RunnerId is { Length: > 0 and <= 64 }
+                && e.RunnerId == e.RunnerId.Trim())
+            && CodexEnrollments.Select(e => e.BindingId).Distinct().Count() == CodexEnrollments.Length);
 
     /// <summary>Hosted-service cadence in minutes. Card's stated 30.</summary>
     public int IntervalMinutes { get; set; } = 30;
@@ -42,4 +56,12 @@ public sealed class SubscriptionUsageMonitoringSettings
     /// Never Critical — a failed usage poll is a missing convenience, not a broken agent.
     /// </summary>
     public int ConsecutiveFailuresBeforeIncident { get; set; } = 3;
+}
+
+public sealed record CodexQuotaEnrollment
+{
+    public Guid BindingId { get; init; }
+    public long Generation { get; init; }
+    public string RunnerId { get; init; } = "";
+    public Guid RunnerStoreId { get; init; }
 }

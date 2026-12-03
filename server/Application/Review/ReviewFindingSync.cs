@@ -43,13 +43,19 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => pending.Contains(f.Id)).ToListAsync(ct);
         var runIds = findings.Select(f => f.RunId).Distinct().ToList();
-        var subjects = await db.ReviewRuns.Where(r => runIds.Contains(r.Id)).Select(r => new { r.Id, r.Subject }).ToDictionaryAsync(r => r.Id, r => r.Subject, ct);
+        var emitEvents = eventSettings?.Value.Enabled == true;
+        var subjects = await db.ReviewRuns.Where(r => runIds.Contains(r.Id)).Select(r => new
+            {
+                r.Id, r.Subject,
+                HeadSha = emitEvents ? r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() : null,
+            }).ToDictionaryAsync(r => r.Id, ct);
         var handled = 0;
         var publicBaseUrl = settings.Value.PublicBaseUrl;
         foreach (var finding in findings)
         {
             var findingLink = ReviewRunUrl.FindingLink(publicBaseUrl, finding.RunId, finding.Key);
-            var subject = subjects[finding.RunId];
+            var run = subjects[finding.RunId];
+            var subject = run.Subject;
             CodeHostBinding? binding = null;
             try
             {
@@ -69,14 +75,18 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                     continue;
                 }
 
+                var operation = "review.codehost.thread_reply_posted";
                 try
                 {
                     await binding.Host.ReplyToThreadAsync(binding.Target, finding.ExternalCommentId, ReplyText(evt, findingLink), ct);
+                    RecordWrite(operation, evt, run.HeadSha, null);
                     var resolves = Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
+                        operation = "review.codehost.thread_resolved";
                         await binding.Host.ResolveThreadAsync(binding.Target, thread, ct);
+                        RecordWrite(operation, evt, run.HeadSha, null);
                         if (eventSettings?.Value.Enabled == true)
                             ReviewOutboxCapture.Enqueue(db, finding.RunId, "review.finding.thread_resolved",
                                 new { findingId = finding.Id, responseId = evt.Id, finding.Key, threadId = thread, finding.ExternalThreadUrl });
@@ -85,14 +95,30 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                 }
                 catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unavailable or CodeHostFailureKind.RateLimited)
                 {
+                    RecordWrite(operation, evt, run.HeadSha, ex);
                     logger.LogWarning("Review finding {Key}: reply not synced yet ({Message}); retrying on the next pass", finding.Key, ex.Message);
                     break;
                 }
                 catch (CodeHostException ex)
                 {
+                    RecordWrite(operation, evt, run.HeadSha, ex);
                     logger.LogWarning("Review finding {Key}: reply rejected by the code host ({Message})", finding.Key, ex.Message);
                     evt.SyncState = ReviewSyncState.Failed;
                 }
+            }
+
+            void RecordWrite(string type, ReviewFindingEvent response, string? sha, CodeHostException? failure)
+            {
+                if (!emitEvents)
+                    return;
+
+                ReviewOutboxCapture.Enqueue(db, finding.RunId, type, new
+                {
+                    subject.Repo, pr = subject.PrNumber, sha, findingId = finding.Id, responseId = response.Id,
+                    finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl,
+                    result = failure is null ? "ok" : "refused",
+                    httpStatus = failure?.StatusCode, failureKind = failure?.Kind.ToString(),
+                });
             }
 
             finding.SyncState = finding.Events.Any(e => e.SyncState == ReviewSyncState.Pending) ? ReviewSyncState.Pending

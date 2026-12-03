@@ -650,8 +650,24 @@ export interface ListResult<T> {
   total: number
 }
 
+/**
+ * GitHub #116: `GET /api/review-runs`. `finished` counts the finished runs that match the other filters; with
+ * `activeOnly` they are left out of `items` and `finishedHidden` is that count. Optional: an older server omits them.
+ */
+export interface ReviewRunListResult extends ListResult<ReviewRunSummaryDto> {
+  activeOnly?: boolean
+  finished?: number
+  finishedHidden?: number
+  /** `Review:RunsList:FailedActiveDays`: a failed run stays active this many days after its last update */
+  failedActiveDays?: number
+}
+
 export interface ReviewRunFilter {
   status?: ReviewRunStatus
+  /** GitHub #116: any of these statuses; sent as one comma-separated `status` */
+  statuses?: ReviewRunStatus[]
+  /** GitHub #116: leave finished runs out (server-side, `active=true`) */
+  active?: boolean
   repo?: string
   stage?: ReviewStage
   q?: string
@@ -833,7 +849,7 @@ export interface ReviewPollingDto {
 
 /** One method per contract route. Both implementations reject with `ApiError` on 404/409/422. */
 export interface ReviewApi {
-  listRuns(filter?: ReviewRunFilter): Promise<ListResult<ReviewRunSummaryDto>>
+  listRuns(filter?: ReviewRunFilter): Promise<ReviewRunListResult>
   getKpis(): Promise<ReviewKpisDto>
   createRun(request: CreateReviewRunRequest): Promise<ReviewRunDetailDto>
   /**
@@ -914,7 +930,16 @@ const enc = encodeURIComponent
 /** The contract routes, through the shared client helpers (Problem Details → `ApiError`). */
 export const httpReviewApi: ReviewApi = {
   listRuns: (filter = {}) =>
-    apiGet(`/review-runs${query({ status: filter.status, repo: filter.repo, stage: filter.stage, q: filter.q, gate: filter.gate })}`),
+    apiGet(
+      `/review-runs${query({
+        status: filter.statuses?.length ? [...new Set(filter.statuses)].join(',') : filter.status,
+        active: filter.active ? 'true' : undefined,
+        repo: filter.repo,
+        stage: filter.stage,
+        q: filter.q,
+        gate: filter.gate,
+      })}`,
+    ),
   getKpis: () => apiGet('/review-runs/kpis'),
   createRun: (request) => apiPost('/review-runs', request),
   resolveIntake: (text) => apiPost('/review-runs/resolve', { text }),

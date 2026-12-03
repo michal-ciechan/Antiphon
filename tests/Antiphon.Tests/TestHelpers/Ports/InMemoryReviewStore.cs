@@ -39,9 +39,19 @@ internal sealed class InMemoryReviewStore : IReviewStore
     public Task<ReviewRun?> FindRunAsync(ReviewRunScope scope, Guid runId, ReviewRunGraph graph, bool tracked, CancellationToken ct) =>
         Task.FromResult(Scoped(scope).SingleOrDefault(run => run.Id == runId));
 
-    public Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct)
+    public Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct) =>
+        Task.FromResult(Filtered(scope, filter).OrderByDescending(r => r.UpdatedAt).ToList());
+
+    public Task<int> CountRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct) =>
+        Task.FromResult(Filtered(scope, filter).Count());
+
+    private IEnumerable<ReviewRun> Filtered(ReviewRunScope scope, ReviewRunFilter filter)
     {
         var runs = Scoped(scope);
+        if (filter.Statuses is { Count: > 0 } statuses)
+            runs = runs.Where(r => statuses.Contains(r.Status));
+        if (filter.Activity is { } activity)
+            runs = runs.Where(ReviewRunActivityRule.For(activity, filter.FailedActiveSince ?? DateTime.MinValue).Compile());
         if (filter.Gate is { } kind)
             runs = runs.Where(r => r.Gates.Any(g => g.Status != ReviewQueueItemStatus.Done && g.Kind == kind));
         if (filter.Status is { } status)
@@ -59,7 +69,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
                 || (number != null && r.Subject.PrNumber == number));
         }
 
-        return Task.FromResult(runs.OrderByDescending(r => r.UpdatedAt).ToList());
+        return runs;
     }
 
     public Task<List<ReviewRun>> RunsAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
@@ -134,8 +144,10 @@ internal sealed class InMemoryReviewStore : IReviewStore
     }
 
     public Task<ReviewExecutionRef?> FindExecutionAsync(ReviewRunScope scope, Guid runId, Guid executionId, CancellationToken ct) =>
-        Task.FromResult(Nodes.Where(n => n.Id == executionId && n.RunId == runId && RunInScope(scope, n.RunId))
-            .Select(n => new ReviewExecutionRef(n.Id, n.RunId, n.Iteration, n.Kind, n.ItemKey, n.Transport, n.OutputJson))
+        Task.FromResult(Scoped(scope).Where(run => run.Id == runId)
+            .SelectMany(run => run.Nodes.Where(n => n.Id == executionId)
+                .Select(n => new ReviewExecutionRef(n.Id, n.RunId, n.Iteration, n.Kind, n.ItemKey, n.Transport, n.OutputJson,
+                    ReviewArtifactLocation.For(run, n))))
             .SingleOrDefault());
 
     public Task<bool> ContextPackExistsAsync(Guid runId, int iteration, string group, CancellationToken ct) =>

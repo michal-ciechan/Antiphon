@@ -15,7 +15,7 @@ const PROMPT_CONTEXT = [
   { value: 'diff', label: 'Diff (base to head)' },
   { value: 'findings', label: 'Findings above the bar' },
 ] as const
-const SUMMARY_SLOTS = '{{defaultBody}}, {{findings}}, {{verification}}, {{belowBar}}, {{blastRadius}}, {{categories}}, {{categorisation}}, {{selectedChecks}}, {{composedText}}'
+const SUMMARY_SLOTS = '{{defaultBody}}, {{findings}}, {{verification}}, {{belowBar}}, {{blastRadius}}, {{categories}}, {{categorisation}}, {{selectedChecks}}, {{composedText}}, {{cost.byStage}}, {{cost.byModel}}, {{decisions.escalations}}; inline: {{run.title}}, {{round}}, {{cost.total}}, {{cost.actual}}, {{cost.estimated}}, {{tokens.input}}, {{calls}}, {{models}}, {{duration.run}}, {{runLink}} and more'
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []

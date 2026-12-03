@@ -57,6 +57,9 @@ public sealed class DelegationCompletionModel(
             CommitOnSettle: "Never",
             RunnerId: "local");
 
+        if (ReviewModelCallCapture.Current is { } capture)
+            capture.Input = goal;
+
         Guid taskId;
         try
         {

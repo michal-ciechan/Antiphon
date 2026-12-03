@@ -98,7 +98,7 @@ internal sealed class ReviewKafkaEventPublisher(
                     data = new { repo, pr = row.PrNumber, url = row.Url, change = payload.RootElement },
                 }, Json),
             };
-            await producer.ProduceAsync(settings.Topic, message, ct);
+            await producer.ProduceAsync(settings.TopicFor(row.Type), message, ct);
         }
     }
 }

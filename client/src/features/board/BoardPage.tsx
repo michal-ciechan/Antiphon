@@ -1,4 +1,6 @@
 import { useCardFileStatus, type CardFileVisibility } from '../../api/cardFiles'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { boardContribution } from '../byoa/pageContexts'
 import { CardFileFields, CardFilePolicyText } from './CardFilePrivacy'
 import { BoardCardFileSettings } from './BoardCardFileSettings'
 import {
@@ -113,6 +115,8 @@ export function BoardPage() {
       .flatMap((item) => item.columns.flatMap((column) => column.cards))
       .find((card) => card.id === selectedCardId) ?? null
   }, [allBoards.data, selectedCardId])
+  // GitHub #113: the board, its column counts and the selected card, for the header's BYOA drawer.
+  useByoaPageContext(boardContribution(board ?? null, selectedCard ?? selectedAllCard, showArchived))
 
   const boardOptions = useMemo(
     () => [

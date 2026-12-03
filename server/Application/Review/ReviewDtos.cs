@@ -9,6 +9,14 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed record ReviewListDto<T>(IReadOnlyList<T> Items, int Total);
 
+/// <summary>
+/// GitHub #116: <c>GET /api/review-runs</c>. <see cref="Finished"/> counts the finished runs that match the other filters
+/// (status, repo, stage, q, gate); with <see cref="ActiveOnly"/> they are left out of <see cref="Items"/>, and
+/// <see cref="FinishedHidden"/> is that count (otherwise 0). <see cref="FailedActiveDays"/> is the window in force.
+/// </summary>
+public sealed record ReviewRunListDto(
+    IReadOnlyList<ReviewRunSummaryDto> Items, int Total, bool ActiveOnly, int Finished, int FinishedHidden, int FailedActiveDays);
+
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
 /// <summary>

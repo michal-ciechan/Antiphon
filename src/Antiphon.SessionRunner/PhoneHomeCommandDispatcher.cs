@@ -125,6 +125,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly PhoneHomeSettings _settings;
     private readonly RunnerCapacityState _capacity;
     private readonly IProviderAuthProbe? _authProbe;
+    private readonly CodexSubscriptionUsageProbe? _codexQuota;
     private readonly IHostStatsSource? _hostStats;
     private readonly IHostLoadHistorySource? _hostLoad;
     private readonly IHostApplicationLifetime? _lifetime;
@@ -144,12 +145,14 @@ public sealed class PhoneHomeCommandDispatcher
         ILogger<PhoneHomeCommandDispatcher>? logger = null, IHostStatsSource? hostStats = null,
         IHostApplicationLifetime? lifetime = null, TimeProvider? time = null,
         PhoneHomeProcessIdentity? identity = null, RunnerCapacityState? capacity = null,
-        IHostLoadHistorySource? hostLoad = null, RunnerRepositoryActivity? activity = null)
+        IHostLoadHistorySource? hostLoad = null, RunnerRepositoryActivity? activity = null,
+        CodexSubscriptionUsageProbe? codexQuota = null)
     {
         _runtime = runtime;
         _settings = settings;
         _capacity = capacity ?? new RunnerCapacityState(settings);
         _authProbe = authProbe;
+        _codexQuota = codexQuota;
         _hostStats = hostStats;
         _hostLoad = hostLoad;
         _lifetime = lifetime;
@@ -172,6 +175,7 @@ public sealed class PhoneHomeCommandDispatcher
         var features = (capabilities.Features ?? []).Where(f => f != RunnerCapabilityFeatures.HostLoadHistoryV1).ToList();
         if (_hostStats is not null && !features.Contains(RunnerCapabilityFeatures.HostStatsV1)) features.Add(RunnerCapabilityFeatures.HostStatsV1);
         if (_hostLoad is not null) features.Add(RunnerCapabilityFeatures.HostLoadHistoryV1);
+        if (_codexQuota?.Enabled == true) features.Add(CodexQuotaReadRequest.Feature);
         return capabilities with { Features = features };
     }
 
@@ -416,6 +420,7 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeOperation.LaunchPlatformConstrained => await LaunchPlatformConstrainedAsync(request, trace, ct),
                 PhoneHomeOperation.Retire => await RetireAsync(request, ct),
                 PhoneHomeOperation.ProviderAuth => Result(request, await ProviderAuthAsync(request, ct)),
+                PhoneHomeOperation.ReadCodexQuota => Result(request, await ReadCodexQuotaAsync(request, ct)),
                 PhoneHomeOperation.Buffer => ConditionalFrame(request, _runtime.ReadBuffer(ReadSessionId(request), ReadIfNoneMatch(request)), RunnerReadJson.PhoneBuffer),
                 PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(ReadSessionId(request), ReadIfNoneMatch(request), ct), RunnerReadJson.PhoneSnapshot),
                 PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request),
@@ -832,6 +837,21 @@ public sealed class PhoneHomeCommandDispatcher
         var sessionId = ReadSessionId(request);
         return MutateAsync(request, async () =>
             Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct)), releaseSessionId: sessionId);
+    }
+
+    private async Task<CodexQuotaReadResult> ReadCodexQuotaAsync(PhoneHomeFrame frame, CancellationToken ct)
+    {
+        if (_codexQuota?.Enabled != true)
+            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
+        var request = frame.Payload?.Deserialize<CodexQuotaReadRequest>(PhoneHomeFraming.Json);
+        if (request?.IsValid != true)
+            throw new ArgumentException("A valid Codex quota read binding is required.");
+        if (!TryReadRegistrationStore(out var store) || store != request.RunnerStoreId)
+            return new(request, CodexQuotaReadStatus.BindingSuperseded);
+
+        var result = await _codexQuota.ReadAsync(request, ct);
+        return TryReadRegistrationStore(out var currentStore) && currentStore == store
+            ? result : new(request, CodexQuotaReadStatus.BindingSuperseded);
     }
 
     /// <summary>

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
+internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChangesInterceptor
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -21,7 +21,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(SavingChanges(eventData, result));
 
-    private static void Capture(AppDbContext db)
+    internal void Capture(AppDbContext db)
     {
         // EF enumerates added entries before modified ones. Describe the run and round before
         // their child changes when both are flushed by the same save.
@@ -63,21 +63,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                         new { iteration.Id, iteration.Iteration, iteration.Round, iteration.Trigger, iteration.HeadSha });
                     break;
                 case ReviewNodeExecution node when added || Changed(nameof(node.Status)):
-                    var type = node.Status switch
-                    {
-                        ReviewNodeStatus.Running => "review.node.started",
-                        ReviewNodeStatus.Failed or ReviewNodeStatus.FailedContinued => "review.node.failed",
-                        ReviewNodeStatus.Succeeded or ReviewNodeStatus.Skipped or ReviewNodeStatus.Superseded => "review.node.completed",
-                        _ => null,
-                    };
-                    if (type is not null)
-                        Enqueue(db, node.RunId, type, new
-                        {
-                            node.Id, node.NodeId, kind = node.Kind.ToString(), status = node.Status.ToString(),
-                            node.Iteration, node.Outcome, node.Provider, node.Model, node.InputTokens, node.OutputTokens,
-                            node.CostUsd, durationMs = (node.CompletedAt - node.StartedAt)?.TotalMilliseconds,
-                            decisionAnswers = added || Changed(nameof(node.OutputJson)) ? DecisionAnswers(node.OutputJson) : null,
-                        });
+                    CaptureNode(db, node, added || Changed(nameof(node.OutputJson)));
                     break;
                 case ReviewFinding finding:
                     var details = new
@@ -85,23 +71,38 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                         finding.Id, finding.Key, finding.CheckId, status = finding.Status.ToString(),
                         severity = finding.Severity.ToString(), finding.ExternalThreadUrl,
                         finding.ExternalCommentId, finding.ExternalThreadId,
+                        body = includeBodies ? CapText(finding.Body) : null,
                     };
                     if (added)
                         Enqueue(db, finding.RunId, "review.finding.raised", details);
                     if ((added || Changed(nameof(finding.Posted))) && finding.Posted)
-                        Enqueue(db, finding.RunId, "review.finding.posted", details);
+                        Enqueue(db, finding.RunId, "review.finding.posted", new
+                        {
+                            finding.Id, finding.Key, finding.CheckId, details.status, details.severity,
+                            finding.ExternalThreadUrl, finding.ExternalCommentId, finding.ExternalThreadId,
+                            details.body, postingMode = finding.PostingMode,
+                        });
                     if (Changed(nameof(finding.Status)))
                         Enqueue(db, finding.RunId, "review.finding.status_changed", details);
+                    if ((added || Changed(nameof(finding.Status))) && finding.ObservedResolvedThreadId is { } resolvedThread &&
+                        finding.Status == ReviewFindingStatus.Accepted)
+                        CaptureObservedResolution(db, finding, resolvedThread);
                     break;
-                case ReviewFindingEvent response when added &&
-                    response.Action is ReviewFindingAction.Reply or ReviewFindingAction.Question:
+                case ReviewFindingEvent response when added:
                     // Both the UI response path and the thread importer track the parent finding.
-                    if (db.ReviewFindings.Local.FirstOrDefault(f => f.Id == response.FindingId) is { } parent)
+                    var parent = db.ReviewFindings.Local.FirstOrDefault(f => f.Id == response.FindingId);
+                    if (parent is null)
+                        break;
+                    if (response.ObservedResolvedThreadId is { } observed)
+                        CaptureObservedResolution(db, parent, observed);
+                    else if (response.ImportedCommentId is not null ||
+                        response.Action is ReviewFindingAction.Reply or ReviewFindingAction.Question)
                         Enqueue(db, parent.RunId, "review.finding.reply_received", new
                         {
                             response.Id, response.FindingId, parent.Key, parent.ExternalThreadUrl,
                             parent.ExternalCommentId, parent.ExternalThreadId,
-                            action = response.Action.ToString(), response.ActorLogin,
+                            action = response.Action.ToString(), response.ActorLogin, response.ImportedCommentId,
+                            text = includeBodies ? CapText(response.Text) : null,
                         });
                     break;
                 case ReviewGate gate:
@@ -109,6 +110,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                     {
                         gate.Id, gate.NodeId, gate.Iteration, kind = gate.Kind.ToString(),
                         gate.AssigneeLogin, decision = gate.Decision?.ToString(), gate.DecidedBy,
+                        steerPrompt = includeBodies ? CapText(gate.SteerPrompt) : null,
                     };
                     if (added)
                         Enqueue(db, gate.RunId, "review.gate.opened", gateDetails);
@@ -121,6 +123,62 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                     break;
             }
         }
+    }
+
+    private static void CaptureObservedResolution(AppDbContext db, ReviewFinding finding, string threadId) =>
+        Enqueue(db, finding.RunId, "review.finding.thread_resolved", new
+        {
+            findingId = finding.Id, finding.Key, threadId, finding.ExternalThreadUrl, source = "code_host",
+        });
+
+    internal static void CaptureNode(AppDbContext db, ReviewNodeExecution node, bool includeDecisionAnswers = false)
+    {
+        var type = node.Status switch
+        {
+            ReviewNodeStatus.Running => "review.node.started",
+            ReviewNodeStatus.Failed or ReviewNodeStatus.FailedContinued => "review.node.failed",
+            ReviewNodeStatus.Succeeded or ReviewNodeStatus.Skipped or ReviewNodeStatus.Superseded => "review.node.completed",
+            _ => null,
+        };
+        if (type is not null)
+            Enqueue(db, node.RunId, type, new
+            {
+                node.Id, node.NodeId, kind = node.Kind.ToString(), status = node.Status.ToString(),
+                node.Iteration, node.Outcome, node.Provider, node.Model, node.InputTokens, node.OutputTokens,
+                node.CostUsd, durationMs = (node.CompletedAt - node.StartedAt)?.TotalMilliseconds,
+                decisionAnswers = includeDecisionAnswers ? DecisionAnswers(node.OutputJson) : null,
+                artifactsUrl = node.Kind is ReviewNodeKind.Agent or ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt
+                    ? $"/api/review-runs/{node.RunId}/nodes/{node.Id}/artifacts" : null,
+            });
+    }
+
+    // Callers hold the run write lock across selection, update and outbox save.
+    // No tracking keeps stale executor and refresh snapshots out of the write.
+    internal static async Task<int> UpdateNodesAsync(AppDbContext db, IQueryable<ReviewNodeExecution> candidates,
+        bool enabled, Func<IQueryable<ReviewNodeExecution>, Task<int>> update, CancellationToken ct)
+    {
+        if (!enabled)
+            return await update(candidates);
+
+        var ids = await candidates.Select(node => node.Id).ToArrayAsync(ct);
+        if (ids.Length == 0)
+            return 0;
+
+        var selected = db.ReviewNodeExecutions.Where(node => ids.Contains(node.Id));
+        var updated = await update(selected);
+        var nodes = await selected.AsNoTracking().OrderBy(node => node.Sequence).ToListAsync(ct);
+        foreach (var node in nodes)
+            CaptureNode(db, node);
+        return updated;
+    }
+
+    private static string? CapText(string? text)
+    {
+        const int maxLength = 4096;
+        if (text is null || text.Length <= maxLength)
+            return text;
+        var length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
+        return text[..length];
     }
 
     private static JsonElement? DecisionAnswers(string? output)

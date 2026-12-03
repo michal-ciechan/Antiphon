@@ -104,11 +104,18 @@ describe('Execution raw input and output (GH-61)', () => {
     expect(page).toHaveBeenLastCalledWith('run-1', 'review-execution', 'transcript', 2, 0)
   })
 
-  it('says a decision execution keeps no raw input or output without asking the server', () => {
+  it('opens retained decision input', async () => {
+    list.mockResolvedValueOnce({
+      executionId: 'categorise-execution',
+      kind: 'Decision',
+      items: [{ part: 'input', attempt: 1, taskId: null, available: true, reason: null }],
+    })
+    page.mockResolvedValueOnce({ text: 'the decision request', nextOffset: null })
     renderPanel(categorise, execution(categorise, { summary: 'feature' }))
 
-    expect(screen.queryByText('not retained')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show raw input and output' })).not.toBeInTheDocument()
-    expect(list).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open input, attempt 1' }))
+    expect(await screen.findByText('the decision request')).toBeInTheDocument()
+    expect(page).toHaveBeenLastCalledWith('run-1', 'categorise-execution', 'input', 1, 0)
   })
 })

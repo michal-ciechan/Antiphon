@@ -107,6 +107,11 @@
     <Compile Remove="Application\Services\HerdrAgentKindMap.cs;Application\Services\HerdrLabelFollowService.cs;Application\Services\HerdrLane.cs;Application\Services\HerdrLaunchContextResolver.cs;Application\Services\HerdrPaneDisposalService.cs;Application\Services\HerdrPendingAlertState.cs;Application\Services\HerdrPlacementLock.cs;Application\Services\HerdrSupervisionFailureEvidence.cs;Application\Services\HerdrSupervisionStateService.cs;Infrastructure\Supervision\HerdrLabelFollowHostedService.cs" />
     <ProjectReference Include="..\src\Antiphon.Server.Herdr\Antiphon.Server.Herdr.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="../src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj" />
+    <ProjectReference Include="../src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Extensions.Mcp\Antiphon.Review.Extensions.Mcp.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Extensions.Scripts\Antiphon.Review.Extensions.Scripts.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Splitters.TreeSitter\Antiphon.Review.Splitters.TreeSitter.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Integrations\Antiphon.Server.Integrations.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Runners\Antiphon.Server.Runners.csproj" />

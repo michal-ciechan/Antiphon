@@ -540,6 +540,28 @@ deliberately tested (`dotnet run --project tests/Antiphon.Agents.Codex.Tests`, o
 stay `OptIn`. Shared helpers (`CodexNpmLayout`, `CxSession`, `CodexStartupFixtures` and its captures) stay in their
 source test projects and are linked in.
 
+**Standing subscription quota (CARD-0290).** The server's
+`SubscriptionUsageMonitoring:StandingCodexEnabled` and the runner's
+`PhoneHome:CodexQuota:Enabled` default to false. Keep them off until the deployed
+binary and the account/workspace binding have been qualified. The qualified
+protocol is Codex App Server 0.169.1 over stdio.
+
+The runner owns an absolute `PhoneHome:CodexQuota:Executable` and an absolute
+`HomeRoot` outside its interactive Codex homes. Each binding uses a dedicated
+`<BindingId in N format>-<Generation>` directory under that root. Provision and
+maintain that account locally. The runner binding holds `BindingId`, `Generation`,
+`UserId`, and `WorkspaceId`. Set `QualifiedVersion` only after verifying the
+deployed binding. Rotate the generation and use its new dedicated directory
+when the account or workspace changes.
+
+The server's `SubscriptionUsageMonitoring:CodexEnrollments` holds the same
+opaque `BindingId` and `Generation`, the designated phone-home `RunnerId`, and
+its registered `RunnerStoreId`. The ledger retains one outcome per UTC half-hour
+slot under the existing quota retention setting. Verified readings require
+matching identity before and after the rate-limit read plus the backend's
+active-owner proof. Roll back by disabling standing collection or deploying the
+previous binary against the expanded database.
+
 **Launch.** `codex.cmd --no-alt-screen --dangerously-bypass-approvals-and-sandbox
 [--model gpt-6.2-sol] -c model_reasoning_effort=<level> -c disable_paste_burst=true
 [-c developer_instructions=<text>]`

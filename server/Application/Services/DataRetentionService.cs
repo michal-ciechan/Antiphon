@@ -87,6 +87,9 @@ public sealed class DataRetentionService
         var usageTally = new RowBatchTally();
         await RunPassAsync(passes, "SubscriptionUsageSamples", _settings.SubscriptionUsageRetentionDays > 0,
             () => PruneSubscriptionUsageSamplesAsync(usageTally, ct), ct, usageTally);
+        var quotaTally = new RowBatchTally();
+        await RunPassAsync(passes, "SubscriptionQuotaObservations", _settings.SubscriptionUsageRetentionDays > 0,
+            () => PruneSubscriptionQuotaObservationsAsync(quotaTally, ct), ct, quotaTally);
         var residueTally = new RowBatchTally();
         await RunPassAsync(passes, "WorktreeResidueHeldRows",
             _settings.WorktreeResidueHeldRowRetentionDays > 0, () => PruneWorktreeResidueHeldRowsAsync(residueTally, ct), ct,
@@ -764,7 +767,7 @@ public sealed class DataRetentionService
         if (_settings.SubscriptionUsageRetentionDays <= 0)
             return 0;
 
-        var cutoff = UtcNow().AddDays(-_settings.SubscriptionUsageRetentionDays);
+        var cutoff = SubscriptionUsageCutoff();
         var removed = await PruneRowBatchesAsync(tally, size => _db.SubscriptionUsageSamples
             .Where(s => s.ObservedAt < cutoff)
             .OrderBy(s => s.Id).Take(size)
@@ -778,6 +781,24 @@ public sealed class DataRetentionService
 
         return removed;
     }
+
+    public Task<int> PruneSubscriptionQuotaObservationsAsync(CancellationToken ct) =>
+        PruneSubscriptionQuotaObservationsAsync(new RowBatchTally(), ct);
+
+    private Task<int> PruneSubscriptionQuotaObservationsAsync(RowBatchTally tally, CancellationToken ct)
+    {
+        if (_settings.SubscriptionUsageRetentionDays <= 0)
+            return Task.FromResult(0);
+
+        var cutoff = SubscriptionUsageCutoff();
+        return PruneRowBatchesAsync(tally, size => _db.SubscriptionQuotaObservations
+            .Where(o => o.SlotAt < cutoff)
+            .OrderBy(o => o.SlotAt).ThenBy(o => o.BindingId).ThenBy(o => o.Generation)
+            .Take(size)
+            .ExecuteDeleteAsync(ct));
+    }
+
+    private DateTime SubscriptionUsageCutoff() => UtcNow().AddDays(-_settings.SubscriptionUsageRetentionDays);
 
     /// <summary>
     /// CARD-1658. The audit pass: nulls <c>FullContent</c> on records older than

@@ -23,10 +23,21 @@ public partial class AppDbContext
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
 
+    public DbSet<ReviewArtifactBlob> ReviewArtifactBlobs => Set<ReviewArtifactBlob>();
+
     public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewArtifactBlob>(e =>
+        {
+            e.ToTable("ReviewArtifactBlobs");
+            e.HasKey(row => new { row.RunId, row.ExecutionId, row.Iteration, row.Attempt, row.Part });
+            e.Property(row => row.Part).HasMaxLength(16);
+            e.Property(row => row.Body).HasColumnType("bytea");
+            e.HasIndex(row => row.LastWrittenAt);
+        });
+
         model.Entity<ReviewOutboxEvent>(e =>
         {
             e.HasKey(row => row.Sequence);

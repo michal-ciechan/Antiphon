@@ -42,7 +42,8 @@ public class ExceptionMiddleware
     {
         var (statusCode, detail) = Classify(exception);
         var traceId = context.TraceIdentifier;
-        var retryAfterSeconds = (exception as ServiceUnavailableException)?.RetryAfterSeconds;
+        var retryAfterSeconds = (exception as ServiceUnavailableException)?.RetryAfterSeconds
+            ?? (exception as TooManyRequestsException)?.RetryAfterSeconds;
 
         // Log at appropriate level
         if (statusCode >= 500 && retryAfterSeconds is null)
@@ -129,10 +130,12 @@ public class ExceptionMiddleware
     private static string GetProblemType(int statusCode) => statusCode switch
     {
         400 => "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+        401 => "https://tools.ietf.org/html/rfc9110#section-15.5.2",
         403 => "https://tools.ietf.org/html/rfc9110#section-15.5.4",
         404 => "https://tools.ietf.org/html/rfc9110#section-15.5.5",
         409 => "https://tools.ietf.org/html/rfc9110#section-15.5.10",
         422 => "https://tools.ietf.org/html/rfc4918#section-11.2",
+        429 => "https://tools.ietf.org/html/rfc6585#section-4",
         503 => "https://tools.ietf.org/html/rfc9110#section-15.6.4",
         _ => "https://tools.ietf.org/html/rfc9110#section-15.6.1"
     };
@@ -140,10 +143,12 @@ public class ExceptionMiddleware
     private static string GetProblemTitle(int statusCode) => statusCode switch
     {
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
         422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
         503 => "Service Unavailable",
         _ => "Internal Server Error"
     };

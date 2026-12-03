@@ -1,3 +1,5 @@
+using Antiphon.Review.Artifacts.S3;
+using Antiphon.Review.Artifacts.Postgres;
 using Microsoft.Extensions.Logging;
 using Antiphon.Observability;
 using Antiphon.Postgres;
@@ -63,7 +65,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<DbCommandMetrics>();
         builder.Services.AddSingleton<DbCallSiteMetrics>();
         builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
-        builder.Services.AddSingleton<ReviewOutboxCapture>();
+        builder.Services.AddSingleton(services => new ReviewOutboxCapture(
+            services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.IncludeBodies));
         builder.Services.AddScoped<IReviewOutboxDispatcher, ReviewOutboxDispatcher>();
         builder.Services.AddOptions<ReviewKafkaEventSettings>()
             .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
@@ -120,6 +123,8 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         // GitHub #119: an unknown Review:Sources mode, or a broken RepoReviewerInstructions entry, refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
+        // GitHub #116: a negative Review:RunsList:FailedActiveDays refuses to start.
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewRunsListSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.
         builder.Services.AddAuthentication(ReviewViewer.AuthScheme)
@@ -139,7 +144,18 @@ internal static class AntiphonComposition
                     c.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return Task.CompletedTask;
                 };
-            });
+            })
+            // GitHub #113: X-Antiphon-Api-Key. Not a default scheme: ByoaKeyMiddleware runs it only when the header is present.
+            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, Antiphon.Server.Api.Byoa.ByoaKeyAuthenticationHandler>(
+                Antiphon.Server.Application.Core.ByoaAuth.Scheme, null);
+        // GitHub #113: BYOA keys, their rate limit and the gateway mode (docs/features/014-byoa/reference.md).
+        builder.Services.AddOptions<ByoaSettings>()
+            .Bind(builder.Configuration.GetSection(ByoaSettings.SectionName))
+            .Validate(s => s.Problems().Count == 0, "Byoa settings are not valid; see docs/features/014-byoa/reference.md (Settings).")
+            .ValidateOnStart();
+        builder.Services.AddScoped<ByoaKeyService>();
+        builder.Services.AddSingleton<ByoaKeyRateLimiter>();
+        builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ByoaKeyRateLimiter>());
         builder.Services.AddSingleton<ReviewSignInProtection>();
         builder.Services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(ReviewViewer.AuthScheme)
             .Configure<IOptions<ReviewSettings>, ReviewSignInProtection>((o, review, protection) =>
@@ -205,7 +221,10 @@ internal static class AntiphonComposition
                                 (scorer.LevelDescriptions.Length == 5 && scorer.LevelDescriptions.All(level => !string.IsNullOrWhiteSpace(level))))))),
                 "Review context selection requires known modes, valid scorers and positive token budgets.")
             .ValidateOnStart();
-        builder.Services.AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>();
+        builder.Services.AddSingleton<IReviewUnitSplitter, ReviewCSharpUnitSplitter>();
+        builder.Services.AddSingleton<IReviewUnitSplitter, ReviewTextUnitSplitter>();
+        if (builder.Configuration.GetValue<bool>($"{ReviewContextSelectionSettings.SectionName}:Splitters:{nameof(ReviewSplitterSettings.TreeSitterEnabled)}"))
+            builder.Services.AddSingleton<IReviewUnitSplitter, Antiphon.Review.Splitters.TreeSitter.TreeSitterReviewUnitSplitter>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
         builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
@@ -333,8 +352,11 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<SupervisionSettings>()
             .Bind(builder.Configuration.GetSection("Supervision"))
             .ValidateOnStart();
-        builder.Services.Configure<SubscriptionUsageMonitoringSettings>(
-            builder.Configuration.GetSection("SubscriptionUsageMonitoring"));
+        builder.Services.AddOptions<SubscriptionUsageMonitoringSettings>()
+            .Bind(builder.Configuration.GetSection("SubscriptionUsageMonitoring"))
+            .Validate(settings => settings.HasValidCodexEnrollments(),
+                "Standing Codex quota requires a non-empty, bounded catalog of distinct, runner-bound enrollments.")
+            .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<SubscriptionQuotaGateSettings>, SubscriptionQuotaGateSettingsValidator>();
         builder.Services.AddOptions<SubscriptionQuotaGateSettings>()
             .Bind(builder.Configuration.GetSection("SubscriptionQuotaGate"))
@@ -951,6 +973,8 @@ internal static class AntiphonComposition
         // the supervisor hosted service's per-tick scope.
         builder.Services.AddSingleton<PolicyRefreshService>();
         builder.Services.AddSingleton<SubscriptionUsageMonitorService>();
+        builder.Services.AddScoped<ISubscriptionQuotaObservationStore, SubscriptionQuotaObservationStore>();
+        builder.Services.AddScoped<ICodexQuotaRunnerProbe, PhoneHomeCodexQuotaRunnerProbe>();
         builder.Services.AddScoped<ISubscriptionUsageSampleReader, SubscriptionUsageSampleReader>();
         builder.Services.AddScoped<SubscriptionUsageReader>();
         builder.Services.AddScoped<SubscriptionQuotaGate>();
@@ -1120,7 +1144,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<FeatureStatusService>();
     }
 
-    public static void AddAntiphonIntegrations(this WebApplicationBuilder builder)
+    public static void AddAntiphonIntegrations(this WebApplicationBuilder builder, PostgresConnection applicationPostgres)
     {
         // GitHub integration (FR59-FR64) — feature-flagged per project
         builder.Services.AddHttpClient<IGitHubService, GitHubService>();
@@ -1132,6 +1156,18 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<IReviewExtensionRegistry, HttpReviewExtensionRegistry>();
+        if (builder.Configuration.GetValue<bool>("Review:McpExtensionsEnabled"))
+        {
+            builder.Services.Configure<Antiphon.Review.Extensions.Mcp.McpReviewExtensionSettings>(
+                builder.Configuration.GetSection("Review"));
+            builder.Services.AddSingleton<IReviewExtensionBackend, Antiphon.Review.Extensions.Mcp.McpReviewExtensionBackend>();
+        }
+        if (builder.Configuration.GetValue<bool>("Review:ScriptExtensionsEnabled"))
+        {
+            builder.Services.Configure<Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionSettings>(
+                builder.Configuration.GetSection("Review"));
+            builder.Services.AddSingleton<IReviewExtensionBackend, Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionBackend>();
+        }
         builder.Services.AddHttpClient(HttpReviewExtensionRegistry.ClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {
@@ -1148,7 +1184,28 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         builder.Services.Configure<ReviewArtifactSettings>(builder.Configuration.GetSection(ReviewArtifactSettings.Section));
-        builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+        var artifactStore = builder.Configuration[$"{ReviewArtifactSettings.Section}:Store"]?.Trim();
+        switch (artifactStore?.ToUpperInvariant())
+        {
+            case null or "FILE":
+                builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+                break;
+            case "S3":
+                builder.Services.AddSingleton<IReviewArtifactStore>(services => S3ReviewArtifactStore.Create(
+                    services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
+                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<S3ReviewArtifactStore>>()));
+                break;
+            case "POSTGRES":
+                builder.Services.AddSingleton<IReviewArtifactStore>(services => new PostgresReviewArtifactStore(
+                    applicationPostgres.CreateConnection, services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
+                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<PostgresReviewArtifactStore>>()));
+                break;
+            default:
+                throw new InvalidOperationException("Review:Artifacts:Store must be File, S3, or Postgres.");
+        }
+        if (builder.Configuration.GetValue<bool>($"{ReviewArtifactSettings.Section}:SweepEnabled"))
+            builder.Services.AddHostedService<ReviewArtifactSweeper>();
+        builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;

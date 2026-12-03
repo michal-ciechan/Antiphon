@@ -81,6 +81,7 @@ public sealed class AppDbContextModelTests
 
     [Test]
     [Arguments(typeof(AgentTask), "CommitUpstreamBaselineJson", "text")]
+    [Arguments(typeof(AgentTask), "CheckFactsSnapshotJson", "text")]
     [Arguments(typeof(AgentTask), "CommitBaselineSha", null)]
     [Arguments(typeof(AgentTask), "CommitOnSettle", null)]
     [Arguments(typeof(Project), "CommitOnSettle", null)]

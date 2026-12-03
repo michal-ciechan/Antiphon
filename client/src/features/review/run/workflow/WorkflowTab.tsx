@@ -7,6 +7,8 @@ import { TbArrowsMaximize, TbArrowsMinimize, TbChevronDown, TbChevronRight, TbIn
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../../api/client'
 import type { NodeExecutionDto, NodeKind, NodeStatus, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { useByoaSelection } from '../../../byoa/byoaContext'
+import { workflowNodeSelection } from '../../../byoa/pageContexts'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { SectionLabel } from '../../components/SectionLabel'
 import { shaRange, triggerLabel } from '../../reviewFormat'
@@ -448,6 +450,8 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const selectedExecs = (draftView ? [] : run.nodes)
     .filter((n) => selection && n.nodeId === selection.stepId && (!selection.item || n.itemKey === selection.item))
     .sort((a, b) => a.iteration - b.iteration || Date.parse(a.startedAt ?? '') - Date.parse(b.startedAt ?? ''))
+  // GitHub #113: the selected node and its latest execution go into the BYOA drawer's context.
+  useByoaSelection(selection ? workflowNodeSelection(run.id, selection.stepId, selection.item, selectedExecs) : null)
 
   const inspector = (isFullscreen: boolean) => selectedDef && (
     <NodeSidePanel

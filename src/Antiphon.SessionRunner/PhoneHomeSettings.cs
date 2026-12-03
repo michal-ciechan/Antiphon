@@ -77,6 +77,8 @@ public sealed class PhoneHomeSettings
     /// </summary>
     public string CodexHome { get; set; } = "/state/codex";
 
+    public CodexQuotaProbeSettings CodexQuota { get; set; } = new();
+
     /// <summary>
     /// CARD-0660 D-9: refuse a <c>codex</c> launch with <c>provider_sign_in_required</c> when
     /// <c>CODEX_HOME/auth.json</c> is absent. An unknown answer always admits.

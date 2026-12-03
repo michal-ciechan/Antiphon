@@ -140,6 +140,30 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         return Read<RunnerProviderAuthDto>(frame);
     }
 
+    public async Task<CodexQuotaReadResult?> ReadCodexQuotaAsync(CodexQuotaReadRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!request.IsValid || _connection.RunnerStoreId != request.RunnerStoreId || _isCurrent?.Invoke() == false
+            || _connection.Capabilities?.Features?.Contains(CodexQuotaReadRequest.Feature, StringComparer.Ordinal) != true)
+            return null;
+
+        try
+        {
+            var frame = await _connection.RequestAsync(PhoneHomeOperation.ReadCodexQuota, request, ct);
+            if (_isCurrent?.Invoke() == false || !_connection.SocketOpen || frame.Epoch != _connection.Epoch)
+                return new(request, CodexQuotaReadStatus.BindingSuperseded);
+            if (frame is not { Kind: PhoneHomeFrameKind.Result, Operation: PhoneHomeOperation.ReadCodexQuota })
+                return null;
+
+            var result = Read<CodexQuotaReadResult>(frame);
+            return result?.Request == request ? result : new(request, CodexQuotaReadStatus.BindingSuperseded);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is PhoneHomeTransportException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<RunnerRetireResult> RetireAsync(bool force, string reason, CancellationToken ct)
     {
         var frame = await _connection.RequestAsync(PhoneHomeOperation.Retire,

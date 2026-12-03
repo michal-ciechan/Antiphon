@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review;
@@ -36,6 +37,17 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null,
         ReviewIdentityMapper? mapper = null, string? displayNameHeader = null, string? emailHeader = null)
     {
+        // GitHub #113: a BYOA key acts as the viewer who made it, with that viewer's repositories at the time. It wins
+        // over the proxy header and the default viewer, in every sign-in mode.
+        if (user?.Identity is { IsAuthenticated: true, AuthenticationType: ByoaAuth.Scheme } byoa && !string.IsNullOrWhiteSpace(byoa.Name))
+        {
+            return FromPrincipal(settings, user, byoa.Name!) with
+            {
+                Identity = user.FindFirst(ByoaAuth.IdentityClaim)?.Value ?? byoa.Name!,
+                LoginSource = ByoaAuth.LoginSource,
+            };
+        }
+
         if (settings.Auth.IsGitHub && user?.Identity is { IsAuthenticated: true, AuthenticationType: AuthScheme } identity
             && !string.IsNullOrWhiteSpace(identity.Name))
             return FromPrincipal(settings, user, identity.Name!) with { LoginSource = "code-host sign-in" };

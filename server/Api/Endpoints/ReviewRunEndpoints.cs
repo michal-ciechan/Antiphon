@@ -1,6 +1,9 @@
 using System.Text.Json;
+using Antiphon.Server.Api.Byoa;
 using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -14,10 +17,10 @@ namespace Antiphon.Server.Api.Endpoints;
 /// </summary>
 public static class ReviewRunEndpoints
 {
-    private static void RequireInstance(ReviewReadScope reads, ReviewViewer viewer)
+    private static void RequireInstance(ReviewReadScope reads, ReviewViewer viewer, string resource = "Review sources")
     {
         if (!reads.HasInstanceScope(viewer))
-            throw new ForbiddenException("Review sources need instance-wide review access.", "review_instance_scope_required");
+            throw new ForbiddenException($"{resource} need instance-wide review access.", "review_instance_scope_required");
     }
 
     public static void MapReviewRunEndpoints(this WebApplication app)
@@ -64,16 +67,20 @@ public static class ReviewRunEndpoints
         evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
 
-        runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, string? gate, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct,
-                ParseEnum<ReviewGateKind>("gate", gate))))
+        // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
+        runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,
+                CancellationToken ct) =>
+            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), q,
+                ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct)))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
             .AllowRepositoryReview();
 
-        runs.MapPost("/", async (CreateReviewRunRequest request, ReviewService service, CancellationToken ct) =>
+        runs.MapPost("/", async (CreateReviewRunRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
         {
+            // GitHub #113: a BYOA key reaches this route with reviews.dryrun; a run that writes to the code host needs reviews.write.
+            ByoaRequest.RequireScope(http, request.DryRun ? ByoaScopes.ReviewsDryRun : ByoaScopes.ReviewsWrite);
             // The PR's open run comes back as 200 with existing: true (GH-56); a new run is 201.
             var run = await service.CreateRunAsync(request, ct);
             return run.Existing ? Results.Ok(run) : Results.Created($"/api/review-runs/{run.Id}", run);
@@ -97,6 +104,17 @@ public static class ReviewRunEndpoints
 
         runs.MapGet("/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.GetRunAsync(id, ct)))
             .AllowRepositoryReview();
+
+        runs.MapPost("/{id:guid}/events/replay", async (Guid id, ReviewReadScope reads, ReviewViewer viewer,
+            IOptions<ReviewKafkaEventSettings> settings, IReviewOutboxDispatcher outbox, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review event replays");
+            if (!settings.Value.Enabled)
+                throw new ConflictException("Review Kafka events are disabled.", "review_events_disabled");
+
+            var requeued = await outbox.ReplayAsync(id, ct) ?? throw new NotFoundException("Review run", id);
+            return Results.Accepted(value: new { requeued });
+        }).AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/executions/{executionId:guid}/summary", async (Guid id, Guid executionId, int? offset, int? limit,
             HttpContext http, ReviewExecutionSummaryReadService summaries, CancellationToken ct) =>
@@ -129,6 +147,15 @@ public static class ReviewRunEndpoints
                 return Results.Ok(await artifacts.ReadPageAsync(id, executionId, part, attempt, offset ?? 0, limit, ct));
             }).AllowRepositoryReview();
         }
+
+        // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
+        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, HttpContext http, ReviewTraceExportService traces, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var document = await traces.ExportAsync(id, format, ct);
+            http.Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
+            return Results.Text(document.Content, $"{document.ContentType}; charset=utf-8");
+        }).AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
@@ -289,6 +316,23 @@ public static class ReviewRunEndpoints
 
     private static BadRequestException InvalidWorkflowJson() =>
         new("Expected a valid JSON workflow graph within the supported nesting depth.", "invalid_workflow_json");
+
+    /// <summary>GitHub #116: <c>status=Queued,Running</c> or <c>status=Queued&amp;status=Running</c>; blank entries are skipped.</summary>
+    private static List<ReviewRunStatus> ParseStatuses(string[]? values) =>
+        (values ?? [])
+            .SelectMany(v => (v ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Select(v => ParseEnum<ReviewRunStatus>("status", v)!.Value)
+            .Distinct()
+            .ToList();
+
+    private static bool ParseBool(string name, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+        if (bool.TryParse(value.Trim(), out var parsed))
+            return parsed;
+        throw new ValidationException(name, $"{name} must be true or false.");
+    }
 
     private static T? ParseEnum<T>(string name, string? value) where T : struct, Enum
     {

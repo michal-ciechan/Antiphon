@@ -220,12 +220,26 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
                 return Task.CompletedTask;
             },
         };
-        if (_artifacts is not { Enabled: true } || request.NodeExecutionId is not { } id || request.NodeStartedAt is not { } date)
+        var artifactLocation = request.ArtifactLocation;
+        if (artifactLocation is null && request.NodeExecutionId is { } id && request.NodeStartedAt is { } date)
+            artifactLocation = new(request.RunId, id, request.Iteration, date);
+        if (_artifacts is not { Enabled: true } || artifactLocation is not { } location)
             return await _cli.RunAsync(call, ct);
 
-        var location = new ReviewArtifactLocation(request.RunId, id, request.Iteration, date);
-        await _artifacts.WriteAsync(location, request.Attempt, "input", Redactor.Redact(call.Prompt), ct);
-        var transcript = new ReviewCliTranscript(_artifacts, location, request.Attempt, _time);
+        int lastRetained;
+        try
+        {
+            lastRetained = (await _artifacts.ListAsync(location, ct)).Select(part => part.Attempt).DefaultIfEmpty().Max();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Could not list artifacts for review execution {ExecutionId}: {ErrorType}",
+                location.ExecutionId, ex.GetType().Name);
+            return await _cli.RunAsync(call, ct);
+        }
+        var attempt = Math.Max(request.Attempt, lastRetained + 1);
+        await _artifacts.WriteAsync(location, attempt, "input", Redactor.Redact(call.Prompt), ct);
+        var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);
         using var snapshotStop = new CancellationTokenSource();
         var snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
         var start = Stopwatch.GetTimestamp();
@@ -263,7 +277,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
                 $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
             var text = $"{metadata}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
-            await _artifacts.WriteAsync(location, request.Attempt, "output", Redactor.Redact(text), ct);
+            await _artifacts.WriteAsync(location, attempt, "output", Redactor.Redact(text), CancellationToken.None);
         }
     }
 

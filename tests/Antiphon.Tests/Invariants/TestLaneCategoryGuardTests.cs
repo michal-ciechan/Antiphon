@@ -1,4 +1,6 @@
-using Antiphon.Tests.TestHelpers;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using Shouldly;
 using TUnit.Core;
 
@@ -15,9 +17,6 @@ public sealed class TestLaneCategoryGuardTests
     [Test]
     public void every_test_class_is_tagged_unit_xor_integration()
     {
-        var missing = new List<string>();
-        var both = new List<string>();
-        var methodBoth = new List<string>();
         var testsRoot = Path.Combine(RepoRoot, "tests", typeof(TestLaneCategoryGuardTests).Assembly.GetName().Name!);
         Directory.Exists(testsRoot).ShouldBeTrue("lane-guard-root-exists");
         // CARD-1729 phase 4: the server-free scripts classes moved to their own project keep this census.
@@ -37,10 +36,57 @@ public sealed class TestLaneCategoryGuardTests
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");
 
-        foreach (var path in sourceFiles)
+        AssertLanes(sourceFiles.Select(path =>
+            (Path.GetRelativePath(RepoRoot, path).Replace('\\', '/'), File.ReadAllText(path))));
+    }
+
+    [Test]
+    public void source_census_reports_the_real_untagged_class_among_fixture_text()
+    {
+        const string source = """"
+            public class Fixtures
+            {
+                private const string Raw = """
+                    public class RawFixture
+                    {
+                        [Test]
+                        public void Case() { }
+                    }
+                    """;
+                private const string Verbatim = @"
+                    public class VerbatimFixture
+                    {
+                        [Test]
+                        public void Case() { }
+                    }";
+            }
+            /*
+            public class CommentFixture
+            {
+                [Test]
+                public void Case() { }
+            }
+            */
+            public sealed class UntaggedTests
+            {
+                [Test]
+                public void Case() { }
+            }
+            """";
+
+        Should.Throw<ShouldAssertException>(() => AssertLanes([("example.cs", source)]))
+            .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests");
+    }
+
+    private static void AssertLanes(IEnumerable<(string Path, string Source)> sources)
+    {
+        var missing = new List<string>();
+        var both = new List<string>();
+        var methodBoth = new List<string>();
+
+        foreach (var (path, source) in sources)
         {
-            var lines = File.ReadAllLines(path);
-            var rel = Path.GetRelativePath(RepoRoot, path).Replace('\\', '/');
+            var lines = SourceLines(source);
             for (var i = 0; i < lines.Length; i++)
             {
                 if (!TryClassName(lines[i], out var name))
@@ -53,7 +99,7 @@ public sealed class TestLaneCategoryGuardTests
                 if (!hasTest)
                     continue;
 
-                var id = rel + "::" + name;
+                var id = path + "::" + name;
                 if (!classUnit && !classInteg)
                     missing.Add(id);
                 if (classUnit && classInteg)
@@ -68,6 +114,33 @@ public sealed class TestLaneCategoryGuardTests
         missing.ShouldBeEmpty("untagged test classes: " + Format(missing));
         both.ShouldBeEmpty("classes tagged both Unit and Integration: " + Format(both));
         methodBoth.ShouldBeEmpty("methods that inherit one lane and declare the other: " + Format(methodBoth));
+    }
+
+    private static string[] SourceLines(string source)
+    {
+        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        var comments = root.DescendantTrivia()
+            .Where(trivia => trivia.Kind() is SyntaxKind.MultiLineCommentTrivia
+                or SyntaxKind.MultiLineDocumentationCommentTrivia or SyntaxKind.DisabledTextTrivia)
+            .Select(trivia => trivia.Span);
+        var multilineStrings = root.DescendantNodes(node => node is not InterpolatedStringExpressionSyntax)
+            .Where(node => node is InterpolatedStringExpressionSyntax
+                || node.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.Utf8StringLiteralExpression)
+            .Select(node => node.Span)
+            .Where(span => source.AsSpan(span.Start, span.Length).IndexOfAny('\r', '\n') >= 0);
+
+        // Mask text that can resemble source lines, keeping line breaks and single-line attributes.
+        var code = source.ToCharArray();
+        foreach (var span in comments.Concat(multilineStrings))
+        {
+            for (var i = span.Start; i < span.End; i++)
+            {
+                if (code[i] is not ('\r' or '\n'))
+                    code[i] = ' ';
+            }
+        }
+
+        return SourceText.From(new string(code)).Lines.Select(line => line.ToString()).ToArray();
     }
 
     private static bool TryClassName(string line, out string name)

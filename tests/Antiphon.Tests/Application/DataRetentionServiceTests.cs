@@ -1330,6 +1330,7 @@ public class DataRetentionServiceTests
         var stale = DaysAgo(200);
         var rootId = Guid.NewGuid();
         var sampleId = Guid.NewGuid();
+        var quotaBindingId = Guid.NewGuid();
         var auditId = Guid.NewGuid();
         await using (var seed = new AppDbContext(plain))
         {
@@ -1339,6 +1340,11 @@ public class DataRetentionServiceTests
                 Id = sampleId, Provider = AgentKind.Codex, SubscriptionKey = "Codex", PlanLabel = "fixture",
                 RemainingPercent = 50, ObservedAt = DaysAgo(40), AgentSessionId = Guid.NewGuid(),
                 SourceCommand = "/status", ParseStatus = SubscriptionUsageParseStatus.Parsed, RawExcerpt = "seeded",
+            });
+            seed.SubscriptionQuotaObservations.Add(new SubscriptionQuotaObservation
+            {
+                BindingId = quotaBindingId, Generation = 1, SlotAt = stale, ObservedAt = stale,
+                Provider = AgentKind.Codex, Bucket = "codex",
             });
             seed.AuditRecords.Add(new AuditRecord
             {
@@ -1365,11 +1371,12 @@ public class DataRetentionServiceTests
         passes["Tasks"].Status.ShouldBe(DataRetentionPassStatus.Failed);
         passes["Tasks"].ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
         passes["SubscriptionUsageSamples"].Status.ShouldBe(DataRetentionPassStatus.Completed);
+        passes["SubscriptionQuotaObservations"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["WorktreeResidueHeldRows"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["AuditArchive"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes.Keys.ShouldBe(["CheckCompactionRecoveries", "ConfirmedPublicationIdentities", "ChannelInboundPayloads",
             "Sessions", "Transcripts", "QueuedMessages", "ResolvedModalEpisodes", "Tasks",
-            "SubscriptionUsageSamples", "WorktreeResidueHeldRows", "AuditArchive"], ignoreOrder: false);
+            "SubscriptionUsageSamples", "SubscriptionQuotaObservations", "WorktreeResidueHeldRows", "AuditArchive"], ignoreOrder: false);
         passes.Values.Count(p => p.Status == DataRetentionPassStatus.Failed).ShouldBe(1);
         result.Tasks.ShouldBe(0);
         result.SubscriptionUsageSamples.ShouldBe(1);
@@ -1378,6 +1385,7 @@ public class DataRetentionServiceTests
         await using var verify = new AppDbContext(plain);
         (await verify.AgentTasks.AnyAsync(t => t.Id == rootId)).ShouldBeTrue();
         (await verify.SubscriptionUsageSamples.AnyAsync(s => s.Id == sampleId)).ShouldBeFalse();
+        (await verify.SubscriptionQuotaObservations.AnyAsync(o => o.BindingId == quotaBindingId)).ShouldBeFalse();
         (await verify.AuditRecords.AsNoTracking().SingleAsync(a => a.Id == auditId)).FullContent.ShouldBeNull();
         var failed = logger.Messages.Where(m => m.StartsWith("Data retention sweep pass ", StringComparison.Ordinal)).ToList();
         failed.ShouldBe(["Data retention sweep pass Tasks failed: System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException"]);

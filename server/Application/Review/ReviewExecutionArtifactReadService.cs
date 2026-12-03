@@ -34,11 +34,13 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<ReviewExecutionArtifactsDto> ListAsync(ReviewExecutionRef execution, CancellationToken ct)
     {
         var (executionId, runId) = (execution.Id, execution.RunId);
-        if (Location(execution) is { } location)
+        if (artifacts.Enabled)
         {
-            var inputs = artifacts.Attempts(location, Input);
-            var outputs = artifacts.Attempts(location, Output);
-            var transcripts = artifacts.Attempts(location, ReviewCliTranscript.Part);
+            var location = execution.Location;
+            var parts = await artifacts.ListAsync(location, ct);
+            var inputs = parts.Where(part => part.Part == Input).Select(part => part.Attempt).ToHashSet();
+            var outputs = parts.Where(part => part.Part == Output).Select(part => part.Attempt).ToHashSet();
+            var transcripts = parts.Where(part => part.Part == ReviewCliTranscript.Part).Select(part => part.Attempt).Order();
             var retained = inputs.Union(outputs).Order().SelectMany(attempt => new ReviewExecutionArtifactDto[]
             {
                 new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
@@ -92,7 +94,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
                 {
                     ct.ThrowIfCancellationRequested();
                     var execution = new ReviewExecutionRef(node.Id, runId, node.Iteration, node.Kind, node.ItemKey,
-                        node.Transport, node.OutputJson, node.StartedAt);
+                        node.Transport, node.OutputJson, ReviewArtifactLocation.For(run, node));
                     var listing = await ListAsync(execution, ct);
                     foreach (var item in listing.Items.Where(item => item.Available))
                     {
@@ -121,9 +123,11 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
     {
         string? text = null;
-        if (Location(execution) is { } location && part is Input or Output or ReviewCliTranscript.Part)
+        if (artifacts.Enabled && part is Input or Output or ReviewCliTranscript.Part)
         {
-            var selected = attempt ?? artifacts.Attempts(location, part).LastOrDefault();
+            var location = execution.Location;
+            var selected = attempt ?? (await artifacts.ListAsync(location, ct))
+                .Where(entry => entry.Part == part).Select(entry => entry.Attempt).DefaultIfEmpty().Max();
             if (selected > 0)
                 text = await artifacts.ReadAsync(location, selected, part, ct);
         }
@@ -170,16 +174,13 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             ?? throw reads.NotFound("Review execution", executionId);
     }
 
-    private static ReviewArtifactLocation? Location(ReviewExecutionRef execution) =>
-        execution is { Kind: ReviewNodeKind.Agent, StartedAt: { } started }
-            ? new(execution.RunId, execution.Id, execution.Iteration, started)
-            : null;
-
     private static string? NoRawReason(ReviewExecutionRef execution) => execution switch
     {
         { Kind: ReviewNodeKind.Agent, Transport: ReviewTransport.OneShot } =>
             "No one-shot CLI artifacts are available for this execution.",
         { Kind: ReviewNodeKind.Agent, ItemKey: not null } => null,
+        { Kind: ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt } =>
+            "No model call artifacts are available for this execution.",
         _ => $"A {execution.Kind} step keeps no raw input or output.",
     };
 

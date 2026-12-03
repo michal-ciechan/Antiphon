@@ -7,54 +7,62 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Supervision;
 
-/// <summary>
-/// Periodic driver for <see cref="SubscriptionUsageMonitorService"/>. Own hosted service —
-/// the poll types into live terminals and must not stall the supervisor tick.
-/// Registration is unconditional; the <c>Enabled</c> guard lives here.
-/// </summary>
-public sealed class SubscriptionUsageMonitorHostedService : BackgroundService
+/// <summary>Drives the live TUI poll and the standing quota sweep on independent cadences.</summary>
+public sealed class SubscriptionUsageMonitorHostedService(
+    IServiceScopeFactory scopeFactory,
+    IOptions<SubscriptionUsageMonitoringSettings> settings,
+    ILogger<SubscriptionUsageMonitorHostedService> logger) : BackgroundService
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly SubscriptionUsageMonitoringSettings _settings;
-    private readonly ILogger<SubscriptionUsageMonitorHostedService> _logger;
-
-    public SubscriptionUsageMonitorHostedService(
-        IServiceScopeFactory scopeFactory,
-        IOptions<SubscriptionUsageMonitoringSettings> settings,
-        ILogger<SubscriptionUsageMonitorHostedService> logger)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _scopeFactory = scopeFactory;
-        _settings = settings.Value;
-        _logger = logger;
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        if (!_settings.Enabled)
+        var options = settings.Value;
+        if (!options.Enabled && !options.StandingCodexEnabled)
         {
-            _logger.LogInformation("Subscription usage monitoring disabled by configuration");
-            return;
+            logger.LogInformation("Subscription usage monitoring disabled by configuration");
+            return Task.CompletedTask;
         }
 
-        using var timer = new PeriodicTimer(
-            TimeSpan.FromMinutes(Math.Max(1, _settings.IntervalMinutes)));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        var legacy = options.Enabled
+            ? RunAsync(TimeSpan.FromMinutes(Math.Max(1, options.IntervalMinutes)), standing: false, stoppingToken)
+            : Task.CompletedTask;
+        var standing = options.StandingCodexEnabled
+            ? RunAsync(TimeSpan.FromMinutes(1), standing: true, stoppingToken)
+            : Task.CompletedTask;
+        return Task.WhenAll(legacy, standing);
+    }
+
+    private async Task RunAsync(TimeSpan interval, bool standing, CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(interval);
+        try
         {
-            try
-            {
-                await using var scope = _scopeFactory.CreateAsyncScope();
-                await scope.ServiceProvider
-                    .GetRequiredService<SubscriptionUsageMonitorService>()
-                    .SweepAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Subscription usage sweep failed");
-            }
+            if (standing)
+                await SweepAsync(standing, ct);
+            while (await timer.WaitForNextTickAsync(ct))
+                await SweepAsync(standing, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task SweepAsync(bool standing, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<SubscriptionUsageMonitorService>();
+            if (standing)
+                await service.SweepStandingAsync(ct);
+            else
+                await service.SweepLiveSessionsAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            if (standing)
+                logger.LogWarning("Standing Codex quota sweep failed ({FailureType})", ex.GetType().Name);
+            else
+                logger.LogWarning(ex, "Subscription usage sweep failed");
         }
     }
 }

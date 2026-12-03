@@ -20,6 +20,7 @@
     <PackageReference Include="TUnit" Version="1.44.0" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <ProjectReference Include="../../src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj" />
     <ProjectReference Include="../../src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Persistence/Antiphon.Tests.Support.Persistence.csproj" />

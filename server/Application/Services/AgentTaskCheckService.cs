@@ -134,11 +134,14 @@ public sealed class AgentTaskCheckService
 
         /// <summary>The task settled after capture; its digest was retained on the task timeline.</summary>
         SupersededBeforeDelivery = 5,
+
+        /// <summary>A different Check or dispatch took ownership before this capture was saved.</summary>
+        ClaimChanged = 6,
     }
 
     public async Task<CheckOutcome> RunCheckAsync(Guid taskId, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId, ct);
         if (task is null)
             return CheckOutcome.TaskMissing;
 
@@ -155,13 +158,16 @@ public sealed class AgentTaskCheckService
         if (task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parentSession)
             return CheckOutcome.NoRecipient;
 
+        var checkNumber = Math.Max(1, task.CheckCount);
         var previousRequest = _requests is null ? null : await _db.SpecialistRequests.AsNoTracking()
             .SingleOrDefaultAsync(r => r.Purpose == SpecialistRequestPurpose.Check && r.CheckedTaskId == task.Id
-                && r.CheckNumber == Math.Max(1, task.CheckCount), ct);
+                && r.CheckNumber == checkNumber, ct);
         if (previousRequest?.CallerPublishedAt is not null) return CheckOutcome.Delivered;
         var facts = previousRequest?.FactsSnapshotJson is { } snapshot
             ? JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(snapshot)!
-            : await _probe.GatherAsync(task, ct);
+            : await LoadOrCaptureFactsAsync(task, checkNumber, ct);
+        if (facts is null)
+            return CheckOutcome.ClaimChanged;
         var digest = DelegateCheckProbe.RenderDigest(facts);
 
         // The ONE new path (CARD-0047 slice 4C). Everything it can return other than an
@@ -277,6 +283,38 @@ public sealed class AgentTaskCheckService
             "Check #{Number} on task {ShortId} {Outcome} for session {SessionId}",
             facts.Task.CheckNumber, DelegationReportFormatter.Short(task.Id), publicationOutcome, parentSession);
         return suppress ? CheckOutcome.SupersededBeforeDelivery : CheckOutcome.Delivered;
+    }
+
+    private async Task<DelegateCheckProbe.CheckFacts?> LoadOrCaptureFactsAsync(
+        AgentTask task, int checkNumber, CancellationToken ct)
+    {
+        var previous = task.CheckFactsSnapshotJson;
+        if (ReadCurrent(previous) is { } saved)
+            return saved;
+
+        // A Check can gather outside the task write. The first writer for the current claim
+        // wins, and publication starts only after its snapshot is durable.
+        var facts = await _probe.GatherAsync(task, ct);
+        var snapshot = JsonSerializer.Serialize(facts);
+        var claim = _db.AgentTasks.Where(t => t.Id == task.Id && t.CheckCount == task.CheckCount
+            && t.Attempt == task.Attempt && t.DispatchedAt == task.DispatchedAt
+            && t.AgentSessionId == task.AgentSessionId && t.ParentSessionId == task.ParentSessionId
+            && t.ReplyTo == AgentTaskReplyTo.Session);
+        if (await claim.Where(t => t.CheckFactsSnapshotJson == previous)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.CheckFactsSnapshotJson, snapshot), ct) == 1)
+            return facts;
+
+        return ReadCurrent(await claim.Select(t => t.CheckFactsSnapshotJson).SingleOrDefaultAsync(ct));
+
+        DelegateCheckProbe.CheckFacts? ReadCurrent(string? json)
+        {
+            if (json is null)
+                return null;
+            var captured = JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(json);
+            return captured?.Task is { } original && original.Id == task.Id
+                && original.CheckNumber == checkNumber && original.Attempt == task.Attempt
+                && original.DispatchedAt == task.DispatchedAt ? captured : null;
+        }
     }
 
     /// <summary>Returns the current settled state for every check-delivery race window.</summary>

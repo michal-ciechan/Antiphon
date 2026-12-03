@@ -15,6 +15,25 @@ internal sealed record ReviewUnitContext(string Text, ReviewFindingContext Selec
 
 internal static partial class ReviewVerifyUnits
 {
+    internal static string? FileContext(string path, string? source, string? name, int maxUnitTokens,
+        IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(source) || source.Contains('\0'))
+            return null;
+
+        var units = Split(path, source.ReplaceLineEndings("\n"), maxUnitTokens * 4, splitters, ct);
+        if (name is not null)
+        {
+            var matches = units.Where(unit => unit.Name == name).Take(100)
+                .Select(unit => unit.Header + unit.Source[unit.Start..(unit.Start + Math.Min(8000, unit.End - unit.Start))]);
+            var text = string.Join("\n\n", matches);
+            return text.Length == 0 ? null : text;
+        }
+
+        return string.Join("\n", units.Take(100).Select(unit =>
+            $"{unit.Header.TrimEnd('\n')} id={unit.Id} tokens={unit.Tokens}"));
+    }
+
     private sealed record Unit(string Path, string Kind, string Name, int Start, int End, string Source, int[] LineStarts,
         HashSet<string> Identifiers)
     {
@@ -27,11 +46,13 @@ internal static partial class ReviewVerifyUnits
         public int StartLine => LineAt(Start);
         public int EndLine => LineAt(End - 1);
         public string Header => $"[{Path}:{StartLine}-{EndLine} {Kind} {Name}]\n";
+        public string Id => $"{Path}:{Start}-{End}";
+        public int Tokens => (Header.Length + End - Start + 3) / 4;
     }
 
     public static async Task<(IReadOnlyList<ReviewUnitContext> Contexts, NodeUsage? Usage)> BuildAsync(
         ICodeHost host, CodeHostTarget target, CodeHostRange range, IReadOnlyList<FindingCandidate> candidates,
-        ReviewContextSelectionSettings settings, IReviewCSharpUnitSplitter csharp, DecisionChain? decisions,
+        ReviewContextSelectionSettings settings, IEnumerable<IReviewUnitSplitter> splitters, DecisionChain? decisions,
         IReadOnlyDictionary<string, IReadOnlyList<string>> relatedFiles, CancellationToken ct)
     {
         if (!host.Capabilities.CanReadFiles)
@@ -63,7 +84,7 @@ internal static partial class ReviewVerifyUnits
             }
 
             if (!string.IsNullOrWhiteSpace(source) && !source.Contains('\0'))
-                unitsByPath[path] = Split(path, source.ReplaceLineEndings("\n"), settings.Splitters.MaxUnitTokens * 4, csharp, ct).ToArray();
+                unitsByPath[path] = Split(path, source.ReplaceLineEndings("\n"), settings.Splitters.MaxUnitTokens * 4, splitters, ct).ToArray();
         }
 
         var contexts = new List<ReviewUnitContext>();
@@ -75,7 +96,7 @@ internal static partial class ReviewVerifyUnits
                 .SelectMany(path => unitsByPath.GetValueOrDefault(path) ?? [])
                 .OrderBy(unit => unit.Path, StringComparer.Ordinal).ThenBy(unit => unit.Start).ToArray();
             var anchor = pool.Where(unit => unit.Path == finding.File && unit.StartLine <= finding.Line && finding.Line <= unit.EndLine)
-                .OrderBy(unit => unit.Kind == "paragraph")
+                .OrderBy(unit => unit.Kind is "paragraph" or "header")
                 .ThenBy(unit => unit.End - unit.Start)
                 .FirstOrDefault();
             if (anchor is null)
@@ -182,7 +203,7 @@ internal static partial class ReviewVerifyUnits
         return levelIndex < 0 ? null : levelIndex * 250;
     }
 
-    private static IEnumerable<Unit> Split(string path, string text, int maxChars, IReviewCSharpUnitSplitter csharp, CancellationToken ct)
+    private static IEnumerable<Unit> Split(string path, string text, int maxChars, IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct)
     {
         var lines = new List<int> { 0 };
         for (var i = 0; i < text.Length; i++)
@@ -191,12 +212,7 @@ internal static partial class ReviewVerifyUnits
                 lines.Add(i + 1);
         }
 
-        IReadOnlyList<ReviewUnitSpan> spans = Path.GetExtension(path).ToLowerInvariant() switch
-        {
-            ".cs" => csharp.Split(text, ct),
-            ".md" => MarkdownSpans(text),
-            _ => [],
-        };
+        var spans = splitters.FirstOrDefault(splitter => splitter.Supports(path))?.Split(path, text, maxChars, ct) ?? [];
 
         var lineStarts = lines.ToArray();
         var previousEnd = 0;
@@ -279,8 +295,7 @@ internal static partial class ReviewVerifyUnits
             var block = unit.Header + unit.Source[unit.Start..unit.End];
             budget -= block.Length + 2;
             blocks.Add(block);
-            selected.Add(new($"{unit.Path}:{unit.Start}-{unit.End}", unit.Kind, unit.Name, unit.Path, unit.StartLine, unit.EndLine,
-                (block.Length + 3) / 4, score, isAnchor));
+            selected.Add(new(unit.Id, unit.Kind, unit.Name, unit.Path, unit.StartLine, unit.EndLine, unit.Tokens, score, isAnchor));
         }
     }
 
@@ -292,13 +307,6 @@ internal static partial class ReviewVerifyUnits
 
     private static HashSet<string> Words(string text) =>
         Identifier().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
-
-    private static IReadOnlyList<ReviewUnitSpan> MarkdownSpans(string text)
-    {
-        var headings = Heading().Matches(text);
-        return headings.Select((heading, i) => new ReviewUnitSpan("heading", heading.Groups[1].Value.Trim(), heading.Index,
-            i + 1 < headings.Count ? headings[i + 1].Index : text.Length)).ToList();
-    }
 
     private static IEnumerable<ReviewUnitSpan> Paragraphs(string text, int start, int end)
     {
@@ -312,9 +320,6 @@ internal static partial class ReviewVerifyUnits
 
     [GeneratedRegex(@"[\p{L}_][\p{L}\p{Nd}_]*")]
     private static partial Regex Identifier();
-
-    [GeneratedRegex(@"(?m)^ {0,3}#{1,6}[ \t]+([^\n]+)")]
-    private static partial Regex Heading();
 
     [GeneratedRegex(@"\n[ \t]*\n")]
     private static partial Regex BlankLine();

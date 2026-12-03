@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -128,6 +129,15 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private CodeHostBinding? _binding;
     private ReviewCheckSet? _checks;
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
+    private IReadOnlyList<CodeHostReviewThread>? _reviewThreads;
+    private IReadOnlyList<CodeHostCommit>? _templateCommits;
+    private bool _templateCommitsRead;
+    private IReadOnlyList<string>? _templateHeadPaths;
+    private string? _templatePostingLogin;
+    private bool _templatePostingLoginRead;
+    private IReadOnlyList<CodeHostChangedFile>? _wholeFiles;
+    private AuthorChange? _templateInterdiff;
 
     public IServiceProvider Services { get; } = services;
     public AppDbContext Db { get; } = db;
@@ -203,25 +213,28 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// <summary>GH-62 S4: the run's pinned revision changed as a round started; the walk ends so the next one loads the new graph.</summary>
     public bool GraphSwitched { get; set; }
 
-    private string? _description;
-    private bool _descriptionRead;
+    private CodeHostPullRequest? _pullRequest;
+    private bool _pullRequestRead;
 
     /// <summary>GitHub #71: the PR description from the code host, read once per walk; null when there is none or it cannot be read.</summary>
-    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct)
+    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct) =>
+        (await PullRequestAsync(ct))?.Description;
+
+    internal async Task<CodeHostPullRequest?> PullRequestAsync(CancellationToken ct)
     {
-        if (_descriptionRead)
-            return _description;
+        if (_pullRequestRead)
+            return _pullRequest;
         try
         {
-            _description = (await Host.GetPullRequestAsync(Binding.Target, ct)).Description;
+            _pullRequest = await Host.GetPullRequestAsync(Binding.Target, ct);
         }
         catch (CodeHostException)
         {
-            _description = null;
+            _pullRequest = null;
         }
 
-        _descriptionRead = true;
-        return _description;
+        _pullRequestRead = true;
+        return _pullRequest;
     }
 
     private ReviewFactSet? _facts;
@@ -268,6 +281,14 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         Iteration = next;
         _scope = null;
         _diffs.Clear();
+        _reviewFiles.Clear();
+        _reviewThreads = null;
+        _templateCommitsRead = false;
+        _templateHeadPaths = null;
+        _templatePostingLoginRead = false;
+        _wholeFiles = null;
+        _templateInterdiff = null;
+        _pullRequestRead = false;
     }
 
     /// <summary>The latest top-level execution of the iteration: where the walk stands.</summary>
@@ -334,23 +355,116 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct) =>
         _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
 
-    /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
-    internal async Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct)
+    internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
+        ReadReviewFileAsync(WholeRange.BaseSha, path, ct);
+
+    internal async Task<string?> ReadReviewFileAsync(string sha, string path, CancellationToken ct)
     {
-        var baseSha = WholeRange.BaseSha;
-        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(baseSha))
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(sha))
             return null;
 
+        var key = (sha, path);
+        if (_reviewFiles.TryGetValue(key, out var cached))
+            return cached;
+
+        string? content;
         try
         {
-            return await Host.ReadFileAsync(Binding.Target, baseSha, path, ct).WaitAsync(ct);
+            content = await Host.ReadFileAsync(Binding.Target, sha, path, ct).WaitAsync(ct);
         }
-        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported)
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported or CodeHostFailureKind.TooLarge)
         {
-            return null;
+            content = null;
         }
+        if (_reviewFiles.Count < 128 && (content?.Length ?? 0) <= 256_000)
+            _reviewFiles[key] = content;
+        return content;
     }
 
+    internal async Task<IReadOnlyList<CodeHostReviewThread>> ReviewThreadsAsync(CancellationToken ct) =>
+        _reviewThreads ??= await Host.ListReviewThreadsAsync(Binding.Target, ct).WaitAsync(ct);
+
+    internal async Task<IReadOnlyList<CodeHostCommit>?> TemplateCommitsAsync(CancellationToken ct)
+    {
+        if (!_templateCommitsRead)
+        {
+            _templateCommits = await Host.ListCommitsAsync(Binding.Target, WholeRange.BaseSha, WholeRange.HeadSha, ct);
+            _templateCommitsRead = true;
+        }
+        return _templateCommits;
+    }
+
+    internal async Task<string?> TemplatePostingLoginAsync(CancellationToken ct)
+    {
+        if (!_templatePostingLoginRead)
+        {
+            _templatePostingLogin = await Host.GetPostingLoginAsync(Binding.Target, ct);
+            _templatePostingLoginRead = true;
+        }
+        return _templatePostingLogin;
+    }
+
+    internal async Task<IReadOnlyList<string>?> TemplateHeadPathsAsync(CancellationToken ct)
+    {
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(WholeRange.HeadSha))
+            return null;
+        return _templateHeadPaths ??= (await Host.ListFilesAsync(Binding.Target, WholeRange.HeadSha, "", ct))
+            .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    internal async Task<IReadOnlyList<string>> RelatedPathsAsync(IEnumerable<string> checkIds, CancellationToken ct)
+    {
+        var ids = checkIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var declarations = (await ChecksAsync(ct)).Checks.Where(check => ids.Contains(check.Id))
+            .SelectMany(check => check.RelatedFiles)
+            .Where(path => path.Length <= 1024 && path.Split('/').All(segment => segment is not ("" or "." or ".."))
+                && !path.Contains('\\') && !path.Contains(':') && !path.Any(char.IsControl))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var literals = declarations.Where(path => !path.Contains('*'));
+        var globs = declarations.Where(path => path.Contains('*')).ToArray();
+        if (globs.Length == 0)
+            return literals.ToArray();
+
+        IReadOnlyList<string>? headPaths;
+        try
+        {
+            headPaths = await TemplateHeadPathsAsync(ct);
+        }
+        catch (CodeHostException)
+        {
+            return literals.ToArray();
+        }
+
+        var matcher = new Matcher(StringComparison.Ordinal);
+        foreach (var glob in globs)
+            matcher.AddInclude(glob);
+        return literals.Concat((headPaths ?? []).Where(path => matcher.Match(path).HasMatches).Take(100))
+            .Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    internal async Task<IReadOnlyList<CodeHostChangedFile>> WholeFilesAsync(CancellationToken ct) =>
+        _wholeFiles ??= await Host.ListChangedFilesAsync(Binding.Target,
+            WholeRange with { SinceSha = WholeRange.BaseSha }, ct);
+
+    internal async Task<AuthorChange?> TemplateInterdiffAsync(CancellationToken ct)
+    {
+        if (_templateInterdiff is not null)
+            return _templateInterdiff;
+        var previous = PreviousReviewedIteration();
+        if (previous?.HeadSha is not { Length: > 0 } since
+            || string.Equals(since, WholeRange.HeadSha, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        // Only use proven patch-ID matches for a rewritten history. The template's normal
+        // scope already supplies the range or whole-change fallback when matching fails.
+        return _templateInterdiff = await ReviewAuthorChange.ComputeAsync(Host, Binding.Target, WholeRange.BaseSha,
+            previous.BaseSha, since, WholeRange.HeadSha, 10, [], ct);
+    }
+
+    private ReviewIteration? PreviousReviewedIteration() =>
+        Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null).MaxBy(i => i.Iteration);
+
+    /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
         var key = $"{range.BaseSha}|{range.HeadSha}|{range.SinceSha}";
@@ -408,12 +522,12 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var binding = Binding;
         var baseSha = Iteration.BaseSha ?? Run.Subject.BaseSha;
         var headSha = Iteration.HeadSha ?? Run.Subject.HeadSha;
-        var previous = Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null).MaxBy(i => i.Iteration);
+        var previous = PreviousReviewedIteration();
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). Until interdiffs by patch
-        // id exist, a moved base reviews the whole change again.
+        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files), so a moved base reviews the whole
+        // change again. Open findings are still checked against the author's own commits by fix-verify (GitHub #115).
         if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
         {
             note = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)}), so the change since "

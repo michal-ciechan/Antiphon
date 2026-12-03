@@ -37,4 +37,5 @@ public sealed class ReviewContextScorerSettings
 public sealed class ReviewSplitterSettings
 {
     public int MaxUnitTokens { get; set; } = 1_500;
+    public bool TreeSitterEnabled { get; set; }
 }

@@ -1,4 +1,5 @@
 using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -8,8 +9,8 @@ namespace Antiphon.Server.Api.Middleware;
 
 /// <summary>
 /// With sign-in on (<c>Review:Auth:Mode</c> GitHub), every <c>/api</c> and <c>/hubs</c> request needs a
-/// session, apart from the sign-in routes, <c>/api/version</c>, and the context pack handler's
-/// own task credential. A repository cookie admits only explicitly scoped routes. Instance-wide
+/// session, apart from the sign-in routes, <c>/api/version</c>, the BYOA guide index and guides (GitHub #113), and the
+/// context pack handler's own task credential. A valid BYOA key counts as a session. A repository cookie admits only explicitly scoped routes. Instance-wide
 /// cookies also admit the fleet API. Unsigned requests answer 401 with
 /// <c>error: sign_in_required</c>, which the UI turns into a sign-in redirect. The UI's own files stay
 /// public: they carry no data. <c>/health</c> and <c>/hangfire</c> (operator credential) are outside
@@ -19,13 +20,18 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
 {
     public const string ErrorCode = "sign_in_required";
 
-    private static readonly PathString[] OpenPaths = [ReviewAuthEndpoints.Prefix, "/api/version"];
+    // GitHub #113: the BYOA guides carry no data, so an agent can read them before it has a key.
+    private static readonly PathString[] OpenPaths = [ReviewAuthEndpoints.Prefix, "/api/version", "/api/byoa/guides"];
+
+    private static readonly PathString ByoaIndex = "/api/byoa";
 
     public async Task InvokeAsync(HttpContext context)
     {
         if (settings.CurrentValue.Auth.IsGitHub && NeedsSignIn(context.Request.Path))
         {
-            if (context.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme })
+            // GitHub #113: a BYOA key (ByoaKeyMiddleware has already refused a bad one) stands in for the session, with the
+            // repository claims its owner had when the key was made.
+            if (context.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme or ByoaAuth.Scheme })
             {
                 if (!context.User.HasClaim(ReviewViewer.AllReposClaim, "true")
                     && context.GetEndpoint()?.Metadata.GetMetadata<RepositoryReviewEndpoint>() is null)
@@ -53,7 +59,8 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
         && token.All(char.IsAsciiHexDigit);
 
     public static bool NeedsSignIn(PathString path) =>
-        (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs")) && !OpenPaths.Any(p => path.StartsWithSegments(p));
+        (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs")) && !OpenPaths.Any(p => path.StartsWithSegments(p))
+        && !path.Equals(ByoaIndex, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>A route that enforces repository grants or returns no repository data.</summary>
