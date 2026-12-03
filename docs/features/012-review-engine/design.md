@@ -1079,6 +1079,30 @@ A configured `Review:Decisions:Providers` replaces the default provider set (Jev
 and a configured chain replaces the default chains, so the block above runs on the CLI alone. The
 default decision `TimeoutSeconds` is 30, which is too short for a cold `claude -p` start; give it 120.
 
+### 7.8 Model-call cache (GitHub #118)
+
+A content-addressed cache sits at the transport boundary: `DecisionChain` and `CompletionChain`
+wrap each model they hold, and the reviewer step wraps `IReviewAgentRunner`, so no call site
+changes. The executor opens a cache scope per node step carrying the run's `DryRun` flag and its
+`modelCache` directive (`use`, `refresh`, `bypass`); a wrapped call outside a step, or with
+`Review:ModelCache:Mode` not covering the run (`off`; `eval` and a live run), goes straight to the
+model and records nothing, so `off` is the behaviour without the cache. Inside a covered step a call
+is keyed by `ReviewModelCacheKey`: SHA-256 over a canonical JSON of the call kind, the
+request-builder schema version, the instance epoch, the provider (id, dialect, transport, endpoint,
+requested model), the CLI (profile, `--version`, output mode, read-only enforcement, tools and the
+fixed isolation flags) for a one-shot call, the sampling parameters, and the exact request. A whole
+reviewer session is one unit keyed on its initial input (the brief with the run identity blanked, the
+pack, the checks, the agent) and the repository commit it reads. Credentials, timeouts, prices and
+run identity never enter the key. A hit returns the stored answer with zero tokens and cost; the
+execution records `cacheStatus`, `cacheKey` and `cacheSavedUsd` (the original cost). A miss is
+queued and written after the step, unless the caller rejected it first (a completion that failed its
+schema, a reviewer answer that does not parse); failed, truncated and refused calls throw or carry a
+refusal and are never queued. Entries live in `ReviewModelCacheEntries`, with a TTL, an entry cap
+and a byte cap enforced by a throttled least-recently-used prune that also drops other epochs and
+schema versions. Not built: object storage (#110), N samples per key for variance, and an HTTP proxy
+mode for external harnesses. Operator detail is in getting-started, "Model-call cache for replays
+and A/B evals".
+
 ## 8. Code host
 
 ### 8.1 `ICodeHost`

@@ -72,6 +72,9 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #88: a dry run sends nothing to the code host.</summary>
     public bool DryRun { get; init; }
+
+    /// <summary>GitHub #118: the run's model-call cache directive (<c>use</c>, <c>refresh</c>, <c>bypass</c>); null is <c>use</c>.</summary>
+    public string? ModelCache { get; init; }
 }
 
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
@@ -126,6 +129,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #64: findings imported from other reviewers' PR threads (found by others, not by Antiphon).</summary>
     public int FoundByOthers { get; init; }
+
+    /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
+    public decimal CacheSavedUsd { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
@@ -153,7 +159,10 @@ public sealed record NodeExecutionDto(
     bool SummaryTruncated = false,
     int? SummaryLength = null,
     string? CliName = null,
-    string? CliVersion = null);
+    string? CliVersion = null,
+    string? CacheStatus = null,
+    string? CacheKey = null,
+    decimal CacheSavedUsd = 0m);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
@@ -327,7 +336,8 @@ public sealed record CreateReviewRunRequest(
     string? Title = null,
     bool DryRun = false,
     Guid? WorkflowRevisionId = null,
-    string? CliProfile = null);
+    string? CliProfile = null,
+    string? ModelCache = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

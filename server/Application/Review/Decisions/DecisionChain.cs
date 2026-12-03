@@ -55,9 +55,11 @@ public sealed class DecisionChain(
     IEnumerable<IDecisionModel> models,
     IOptions<ReviewDecisionSettings> settings,
     TimeProvider time,
-    ILogger<DecisionChain> logger)
+    ILogger<DecisionChain> logger,
+    Cache.ReviewModelCache? cache = null)
 {
-    private readonly IReadOnlyList<IDecisionModel> _models = models.ToList();
+    // GitHub #118: with a model-call cache registered, each model is served through it (a pass-through when it is off).
+    private readonly IReadOnlyList<IDecisionModel> _models = cache is null ? models.ToList() : models.Select(m => cache.Wrap(m)).ToList();
 
     public async Task<DecisionChainResult> DecideAsync(string chain, DecisionRequest request, CancellationToken ct)
     {

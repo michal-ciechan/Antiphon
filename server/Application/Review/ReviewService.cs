@@ -145,6 +145,17 @@ public sealed class ReviewService(
             }
         }
 
+        // GitHub #118: use (the default), refresh or bypass; anything else is refused before the run exists.
+        string? modelCache;
+        try
+        {
+            modelCache = ReviewModelCacheDirectives.Normalize(request.ModelCache);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException("modelCache", ex.Message);
+        }
+
         var repo = request.Repo.Trim();
         var restricted = !reads.HasInstanceScope(viewer);
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
@@ -203,6 +214,7 @@ public sealed class ReviewService(
             UpdatedAt = now,
             DryRun = dryRun,
             CliProfile = cliProfile,
+            ModelCache = modelCache,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -1797,6 +1809,7 @@ public sealed class ReviewService(
         WaitingOn = run.WaitingOn,
         OpenGate = openGate,
         DryRun = run.DryRun,
+        ModelCache = run.ModelCache,
     };
 
     private ReviewRunDetailDto ToDetail(
@@ -1826,6 +1839,8 @@ public sealed class ReviewService(
             WaitingOn = summary.WaitingOn,
             OpenGate = summary.OpenGate,
             DryRun = summary.DryRun,
+            ModelCache = summary.ModelCache,
+            CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
             Existing = existing,
@@ -1854,7 +1869,7 @@ public sealed class ReviewService(
             n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
-            NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion);
+            NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd);
     }
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>
