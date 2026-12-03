@@ -1,0 +1,11 @@
+host: GitHub
+repo: acme/widgets
+prNumber: 9711
+baseSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+headSha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+expect:
+  mustFind:
+    - file: src/Lease.cs
+      lines: [3, 3]
+      phrases: [Caller waits for the lease]
+      minSeverity: major

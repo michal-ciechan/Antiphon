@@ -109,6 +109,11 @@ public static class ReviewRunEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(service.Replay(bundle));
         }).AllowRepositoryReview();
+        evals.MapPost("/compare-packs", (ReviewEvalPackComparisonRequest request, HttpContext http, ReviewEvalService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.ComparePacks(request));
+        }).AllowRepositoryReview();
 
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,

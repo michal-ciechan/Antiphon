@@ -93,6 +93,7 @@ public sealed record ReviewEvalRunState(
 {
     public IReadOnlyList<Execution.VerifyDecision> VerifyDecisions { get; init; } = [];
     public string? PackMode { get; init; }
+    public ReviewEvalPackEvidence? PackEvidence { get; init; }
 }
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
@@ -277,7 +278,7 @@ public static partial class ReviewEvals
         var found = 0;
         foreach (var expected in @case.Expect.MustFind)
         {
-            var hit = run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || f.Posted));
+            var hit = FindExpected(expected, run);
             if (hit is not null)
             {
                 matched.Add(hit.Key);
@@ -356,6 +357,9 @@ public static partial class ReviewEvals
 
         return diffs;
     }
+
+    internal static ReviewEvalFinding? FindExpected(ReviewEvalFindingExpectation expected, ReviewEvalRunState run) =>
+        run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || f.Posted));
 
     private static bool Matches(ReviewEvalFindingExpectation expected, ReviewEvalFinding finding)
     {

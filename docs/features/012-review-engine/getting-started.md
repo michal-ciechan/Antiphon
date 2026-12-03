@@ -1404,7 +1404,8 @@ Python decorators and C++ template prefixes with their declarations. Class and
 struct headers are separate from their members, and functions and methods retain
 their bodies. Top-level code such as macro definitions is available as statement
 units. `.h` files use the C++ grammar. Unavailable parsers, files with syntax
-errors, and files over 1,000,000 characters use paragraph units.
+errors, and files over 1,000,000 characters use paragraph units. TypeScript and JavaScript
+also use paragraph units.
 
 The `ChangedAndRelated` verify pool adds paths declared by the finding's checks
 at the pinned base and discovers links from the finding's file at the pinned head.
@@ -1413,7 +1414,8 @@ path, language or symbol triggers, or from changed files for checks without thos
 Declared paths also seed discovery. Case-sensitive `*` and `**` patterns expand in
 ordinal path order. Literal declarations work when the host cannot list files.
 
-Discovery uses C# using directives and namespaces, Python imports and C/C++ includes,
+Discovery uses C# using directives and namespaces, Python imports and C/C++ includes
+(including paths relative to the including file),
 with lexical fallback when parsing is unavailable. It also matches test/source names
 across directories such as `src`, `test`, `tests` and `*.Tests`, and looks for shared
 references to declared symbols. Results cap at 100 paths, with declarations first.
@@ -1840,6 +1842,45 @@ the existing exact-key and glob selection rules. The facts threshold continues t
 Run the same suite at each setting and compare the results against the baseline eval. Check the
 stored facts and worth scores and reasons when a decision changes. Start with the existing 0.5
 defaults and use labelled replay evidence to justify any change.
+
+### Compare shared and per-check reviewer packs (GitHub #107)
+
+Put the labelled cases under `Review:EvalSuitesPath/<suite>`. Pin each case's base, head
+and workflow revision. Use `expect.mustFind` for the expected findings and label them
+exhaustively if you want precision to estimate false positives. Enable eval artifact
+retention before running the suite. Phrase-based expectations need the retained finding
+text, so use `Review:Artifacts:ExcludePullRequestText: false` on the eval instance when
+those expectations are present.
+
+Run the same suite on the eval instance in `Diff` and `UnitsPerCheck`, configured via
+`Review:ContextSelection:Packs:Mode`. Keep the review configuration, input suite and model
+versions fixed between runs. Start each run with `POST /api/review-evals/runs` and body
+`{"suite":"<suite>","modelCache":"bypass"}` to measure uncached usage and cost. Once both
+evals finish, export each bundle with `GET /api/review-evals/runs/{evalId}/artifacts` and
+save them as `shared.json` and `units-per-check.json`. Use bundles captured by a version
+that records pack sizes and token usage. The comparison rejects incomplete suites, wrong
+modes and pairs with different pinned code or workflow inputs.
+
+With an instance-wide review credential in `$headers` and the Antiphon base URL in
+`$baseUrl`, replay both bundles and write the report with one PowerShell command.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$baseUrl/api/review-evals/compare-packs" -Headers $headers -ContentType 'application/json' -Body ('{"shared":' + (Get-Content shared.json -Raw) + ',"unitsPerCheck":' + (Get-Content units-per-check.json -Raw) + '}') | ConvertTo-Json -Depth 30 | Set-Content pack-comparison.json
+```
+
+Each case shows both eval scores, the retained findings and their expected matches.
+A null finding key marks a miss. Recall divides matched expectations by all
+`mustFind` expectations. Precision divides distinct matched findings by all retained
+findings, including unposted ones. As in ordinary eval scoring, each expectation credits
+its first eligible match, so additional duplicates count against precision. Undefined
+ratios are null, and overall ratios use pooled counts. Input and output tokens are recorded
+execution usage. Pack sizes are estimates at four characters per token and appear per
+pack and in total. Cost reports spend and cache savings separately.
+
+For node-level changes, use the report's IDs with
+`GET /api/review-evals/runs/{unitsPerCheckEvalId}/trace-diff?baseline={sharedEvalId}`
+on the instance retaining both runs. The comparison itself replays the exported
+evidence without code-host or model calls.
 
 ### Model-call cache for replays and A/B evals (GitHub #118)
 

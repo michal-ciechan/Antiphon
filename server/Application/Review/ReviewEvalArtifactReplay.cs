@@ -35,6 +35,31 @@ internal static class ReviewEvalArtifactReplay
             && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
             .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).FirstOrDefault())?.Mode;
 
+    internal static ReviewEvalRunState WithPackEvidence(ReviewEvalRunState state, ReviewRun run,
+        IEnumerable<ReviewNodeExecution> executions)
+    {
+        var outputs = executions.Where(n => n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+            .GroupBy(n => (n.Iteration, n.NodeId))
+            .Select(g => g.MaxBy(n => n.Sequence)!)
+            .OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
+            .Select(n => (Node: n, Output: ReviewWalk.Output<PacksOutput>(n)))
+            .Where(e => e.Output is not null).ToArray();
+        var modes = outputs.Select(e => e.Output!.Mode).Distinct().ToArray();
+        if (modes.Length != 1)
+            return state;
+
+        var first = run.Iterations.FirstOrDefault(i => i.Iteration == 1);
+        var input = new ReviewEvalPackInput(run.Subject.Host, run.Subject.Repo, run.Subject.PrNumber,
+            first?.BaseSha ?? run.Subject.BaseSha, first?.HeadSha ?? run.Subject.HeadSha, run.WorkflowHash);
+        return state with
+        {
+            PackMode = modes[0].ToString(),
+            PackEvidence = new(input, run.Nodes.Sum(n => n.InputTokens), run.Nodes.Sum(n => n.OutputTokens),
+                outputs.SelectMany(e => e.Output!.Packs.Select(p =>
+                    new ReviewEvalPackSize(e.Node.Iteration, e.Node.NodeId, p.Group, p.Tokens))).ToArray()),
+        };
+    }
+
     internal static IReadOnlyList<VerifyDecision> Decisions(IEnumerable<ReviewNodeExecution> executions) =>
         executions.Where(n => n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
             .GroupBy(n => (n.NodeId, n.Iteration))

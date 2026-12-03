@@ -114,9 +114,8 @@ internal static partial class ReviewRelatedFiles
             return false;
         var stem = path[..^Path.GetExtension(path).Length];
         if (Family(seed) == "cpp")
-            return path == import || path.EndsWith("/" + import, StringComparison.Ordinal)
-                || stem.EndsWith("/" + Path.GetFileNameWithoutExtension(import), StringComparison.Ordinal)
-                    && DirectoryOf(seed) == DirectoryOf(path);
+            return path == ResolveRelativePath(seed, import) || HasSuffix(path, import)
+                || HasSuffix(stem, Path.GetFileNameWithoutExtension(import)) && DirectoryOf(seed) == DirectoryOf(path);
         if (Family(seed) == "py")
         {
             var module = import.TrimStart('.').Replace('.', '/');
@@ -131,6 +130,25 @@ internal static partial class ReviewRelatedFiles
             return module.Length > 0 && (HasSuffix(stem, module) || HasSuffix(stem, module + "/__init__"));
         }
         return false;
+    }
+
+    private static string? ResolveRelativePath(string seed, string import)
+    {
+        if (import.StartsWith('/') || import.Contains(':'))
+            return null;
+        var parts = DirectoryOf(seed).Split('/', StringSplitOptions.RemoveEmptyEntries).ToList();
+        foreach (var part in import.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == "..")
+            {
+                if (parts.Count == 0)
+                    return null;
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else if (part != ".")
+                parts.Add(part);
+        }
+        return string.Join('/', parts);
     }
 
     private static bool HasSuffix(string path, string suffix) =>

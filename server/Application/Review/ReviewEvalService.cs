@@ -189,6 +189,14 @@ public sealed class ReviewEvalService(
         return ReviewEvalArtifactReplay.Grade(bundle, LoadSuite(bundle.Suite));
     }
 
+    public ReviewEvalPackComparison ComparePacks(ReviewEvalPackComparisonRequest request)
+    {
+        RequireInstanceScope();
+        if (request.Shared is null || request.UnitsPerCheck is null || request.Shared.Suite != request.UnitsPerCheck.Suite)
+            throw new ValidationException("artifacts", "Supply shared and unitsPerCheck bundles for the same suite.");
+        return ReviewEvalPackComparison.Build(request.Shared, request.UnitsPerCheck, LoadSuite(request.Shared.Suite));
+    }
+
     /// <summary>
     /// GitHub #130: each case's run against the baseline eval's run for the same case, aligned by (iteration, node id,
     /// item key) through <see cref="ReviewTraceDiffMapper"/>. Instance-wide access is checked before anything is read, and

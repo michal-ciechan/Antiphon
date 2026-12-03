@@ -8393,9 +8393,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "ByoaBearerAndHistoryTests",
         "ClaudeCliLiveTests",
@@ -8415,6 +8415,7 @@
         "ReviewCostSummaryTests",
         "ReviewEvalsTests",
         "ReviewIntakeGitTests",
+        "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
         "ReviewReviewerInstructionsTests",
@@ -13617,6 +13618,18 @@
         "HostCleanupCheckpointAuthorityTests",
         "HostCleanupCheckpointCustodyTests",
         "ScriptsLaneRepairTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "GrokRulesLiveMappedDispatchTests"
+      ],
+      "owedClasses": [
+        "GrokRulesLiveMappedDispatchTests"
       ]
     },
     {
@@ -22929,6 +22942,7 @@
         "ReviewDelegationRunnerApiTests",
         "ReviewMirrorCheckoutTests",
         "ReviewModelCacheTests",
+        "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests"
@@ -23426,6 +23440,7 @@
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExtensionTests",
+        "ReviewPackComparisonTests",
         "ReviewPromptExecutionApiTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
@@ -23549,13 +23564,21 @@
       "path": "server/Application/Review/ReviewEvalArtifactReplay.cs",
       "classes": [
         "ReviewEvalsTests",
+        "ReviewPackComparisonTests",
         "ReviewVerifyUnitsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewEvalPackComparison.cs",
+      "classes": [
+        "ReviewPackComparisonTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewEvalService.cs",
       "classes": [
-        "ReviewEvalsTests"
+        "ReviewEvalsTests",
+        "ReviewPackComparisonTests"
       ]
     },
     {
@@ -23564,6 +23587,7 @@
         "ReviewCliProfileTests",
         "ReviewEvalImportTests",
         "ReviewEvalsTests",
+        "ReviewPackComparisonTests",
         "ReviewVerifyUnitsTests"
       ]
     },
@@ -30576,6 +30600,7 @@
         "FileReviewArtifactStoreTests",
         "ReviewArtifactBlobSchemaTests",
         "ReviewEvalsTests",
+        "ReviewPackComparisonTests",
         "S3ReviewArtifactStoreTests"
       ]
     },
@@ -30628,6 +30653,7 @@
     {
       "path": "server/Application/Settings/ReviewContextSelectionSettings.cs",
       "classes": [
+        "ReviewPackComparisonTests",
         "ReviewVerifyUnitsTests"
       ]
     },
@@ -36720,11 +36746,11 @@
         "ChannelOutboundRecoveryTests",
         "ChatChannelServiceTests",
         "DecisionCardNotifierTests",
-        "GrokRulesLiveMappedDispatchTests",
         "HerdrAlwaysOnChannelParityTests",
         "IncidentPageNotifierTests",
         "KafkaInboundCommitTests",
         "ReviewEngineRouteDocumentationTests",
+        "ReviewPackComparisonTests",
         "TaskPlatformDispatchTests",
         "TrackerSyncNotifierTests"
       ]
@@ -44799,6 +44825,7 @@
         "ReviewFixVerifierTests",
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
+        "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewReviewerInstructionsTests",

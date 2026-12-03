@@ -486,15 +486,18 @@ public class ReviewVerifyUnitsTests
 
     [Test]
     [Arguments("pkg/lease.py", "def release():\n    from . import helper as evidence\n    return evidence.open()",
-        "pkg/helper.py", "def open():\n    return 3", "tests/test_lease.py")]
+        "pkg/helper.py", "def open():\n    return 3", "tests/test_lease.py", 3, "function", "release")]
+    [Arguments("src/lease.c", "#include \"../include/witness.h\"\nint release(void) { return 3; }",
+        "include/witness.h", "int exported(void);", "tests/lease_test.c", 2, "function", "release")]
     [Arguments("src/lease.cpp", "#include <external/witness.h>\nint release() { return 3; }",
-        "include/external/witness.h", "int exported();", "tests/lease_test.cpp")]
-    [Arguments("src/Lease.cs", "using Other.Components;\nclass Lease { void Release() {} }",
-        "lib/Component.cs", "namespace Other.Components; class Component {}", "tests/LeaseTests.cs")]
-    public async Task Related_discovery_uses_head_imports_test_pairs_and_a_shared_cache(
-        string seed, string seedText, string imported, string importedText, string paired)
+        "include/external/witness.h", "int exported();", "tests/lease_test.cpp", 2, "function", "release")]
+    [Arguments("src/Lease.cs", "using Other.Components;\nclass Lease {\n void Release() {}\n}",
+        "lib/Component.cs", "namespace Other.Components; class Component {}", "tests/LeaseTests.cs", 3, "member", "Lease.Release")]
+    public async Task Ranked_template_uses_language_units_and_discovers_related_files(
+        string seed, string seedText, string imported, string importedText, string paired, int line, string kind, string name)
     {
-        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, extraPath: seed, treeSitterEnabled: true);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100,
+            """{{ units.ranked("C1", 1000, {"pool":"changed+related"}) }}""", extraPath: seed, treeSitterEnabled: true);
         world.Host.FileContents[("head", seed)] = seedText;
         world.Host.FileContents[("head", imported)] = importedText;
         world.Host.FileContents[("head", paired)] = "paired evidence";
@@ -502,7 +505,9 @@ public class ReviewVerifyUnitsTests
         world.Host.FileContents[("base", "lib/Old.cs")] = "namespace Other.Components; class Old {}";
         var reads = 0;
         world.Host.ReadFailure = path => { if (path == imported) reads++; return null; };
-        var walk = world.CreateWalk();
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, seed, line,
+            null, true, "release", "Release timing", "The lease releases early.", null, [], "+ finding hunk");
+        var walk = world.CreateWalk(candidate);
         var scope = await walk.ScopeAsync(CancellationToken.None);
 
         var first = await walk.RelatedPathsAsync(["lease"], CancellationToken.None, scope, seed);
@@ -514,6 +519,47 @@ public class ReviewVerifyUnitsTests
         first.ShouldNotContain("lib/Old.cs");
         second.ShouldBe(first);
         reads.ShouldBe(1);
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+        var ranked = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single().Units;
+        var firstUnit = ranked.First();
+        (firstUnit.Path, firstUnit.Kind, firstUnit.Name, firstUnit.Anchor).ShouldBe((seed, kind, name, true));
+        ranked.ShouldContain(unit => unit.Path == imported);
+        reads.ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments("yaml", "enabled: false", "key", "enabled")]
+    [Arguments("json", "{\"enabled\": false}", "key", "enabled")]
+    [Arguments("md", "# Enabled\nDisabled by default.", "heading", "Enabled")]
+    [Arguments("sql", "SELECT enabled FROM config;", "statement", "statement 1")]
+    public async Task Ranked_template_uses_text_splitters_and_declared_related_globs(
+        string extension, string content, string kind, string name)
+    {
+        var seed = $"config.{extension}";
+        var support = $"support/defaults.{extension}";
+        var template = "{{ units.ranked(\"C1\", 400, {\"kind\":\"" + kind + "\",\"pool\":\"changed+related\"}) }}";
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, template, extraPath: seed);
+        world.Host.FileContents[("head", seed)] = content;
+        world.Host.FileContents[("head", support)] = content;
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = $"""
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            relatedFiles: ['support/*.{extension}']
+            ---
+            # @model: Check
+            Check configuration.
+            """;
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, seed, 1,
+            null, true, "enabled", "Configuration", "Check the default.", null, [], null);
+
+        var (_, output) = await world.VerifyAsync(candidate);
+
+        var units = output.ContextSelections.ShouldNotBeNull().Single().Units;
+        (units[0].Path, units[0].Kind, units[0].Name, units[0].Anchor).ShouldBe((seed, kind, name, true));
+        units.ShouldContain(unit => unit.Path == support && unit.Kind == kind);
     }
 
     [Test]
