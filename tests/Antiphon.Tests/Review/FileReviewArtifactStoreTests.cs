@@ -11,8 +11,24 @@ using TUnit.Core;
 namespace Antiphon.Tests.Review;
 
 [Category("Unit")]
-public sealed class FileReviewArtifactStoreTests
+public sealed class FileReviewArtifactStoreTests : ReviewArtifactStoreContract
 {
+    [Test]
+    public async Task Shared_artifact_store_contract()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var clock = CreateClock();
+            var settings = Options.Create(new ReviewArtifactSettings { Path = root.FullName, RetentionDays = 1 });
+            await VerifyAsync(new FileReviewArtifactStore(settings, clock, NullLogger<FileReviewArtifactStore>.Instance), clock);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Test]
     public async Task Run_dated_parts_survive_restart_and_expire_individually()
     {

@@ -321,4 +321,7 @@
     <ProjectReference Include="../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" Folder="ref-persistence-census" Glob="**/*" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />
+  </ItemGroup>
 </Project>

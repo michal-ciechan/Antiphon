@@ -2,6 +2,7 @@ using System.Net;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Antiphon.Tests.Review;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,8 +13,18 @@ using TUnit.Core;
 namespace Antiphon.Review.Artifacts.S3.Tests;
 
 [Category("Unit")]
-public sealed class S3ReviewArtifactStoreTests
+public sealed class S3ReviewArtifactStoreTests : ReviewArtifactStoreContract
 {
+    [Test]
+    public async Task Shared_artifact_store_contract()
+    {
+        var clock = CreateClock();
+        using var store = new S3ReviewArtifactStore(new MemoryS3(clock),
+            new ReviewArtifactSettings { RetentionDays = 1, S3 = new() { Bucket = "reviews" } },
+            clock, NullLogger<S3ReviewArtifactStore>.Instance);
+        await VerifyAsync(store, clock);
+    }
+
     [Test]
     public async Task Preserves_dated_keys_and_gzip_and_expires_objects_using_conditional_delete()
     {

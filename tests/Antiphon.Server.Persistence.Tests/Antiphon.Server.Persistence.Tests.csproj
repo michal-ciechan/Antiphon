@@ -35,4 +35,7 @@
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
     <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />
+  </ItemGroup>
 </Project>

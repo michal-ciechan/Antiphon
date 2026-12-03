@@ -1,15 +1,13 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
-using Antiphon.Server.Application.Services;
 
 namespace Antiphon.Server.Application.Review.Decisions;
 
 /// <summary>Numbers actual transport calls within the current workflow execution.</summary>
-internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location) : IDisposable
+internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude) : IDisposable
 {
     private static readonly AsyncLocal<ReviewModelCallArtifacts?> Scope = new();
-    private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
     private readonly ReviewModelCallArtifacts? _previous = Scope.Value;
     private readonly Lazy<Task<int?>> _lastStoredAttempt = new(async () =>
     {
@@ -25,19 +23,20 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     });
     private readonly ReviewArtifactLocation Location = location;
     private readonly IReviewArtifactStore Store = store;
+    private readonly bool Exclude = exclude;
     private int _attempt;
 
-    public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location)
+    public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location, bool exclude = false)
     {
         if (store is not { Enabled: true })
             return null;
-        return Scope.Value = new(store, location);
+        return Scope.Value = new(store, location, exclude);
     }
 
     public void Dispose() => Scope.Value = _previous;
 
     public static async Task<T> RunAsync<T>(string kind, string provider, string transport, string? model,
-        Func<Task<T>> run, CancellationToken callerToken, Func<T, string?>? validationError = null)
+        Func<Task<T>> run, CancellationToken callerToken, Func<T, string?>? validationError = null, CompletionRequest? completion = null)
     {
         if (Scope.Value is not { } scope)
             return await run();
@@ -51,8 +50,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
         Task? snapshots = null;
         var capture = new ReviewModelCallCapture
         {
-            CaptureCliEventLineAsync = CaptureEventAsync,
-            CaptureNativeCliEventLineAsync = CaptureNativeEventAsync,
+            CaptureCliEventLineAsync = scope.Exclude ? null : CaptureEventAsync,
+            CaptureNativeCliEventLineAsync = scope.Exclude ? null : CaptureNativeEventAsync,
             ArtifactLocation = scope.Location,
             ArtifactAttemptAsync = () => attempt.Value,
         };
@@ -98,19 +97,20 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                     kind, provider, transport, model, durationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     capture.HttpStatus, exitCode = capture.CliOutput?.ExitCode, capture.CliVersion,
                 });
-                var output = Redact(metadata, capture.Credential);
-                if (capture.HttpBody is { } body)
-                    output += "\n\nHTTP body\n" + Redact(body, capture.Credential);
-                if (capture.CliOutput is { } cli)
-                    output += "\n\nstdout\n" + (transcript is null ? Redact(cli.Stdout, capture.Credential) : "See transcript artifact.")
-                        + "\n\nstderr\n" + Redact(cli.Stderr, capture.Credential);
-                if (result is not null)
-                    output += "\n\nParsed result\n" + Redact(JsonSerializer.Serialize(result), capture.Credential);
-                if (error is not null)
-                    output += "\n\nError\n" + Redact(error, capture.Credential);
+                var output = ReviewPromptArtifacts.Redact(metadata, capture.Credential);
+                if (!scope.Exclude && capture.HttpBody is { } body)
+                    output += "\n\nHTTP body\n" + ReviewPromptArtifacts.Redact(body, capture.Credential);
+                if (!scope.Exclude && capture.CliOutput is { } cli)
+                    output += "\n\nstdout\n" + (transcript is null ? ReviewPromptArtifacts.Redact(cli.Stdout, capture.Credential) : "See transcript artifact.")
+                        + "\n\nstderr\n" + ReviewPromptArtifacts.Redact(cli.Stderr, capture.Credential);
+                if (!scope.Exclude && result is not null)
+                    output += "\n\nParsed result\n" + ReviewPromptArtifacts.Redact(JsonSerializer.Serialize(result), capture.Credential);
+                if (!scope.Exclude && error is not null)
+                    output += "\n\nError\n" + ReviewPromptArtifacts.Redact(error, capture.Credential);
                 // Preserve calls even when the provider or workflow cancellation token has fired.
-                await scope.WriteAsync(number, ReviewExecutionArtifactReadService.Input, Redact(input, capture.Credential));
-                await scope.WriteAsync(number, ReviewExecutionArtifactReadService.Output, output);
+                await ReviewPromptArtifacts.WriteAsync(scope.Store, scope.Location, number, input,
+                    SourceSpans(input, completion, kind), scope.Exclude, capture.Credential, CancellationToken.None);
+                await scope.WriteAsync(number, scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output, output);
             }
         }
 
@@ -140,13 +140,64 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     private Task WriteAsync(int attempt, string part, string text) =>
         store.WriteAsync(location, attempt, part, text, CancellationToken.None);
 
-    private static string Redact(string text, string? credential)
+    internal static IReadOnlyList<ReviewPromptSpan> SourceSpans(string input, CompletionRequest? completion, string kind)
     {
-        if (!string.IsNullOrWhiteSpace(credential))
+        var unknown = new ReviewPromptSpan(kind == "decision" ? "decision-context" : "unknown-context", 0, input.Length);
+        if (completion is null) return [unknown];
+
+        var bodies = new List<ReviewPromptSpan>();
+        var rendered = CompletionText.RenderInputs(completion, bodies);
+        var spans = new List<ReviewPromptSpan>();
+        if (!Locate(rendered, bodies))
+            return [unknown];
+        var instructions = completion.Instructions;
+        var label = completion.HasArtifactSources ? "instructions" : "unknown-context";
+        if (!Locate(instructions, [new(label, 0, instructions.Length)])
+            && !Locate(instructions.Trim(), [new(label, 0, instructions.Trim().Length)]))
+            return [unknown];
+
+        var result = new List<ReviewPromptSpan>();
+        foreach (var span in spans.OrderBy(s => s.Start).ThenByDescending(s => s.Length))
         {
-            var escaped = JsonSerializer.Serialize(credential)[1..^1];
-            text = text.Replace(escaped, "***", StringComparison.Ordinal).Replace(credential, "***", StringComparison.Ordinal);
+            if (result.Count == 0 || result[^1].Start + result[^1].Length <= span.Start)
+            {
+                result.Add(span);
+                continue;
+            }
+            var previous = result[^1];
+            result[^1] = new(ReviewPromptArtifacts.Private(span.Source) ? span.Source : previous.Source,
+                previous.Start, Math.Max(previous.Length, span.Start + span.Length - previous.Start));
         }
-        return Redactor.Redact(text);
+        return result;
+
+        bool Locate(string text, IReadOnlyList<ReviewPromptSpan> sources)
+        {
+            if (text.Length == 0) return true;
+            var found = false;
+            for (var format = 0; format < 4; format++)
+            {
+                var candidate = Encode(text, format);
+                var index = input.IndexOf(candidate, StringComparison.Ordinal);
+                while (index >= 0)
+                {
+                    found = true;
+                    foreach (var source in sources)
+                    {
+                        if (source.Length == 0) continue;
+                        var start = Encode(text[..source.Start], format).Length;
+                        var end = Encode(text[..(source.Start + source.Length)], format).Length;
+                        spans.Add(new(source.Source, index + start, end - start));
+                    }
+                    index = input.IndexOf(candidate, index + candidate.Length, StringComparison.Ordinal);
+                }
+            }
+            return found;
+        }
+
+        static string Encode(string text, int format)
+        {
+            if ((format & 1) != 0) text = text.ReplaceLineEndings("\n");
+            return format >= 2 ? JsonSerializer.Serialize(text)[1..^1] : text;
+        }
     }
 }

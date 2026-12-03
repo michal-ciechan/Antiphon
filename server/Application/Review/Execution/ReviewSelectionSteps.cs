@@ -344,11 +344,19 @@ public static class ReviewSelectionSteps
         }
 
         if (!string.IsNullOrWhiteSpace(run.SteerPrompt))
-            text.Append("Human steer: ").AppendLine(run.SteerPrompt);
+        {
+            text.Append("Human steer: ");
+            AppendSource("model-evidence", run.SteerPrompt);
+            text.AppendLine();
+        }
         if (ReviewWalk.Output<BaseDriftOutput>(walk.LatestAnywhereOf("BaseDriftCheck", e => e.Outcome == "affected" && e.Iteration < walk.Iteration.Iteration))
                 is { Steer: { Length: > 0 } steer }
             && walk.Iteration.Trigger == "base-moved")
-            text.Append("Base steer: ").AppendLine(steer);
+        {
+            text.Append("Base steer: ");
+            AppendSource("model-evidence", steer);
+            text.AppendLine();
+        }
 
         var ledger = new List<ReviewPackLedgerEntry>();
         text.AppendLine().AppendLine("## Description");
@@ -372,13 +380,15 @@ public static class ReviewSelectionSteps
         foreach (var finding in open)
         {
             text.Append("- ").Append(finding.Key).Append(" [").Append(finding.Severity).Append(", ").Append(finding.Status).Append("] ")
-                .Append(finding.FilePath).Append(": ").AppendLine(finding.Title);
+                .Append(finding.FilePath).Append(": ");
+            AppendSource("model-evidence", finding.Title);
+            text.AppendLine();
         }
 
         // GitHub #115: what the fix check found this iteration, so reviewers do not re-raise a fixed finding and can challenge a verdict.
         var fixCheck = ReviewFixVerifySteps.PackSection(ReviewFixVerifySteps.Report(walk));
         if (fixCheck.Length > 0)
-            text.Append(fixCheck);
+            AppendSource("model-evidence", fixCheck);
         else if (open.Count > 0)
             text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
                 + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");

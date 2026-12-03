@@ -30,7 +30,9 @@ public sealed class DelegationReviewAgentRunner(
     IOptions<ReviewAgentSettings> settings,
     TimeProvider time,
     ILogger<DelegationReviewAgentRunner> logger,
-    IOptions<ReviewTracePropagationSettings>? propagation = null) : IReviewAgentRunner
+    IOptions<ReviewTracePropagationSettings>? propagation = null,
+    IReviewArtifactStore? artifacts = null,
+    IOptions<ReviewArtifactSettings>? artifactSettings = null) : IReviewAgentRunner
 {
     /// <summary>The task goal limit (<c>AgentTaskService</c>).</summary>
     public const int MaxGoalChars = 20_000;
@@ -51,7 +53,8 @@ public sealed class DelegationReviewAgentRunner(
         var options = settings.Value;
         var (project, repoPath) = await ResolveProjectAsync(request, options, ct);
         await tasks.EnsureHeadAsync(repoPath, request.Host, request.PrNumber, request.HeadSha, ct);
-        var create = BuildCreateRequest(request, options, propagation?.Value);
+        var rendered = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        var create = BuildCreateRequest(request, options, rendered.Text, rendered.FetchPack, propagation?.Value);
         Guid taskId;
         try
         {
@@ -66,6 +69,16 @@ public sealed class DelegationReviewAgentRunner(
         {
             throw new ReviewAgentRunnerException($"The reviewer task for group {request.GroupKey} could not be created in project " +
                 $"'{project.Name}' ({repoPath}): {ex.Message}");
+        }
+
+        if (artifacts is { Enabled: true } && request.ArtifactLocation is { } location)
+        {
+            var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
+            await ReviewPromptArtifacts.WriteAsync(artifacts, location, request.Attempt, rendered.Text,
+                CliReviewAgentRunner.PromptSpans(request, rendered.Text, rendered.PackStart), exclude, null, ct);
+            if (rendered.FetchPack)
+                await ReviewPromptArtifacts.WriteAsync(artifacts, location, request.Attempt, request.Pack,
+                    request.PackSpans ?? [new("unknown-context", 0, request.Pack.Length)], exclude, null, ct, ReviewArtifactParts.Pack);
         }
 
         logger.LogInformation("Review run {RunId} reviewer {Group}: dispatched task {TaskId} ({Kind} {Level}) at {HeadSha}",
@@ -84,6 +97,12 @@ public sealed class DelegationReviewAgentRunner(
         ReviewTracePropagationSettings? propagation = null)
     {
         var (brief, fetchPack, _) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        return BuildCreateRequest(request, options, brief, fetchPack, propagation);
+    }
+
+    private static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options,
+        string brief, bool fetchPack, ReviewTracePropagationSettings? propagation)
+    {
         var launchEnv = fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null;
         if (ReviewTracePropagation.ForDelegate(propagation, request.RunId, request.NodeExecutionId,
                 claudeCode: options.Kind == AgentKind.ClaudeCode) is { } trace)
@@ -116,6 +135,15 @@ public sealed class DelegationReviewAgentRunner(
             throw new ReviewAgentRunnerException($"Reviewer handle '{handle}' is not an agent task id.");
         var task = await tasks.ReadAsync(taskId, ct)
             ?? throw new ReviewAgentRunnerException($"Reviewer task {Short(taskId)} no longer exists.");
+
+        if (task.IsFinished && artifacts is { Enabled: true } && request.ArtifactLocation is { } location)
+        {
+            var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
+            var metadata = $"Status: {task.Status}\nTokens: {task.InputTokens} in, {task.OutputTokens} out\nCost USD: {task.CostUsd}";
+            var output = exclude ? metadata : $"{metadata}\n\nReport:\n{task.ReportText()}\n\nError:\n{task.FailureReason}";
+            await artifacts.WriteAsync(location, request.Attempt, exclude ? ReviewArtifactParts.OutputMetadata : "output",
+                ReviewPromptArtifacts.Redact(output), ct);
+        }
 
         switch (task.Status)
         {

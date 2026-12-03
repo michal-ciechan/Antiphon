@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text;
-using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -262,15 +260,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             return await _cli.RunAsync(call, ct);
         }
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
-        var (retainedPrompt, spans) = RetainedPrompt(request, call.Prompt, packStart, _excludePullRequestText);
-        await _artifacts.WriteAsync(location, attempt, "input", retainedPrompt, ct);
-        var spanMap = JsonSerializer.Serialize(new { offsetEncoding = "utf-16", spans });
-        if (Encoding.UTF8.GetByteCount(spanMap) <= _artifacts.MaxBytes)
-            await _artifacts.WriteAsync(location, attempt, ReviewArtifactParts.PromptSpans, spanMap, ct);
-        var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);
+        await ReviewPromptArtifacts.WriteAsync(_artifacts, location, attempt, call.Prompt,
+            PromptSpans(request, call.Prompt, packStart), _excludePullRequestText, null, ct);
+        var transcript = _excludePullRequestText ? null : new ReviewCliTranscript(_artifacts, location, attempt, _time);
         ReviewCliTranscript? native = null;
         using var snapshotStop = new CancellationTokenSource();
-        var snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
+        var snapshots = transcript?.PublishPartialAsync(snapshotStop.Token) ?? Task.CompletedTask;
         var start = Stopwatch.GetTimestamp();
         ClaudeCliRawOutput? raw = null;
         ClaudeCliResult? answer = null;
@@ -281,7 +276,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             answer = await _cli.RunAsync(call with
             {
                 CaptureOutput = output => raw = output,
-                CaptureNativeEventLineAsync = (id, line) =>
+                CaptureNativeEventLineAsync = _excludePullRequestText ? null : (id, line) =>
                 {
                     native ??= new ReviewCliTranscript(_artifacts, location, attempt, _time,
                         ReviewArtifactParts.NativeTranscript, nativeConversationId: id.ToString("D"), publishFirst: false);
@@ -290,7 +285,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 CaptureEventLineAsync = async line =>
                 {
                     await call.CaptureEventLineAsync!(line);
-                    await transcript.CaptureAsync(line);
+                    if (transcript is not null) await transcript.CaptureAsync(line);
                 },
             }, ct);
             return answer;
@@ -306,60 +301,44 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             await snapshotStop.CancelAsync();
             await snapshots;
             var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
-            await transcript.FinishAsync(status, CancellationToken.None);
+            if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
             if (native is not null)
                 await native.FinishAsync(status, CancellationToken.None);
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
-                $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
-            var text = $"{metadata}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
-            await _artifacts.WriteAsync(location, attempt, "output", Redactor.Redact(text), CancellationToken.None);
+                $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
+            var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
+            await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
         }
     }
 
-    internal static (string Text, IReadOnlyList<ReviewPromptSpan> Spans) RetainedPrompt(
-        ReviewAgentRequest request, string prompt, int packStart, bool excludePullRequestText)
+    internal static IReadOnlyList<ReviewPromptSpan> PromptSpans(ReviewAgentRequest request, string prompt, int? packStart)
     {
+        if (packStart is not { } start)
+            return [new("brief-template", 0, prompt.Length)];
+
         var pack = request.Pack.TrimEnd();
-        var text = new StringBuilder();
-        var spans = new List<ReviewPromptSpan>();
-        Append("brief-template", prompt[..packStart]);
+        var spans = new List<ReviewPromptSpan> { new("brief-template", 0, start) };
         var offset = 0;
         foreach (var span in request.PackSpans ?? [new("unknown-context", 0, pack.Length)])
         {
-            if (span.Start >= pack.Length)
-                break;
-            AppendPack("pack-template", offset, span.Start);
+            if (span.Start >= pack.Length) break;
+            Append("pack-template", offset, span.Start);
             offset = Math.Min(span.Start + span.Length, pack.Length);
-            AppendPack(span.Source, span.Start, offset);
+            Append(span.Source, span.Start, offset);
         }
-        AppendPack("pack-template", offset, pack.Length);
-        Append("brief-template", prompt[(packStart + pack.ReplaceLineEndings("\n").Length)..]);
+        Append("pack-template", offset, pack.Length);
+        spans.Add(new("brief-template", start, prompt.Length - start));
+        return spans;
 
-        var retained = text.ToString();
-        var redacted = Redactor.Redact(retained);
-        return retained == redacted
-            ? (retained, spans)
-            : (redacted, [new("redacted-prompt", 0, redacted.Length)]);
-
-        void AppendPack(string source, int start, int end)
+        void Append(string source, int from, int to)
         {
-            // Whole-prompt normalization treats a CRLF across a source boundary as one newline.
-            if (start > 0 && start < end && pack[start - 1] == '\r' && pack[start] == '\n')
-                start++;
-            Append(source, pack[start..end].ReplaceLineEndings("\n"));
-        }
-
-        void Append(string source, string value)
-        {
-            if (value.Length == 0)
-                return;
-            if (excludePullRequestText && source is "pr-title" or "pr-description" or "template-context" or "unknown-context")
-                value = "[excluded from retention]";
-            value = Redactor.Redact(value);
-            spans.Add(new(source, text.Length, value.Length));
-            text.Append(value);
+            if (from > 0 && from < to && pack[from - 1] == '\r' && pack[from] == '\n') from++;
+            var length = pack[from..to].ReplaceLineEndings("\n").Length;
+            if (length == 0) return;
+            spans.Add(new(source, start, length));
+            start += length;
         }
     }
 

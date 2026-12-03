@@ -74,6 +74,17 @@ public static class ReviewRunEndpoints
             return Results.Ok(await service.TraceDiffAsync(evalId, baseline, ct));
         }).AllowRepositoryReview();
 
+        evals.MapGet("/runs/{evalId}/artifacts", async (string evalId, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.ExportArtifactsAsync(evalId, ct));
+        }).AllowRepositoryReview();
+        evals.MapPost("/replay", (ReviewEvalArtifactBundle bundle, HttpContext http, ReviewEvalService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.Replay(bundle));
+        }).AllowRepositoryReview();
+
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,
                 CancellationToken ct) =>

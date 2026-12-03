@@ -425,13 +425,13 @@ public static class ReviewReviewSteps
             [
                 new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
                     $"{c.Cid} [{c.Severity}, check {c.Check}] {c.File}:{c.Line}\nanchor: {c.Anchor}\n{c.Title}\n{c.Body}"
-                    + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))),
-                .. (templateContext is null ? [] : new[] { new CompletionInput("review-context", templateContext) }),
-                .. (string.IsNullOrWhiteSpace(prDescription) ? [] : new[] { new CompletionInput("pr-description", prDescription) }),
-                .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text)),
-                .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) }),
+                    + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))) { ArtifactSource = "model-evidence" },
+                .. (templateContext is null ? [] : new[] { new CompletionInput("review-context", templateContext) { ArtifactSource = "template-context" } }),
+                .. (string.IsNullOrWhiteSpace(prDescription) ? [] : new[] { new CompletionInput("pr-description", prDescription) { ArtifactSource = "pr-description" } }),
+                .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
+                .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) { ArtifactSource = "diff" } }),
             ],
-            "decision-response/1.0");
+            "decision-response/1.0") { HasArtifactSources = true };
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {

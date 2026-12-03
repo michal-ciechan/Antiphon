@@ -91,7 +91,7 @@ public sealed class CompletionChain(
                                 new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
                             accepted = validateResponse?.Invoke(response.Text) ?? true;
                             return response;
-                        }, ct, _ => accepted ? null : "The completion failed the node's response validation.");
+                        }, ct, _ => accepted ? null : "The completion failed the node's response validation.", request);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {

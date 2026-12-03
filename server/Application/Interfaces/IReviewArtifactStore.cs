@@ -15,6 +15,15 @@ public readonly record struct ReviewArtifactPart(int Attempt, string Part);
 public static class ReviewArtifactParts
 {
     public const string PromptSpans = "input-spans";
+    public const string Pack = "pack";
+    public const string PackSpans = "pack-spans";
+    public const string OutputMetadata = "output-metadata";
+    public const string EvalState = "eval-state";
+    private const string EvalChunkPrefix = "eval-state-";
+
+    public static string EvalChunk(Guid generation) => EvalChunkPrefix + generation.ToString("N");
+    public static bool IsEvalChunk(string part) => part.StartsWith(EvalChunkPrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(part.AsSpan(EvalChunkPrefix.Length), "N", out _);
     public const string Transcript = "transcript";
     public const string NativeTranscript = "transcript-native";
     private const string RangePrefix = "transcript-range-";

@@ -8387,9 +8387,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "ByoaBearerAndHistoryTests",
         "ClaudeCliLiveTests",
@@ -8398,7 +8398,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewCostSummaryTests",
-        "ReviewIntakeGitTests"
+        "ReviewEvalsTests"
       ],
       "owedClasses": [
         "AgentTaskInputFallbackTests",
@@ -8407,6 +8407,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewCostSummaryTests",
+        "ReviewEvalsTests",
         "ReviewIntakeGitTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
@@ -16480,9 +16481,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 634,
+      "classes": 635,
       "reason": "cap",
-      "owed": 609,
+      "owed": 610,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -16950,6 +16951,7 @@
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
         "ReviewCostSummaryTests",
+        "ReviewEvalsTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewIntakeGitTests",
@@ -22906,7 +22908,9 @@
       "path": "server/Application/Interfaces/IReviewArtifactStore.cs",
       "classes": [
         "ClaudeCliTransportTests",
-        "ReviewCliTranscriptTests"
+        "CompletionModelTests",
+        "ReviewCliTranscriptTests",
+        "ReviewEvalsTests"
       ]
     },
     {
@@ -23479,6 +23483,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewEvalArtifactReplay.cs",
+      "classes": [
+        "ReviewEvalsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewEvalService.cs",
+      "classes": [
+        "ReviewEvalsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewEvals.cs",
       "classes": [
         "ReviewCliProfileTests",
@@ -23604,6 +23620,7 @@
       "path": "server/Application/Review/ReviewReadScope.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "ReviewEvalsTests",
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
@@ -30483,6 +30500,7 @@
         "ClaudeCliTransportTests",
         "FileReviewArtifactStoreTests",
         "ReviewArtifactBlobSchemaTests",
+        "ReviewEvalsTests",
         "S3ReviewArtifactStoreTests"
       ]
     },
@@ -35050,7 +35068,8 @@
       "path": "server/Infrastructure/Review/FileReviewArtifactStore.cs",
       "classes": [
         "ClaudeCliTransportTests",
-        "FileReviewArtifactStoreTests"
+        "FileReviewArtifactStoreTests",
+        "ReviewEvalsTests"
       ]
     },
     {
@@ -48806,6 +48825,14 @@
         "ScriptsLaneRepairTests",
         "TestTimingChokePointTests",
         "VolumeRetirementHostProofTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/ReviewArtifactStoreContract.cs",
+      "classes": [
+        "FileReviewArtifactStoreTests",
+        "ReviewArtifactBlobSchemaTests",
+        "S3ReviewArtifactStoreTests"
       ]
     },
     {

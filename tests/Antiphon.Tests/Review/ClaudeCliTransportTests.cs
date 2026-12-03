@@ -195,12 +195,11 @@ public class ClaudeCliTransportTests
         var artifactSettings = Options.Create(new ReviewArtifactSettings
         {
             Path = Path.Combine(root, "artifacts"),
-            ExcludePullRequestText = true,
         });
         var artifacts = new FileReviewArtifactStore(artifactSettings, TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
         using var runner = new CliReviewAgentRunner(cli, checkout,
             Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual", PriceMultiplier = 0.5 } }), TimeProvider.System,
-            NullLogger<CliReviewAgentRunner>.Instance, root, artifacts, artifactSettings);
+            NullLogger<CliReviewAgentRunner>.Instance, root, artifacts, artifactSettings: artifactSettings);
         var token = "ghp_" + new string('a', 36);
         const string description = "PR author supplied text";
         const string heading = "## Description\r\n";
@@ -258,16 +257,15 @@ public class ClaudeCliTransportTests
         (await artifacts.ListAsync(location, CancellationToken.None)).Where(part => part.Part == "input").Select(part => part.Attempt).ShouldBe([request.Attempt]);
         (await artifacts.ListAsync(location, CancellationToken.None)).Where(part => part.Part == "output").Select(part => part.Attempt).ShouldBe([request.Attempt]);
         var input = await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None);
-        input.ShouldBe(sent.Prompt.Replace(description, "[excluded from retention]", StringComparison.Ordinal)
-            .Replace(token, "ghp_***", StringComparison.Ordinal));
+        input.ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
         var provenance = await artifacts.ReadAsync(location, request.Attempt, ReviewArtifactParts.PromptSpans, CancellationToken.None);
         using var map = JsonDocument.Parse(provenance!);
         var spans = map.RootElement.GetProperty("spans").EnumerateArray().ToArray();
-        var descriptionSpan = spans.Single(span => span.GetProperty("Source").GetString() == "pr-description");
-        input!.Substring(descriptionSpan.GetProperty("Start").GetInt32(), descriptionSpan.GetProperty("Length").GetInt32())
-            .ShouldBe("[excluded from retention]");
-        var diffSpan = spans.Single(span => span.GetProperty("Source").GetString() == "diff");
-        input.Substring(diffSpan.GetProperty("Start").GetInt32(), diffSpan.GetProperty("Length").GetInt32())
+        var descriptionSpan = spans.Single(span => span.GetProperty("source").GetString() == "pr-description");
+        input!.Substring(descriptionSpan.GetProperty("start").GetInt32(), descriptionSpan.GetProperty("length").GetInt32())
+            .ShouldBe(description);
+        var diffSpan = spans.Single(span => span.GetProperty("source").GetString() == "diff");
+        input.Substring(diffSpan.GetProperty("start").GetInt32(), diffSpan.GetProperty("length").GetInt32())
             .ShouldBe(diff.Replace(token, "ghp_***", StringComparison.Ordinal));
         var retained = await artifacts.ReadAsync(location, request.Attempt, "output", CancellationToken.None);
         retained!.ShouldContain(Findings);

@@ -1665,17 +1665,30 @@ not copy existing artifacts.
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.
 
-One-shot reviewer attempts can include an `input-spans` JSON artifact beside `input`. It gives
-source labels and UTF-16 offsets into the normalized, redacted prompt before storage truncation.
-It is available in the node artifact listing and run ZIP when the map fits the store's size cap.
+Reviewer and verifier attempts can include an `input-spans` JSON file beside `input`. Each
+span identifies its source and gives UTF-16 offsets into the retained prompt after normalization,
+redaction and truncation. Delegated reviewers that fetch a context pack retain a separate
+`pack` and `pack-spans` pair. The files are available through the node artifact listing and
+run ZIP when the maps fit the store's size cap.
 
-Set `Review:Artifacts:ExcludePullRequestText` to `true` to replace the PR title and description
-in newly captured one-shot reviewer inputs. The default is `false` because artifact capture itself
-is opt-in and the exclusion is optional. Custom template context and legacy packs without source
-offsets are replaced in full when exclusion is enabled. Reviewers still receive the full prompt.
-This setting currently covers one-shot reviewer input artifacts, including their copies in the ZIP.
-Previously stored inputs, delegated tasks, verifier calls, model output and transcripts can still
-contain PR text.
+Set `Review:Artifacts:ExcludePullRequestText` to `true` to omit PR title and description spans
+and opaque context that may contain PR prose, such as custom templates, model-generated
+findings, analyzer output and unclassified decision state. Attributable code evidence such
+as a diff or whole file is retained. Raw responses, stderr and transcripts can echo their
+inputs, so this mode keeps only call metadata from those captures. Reviewers and verifiers
+still receive their full prompts. The artifact API and ZIP omit legacy parts without a
+matching exclusion map and skip raw delegated task history in this mode. This setting does
+not delete existing data or change the session runner's own transcript retention.
+The default is `false`. Artifact capture itself is opt-in.
+
+Eval runs also retain a versioned snapshot of the grading evidence when the workflow stops
+or parks. Download it with `GET /api/review-evals/runs/{evalId}/artifacts` and submit that JSON to
+`POST /api/review-evals/replay`. The replay reads the configured suite and grades the saved
+findings, selections, verifier decisions and usage. It requires no review run database,
+checkout, code host, or model provider. Raw calls for comparison are available in each
+case run's artifact ZIP. With PR-text exclusion enabled, the export omits titles and finding
+bodies that could echo PR text. The same report schema is returned, but checks that require
+that text can produce different results.
 
 ### Regression evals (GitHub #94)
 

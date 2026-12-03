@@ -18,7 +18,7 @@ internal sealed class ReviewTaskTranscriptService(IServiceScopeFactory scopes, I
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!artifacts.Enabled) return;
+        if (!artifacts.Enabled || retention.Value.ExcludePullRequestText) return;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3), time);
         try
         {
