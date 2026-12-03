@@ -1,4 +1,5 @@
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.Infrastructure;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -15,6 +16,22 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class OutputCleanupTests : CheckpointTestBase
 {
+    [Test]
+    public void Scheduled_cleanup_rechecks_owned_files_without_a_duplicate_inventory_read()
+    {
+        var fixture = new HostCleanupCheckpointFixture();
+        fixture.Seal();
+        fixture.Io.Events.Clear();
+
+        var result = new CheckpointOutputCleanup(fixture.Context).CleanOwnedOutputs(
+            fixture.Parent, ["bin-owned"], 0, cleanOnRed: false, dryRun: false, createdPaths: [fixture.Root]);
+
+        result.Refusals.ShouldBeEmpty();
+        result.Deleted.ShouldBe([fixture.Root]);
+        fixture.Io.DirectoryExists(fixture.Root).ShouldBeFalse();
+        fixture.Io.Count("open-read", fixture.Payload).ShouldBe(3);
+    }
+
     [Test]
     public void build_entry_over_the_receipt_limit_is_adopted_at_seal_and_removed_on_green()
     {
