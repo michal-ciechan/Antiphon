@@ -25,6 +25,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public int ReplaceLabelCalls { get; private set; }
     public int UpdateContentCalls { get; private set; }
     public int FetchByIdsCalls { get; private set; }
+    public int FetchCommentsCalls { get; private set; }
     public int WriteCallCount =>
         PostCommentCalls.Count + SetStateCalls.Count + CreateIssueCalls.Count
         + AddLabelCalls + RemoveLabelCalls + ReplaceLabelCalls + UpdateContentCalls;
@@ -60,8 +61,11 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     }
 
     public Task<IReadOnlyList<TrackedIssueComment>> FetchCommentsSinceAsync(
-        IssueTrackerConfig config, DateTime? since, CancellationToken ct) =>
-        Task.FromResult(CommentsSince);
+        IssueTrackerConfig config, DateTime? since, CancellationToken ct)
+    {
+        FetchCommentsCalls++;
+        return Task.FromResult(CommentsSince);
+    }
 
     public Task<TrackedIssueComment> PostCommentAsync(
         IssueTrackerConfig config, string externalId, string body, CancellationToken ct)

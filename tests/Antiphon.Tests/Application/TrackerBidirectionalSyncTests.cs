@@ -1,3 +1,4 @@
+using System.Net;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -8,6 +9,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -106,6 +108,255 @@ public class TrackerBidirectionalSyncTests
         finally
         {
             await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Unresolved_stored_keys_fail_before_tracker_calls_and_other_boards_continue()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        var envName = $"ANTIPHON_TEST_TRACKER_{Guid.NewGuid():N}";
+        Environment.SetEnvironmentVariable(envName, "fake-environment-credential");
+        try
+        {
+            var missing = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var blank = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var healthy = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var anonymous = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            missing.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, tokenKey: "missing", apiKeyEnv: envName);
+            blank.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, tokenKey: "blank", apiKeyEnv: envName);
+            healthy.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, tokenKey: "healthy");
+            AddStoredKey(db, blank, "blank", "  ", clock);
+            const string healthyCredential = "fake-healthy-project";
+            AddStoredKey(db, healthy, "healthy", healthyCredential, clock);
+            await db.SaveChangesAsync(ct);
+
+            var reads = new List<string?>();
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config =>
+                {
+                    reads.Add(config.TokenKeyName);
+                    if (config.TokenKeyName == "healthy" && config.ResolvedToken == healthyCredential)
+                        return [Issue("acme/app#27", "open", "Stored key issue", "Body", [])];
+                    if (config.TokenKeyName is null && config.ResolvedToken is null)
+                        return [Issue("acme/app#28", "open", "Anonymous issue", "Body", [])];
+                    return [];
+                }
+            };
+
+            var run = await NewSut(db, fake, clock).RunAsync(boardId: null, ct);
+            foreach (var graph in new[] { missing, blank })
+            {
+                var board = run.Boards.Single(result => result.BoardId == graph.Board.Id);
+                board.Error.ShouldBe("The stored tracker key could not be resolved.");
+                board.IssuesPulled.ShouldBe(0);
+            }
+
+            foreach (var graph in new[] { healthy, anonymous })
+            {
+                var board = run.Boards.Single(result => result.BoardId == graph.Board.Id);
+                board.Error.ShouldBeNull();
+                board.IssuesPulled.ShouldBe(1);
+            }
+            reads.Count.ShouldBe(4);
+            reads.Count(key => key == "healthy").ShouldBe(2);
+            reads.Count(key => key is null).ShouldBe(2);
+            fake.FetchByIdsCalls.ShouldBe(0);
+            fake.FetchCommentsCalls.ShouldBe(2);
+
+            await using var verify = CreateContext();
+            (await verify.ExternalIssueRefs.AnyAsync(r =>
+                r.Card.BoardId == healthy.Board.Id && r.ExternalId == "acme/app#27", ct)).ShouldBeTrue();
+            (await verify.ExternalIssueRefs.AnyAsync(r =>
+                r.Card.BoardId == anonymous.Board.Id && r.ExternalId == "acme/app#28", ct)).ShouldBeTrue();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(envName, null);
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Rejected_candidate_read_stops_the_explicit_board_before_downstream_calls()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock);
+            graph.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(syncOutCreate: true);
+            var readyToExport = NewCard(graph, clock.GetUtcNow().UtcDateTime.AddMinutes(1));
+            readyToExport.Identifier = "CARD-0001";
+            db.Cards.Add(readyToExport);
+            await db.SaveChangesAsync(ct);
+
+            var reads = 0;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = _ => ++reads == 1
+                    ? throw new HttpRequestException("simulated forbidden", null, HttpStatusCode.Forbidden)
+                    : [Issue("acme/app#1", "open", "Title", "Body", [])]
+            };
+
+            var board = (await NewSut(db, fake, clock).RunAsync(graph.Board.Id, ct)).Boards.Single();
+
+            board.Error.ShouldBe("Tracker issue import failed to fetch candidates.");
+            board.IssuesPulled.ShouldBe(0);
+            reads.ShouldBe(1);
+            fake.FetchByIdsCalls.ShouldBe(0);
+            fake.FetchCommentsCalls.ShouldBe(0);
+            fake.WriteCallCount.ShouldBe(0);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Secondary_read_timeout_preserves_safe_updates_and_reports_partial_import(bool blockerLookupFails)
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock, importColumn: "active");
+            const string candidateId = "acme/app#31";
+            var candidate = Issue(candidateId, "open", "Candidate", "Body", []);
+            if (blockerLookupFails)
+                candidate = candidate with { BlockedByExternalIds = ["acme/app#32"] };
+
+            var reads = 0;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = _ =>
+                {
+                    reads++;
+                    return [candidate];
+                },
+                ReadByIds = (_, ids) =>
+                {
+                    if (!blockerLookupFails || ids.Contains("acme/app#32"))
+                        throw new TaskCanceledException("simulated tracker deadline");
+                    return [Issue("acme/app#1", "open", "Still open", "Body", [])];
+                }
+            };
+
+            var board = (await NewSut(db, fake, clock).RunAsync(graph.Board.Id, ct)).Boards.Single();
+
+            board.Error.ShouldBe("Tracker issue import was partial because a follow-up read failed.");
+            board.IssuesPulled.ShouldBe(1);
+            reads.ShouldBe(1);
+            fake.FetchByIdsCalls.ShouldBe(blockerLookupFails ? 2 : 1);
+            fake.FetchCommentsCalls.ShouldBe(0);
+            fake.WriteCallCount.ShouldBe(0);
+            await using var verify = CreateContext();
+            var imported = await verify.ExternalIssueRefs.Include(r => r.Card)
+                .SingleAsync(r => r.Card.BoardId == graph.Board.Id && r.ExternalId == candidateId, ct);
+            imported.Card.Status.ShouldBe(blockerLookupFails ? CardStatus.Backlog : CardStatus.InProgress);
+            (await verify.Cards.SingleAsync(c => c.Id == graph.Card.Id, ct)).Status.ShouldBe(CardStatus.Backlog);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Failed_import_save_discards_staged_counts_and_keeps_other_explicit_boards_running()
+    {
+        var fault = new ImportSaveFault();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+            .AddInterceptors(fault).Options;
+        await using var db = new AppDbContext(options);
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var failed = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var healthy = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            failed.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, repository: "acme/failed");
+            healthy.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, repository: "acme/healthy");
+            await db.SaveChangesAsync(ct);
+
+            var reads = new List<string?>();
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config =>
+                {
+                    reads.Add(config.Repository);
+                    return [Issue($"{config.Repository}#41", "open", "Candidate", "Body", [])];
+                }
+            };
+
+            var logger = new RecordingLogger<ExternalTrackerSyncService>();
+            var events = new MockEventBus();
+            var importer = new ExternalTrackerSyncService(db, [fake], events, logger);
+            fault.RejectNextSave = true;
+            (await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct)).ShouldBe(0);
+            logger.Entries.Select(entry => (TrackerImportFailure)entry.State["Failure"]!).ShouldBe(
+                [TrackerImportFailure.SaveFailure, TrackerImportFailure.SaveFailure]);
+            logger.Entries.Select(entry => (Guid)entry.State["BoardId"]!).Order()
+                .ShouldBe(new[] { failed.Board.Id, healthy.Board.Id }.Order());
+            logger.Entries.All(entry => entry.Exception is null).ShouldBeTrue();
+            events.PublishedEvents.ShouldBeEmpty();
+
+            reads.Clear();
+            fault.RejectBoardId = failed.Board.Id;
+            var run = await NewSut(db, fake, clock).RunAsync(boardId: null, ct);
+            var failedBoard = run.Boards.Single(result => result.BoardId == failed.Board.Id);
+            failedBoard.Error.ShouldBe("Tracker issue import failed to save its changes.");
+            failedBoard.IssuesPulled.ShouldBe(0);
+            var healthyBoard = run.Boards.Single(result => result.BoardId == healthy.Board.Id);
+            healthyBoard.Error.ShouldBeNull();
+            healthyBoard.IssuesPulled.ShouldBe(1);
+            reads.Count(repo => repo == "acme/failed").ShouldBe(1);
+            reads.Count(repo => repo == "acme/healthy").ShouldBe(2);
+            fake.FetchCommentsCalls.ShouldBe(1);
+
+            await using var verify = CreateContext();
+            (await verify.ExternalIssueRefs.AnyAsync(r => r.Card.BoardId == failed.Board.Id, ct)).ShouldBeFalse();
+            (await verify.ExternalIssueRefs.AnyAsync(r => r.Card.BoardId == healthy.Board.Id, ct)).ShouldBeTrue();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    private sealed class ImportSaveFault : SaveChangesInterceptor
+    {
+        public bool RejectNextSave { get; set; }
+        public Guid? RejectBoardId { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (RejectNextSave || (RejectBoardId is { } boardId && eventData.Context!.ChangeTracker.Entries<Card>()
+                .Any(entry => entry.State == EntityState.Added && entry.Entity.BoardId == boardId)))
+            {
+                RejectNextSave = false;
+                throw new DbUpdateException("simulated tracker import save failure");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 
@@ -1621,15 +1872,15 @@ public class TrackerBidirectionalSyncTests
         ILogger<TrackerCardStatePushService>? pushLogger = null)
     {
         var eventBus = new MockEventBus();
-        var readSync = new ExternalTrackerSyncService(
-            db, [fake], eventBus, NullLogger<ExternalTrackerSyncService>.Instance);
         var tokens = new TrackerTokenResolver(
             db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+        var readSync = new ExternalTrackerSyncService(
+            db, [fake], eventBus, NullLogger<ExternalTrackerSyncService>.Instance, tokenResolver: tokens);
         var push = new TrackerCardStatePushService(
             db, tokens, [fake], Options.Create(new TrackerSettings()),
             pushLogger ?? NullLogger<TrackerCardStatePushService>.Instance, clock);
         return new TrackerBidirectionalSyncService(
-            db, readSync, tokens, [fake], eventBus,
+            db, readSync, eventBus,
             NullLogger<TrackerBidirectionalSyncService>.Instance, clock, push);
     }
 
@@ -1779,16 +2030,18 @@ public class TrackerBidirectionalSyncTests
     }
 
     private static string WorkflowYaml(
-        bool syncOutCreate, string? importColumn = null, string? tokenKey = null) =>
+        bool syncOutCreate, string? importColumn = null, string? tokenKey = null,
+        string? apiKeyEnv = null, string repository = "acme/app") =>
         string.Join('\n',
             "---",
             "tracker:",
             "  kind: github_issues",
-            "  repository: acme/app",
+            $"  repository: {repository}",
             "  active_states: [open]",
             $"  sync_out_create: {syncOutCreate.ToString().ToLowerInvariant()}",
             importColumn is null ? "" : $"  import_column: {importColumn}",
             tokenKey is null ? "" : $"  token_key: {tokenKey}",
+            apiKeyEnv is null ? "" : $"  api_key_env: {apiKeyEnv}",
             "---",
             "Work on {{ issue.identifier }}.");
 

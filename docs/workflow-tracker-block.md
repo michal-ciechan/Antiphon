@@ -75,6 +75,18 @@ Work on {{ issue.identifier }}.
   exception, never a failed sync, because the writes have already committed. A per-board
   `error` is not a change and is never announced; `github-sync` exits 1 for it instead.
 
+For GitHub, both triggers resolve a configured `token_key` once per board per pass, using the
+board's project key before a global key with the same name. Candidate and follow-up reads use
+that credential.
+When the stored key is missing, unreadable or blank, the import fails before any tracker request.
+Workflows without a stored key can use `api_key_env` or run unauthenticated.
+
+An explicit import failure appears in the board's `error` field and makes `github-sync` exit 1.
+That board stops before comments, pushes or creates, and the run continues with other boards.
+If a follow-up read fails, successfully saved candidate updates still count as pulled. If saving
+fails, the pull count excludes discarded work. Scheduled imports log a warning with the board ID
+and failure code, then wait for the next configured sync interval.
+
 ## Comment identity and echoes (CARD-0436)
 
 Discussion markers identify stored CardComments and repair their external ID/URL links on

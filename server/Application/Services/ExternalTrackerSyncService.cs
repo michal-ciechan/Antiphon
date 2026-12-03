@@ -13,6 +13,7 @@ public sealed class ExternalTrackerSyncService
     private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
     private readonly IEventBus _eventBus;
     private readonly ILogger<ExternalTrackerSyncService> _logger;
+    private readonly TrackerTokenResolver? _tokenResolver;
     // CARD-0738. Null in harnesses; production DI always supplies it.
     private readonly CardTaskSettlement? _taskSettlement;
 
@@ -30,13 +31,15 @@ public sealed class ExternalTrackerSyncService
         IEnumerable<IIssueTracker> trackers,
         IEventBus eventBus,
         ILogger<ExternalTrackerSyncService> logger,
-        CardTaskSettlement? taskSettlement = null)
+        CardTaskSettlement? taskSettlement = null,
+        TrackerTokenResolver? tokenResolver = null)
     {
         _db = db;
         _trackers = trackers.ToDictionary(t => t.Kind);
         _eventBus = eventBus;
         _logger = logger;
         _taskSettlement = taskSettlement;
+        _tokenResolver = tokenResolver;
     }
 
     public Task<int> SyncAsync(DateTime utcNow, CancellationToken ct) =>
@@ -46,7 +49,15 @@ public sealed class ExternalTrackerSyncService
     /// Read-only issue upsert. When <paramref name="boardId"/> is set, only that board is synced
     /// (CARD-0166 bidirectional pass scopes the read half to the boards it is about to write).
     /// </summary>
-    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct)
+    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct) =>
+        (await ImportAsync(utcNow, boardId, ct)).Sum(result => result.IssuesPulled);
+
+    internal async Task<TrackerBoardImportResult?> ImportSelectedBoardAsync(
+        DateTime utcNow, Guid boardId, CancellationToken ct) =>
+        (await ImportAsync(utcNow, boardId, ct)).SingleOrDefault();
+
+    private async Task<IReadOnlyList<TrackerBoardImportResult>> ImportAsync(
+        DateTime utcNow, Guid? boardId, CancellationToken ct)
     {
         var query = _db.Boards
             .Include(b => b.Project)
@@ -57,80 +68,52 @@ public sealed class ExternalTrackerSyncService
             query = query.Where(b => b.Id == id);
 
         var boards = await query.ToListAsync(ct);
-
-        if (boards.Count == 0)
-            return 0;
-
-        var cache = new TrackerCache();
-        var changedBoardIds = new HashSet<Guid>();
-        var syncedIssues = 0;
+        var sharedCache = new TrackerCache();
+        var results = new List<TrackerBoardImportResult>(boards.Count);
         _pendingQueueRemovals.Clear();
         _pendingClosures.Clear();
 
         foreach (var board in boards)
         {
-            if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
-            {
-                _logger.LogDebug(
-                    "Skipping tracker sync for board {BoardId}: {Reason}",
-                    board.Id,
-                    error ?? "tracker config unavailable");
-                continue;
-            }
-
-            if (!_trackers.TryGetValue(config.Kind, out var tracker))
-            {
-                _logger.LogWarning(
-                    "Skipping tracker sync for board {BoardId}: no tracker adapter registered for {TrackerKind}",
-                    board.Id,
-                    config.Kind);
-                continue;
-            }
-
-            IReadOnlyList<TrackedIssue> issues;
-            try
-            {
-                issues = await cache.FetchCandidatesAsync(tracker, config, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Tracker sync failed for board {BoardId}", board.Id);
-                continue;
-            }
-
-            var blockedIssueIds = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
-            if (await UpsertIssuesAsync(board, config, issues, blockedIssueIds, utcNow, ct))
-                changedBoardIds.Add(board.Id);
-            if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct))
-                changedBoardIds.Add(board.Id);
-
-            syncedIssues += issues.Count;
+            ct.ThrowIfCancellationRequested();
+            results.Add(await ImportBoardAsync(board, sharedCache, utcNow, ct));
         }
 
-        if (changedBoardIds.Count == 0)
-            return syncedIssues;
+        var changedBoards = results.Where(result => result.BoardChanged).ToList();
+        if (changedBoards.Count == 0)
+            return results;
 
         try
         {
             await _db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex)
+        catch (Exception ex)
         {
-            // Lost race against a concurrent manual create on the same board: the unique index
-            // is the arbiter. Log the constraint name (never paraphrase a DB failure) and
-            // return — the next tick re-reads and re-allocates. No retry loop inside the tick.
-            _logger.LogWarning(
-                ex,
-                "Tracker sync save failed ({Detail}); next tick will retry",
-                AgentService.DescribeDbFailure(ex));
+            ct.ThrowIfCancellationRequested();
+
+            // A substantive change starts the batch save. It can also include timestamp
+            // refreshes on otherwise unchanged refs from other boards in this pass.
+            var refreshedBoardIds = _db.ChangeTracker.Entries<ExternalIssueRef>()
+                .Where(entry => entry.State == EntityState.Modified)
+                .Select(entry => entry.Entity.Card?.BoardId)
+                .ToHashSet();
+            foreach (var result in results)
+            {
+                if (!result.BoardChanged && !refreshedBoardIds.Contains(result.Board.Id))
+                    continue;
+
+                result.IssuesPulled = 0;
+                Fail(result, TrackerImportFailure.SaveFailure, ex);
+            }
+
             _db.ChangeTracker.Clear();
             _pendingQueueRemovals.Clear();
             _pendingClosures.Clear();
-            return syncedIssues;
+            return results;
         }
 
-        foreach (var changedBoardId in changedBoardIds)
-            await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = changedBoardId }, ct);
+        foreach (var result in changedBoards)
+            await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = result.Board.Id }, ct);
         foreach (var queueRemoval in _pendingQueueRemovals)
             await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, queueRemoval, ct);
         if (_taskSettlement is not null)
@@ -140,7 +123,92 @@ public sealed class ExternalTrackerSyncService
         }
 
         _pendingClosures.Clear();
-        return syncedIssues;
+        return results;
+    }
+
+    private async Task<TrackerBoardImportResult> ImportBoardAsync(
+        Board board, TrackerCache sharedCache, DateTime utcNow, CancellationToken ct)
+    {
+        var result = new TrackerBoardImportResult(board);
+        if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
+        {
+            result.SkipReason = error ?? "tracker config unavailable";
+            _logger.LogDebug("Skipping tracker sync for board {BoardId}: {Reason}", board.Id, result.SkipReason);
+            return result;
+        }
+
+        if (!_trackers.TryGetValue(config.Kind, out var tracker))
+        {
+            result.SkipReason = $"no adapter for {config.Kind}";
+            _logger.LogWarning(
+                "Skipping tracker sync for board {BoardId}: no tracker adapter registered for {TrackerKind}",
+                board.Id,
+                config.Kind);
+            return result;
+        }
+
+        var usesStoredKey = !string.IsNullOrWhiteSpace(config.TokenKeyName);
+        try
+        {
+            if (_tokenResolver is not null)
+                config = await _tokenResolver.ResolveAsync(config, board.ProjectId, ct);
+        }
+        catch (Exception ex)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Fail(result, TrackerImportFailure.KeyStoreFailure, ex);
+        }
+
+        if (config is null || (usesStoredKey && string.IsNullOrWhiteSpace(config.ResolvedToken)))
+        {
+            return Fail(result, TrackerImportFailure.TokenUnresolved);
+        }
+
+        // A key name can resolve differently on each board. Only credential-free and
+        // environment-backed configurations can reuse this pass's shared cache.
+        var cache = usesStoredKey ? new TrackerCache() : sharedCache;
+        IReadOnlyList<TrackedIssue> issues;
+        try
+        {
+            issues = await cache.FetchCandidatesAsync(tracker, config, ct);
+        }
+        catch (Exception ex)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Fail(result, TrackerImportFailure.CandidateFetchFailure, ex);
+        }
+
+        var blockers = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
+        var upserted = await UpsertIssuesAsync(board, config, issues, blockers.Ids, utcNow, ct);
+        var stale = await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct);
+
+        result.IssuesPulled = issues.Count;
+        result.BoardChanged = upserted || stale.Changed;
+        if (blockers.Failed || stale.Failed)
+            result.Failure = TrackerImportFailure.SecondaryReadFailure;
+        else
+        {
+            result.Config = config;
+            result.Tracker = tracker;
+        }
+
+        return result;
+    }
+
+    private TrackerBoardImportResult Fail(
+        TrackerBoardImportResult result, TrackerImportFailure failure, Exception? exception = null)
+    {
+        result.Failure = failure;
+        LogFailure(result.Board.Id, failure, exception);
+        return result;
+    }
+
+    private void LogFailure(Guid boardId, TrackerImportFailure failure, Exception? exception = null)
+    {
+        var status = (exception as HttpRequestException)?.StatusCode;
+        _logger.LogWarning(
+            "Tracker issue import failed for board {BoardId} ({Failure}, HTTP {StatusCode})",
+            boardId, failure, (int?)status);
     }
 
     private async Task<bool> UpsertIssuesAsync(
@@ -527,7 +595,7 @@ public sealed class ExternalTrackerSyncService
 
     private static string NormalizeLogin(string login) => login.Trim().TrimStart('@');
 
-    private async Task<IReadOnlySet<string>> ResolveBlockedIssueIdsAsync(
+    private async Task<(IReadOnlySet<string> Ids, bool Failed)> ResolveBlockedIssueIdsAsync(
         Guid boardId,
         IIssueTracker tracker,
         IssueTrackerConfig config,
@@ -542,20 +610,22 @@ public sealed class ExternalTrackerSyncService
             .Distinct(StringComparer.Ordinal)
             .ToList();
         if (blockerIds.Count == 0)
-            return new HashSet<string>(StringComparer.Ordinal);
+            return (new HashSet<string>(StringComparer.Ordinal), false);
 
         IReadOnlyList<TrackedIssue> blockers;
         try
         {
             blockers = await cache.FetchByIdsAsync(tracker, config, blockerIds, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Tracker blocker lookup failed for board {BoardId}", boardId);
-            return issues
+            ct.ThrowIfCancellationRequested();
+            LogFailure(boardId, TrackerImportFailure.SecondaryReadFailure, ex);
+            var blockedByUnknownIssues = issues
                 .Where(issue => issue.BlockedByExternalIds.Count > 0)
                 .Select(issue => issue.ExternalId)
                 .ToHashSet(StringComparer.Ordinal);
+            return (blockedByUnknownIssues, true);
         }
 
         var blockerStates = blockers
@@ -583,10 +653,10 @@ public sealed class ExternalTrackerSyncService
             }
         }
 
-        return blockedIssueIds;
+        return (blockedIssueIds, false);
     }
 
-    private async Task<bool> ReconcileStaleIssuesAsync(
+    private async Task<(bool Changed, bool Failed)> ReconcileStaleIssuesAsync(
         Board board,
         IIssueTracker tracker,
         IssueTrackerConfig config,
@@ -607,9 +677,9 @@ public sealed class ExternalTrackerSyncService
                 && !activeExternalIds.Contains(r.ExternalId))
             .ToListAsync(ct);
         if (staleRefs.Count == 0)
-            return false;
+            return (false, false);
 
-        IReadOnlyList<TrackedIssue> currentIssues = [];
+        IReadOnlyList<TrackedIssue> currentIssues;
         try
         {
             currentIssues = await cache.FetchByIdsAsync(
@@ -618,10 +688,11 @@ public sealed class ExternalTrackerSyncService
                 staleRefs.Select(r => r.ExternalId).ToList(),
                 ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Tracker stale issue reconciliation failed for board {BoardId}", board.Id);
-            return false;
+            ct.ThrowIfCancellationRequested();
+            LogFailure(board.Id, TrackerImportFailure.SecondaryReadFailure, ex);
+            return (false, true);
         }
 
         var currentByExternalId = currentIssues
@@ -633,7 +704,7 @@ public sealed class ExternalTrackerSyncService
             .OrderBy(c => c.ColumnOrder)
             .FirstOrDefault(c => c.IsTerminal);
         if (terminalColumn is null)
-            return false;
+            return (false, false);
 
         var changed = false;
         foreach (var staleRef in staleRefs)
@@ -660,7 +731,7 @@ public sealed class ExternalTrackerSyncService
         if (changed)
             board.UpdatedAt = utcNow;
 
-        return changed;
+        return (changed, false);
     }
 
     private void RememberClosure(Card card, DateTime at) =>
@@ -711,4 +782,26 @@ public sealed class ExternalTrackerSyncService
             .Where(state => !string.IsNullOrWhiteSpace(state))
             .Select(state => state.Trim())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+}
+
+internal enum TrackerImportFailure
+{
+    TokenUnresolved,
+    KeyStoreFailure,
+    CandidateFetchFailure,
+    SecondaryReadFailure,
+    SaveFailure
+}
+
+internal sealed class TrackerBoardImportResult(Board board)
+{
+    public Board Board { get; } = board;
+    public string? SkipReason { get; set; }
+    public TrackerImportFailure? Failure { get; set; }
+    public int IssuesPulled { get; set; }
+    public bool BoardChanged { get; set; }
+
+    // Used in-process by the explicit continuation only.
+    public IssueTrackerConfig? Config { get; set; }
+    public IIssueTracker? Tracker { get; set; }
 }

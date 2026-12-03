@@ -19,8 +19,6 @@ public sealed class TrackerBidirectionalSyncService
 
     private readonly AppDbContext _db;
     private readonly ExternalTrackerSyncService _readSync;
-    private readonly TrackerTokenResolver _tokenResolver;
-    private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
     private readonly IEventBus _eventBus;
     private readonly ILogger<TrackerBidirectionalSyncService> _logger;
     private readonly TimeProvider _timeProvider;
@@ -37,8 +35,6 @@ public sealed class TrackerBidirectionalSyncService
     public TrackerBidirectionalSyncService(
         AppDbContext db,
         ExternalTrackerSyncService readSync,
-        TrackerTokenResolver tokenResolver,
-        IEnumerable<IIssueTracker> trackers,
         IEventBus eventBus,
         ILogger<TrackerBidirectionalSyncService> logger,
         TimeProvider timeProvider,
@@ -46,8 +42,6 @@ public sealed class TrackerBidirectionalSyncService
     {
         _db = db;
         _readSync = readSync;
-        _tokenResolver = tokenResolver;
-        _trackers = trackers.ToDictionary(t => t.Kind);
         _eventBus = eventBus;
         _logger = logger;
         _timeProvider = timeProvider;
@@ -57,15 +51,11 @@ public sealed class TrackerBidirectionalSyncService
     public async Task<TrackerSyncRunResult> RunAsync(Guid? boardId, CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var query = _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.Columns)
-            .Include(b => b.WorkflowDefinitions)
-            .Where(b => b.TrackerKind != TrackerKind.Internal);
+        var query = _db.Boards.Where(b => b.TrackerKind != TrackerKind.Internal);
         if (boardId is Guid id)
             query = query.Where(b => b.Id == id);
 
-        var boards = await query.ToListAsync(ct);
+        var boards = await query.Select(b => new { b.Id, b.Name }).ToListAsync(ct);
         var results = new List<TrackerSyncBoardResult>();
         var concurrentSkipped = false;
 
@@ -82,13 +72,15 @@ public sealed class TrackerBidirectionalSyncService
 
             try
             {
-                results.Add(await SyncBoardAsync(board, now, ct));
+                results.Add(await SyncBoardAsync(board.Id, board.Name, now, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Bidirectional tracker sync failed for board {BoardId}", board.Id);
+                _logger.LogWarning(
+                    "Bidirectional tracker sync failed for board {BoardId} ({FailureType})",
+                    board.Id, ex.GetType().Name);
                 results.Add(new TrackerSyncBoardResult(
-                    board.Id, board.Name, 0, 0, 0, 0, 0, 0, [], Error: ex.Message));
+                    board.Id, board.Name, 0, 0, 0, 0, 0, 0, [], Error: "Bidirectional tracker sync failed."));
             }
             finally
             {
@@ -99,41 +91,30 @@ public sealed class TrackerBidirectionalSyncService
         return new TrackerSyncRunResult(results, ConcurrentRunSkipped: concurrentSkipped);
     }
 
-    private async Task<TrackerSyncBoardResult> SyncBoardAsync(Board board, DateTime utcNow, CancellationToken ct)
+    private async Task<TrackerSyncBoardResult> SyncBoardAsync(
+        Guid boardId, string boardName, DateTime utcNow, CancellationToken ct)
     {
+        var import = await _readSync.ImportSelectedBoardAsync(utcNow, boardId, ct);
+        if (import is null)
+            return new TrackerSyncBoardResult(boardId, boardName, 0, 0, 0, 0, 0, 0, ["tracker board unavailable"]);
+
+        var board = import.Board;
+        var issuesPulled = import.IssuesPulled;
+        if (import.Failure is { } failure)
+            return new TrackerSyncBoardResult(
+                board.Id, board.Name, issuesPulled, 0, 0, 0, 0, 0, [], Error: ImportError(failure));
+
+        if (import.SkipReason is { } skip)
+            return new TrackerSyncBoardResult(board.Id, board.Name, 0, 0, 0, 0, 0, 0, [skip]);
+
+        var config = import.Config!;
+        if (import.Tracker is not IBidirectionalIssueTracker bi)
+            return new TrackerSyncBoardResult(
+                board.Id, board.Name, issuesPulled, 0, 0, 0, 0, 0, [$"{config.Kind} is read-only"]);
+
         var skips = new List<string>();
-        // CARD-0171: itemised record of what this run changed. Per SyncBoardAsync invocation —
-        // never shared across boards, because a notification is addressed per board.
+        // CARD-0171: each notification is addressed per board.
         var changes = new List<TrackerSyncChange>();
-        if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
-        {
-            skips.Add(error ?? "tracker config unavailable");
-            return new TrackerSyncBoardResult(board.Id, board.Name, 0, 0, 0, 0, 0, 0, skips);
-        }
-
-        if (!_trackers.TryGetValue(config.Kind, out var tracker))
-        {
-            skips.Add($"no adapter for {config.Kind}");
-            return new TrackerSyncBoardResult(board.Id, board.Name, 0, 0, 0, 0, 0, 0, skips);
-        }
-
-        var resolved = await _tokenResolver.ResolveAsync(config, board.ProjectId, ct);
-        if (resolved is null)
-        {
-            skips.Add($"token_key '{config.TokenKeyName}' unresolved");
-            return new TrackerSyncBoardResult(board.Id, board.Name, 0, 0, 0, 0, 0, 0, skips);
-        }
-
-        config = resolved;
-
-        // (1) read-side issue upsert
-        var issuesPulled = await _readSync.SyncAsync(utcNow, board.Id, ct);
-
-        if (tracker is not IBidirectionalIssueTracker bi)
-        {
-            skips.Add($"{config.Kind} is read-only");
-            return new TrackerSyncBoardResult(board.Id, board.Name, issuesPulled, 0, 0, 0, 0, 0, skips);
-        }
 
         // Reload refs after read sync
         await _db.Entry(board).Collection(b => b.Cards).Query()
@@ -184,6 +165,17 @@ public sealed class TrackerBidirectionalSyncService
             Changes = changes
         };
     }
+
+    private static string ImportError(TrackerImportFailure failure) =>
+        failure switch
+        {
+            TrackerImportFailure.TokenUnresolved => "The stored tracker key could not be resolved.",
+            TrackerImportFailure.KeyStoreFailure => "The tracker key store could not be read.",
+            TrackerImportFailure.CandidateFetchFailure => "Tracker issue import failed to fetch candidates.",
+            TrackerImportFailure.SecondaryReadFailure => "Tracker issue import was partial because a follow-up read failed.",
+            TrackerImportFailure.SaveFailure => "Tracker issue import failed to save its changes.",
+            _ => "Tracker issue import failed."
+        };
 
     private int ApplyExternalReopens(
         Board board,

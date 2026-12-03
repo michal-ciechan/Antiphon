@@ -8,8 +8,8 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-0166 S2: resolve a GitHub (or other tracker) token for a board sync pass.
-/// Prefers <c>tracker.token_key</c> from the CARD-0106 ApiKeys store (project then global),
-/// falls back to <c>tracker.api_key_env</c> / env var (byte-compatible with the pre-S2 path).
+/// Prefers <c>tracker.token_key</c> from the CARD-0106 ApiKeys store (project then global) and
+/// uses <c>tracker.api_key_env</c> when no stored key is configured.
 /// </summary>
 public sealed class TrackerTokenResolver
 {
@@ -29,7 +29,7 @@ public sealed class TrackerTokenResolver
 
     /// <summary>
     /// Returns a config copy with <see cref="IssueTrackerConfig.ResolvedToken"/> populated,
-    /// or null when the named key cannot be resolved (caller skips the board with a Warning).
+    /// or null when the named key cannot be resolved.
     /// Env-var and unauthenticated paths always succeed (ResolvedToken may be null).
     /// </summary>
     public async Task<IssueTrackerConfig?> ResolveAsync(
@@ -96,10 +96,9 @@ public sealed class TrackerTokenResolver
 
             return plaintext;
         }
-        catch (CryptographicException ex)
+        catch (CryptographicException)
         {
             _logger.LogWarning(
-                ex,
                 "Tracker token key '{KeyName}' could not be decrypted. Skipping board sync.",
                 keyName);
             return null;
