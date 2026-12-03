@@ -494,6 +494,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardSiblingInspectionService>();
         builder.Services.AddSingleton<CardSiblingInspectionQueue>();
         builder.Services.AddHostedService<CardSiblingInspectionHostedService>();
+        builder.Services.AddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
         builder.Services.AddScoped<DispatchBaseWarningIntentService>();
         builder.Services.AddScoped<DelegationOpenGate>();
         builder.Services.AddScoped<WorktreeHealthService>();
@@ -598,6 +599,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentTaskReplyService>();
         builder.Services.AddScoped<IAgentTaskSnapshotReader, AgentTaskSnapshotReader>();
         builder.Services.AddScoped<ReviewEvidenceBindingService>();
+        builder.Services.AddScoped<IReviewEvidenceRecoveryStore, ReviewEvidenceRecoveryStore>();
         builder.Services.AddScoped<ReviewEvidenceRecoveryService>();
         builder.Services.AddOptions<CheckpointReceiptSettings>()
             .Bind(builder.Configuration.GetSection("CheckpointReceipts"));

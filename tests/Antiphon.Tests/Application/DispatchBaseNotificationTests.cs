@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -90,89 +91,6 @@ public partial class DispatchBaseNotificationTests
     }
 
     /// <summary>
-    /// V-24 / G-110: capture validates that the dispatch event belongs to the claimed task, and
-    /// that it really is the final agent-dispatch event, BEFORE it writes any row.
-    /// </summary>
-    [Test]
-    [Timeout(60_000)]
-    public async Task C508_IntentCaptureBinding(CancellationToken ct)
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var owner = await SeedBareTaskAsync(db, Guid.NewGuid());
-        var stranger = await SeedBareTaskAsync(db, Guid.NewGuid());
-        var foreign = await SeedDispatchEventAsync(db, stranger.Id, DateTime.UtcNow);
-        var wrongKind = new AgentTaskEvent
-        {
-            Id = Guid.NewGuid(), AgentTaskId = owner.Id, Type = AgentTaskEventType.Held,
-            Detail = "held", At = DateTime.UtcNow,
-        };
-        db.AgentTaskEvents.Add(wrongKind);
-        await db.SaveChangesAsync(ct);
-
-        var service = new DispatchBaseWarningIntentService(db, TimeProvider.System);
-        var drafts = new[] { new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "detail") };
-
-        await Should.ThrowAsync<ValidationException>(
-            () => service.CaptureAsync(owner, foreign, drafts, ct));
-        await Should.ThrowAsync<ValidationException>(
-            () => service.CaptureAsync(owner, wrongKind, drafts, ct));
-
-        db.ChangeTracker.Clear();
-        (await db.AgentTaskDispatchWarningIntents.CountAsync(ct)).ShouldBe(0);
-
-        // A blank key or blank detail is skipped, not persisted as an empty obligation.
-        var good = await SeedDispatchEventAsync(db, owner.Id, DateTime.UtcNow);
-        var ids = await service.CaptureAsync(owner, good,
-            [new DispatchWarningDraft("", "detail"), new DispatchWarningDraft("k", "  ")], ct);
-        await db.SaveChangesAsync(ct);
-        ids.ShouldBeEmpty();
-        db.ChangeTracker.Clear();
-        (await db.AgentTaskDispatchWarningIntents.CountAsync(ct)).ShouldBe(0);
-    }
-
-    /// <summary>
-    /// V-24 / G-68, G-69, G-70: identity is the final dispatch EVENT plus the warning key. The
-    /// same committed event replays to the same ids whatever order the drafts arrive in; a new
-    /// event with the same task, Attempt and text owes brand new ids.
-    /// </summary>
-    [Test]
-    [Timeout(60_000)]
-    public async Task C508_IntentAttemptIdentity(CancellationToken ct)
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var task = await SeedBareTaskAsync(db, Guid.NewGuid());
-        var at = new DateTime(2026, 9, 14, 9, 0, 0, DateTimeKind.Utc);
-        var first = await SeedDispatchEventAsync(db, task.Id, at);
-        var service = new DispatchBaseWarningIntentService(db, TimeProvider.System);
-        var a = new DispatchWarningDraft(DispatchBaseNotificationPayload.SiblingKey(Guid.NewGuid()), "sibling detail");
-        var b = new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "mismatch detail");
-
-        var original = await service.CaptureAsync(task, first, [a, b], ct);
-        await db.SaveChangesAsync(ct);
-        db.ChangeTracker.Clear();
-        var replay = await service.CaptureAsync(task, first, [b, a], ct);
-        await db.SaveChangesAsync(ct);
-        replay.ShouldBe([original[1], original[0]]);
-        db.ChangeTracker.Clear();
-        (await db.AgentTaskDispatchWarningIntents.CountAsync(i => i.TaskId == task.Id, ct)).ShouldBe(2);
-
-        // Same task, same Attempt, same text — a different successful claim, so different identity.
-        var second = await SeedDispatchEventAsync(db, task.Id, at);
-        var fresh = await service.CaptureAsync(task, second, [a, b], ct);
-        await db.SaveChangesAsync(ct);
-        db.ChangeTracker.Clear();
-        fresh.ShouldNotContain(original[0]);
-        fresh.ShouldNotContain(original[1]);
-        var all = await db.AgentTaskDispatchWarningIntents.AsNoTracking()
-            .Where(i => i.TaskId == task.Id).ToListAsync(ct);
-        all.Count.ShouldBe(4);
-        all.Select(i => i.Id).Distinct().Count().ShouldBe(4);
-        all.Select(i => i.NotificationId).Distinct().Count().ShouldBe(4);
-    }
-
-    /// <summary>
     /// V-24 / G-108, G-109: the DATABASE, not only the service, refuses a duplicate
     /// (DispatchEventId, WarningKey) pair and a duplicate preallocated NotificationId.
     /// </summary>
@@ -232,7 +150,7 @@ public partial class DispatchBaseNotificationTests
         var task = await SeedBareTaskAsync(db, destinationA);
         var at = new DateTime(2026, 9, 14, 8, 0, 0, DateTimeKind.Utc);
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
-        var service = new DispatchBaseWarningIntentService(db, TimeProvider.System);
+        var service = CreateDispatchWarningIntentService(db, TimeProvider.System);
         var ids = await service.CaptureAsync(task, dispatchEvent,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "frozen mismatch detail")], ct);
         await db.SaveChangesAsync(ct);
@@ -246,7 +164,7 @@ public partial class DispatchBaseNotificationTests
             .SetProperty(t => t.Status, laterStatus), ct);
 
         await using var projector = CreateContext(schema);
-        await new DispatchBaseWarningIntentService(projector, TimeProvider.System)
+        await CreateDispatchWarningIntentService(projector, TimeProvider.System)
             .MaterializeAsync(captured.Id, ct);
 
         await using var verify = CreateContext(schema);
@@ -293,7 +211,7 @@ public partial class DispatchBaseNotificationTests
         var stranger = await SeedBareTaskAsync(db, Guid.NewGuid());
         var at = new DateTime(2026, 9, 14, 8, 0, 0, DateTimeKind.Utc);
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
-        var service = new DispatchBaseWarningIntentService(db, TimeProvider.System);
+        var service = CreateDispatchWarningIntentService(db, TimeProvider.System);
         var ids = await service.CaptureAsync(task, dispatchEvent,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "integrity detail")], ct);
         await db.SaveChangesAsync(ct);
@@ -353,7 +271,7 @@ public partial class DispatchBaseNotificationTests
 
         db.ChangeTracker.Clear();
         await using var projector = CreateContext(schema);
-        await new DispatchBaseWarningIntentService(projector, TimeProvider.System)
+        await CreateDispatchWarningIntentService(projector, TimeProvider.System)
             .MaterializeAsync(intent.Id, ct);
 
         await using var verify = CreateContext(schema);
@@ -387,7 +305,7 @@ public partial class DispatchBaseNotificationTests
         var task = await SeedBareTaskAsync(db, Guid.NewGuid());
         var at = DateTime.UtcNow;
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatchEvent,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "concurrent detail")], ct);
         await db.SaveChangesAsync(ct);
@@ -400,7 +318,7 @@ public partial class DispatchBaseNotificationTests
         {
             await Task.Yield();
             barrier.SignalAndWait(ct);
-            await new DispatchBaseWarningIntentService(context, TimeProvider.System).MaterializeAsync(ids[0], ct);
+            await CreateDispatchWarningIntentService(context, TimeProvider.System).MaterializeAsync(ids[0], ct);
         }
 
         await Task.WhenAll(RunAsync(left), RunAsync(right));
@@ -428,14 +346,14 @@ public partial class DispatchBaseNotificationTests
         var task = await SeedBareTaskAsync(db, Guid.NewGuid());
         var at = DateTime.UtcNow;
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatchEvent,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "lost ack detail")], ct);
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
 
         await using (var first = CreateContext(schema))
-            await new DispatchBaseWarningIntentService(first, TimeProvider.System).MaterializeAsync(ids[0], ct);
+            await CreateDispatchWarningIntentService(first, TimeProvider.System).MaterializeAsync(ids[0], ct);
 
         await using var read = CreateContext(schema);
         var settled = await read.AgentTaskDispatchWarningIntents.AsNoTracking().SingleAsync(i => i.Id == ids[0], ct);
@@ -444,7 +362,7 @@ public partial class DispatchBaseNotificationTests
         for (var i = 0; i < 2; i++)
         {
             await using var again = CreateContext(schema);
-            await new DispatchBaseWarningIntentService(again, TimeProvider.System).MaterializeAsync(ids[0], ct);
+            await CreateDispatchWarningIntentService(again, TimeProvider.System).MaterializeAsync(ids[0], ct);
         }
 
         await using var verify = CreateContext(schema);
@@ -470,7 +388,7 @@ public partial class DispatchBaseNotificationTests
         var at = new DateTime(2026, 9, 14, 8, 0, 0, DateTimeKind.Utc);
         var clock = new FakeTimeProvider(at);
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
-        var ids = await new DispatchBaseWarningIntentService(db, clock).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, clock).CaptureAsync(
             task, dispatchEvent,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "retry detail")], ct);
         await db.SaveChangesAsync(ct);
@@ -482,7 +400,7 @@ public partial class DispatchBaseNotificationTests
         foreach (var expected in new[] { 5, 10, 20, 40, 80, 160, 300, 300 })
         {
             await using var projector = CreateContext(schema);
-            await new DispatchBaseWarningIntentService(projector, clock).MaterializeAsync(ids[0], ct);
+            await CreateDispatchWarningIntentService(projector, clock).MaterializeAsync(ids[0], ct);
             await using var read = CreateContext(schema);
             var row = await read.AgentTaskDispatchWarningIntents.AsNoTracking().SingleAsync(i => i.Id == ids[0], ct);
             (row.NextAttemptAt - clock.GetUtcNow().UtcDateTime).TotalSeconds.ShouldBe(expected, 0.001);
@@ -514,7 +432,7 @@ public partial class DispatchBaseNotificationTests
         var at = new DateTime(2026, 9, 14, 8, 0, 0, DateTimeKind.Utc);
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
         const string detail = "CARD-0508's kept branch feat/card-task-abc12345 is not contained in master.";
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatchEvent, [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, detail)], ct);
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
@@ -537,7 +455,7 @@ public partial class DispatchBaseNotificationTests
         await db.AgentTasks.Where(t => t.Id == task.Id)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.ParentSessionId, destinationB), ct);
         await using (var projector = CreateContext(schema))
-            await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(intent.Id, ct);
+            await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(intent.Id, ct);
         await db.AgentTasks.Where(t => t.Id == task.Id)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.ParentSessionId, (Guid?)null), ct);
 
@@ -569,14 +487,14 @@ public partial class DispatchBaseNotificationTests
         var task = await SeedBareTaskAsync(db, destination, replyTo);
         var at = DateTime.UtcNow;
         var dispatchEvent = await SeedDispatchEventAsync(db, task.Id, at);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatchEvent,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "state detail")], ct);
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
 
         await using (var projector = CreateContext(schema))
-            await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(ids[0], ct);
+            await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(ids[0], ct);
 
         await using var verify = CreateContext(schema);
         var intent = await verify.AgentTaskDispatchWarningIntents.AsNoTracking().SingleAsync(i => i.Id == ids[0], ct);

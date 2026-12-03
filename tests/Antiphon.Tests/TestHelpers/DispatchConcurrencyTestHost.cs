@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using System.Data.Common;
 using System.Net;
 using System.Text;
@@ -530,7 +531,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
             taskLaunchSink: launches ?? Launches,
             hostBudgets: new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), Runners, options, Shop.Clock),
             remoteWorkspace: remote,
-            dispatchWarnings: new DispatchBaseWarningIntentService(db, Shop.Clock),
+            dispatchWarnings: CreateDispatchWarningIntentService(db, Shop.Clock),
             dispatchConcurrency: concurrency);
     }
 

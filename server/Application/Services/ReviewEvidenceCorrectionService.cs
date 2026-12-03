@@ -41,7 +41,7 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
         await boundary.ReachedAsync("review-correction-prepared", reviewId, old!.Id, ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewEvidenceRecoveryService.LockTasksAsync(db, [reviewId, request.SubjectTaskId], ct);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(new EfRowLocks(db), [reviewId, request.SubjectTaskId], ct);
         await boundary.ReachedAsync("review-correction-locked", reviewId, old.Id, ct);
         var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == reviewId, ct);
         if (current.ConcurrencyToken != review.ConcurrencyToken || current.Result != review.Result

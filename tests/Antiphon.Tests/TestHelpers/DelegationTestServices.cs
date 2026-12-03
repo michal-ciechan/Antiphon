@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -35,6 +36,9 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class DelegationTestServices
 {
+    internal static DispatchBaseWarningIntentService CreateDispatchWarningIntentService(AppDbContext db, TimeProvider clock) =>
+        new(new DispatchBaseWarningIntentStore(db), new EfUnitOfWork(db), new EfRowLocks(db), clock);
+
     /// <summary>
     /// <see cref="GitWorkspaceService"/> alone, for harnesses that need it for
     /// <c>AgentTaskReplyService</c> / <c>DelegateBindRefusalRecovery</c> /
@@ -110,6 +114,9 @@ internal static class DelegationTestServices
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<CardSiblingInspectionService>();
         services.TryAddSingleton<CardSiblingInspectionQueue>();
+        services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<DispatchBaseWarningIntentService>();
         services.TryAddScoped<IWorkspaceReservationJournal, Antiphon.Server.Infrastructure.Data.WorkspaceReservationJournal>();
         services.TryAddScoped<IRetirementCommandJournal, Antiphon.Server.Infrastructure.Data.RetirementCommandJournal>();
