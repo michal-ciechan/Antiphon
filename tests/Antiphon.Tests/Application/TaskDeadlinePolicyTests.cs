@@ -241,7 +241,7 @@ public class TaskDeadlinePolicyTests
         await scenario.SeedEntriesAsync(
             (TranscriptKinds.UserPrompt, "the latest accepted brief", 3),
             (TranscriptKinds.TurnTitle, "Boot turn", 2));
-        await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "the recovered brief", 21));
+        await scenario.SeedPromptAsync("the recovered brief", recoveredAt.UtcDateTime, clock.GetUtcNow().UtcDateTime);
 
         var earlyVerdict = await scenario.EvaluateAsync(task);
         var dispatch = task.DispatchedAt!.Value;
@@ -270,7 +270,7 @@ public class TaskDeadlinePolicyTests
         BootStallPolicy.DueStage(due.Boot, clock.GetUtcNow().UtcDateTime).ShouldBe(BootStallPolicy.Stage.Detected);
         (await scenario.RecordBootWarningAsync(task, due.Boot, BootStallPolicy.Stage.Detected))
             .ShouldBe(BootStallWarningWriter.Outcome.Recorded);
-        (await scenario.BootWarningsAsync(task.Id)).ShouldHaveSingleItem().ShouldStartWith(BootStallPolicy.DetectedToken + " ");
+        (await scenario.BootWarningsAsync(task.Id)).ShouldHaveSingleItem().Detail.ShouldStartWith(BootStallPolicy.DetectedToken + " ");
 
         clock.Advance(TimeSpan.FromMinutes(12));
         var escalated = await scenario.EvaluateAsync(task);
@@ -284,6 +284,55 @@ public class TaskDeadlinePolicyTests
         tied.Boot.ShouldNotBeNull();
         tied.Boot.PromptAt.ShouldBe(promptAt.UtcDateTime);
         tied.Boot.PromptSequence.ShouldBe(4);
+    }
+
+    [Test]
+    public async Task a_future_dated_prompt_does_not_postpone_the_boot_stall_warning()
+    {
+        var firstReceipt = new DateTime(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var secondReceipt = firstReceipt.AddMinutes(2);
+        var now = secondReceipt.AddMinutes(20);
+        var clock = new FakeTimeProvider(now);
+        await using var scenario = new Scenario(clock);
+        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 23);
+        await scenario.SeedPromptAsync("the initial brief", firstReceipt.AddHours(1), firstReceipt);
+        await scenario.SeedPromptAsync("the later brief", secondReceipt, secondReceipt);
+
+        var dispatch = task.DispatchedAt!.Value;
+        var expectedBoot = new BootStallFacts(dispatch, dispatch, 2, secondReceipt, 2,
+            secondReceipt.AddMinutes(8), now);
+        var verdict = await scenario.EvaluateAsync(task);
+        var write = await scenario.RecordBootWarningAsync(task, expectedBoot, BootStallPolicy.Stage.NeedsOperator);
+        var warnings = await scenario.BootWarningsAsync(task.Id);
+
+        this.ShouldSatisfyAllConditions(
+            () =>
+            {
+                verdict.ShouldNotBeNull("at 12:22 the 12:02 prompt has waited 20 minutes");
+                verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.BootModelWait);
+                verdict.Breached.ShouldBeTrue();
+                verdict.Boot.ShouldBe(expectedBoot);
+                BootStallPolicy.DueStage(verdict.Boot!, secondReceipt.AddMinutes(8).AddTicks(-1))
+                    .ShouldBe(BootStallPolicy.Stage.None);
+                BootStallPolicy.DueStage(verdict.Boot!, secondReceipt.AddMinutes(8))
+                    .ShouldBe(BootStallPolicy.Stage.Detected);
+                BootStallPolicy.DueStage(verdict.Boot!, now.AddTicks(-1)).ShouldBe(BootStallPolicy.Stage.Detected);
+                BootStallPolicy.DueStage(verdict.Boot!, now).ShouldBe(BootStallPolicy.Stage.NeedsOperator);
+            },
+            () => write.ShouldBe(BootStallWarningWriter.Outcome.Recorded,
+                "the locked writer must accept the 12:02 prompt's episode at 12:22"),
+            () =>
+            {
+                var warning = warnings.ShouldHaveSingleItem();
+                warning.At.ShouldBe(now);
+                var key = BootStallPolicy.EpisodeKey(task.Id, task.Attempt, task.AgentSessionId!.Value, expectedBoot);
+                warning.Detail.ShouldStartWith($"{BootStallPolicy.NeedsOperatorToken} episode={key};");
+            });
+
+        await scenario.SetLaunchResumedAsync(minutesAgo: 21);
+        var resumed = await scenario.EvaluateAsync(task);
+        resumed.ShouldNotBeNull();
+        resumed.Boot.ShouldBe(expectedBoot with { LaunchClock = firstReceipt.AddMinutes(1), PromptCount = 1 });
     }
 
     [Test]
@@ -849,6 +898,15 @@ public class TaskDeadlinePolicyTests
             await db.SaveChangesAsync();
         }
 
+        public async Task SeedPromptAsync(string text, DateTime timestamp, DateTime receivedAt)
+        {
+            await using var db = CreateContext();
+            var prompt = BootStallWorld.Entry(_sessionId, ++_seq, TranscriptKinds.UserPrompt, text, receivedAt);
+            prompt.Timestamp = timestamp;
+            db.TranscriptEntries.Add(prompt);
+            await db.SaveChangesAsync();
+        }
+
         public async Task SetCodexTokenCountAsync(int minutesAgo)
         {
             await using var db = CreateContext();
@@ -906,11 +964,11 @@ public class TaskDeadlinePolicyTests
                 _clock.GetUtcNow().UtcDateTime, CancellationToken.None);
         }
 
-        public async Task<List<string>> BootWarningsAsync(Guid taskId)
+        public async Task<List<AgentTaskEvent>> BootWarningsAsync(Guid taskId)
         {
             await using var db = CreateContext();
             return await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Warning)
-                .Select(e => e.Detail).ToListAsync();
+                .ToListAsync();
         }
 
         public async ValueTask DisposeAsync()
