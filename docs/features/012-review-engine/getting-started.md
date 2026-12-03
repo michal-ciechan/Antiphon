@@ -1358,6 +1358,18 @@ supplies the content.
   requires a visible `{{findings}}` or `{{defaultBody}}` section. Invalid or oversized summaries
   use the bounded default.
 
+Set `Review:ContextSelection:Verify:Mode` to `Units` to rank structural context at the
+reviewed head for each finding when using the default verify builder. `Diff` is the
+default, and reviewer packs use their existing diff context. Unit mode keeps each
+finding's hunk and uses a diff window when it cannot select an anchor or rank the context.
+
+YAML and JSON contribute mapping keys and list items. Large collections are split into
+their children before remaining oversized units are sliced at
+`Review:ContextSelection:Splitters:MaxUnitTokens` (1,500 by default, estimated at four
+characters per token). Kubernetes documents with `apiVersion`, `kind`, and `metadata.name`
+use `Kind/name` as the unit name or as the prefix for nested units. Files the structured
+parser rejects use paragraph units.
+
 The first four templates use plain text with named placeholders and a fixed list of
 literal-argument calls.
 

@@ -75,7 +75,7 @@ internal static partial class ReviewVerifyUnits
                 .SelectMany(path => unitsByPath.GetValueOrDefault(path) ?? [])
                 .OrderBy(unit => unit.Path, StringComparer.Ordinal).ThenBy(unit => unit.Start).ToArray();
             var anchor = pool.Where(unit => unit.Path == finding.File && unit.StartLine <= finding.Line && finding.Line <= unit.EndLine)
-                .OrderBy(unit => unit.Kind == "paragraph")
+                .OrderBy(unit => unit.Kind is "paragraph" or "header")
                 .ThenBy(unit => unit.End - unit.Start)
                 .FirstOrDefault();
             if (anchor is null)
@@ -195,6 +195,7 @@ internal static partial class ReviewVerifyUnits
         {
             ".cs" => csharp.Split(text, ct),
             ".md" => MarkdownSpans(text),
+            ".yaml" or ".yml" or ".json" => ReviewStructuredUnitSpans.Split(text, maxChars, ct),
             _ => [],
         };
 

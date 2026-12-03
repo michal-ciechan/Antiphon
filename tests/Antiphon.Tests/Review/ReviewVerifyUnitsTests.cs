@@ -19,6 +19,63 @@ namespace Antiphon.Tests.Review;
 public class ReviewVerifyUnitsTests
 {
     [Test]
+    public async Task Verify_pins_a_named_kubernetes_document_at_the_reviewed_head()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, extraPath: "deployment.yaml");
+        world.Host.FileContents[("head", "deployment.yaml")] = """
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: worker
+            spec:
+              replicas: 1
+            """;
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "deployment.yaml", 6,
+            null, true, "replicas", "Single replica", "The deployment has no redundancy.", null, [], null);
+
+        var (request, output) = await world.VerifyAsync(candidate);
+
+        var anchor = output.ContextSelections.ShouldNotBeNull().Single().Units[0];
+        anchor.Anchor.ShouldBeTrue();
+        anchor.Kind.ShouldBe("document");
+        anchor.Name.ShouldBe("Deployment/worker");
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldContain("replicas: 1");
+    }
+
+    [Test]
+    public void Structured_units_recurse_into_large_keys_and_keep_list_markers()
+    {
+        const string yaml = "items:\n  - name: first\n    enabled: true\n  - name: second\n";
+        var units = ReviewStructuredUnitSpans.Split(yaml, 22, CancellationToken.None);
+
+        units.Select(unit => unit.Name).ShouldBe(["items", "items.[0]", "items.[0].name", "items.[0].enabled", "items.[1]"]);
+        yaml[units[^1].Start..units[^1].End].ShouldBe("  - name: second\n");
+    }
+
+    [Test]
+    public void Structured_units_split_compact_json_keys_and_fall_back_for_malformed_yaml()
+    {
+        const string json = """{"first":1,"second":[2,3]}""";
+        var units = ReviewStructuredUnitSpans.Split(json, 100, CancellationToken.None);
+
+        units.Where(unit => unit.Kind == "key").Select(unit => unit.Name).ShouldBe(["first", "second"]);
+        ReviewStructuredUnitSpans.Split("broken: [one,", 100, CancellationToken.None).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Verify_pins_a_compact_json_key_over_the_structural_header()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, extraPath: "config.json");
+        world.Host.FileContents[("head", "config.json")] = """{"enabled":false}""";
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "config.json", 1,
+            null, true, "enabled", "Feature disabled", "The feature is disabled.", null, [], null);
+
+        var (_, output) = await world.VerifyAsync(candidate);
+
+        output.ContextSelections.ShouldNotBeNull().Single().Units[0].Name.ShouldBe("enabled");
+    }
+
+    [Test]
     public async Task Verify_pins_the_method_and_ranks_an_unchanged_caller_from_another_changed_file()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52);
@@ -263,12 +320,12 @@ public class ReviewVerifyUnitsTests
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
-            ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true)
+            ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs")
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
                 [new("Lease.cs", CodeHostFileStatus.Modified, 1, 0), new("Caller.cs", CodeHostFileStatus.Modified, 1, 0),
-                 new("Noise.cs", CodeHostFileStatus.Modified, 1, 0)],
+                 new(extraPath, CodeHostFileStatus.Modified, 1, 0)],
                 "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -2 +2,2 @@\n  Release();\n+ Unlock();\n");
             var hosts = new ReviewCodeHostSettings();
             hosts.ApplyDefaults();
