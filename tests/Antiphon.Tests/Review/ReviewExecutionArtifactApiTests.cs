@@ -84,7 +84,9 @@ public sealed class ReviewExecutionArtifactApiTests(AntiphonWebAppFactory factor
             foreach (var part in parts)
             {
                 part.GetProperty("available").GetBoolean().ShouldBeFalse(unretained.NodeId);
-                part.GetProperty("reason").GetString()!.ShouldContain("keeps no raw input or output");
+                part.GetProperty("reason").GetString().ShouldBe(unretained == publish
+                    ? "A Code step keeps no raw input or output."
+                    : "No model call artifacts are available for this execution.");
             }
             await ShouldBeNotFoundAsync(client, $"{ArtifactsUrl(run, unretained)}/input");
             await ShouldBeNotFoundAsync(client, $"{ArtifactsUrl(run, unretained)}/output");
