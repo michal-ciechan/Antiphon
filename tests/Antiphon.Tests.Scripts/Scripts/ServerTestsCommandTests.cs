@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Scripts;
 using Antiphon.Tests.TestHelpers;
@@ -157,6 +161,46 @@ public sealed class ServerTestsCommandTests
     }
 
     [Test]
+    public async Task A_missed_delete_stops_before_the_holder_can_reacquire_its_old_lease()
+    {
+        using var fixture = new PhaseFixture(missDelete: true);
+        var result = await fixture.Run("normal");
+
+        fixture.Requests.ShouldBe(["POST", "DELETE"],
+            "the same holder can reacquire an unreleased lease, bypassing admission for the next phase");
+        result.Exit.ShouldNotBe(0);
+        (result.Output + result.Error).ShouldContain("release failed");
+        fixture.Phases.ShouldBe(["server build"]);
+    }
+
+    [Test]
+    public async Task A_failed_host_leaves_no_live_helper_when_the_pty_phase_starts()
+    {
+        using var fixture = new PhaseFixture();
+        var result = await fixture.Run("fail");
+
+        fixture.Phases.ShouldBe(["server build", "server run", "pty build", "pty run"]);
+        fixture.HelperWasAliveAtPtyAdmission.ShouldBeFalse("the failed host's helper must be gone before PTY admission");
+        fixture.HelperIsAlive.ShouldBeFalse();
+        result.Exit.ShouldBe(17);
+    }
+
+    [Test]
+    public async Task Linux_cancellation_with_a_live_detached_helper_confirms_cleanup()
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new TUnit.Core.Exceptions.SkipTestException("Uses POSIX SIGTERM and a helper in a separate Linux session.");
+
+        using var fixture = new PhaseFixture();
+        var result = await fixture.Run("cancel");
+
+        fixture.HelperIsAlive.ShouldBeFalse("exit 130 must confirm cleanup of the live detached helper");
+        fixture.Phases.ShouldBe(["server build", "server run"]);
+        fixture.Requests.ShouldBe(["POST", "DELETE", "POST", "DELETE"]);
+        result.Exit.ShouldBe(130);
+    }
+
+    [Test]
     public void Invalid_arguments_return_usage_without_requesting_a_slot()
     {
         const string filter = "/*/*/SelectedTests/*";
@@ -203,5 +247,183 @@ public sealed class ServerTestsCommandTests
         diagnostic.ShouldContain(project);
         diagnostic.ShouldContain($" {phase} ");
         diagnostic.ShouldContain($" {exitCode}");
+    }
+
+    private sealed class PhaseFixture : IDisposable
+    {
+        private readonly DirectoryInfo _scratch = Directory.CreateTempSubdirectory("server-test-phases-");
+        private readonly HttpListener _listener;
+        private readonly Task _broker;
+        private readonly string _url;
+        private readonly bool _missDelete;
+        private string? _holder;
+        private string? _lease;
+
+        internal PhaseFixture(bool missDelete = false)
+        {
+            _missDelete = missDelete;
+            if (OperatingSystem.IsWindows())
+            {
+                File.WriteAllText(Path.Combine(_scratch.FullName, "dotnet.ps1"), """
+                    param([Parameter(ValueFromRemainingArguments)] [string[]]$command)
+                    $phase = if ($command[0] -eq 'build') { 'build' } else { 'run' }
+                    $project = if ($command -contains 'tests/Antiphon.Tests') { 'server' } else { 'pty' }
+                    Add-Content -LiteralPath "$env:C0275_FIXTURE/phases" "$project $phase"
+                    if ($project -eq 'server' -and $phase -eq 'run' -and $env:C0275_MODE -eq 'fail') {
+                        $helper = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList '-NoProfile -Command "Start-Sleep -Seconds 90"' -RedirectStandardOutput "$env:C0275_FIXTURE/helper.out" -RedirectStandardError "$env:C0275_FIXTURE/helper.err" -PassThru
+                        Set-Content -LiteralPath "$env:C0275_FIXTURE/helper" $helper.Id
+                        exit 17
+                    }
+                    """);
+            }
+            else
+            {
+                var driver = Path.Combine(_scratch.FullName, "dotnet");
+                File.WriteAllText(driver, """
+                    #!/bin/sh
+                    phase=$1
+                    project=pty
+                    for arg do
+                        if [ "$arg" = tests/Antiphon.Tests ]; then project=server; fi
+                    done
+                    echo "$project $phase" >> "$C0275_FIXTURE/phases"
+                    if [ "$project $phase" = "server run" ] && [ "$C0275_MODE" != normal ]; then
+                        setsid /bin/sh -c 'echo "$$" > "$C0275_FIXTURE/helper"; exec /bin/sleep 90' </dev/null >/dev/null 2>&1 &
+                        while [ ! -s "$C0275_FIXTURE/helper" ]; do /bin/sleep .01; done
+                        if [ "$C0275_MODE" = fail ]; then exit 17; fi
+                        wait
+                    fi
+                    """.Replace("\r\n", "\n"));
+                File.SetUnixFileMode(driver, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            _url = EphemeralHttpListener.BindLoopback(out _listener);
+            _broker = ServeBroker();
+        }
+
+        internal List<string> Requests { get; } = [];
+        internal string[] Phases => File.ReadAllLines(Path.Combine(_scratch.FullName, "phases"));
+        internal bool HelperWasAliveAtPtyAdmission { get; private set; }
+        private int? HelperPid => File.Exists(Path.Combine(_scratch.FullName, "helper"))
+            && int.TryParse(File.ReadAllText(Path.Combine(_scratch.FullName, "helper")), out var pid) ? pid : null;
+
+        internal bool HelperIsAlive
+        {
+            get
+            {
+                if (HelperPid is not int pid) return false;
+                try
+                {
+                    using var helper = Process.GetProcessById(pid);
+                    if (OperatingSystem.IsLinux())
+                    {
+                        var stat = File.ReadAllText($"/proc/{pid}/stat");
+                        return stat[stat.LastIndexOf(')') + 2] is not ('Z' or 'X' or 'x');
+                    }
+                    return !helper.HasExited;
+                }
+                catch (Exception e) when (e is ArgumentException or FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return false;
+                }
+            }
+        }
+
+        internal async Task<(int Exit, string Output, string Error)> Run(string mode)
+        {
+            var executable = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            if (string.IsNullOrEmpty(executable))
+                executable = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+                    .Select(directory => Path.Combine(directory, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
+                    .First(File.Exists);
+            var start = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"));
+            start.ArgumentList.Add("test-server");
+            start.Environment.Remove("ANTIPHON_CLI_CHECK");
+            start.Environment["PATH"] = _scratch.FullName + Path.PathSeparator + start.Environment["PATH"];
+            start.Environment["C0275_FIXTURE"] = _scratch.FullName;
+            start.Environment["C0275_MODE"] = mode;
+            start.Environment["ANTIPHON_BUILD_SLOTS_URL"] = _url + "build-slots";
+            using var command = Process.Start(start) ?? throw new InvalidOperationException("The staged CLI did not start.");
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var output = command.StandardOutput.ReadToEndAsync(budget.Token);
+            var error = command.StandardError.ReadToEndAsync(budget.Token);
+            try
+            {
+                if (mode == "cancel")
+                {
+                    while (!HelperIsAlive) await Task.Delay(20, budget.Token);
+                    SendSignal(command.Id, 15).ShouldBe(0);
+                }
+                await command.WaitForExitAsync(budget.Token);
+                return (command.ExitCode, await output, await error);
+            }
+            finally
+            {
+                if (!command.HasExited)
+                {
+                    command.Kill(entireProcessTree: true);
+                    await command.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+        }
+
+        private async Task ServeBroker()
+        {
+            while (true)
+            {
+                HttpListenerContext request;
+                try { request = await _listener.GetContextAsync(); }
+                catch (HttpListenerException) { return; }
+                catch (ObjectDisposedException) { return; }
+
+                Requests.Add(request.Request.HttpMethod);
+                if (request.Request.HttpMethod == "POST")
+                {
+                    using var body = await JsonDocument.ParseAsync(request.Request.InputStream);
+                    var holder = body.RootElement.GetProperty("pid").GetRawText()
+                        + body.RootElement.GetProperty("processStartUtc").GetRawText();
+                    if (_holder != holder || _lease is null)
+                    {
+                        _holder = holder;
+                        _lease = Guid.NewGuid().ToString();
+                    }
+                    if (body.RootElement.GetProperty("label").GetString() == $"test-server {PtyProject} build")
+                        HelperWasAliveAtPtyAdmission = HelperIsAlive;
+                    request.Response.ContentType = "application/json";
+                    await request.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(
+                        $$"""{"leaseId":"{{_lease}}","maxCpuCount":2}"""));
+                }
+                else
+                {
+                    request.Response.StatusCode = _missDelete ? 503 : 204;
+                    if (!_missDelete) _lease = null;
+                }
+                request.Response.Close();
+            }
+        }
+
+        [DllImport("libc", EntryPoint = "kill")]
+        private static extern int SendSignal(int pid, int signal);
+
+        public void Dispose()
+        {
+            _listener.Close();
+            try { _broker.GetAwaiter().GetResult(); }
+            finally
+            {
+                if (HelperIsAlive && HelperPid is int pid)
+                {
+                    using var helper = Process.GetProcessById(pid);
+                    helper.Kill(entireProcessTree: true);
+                    helper.WaitForExit(5000);
+                }
+                _scratch.Delete(recursive: true);
+            }
+        }
     }
 }
