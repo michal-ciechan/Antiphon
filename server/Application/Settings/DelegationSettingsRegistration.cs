@@ -19,6 +19,12 @@ public static class DelegationSettingsRegistration
         services.AddSingleton<IValidateOptions<DelegationSettings>>(new DelegationSettingsShapeValidator(configuration));
         services.AddOptions<DelegationSettings>()
             .Bind(configuration.GetSection("Delegation"))
+            .Validate(settings => !isWindows
+                || !WindowsPathSettingsValidation.HasForwardSlash(settings.CheckInterpreterWorkingDirectory),
+                "Delegation:CheckInterpreterWorkingDirectory must use backslashes on Windows.")
+            .Validate(settings => !isWindows
+                || !WindowsPathSettingsValidation.HasForwardSlash(settings.DiagnoseWorkingDirectory),
+                "Delegation:DiagnoseWorkingDirectory must use backslashes on Windows.")
             .ValidateOnStart();
         return services;
     }

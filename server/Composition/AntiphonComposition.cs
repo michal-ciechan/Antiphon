@@ -204,7 +204,7 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<TrackerSettings>()
             .Bind(builder.Configuration.GetSection(TrackerSettings.SectionName))
             .ValidateOnStart();
-        // CARD-0824 S1c S-2: the Delegation binding and both validators (grammar and configuration shape).
+        // CARD-0824 S1c S-2: the Delegation binding retains its grammar and configuration shape checks.
         builder.Services.AddDelegationSettings(builder.Configuration);
         // CARD-0544 D-7: Interim readiness gate. Ships Enabled=false; only S6 may turn it on.
         builder.Services.AddOptions<InterimVerificationSettings>()
@@ -235,10 +235,7 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<HangfireSettings>()
             .Bind(builder.Configuration.GetSection("Hangfire"))
             .ValidateOnStart();
-        builder.Services.AddSingleton<IValidateOptions<ZombieCensusSettings>, ZombieCensusSettingsValidator>();
-        builder.Services.AddOptions<ZombieCensusSettings>()
-            .Bind(builder.Configuration.GetSection("ZombieCensus"))
-            .ValidateOnStart();
+        builder.Services.AddZombieCensusSettings(builder.Configuration, OperatingSystem.IsWindows());
         builder.Services.AddSingleton<IValidateOptions<AlarmSettings>, AlarmSettingsValidator>();
         builder.Services.AddOptions<AlarmSettings>()
             .Bind(builder.Configuration.GetSection("Alarms"))

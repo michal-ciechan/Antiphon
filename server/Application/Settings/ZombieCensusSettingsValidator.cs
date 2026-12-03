@@ -2,13 +2,17 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Settings;
 
-public sealed class ZombieCensusSettingsValidator : IValidateOptions<ZombieCensusSettings>
+public sealed class ZombieCensusSettingsValidator(bool runtimeIsWindows) : IValidateOptions<ZombieCensusSettings>
 {
     public const string OffWindowsOmission =
         "Zombie census is a supported omission off Windows. Set ZombieCensus:Enabled to false.";
 
+    public ZombieCensusSettingsValidator() : this(OperatingSystem.IsWindows())
+    {
+    }
+
     public ValidateOptionsResult Validate(string? name, ZombieCensusSettings options) =>
-        Validate(name, options, OperatingSystem.IsWindows());
+        Validate(name, options, runtimeIsWindows);
 
     public ValidateOptionsResult Validate(string? name, ZombieCensusSettings options, bool isWindows)
     {
@@ -52,6 +56,8 @@ public sealed class ZombieCensusSettingsValidator : IValidateOptions<ZombieCensu
             failures.Add("ZombieCensus:PidReuseToleranceSeconds must be positive.");
         if (string.IsNullOrWhiteSpace(options.SessionLogPath))
             failures.Add("ZombieCensus:SessionLogPath must not be empty.");
+        if (isWindows && WindowsPathSettingsValidation.HasForwardSlash(options.SessionLogPath))
+            failures.Add("ZombieCensus:SessionLogPath must use backslashes on Windows.");
 
         if (options.Enabled && !isWindows)
             failures.Add(OffWindowsOmission);
