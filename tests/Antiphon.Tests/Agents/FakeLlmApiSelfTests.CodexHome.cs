@@ -90,8 +90,9 @@ public partial class FakeLlmApiSelfTests
             error.ShouldNotBeNull();
             error.Message.ShouldContain("protected directory");
 
-            var safeHome = Path.Combine(root.FullName, "disposable");
-            var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", safeHome, root);
+            var safeFixture = root.CreateSubdirectory("safe-fixture");
+            var safeHome = Path.Combine(safeFixture.FullName, "disposable");
+            using var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", safeHome, safeFixture);
             Path.GetFileName(overlay.Env["CODEX_HOME"]).ShouldBe("disposable");
             File.Exists(Path.Combine(safeHome, "auth.json")).ShouldBeTrue();
             File.Exists(Path.Combine(safeHome, "config.toml")).ShouldBeTrue();
@@ -151,7 +152,7 @@ public partial class FakeLlmApiSelfTests
         {
             var inputs = new CodexTestHomeInputs(root.Parent!.FullName,
                 Path.Combine(root.FullName, "local-app-data"), Path.Combine(root.FullName, "profile"));
-            var home = Directory.CreateDirectory(Path.Combine(root.FullName, "disposable")).FullName;
+            var home = Path.Combine(root.FullName, "disposable");
             var auth = Path.Combine(home, "auth.json");
             var config = Path.Combine(home, "config.toml");
             const string competingConfig = "# another fixture writer owns this config";
@@ -290,7 +291,7 @@ public partial class FakeLlmApiSelfTests
             var codexHome = Path.Combine(profile, ".codex-stub");
             Directory.Exists(codexHome).ShouldBeFalse();
 
-            var overlay = RealCliStubEnv.ForCodex(
+            using var overlay = RealCliStubEnv.ForCodex(
                 "http://127.0.0.1:9/", "stub-codex-key", Path.Combine(alias.Path, ".codex-stub"), root, inputs);
             overlay.Env["OPENAI_API_KEY"].ShouldBe("stub-codex-key");
             var launchHome = overlay.Env["CODEX_HOME"];
@@ -313,16 +314,19 @@ public partial class FakeLlmApiSelfTests
             var occupiedConfigHome = Directory.CreateDirectory(Path.Combine(root.FullName, "occupied-config")).FullName;
             var config = Path.Combine(occupiedConfigHome, "config.toml");
             File.WriteAllText(config, "# existing fixture config");
-            AssertCodexHomeRefused(root, occupiedConfigHome, inputs, "seed destination already exists");
+            AssertCodexHomeRefused(root, occupiedConfigHome, inputs, "disposable home already exists");
             File.Exists(Path.Combine(occupiedConfigHome, "auth.json")).ShouldBeFalse();
             File.ReadAllText(config).ShouldBe("# existing fixture config");
 
             var occupiedAuthHome = Directory.CreateDirectory(Path.Combine(root.FullName, "occupied-auth")).FullName;
             var auth = Path.Combine(occupiedAuthHome, "auth.json");
             using (File.Create(auth)) { }
-            AssertCodexHomeRefused(root, occupiedAuthHome, inputs, "seed destination already exists");
+            AssertCodexHomeRefused(root, occupiedAuthHome, inputs, "disposable home already exists");
             new FileInfo(auth).Length.ShouldBe(0);
             File.Exists(Path.Combine(occupiedAuthHome, "config.toml")).ShouldBeFalse();
+
+            overlay.Dispose();
+            Directory.Exists(launchHome).ShouldBeFalse("the overlay cleans up its intact seeds and empty home");
         }
         finally
         {

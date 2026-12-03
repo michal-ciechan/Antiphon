@@ -59,7 +59,7 @@ public sealed class CodexBootPointerCanaryTests
 
             await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true }, ct);
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("local stub response"));
-            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, "stub-codex-canary", Path.Combine(root, "codex-home"), new DirectoryInfo(root));
+            using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, "stub-codex-canary");
             var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
             {
                 ["TERM"] = "xterm-256color",

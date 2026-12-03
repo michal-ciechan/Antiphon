@@ -49,12 +49,11 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         Directory.CreateDirectory(cwd);
         var logs = Path.Combine(tempRoot, "logs");
         Directory.CreateDirectory(logs);
-        var codexHome = Path.Combine(tempRoot, "codex-home");
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
 
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase);
 
         var codex = HeadedCodexGate.ResolveOrThrow();
@@ -212,11 +211,10 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         Directory.CreateDirectory(cwd);
         var logs = Path.Combine(tempRoot, "logs");
         Directory.CreateDirectory(logs);
-        var codexHome = Path.Combine(tempRoot, "codex-home");
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
         {
             ["TERM"] = "xterm-256color",

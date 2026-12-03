@@ -73,6 +73,34 @@ public static class RealCliStubEnv
         return new LaunchOverlay(env, Array.Empty<string>());
     }
 
+    public sealed class CodexLaunchOverlay : IDisposable
+    {
+        private readonly CodexTestHome.OwnedHome _home;
+
+        internal CodexLaunchOverlay(CodexTestHome.OwnedHome home, Dictionary<string, string> env, List<string> args)
+        {
+            _home = home;
+            Env = env.AsReadOnly();
+            Args = args.AsReadOnly();
+        }
+
+        public IReadOnlyDictionary<string, string> Env { get; }
+
+        public IReadOnlyList<string> Args { get; }
+
+        internal void WriteFixtureMarker(string nonce) => _home.WriteSeed("fixture-owner.txt", nonce, beforeSeedCreate: null);
+
+        public void Dispose() => _home.Dispose();
+    }
+
+    /// <summary>
+    /// Creates and owns a unique disposable Codex home and the corresponding launch overlay.
+    /// Keep the overlay alive until the child exits.
+    /// </summary>
+    public static CodexLaunchOverlay ForCodex(string baseUrl, string syntheticKey)
+        => BuildCodexOverlay(baseUrl, syntheticKey, candidate: null, fixtureRoot: null,
+            CodexTestHome.RuntimeInputs(), beforeSeedCreate: null, beforeHomeCreate: null);
+
     /// <summary>
     /// Codex: OPENAI_API_KEY plus the FIVE <c>-c</c> launch arguments
     /// (model_providers.stub.{{name,base_url,env_key,wire_api}} + model_provider=stub).
@@ -81,46 +109,37 @@ public static class RealCliStubEnv
     /// </summary>
     /// <param name="baseUrl">The stub server base URL.</param>
     /// <param name="syntheticKey">The key the stub expects on the wire.</param>
-    /// <param name="codexHome">The candidate disposable home below the fixture root.</param>
+    /// <param name="codexHome">A missing home leaf beneath the fixture root with an existing parent.</param>
     /// <param name="fixtureRoot">The existing temporary directory owned by this fixture.</param>
-    public static LaunchOverlay ForCodex(
+    public static CodexLaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot)
         => ForCodex(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs: null);
 
-    internal static LaunchOverlay ForCodex(
+    internal static CodexLaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot,
         CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null, Action? beforeHomeCreate = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
-        ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(codexHome);
         ArgumentNullException.ThrowIfNull(fixtureRoot);
+        return BuildCodexOverlay(baseUrl, syntheticKey, codexHome, fixtureRoot,
+            inputs ?? CodexTestHome.RuntimeInputs(), beforeSeedCreate, beforeHomeCreate);
+    }
+
+    private static CodexLaunchOverlay BuildCodexOverlay(
+        string baseUrl, string syntheticKey, string? candidate, DirectoryInfo? fixtureRoot,
+        CodexTestHomeInputs inputs, Action<string>? beforeSeedCreate, Action? beforeHomeCreate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
+        candidate ??= Path.Combine(inputs.TempRoot, "antiphon-codex-stub-" + Guid.NewGuid().ToString("N"));
 
         var providerBase = TrimTrailingSlash(baseUrl);
         if (!providerBase.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
             providerBase += "/v1";
 
-        // Codex only refreshes a custom provider's /models endpoint when its local auth state
-        // identifies a ChatGPT account. A disposable, unsigned fixture token enables that code
-        // path; the provider's Authorization header still comes from OPENAI_API_KEY below.
-        var validatedHome = CodexTestHome.ValidateDisposable(codexHome, fixtureRoot, inputs ?? CodexTestHome.RuntimeInputs());
-        try
-        {
-            beforeHomeCreate?.Invoke();
-            SeedCodexHome(validatedHome, beforeSeedCreate);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException("Could not exclusively seed the disposable test CODEX_HOME.");
-        }
-
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["OPENAI_API_KEY"] = syntheticKey,
-            // A real Codex CLI persists every exec run under CODEX_HOME. Stub-proxy tests must
-            // never inherit the operator's home, which would put synthetic test threads in the
-            // Codex Desktop sidebar.
-            ["CODEX_HOME"] = validatedHome,
         };
 
         // Five -c overrides. Quoted values match the probe-confirmed launch line.
@@ -133,19 +152,36 @@ public static class RealCliStubEnv
             "-c", "model_provider=stub",
         };
 
-        return new LaunchOverlay(env, args);
+        CodexTestHome.OwnedHome? home = null;
+        try
+        {
+            home = CodexTestHome.OwnedHome.Create(candidate, fixtureRoot, inputs, beforeHomeCreate);
+            SeedCodexHome(home, beforeSeedCreate);
+            home.RequireNamedSeeds();
+            home.RequireLaunchPath();
+            env["CODEX_HOME"] = home.Path;
+            var overlay = new CodexLaunchOverlay(home, env, args);
+            home = null; // The returned overlay now owns the only cleanup authority.
+            return overlay;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Could not exclusively seed the disposable test CODEX_HOME.");
+        }
+        finally
+        {
+            home?.Dispose();
+        }
     }
 
-    private static void SeedCodexHome(string codexHome, Action<string>? beforeSeedCreate)
+    private static void SeedCodexHome(CodexTestHome.OwnedHome home, Action<string>? beforeSeedCreate)
     {
-        var auth = Path.Combine(codexHome, "auth.json");
-        var config = Path.Combine(codexHome, "config.toml");
-        if (SeedDestinationExists(auth) || SeedDestinationExists(config))
-            throw new InvalidOperationException("A disposable CODEX_HOME seed destination already exists.");
+        const string auth = "auth.json", config = "config.toml";
+        home.PreflightSeed(auth);
+        home.PreflightSeed(config);
 
-        Directory.CreateDirectory(codexHome);
-        // This is intentionally synthetic and unsigned: it is only local bootstrap metadata for
-        // a throwaway CODEX_HOME, never a credential or a token capable of authenticating.
+        // This unsigned fixture state enables Codex's ChatGPT-mode /models refresh.
+        // The provider wire authorization still comes from the synthetic OPENAI_API_KEY.
         const string authContents = """
             {
               "auth_mode": "chatgpt",
@@ -184,40 +220,9 @@ public static class RealCliStubEnv
             apps = false
             """;
 
-        var authCreated = false;
-        var configCreated = false;
-        try
-        {
-            WriteNewSeed(auth, authContents, ref authCreated);
-            WriteNewSeed(config, configContents, ref configCreated);
-        }
-        catch
-        {
-            try
-            {
-                if (configCreated)
-                    File.Delete(config);
-            }
-            finally
-            {
-                if (authCreated)
-                    File.Delete(auth);
-            }
-            throw;
-        }
-
-        void WriteNewSeed(string path, string content, ref bool created)
-        {
-            beforeSeedCreate?.Invoke(path);
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            created = true;
-            using var writer = new StreamWriter(stream);
-            writer.Write(content);
-        }
+        home.WriteSeed(auth, authContents, beforeSeedCreate);
+        home.WriteSeed(config, configContents, beforeSeedCreate);
     }
-
-    private static bool SeedDestinationExists(string path)
-        => CodexTestHome.GetAttributesIfPresent(path) is not null || new FileInfo(path).LinkTarget is not null;
 
     private static string TrimTrailingSlash(string url)
         => url.TrimEnd('/');

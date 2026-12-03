@@ -51,13 +51,19 @@ internal static partial class CodexTestHome
 
     private static PosixFileIdentity ReadLinuxIdentity(string path, bool followLinks)
     {
-        const int pathOnly = 0x200000, closeOnExec = 0x80000, noFollow = 0x20000, emptyPath = 0x1000;
-        const uint inode = 0x100, mountId = 0x1000;
+        const int pathOnly = 0x200000, closeOnExec = 0x80000, noFollow = 0x20000;
         var fd = OpenPath(path, pathOnly | closeOnExec | (followLinks ? 0 : noFollow));
         if (fd < 0)
             throw Refusal("filesystem identity could not be established");
 
         using var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+        return ReadLinuxIdentity(fd);
+    }
+
+    private static PosixFileIdentity ReadLinuxIdentity(int fd)
+    {
+        const int emptyPath = 0x1000;
+        const uint inode = 0x100, mountId = 0x1000;
         if (Statx(fd, "", emptyPath, inode | mountId, out var stat) != 0
             || (stat.Mask & inode) == 0 || stat.Inode == 0)
         {

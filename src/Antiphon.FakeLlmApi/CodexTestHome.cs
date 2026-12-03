@@ -53,13 +53,16 @@ internal static partial class CodexTestHome
         throw Refusal("directory identity is unavailable on this platform");
     }
 
-    internal static string ValidateDisposable(string candidate, DirectoryInfo fixtureRoot, CodexTestHomeInputs inputs)
+    private static (string Home, DirectoryAnchor Parent) ValidateDisposable(
+        string candidate, DirectoryInfo? fixtureRoot, CodexTestHomeInputs inputs)
     {
         var windows = OperatingSystem.IsWindows();
         var temp = ResolveDirectory(inputs.TempRoot, windows, requireExisting: true);
-        var fixture = ResolveDirectory(fixtureRoot.FullName, windows, requireExisting: true, rejectLeafAlias: true);
+        var fixture = fixtureRoot is null
+            ? temp
+            : ResolveDirectory(fixtureRoot.FullName, windows, requireExisting: true, rejectLeafAlias: true);
         var home = ResolveDirectory(candidate, windows);
-        if (!IsStrictlyBelow(fixture.Identity, temp.Identity)
+        if ((fixtureRoot is not null && !IsStrictlyBelow(fixture.Identity, temp.Identity))
             || !IsStrictlyBelow(home.Identity, fixture.Identity))
         {
             throw Refusal("the disposable home must be below the fixture temp root");
@@ -82,11 +85,35 @@ internal static partial class CodexTestHome
             throw Refusal("the user profile could not be determined");
         foreach (var profile in profiles)
         {
-            if (!string.IsNullOrEmpty(profile))
-                RejectProtected(Path.Combine(profile, ".codex"));
+            if (string.IsNullOrEmpty(profile))
+                continue;
+
+            RejectProtected(Path.Combine(profile, ".codex"));
+            if (fixtureRoot is not null)
+            {
+                var resolvedProfile = ResolveDirectory(profile, windows);
+                if (SamePath(fixture.Identity, resolvedProfile.Identity)
+                    || (resolvedProfile.ExistingPath == resolvedProfile.Path
+                        && (windows ? fixture.WindowsIdentity.Equals(resolvedProfile.WindowsIdentity)
+                            : fixture.FileIdentity.Device == resolvedProfile.FileIdentity.Device
+                                && fixture.FileIdentity.Inode == resolvedProfile.FileIdentity.Inode)))
+                {
+                    throw Refusal("the fixture temp root is a protected directory");
+                }
+            }
         }
 
-        return home.Path;
+        if (home.ExistingPath == home.Path)
+            throw Refusal("the disposable home already exists");
+        if (Path.GetDirectoryName(home.Path) is not { } parent || !SamePath(parent, home.ExistingPath))
+            throw Refusal("the disposable home requires an existing parent directory");
+
+        // A single missing leaf means ResolveDirectory got these identities from its parent.
+        return (home.Path, new DirectoryAnchor(home.ExistingPath, home.FileIdentity, home.WindowsIdentity));
+
+        bool SamePath(string first, string second)
+            => IsAtOrBelow(first, second, windows, inputs.IgnorePathCase)
+                && IsAtOrBelow(second, first, windows, inputs.IgnorePathCase);
 
         bool IsStrictlyBelow(string path, string boundary)
             => IsAtOrBelow(path, boundary, windows) && !IsAtOrBelow(boundary, path, windows);
@@ -101,7 +128,10 @@ internal static partial class CodexTestHome
                 return;
 
             var protectedHome = ResolveDirectory(protectedPath, windows);
-            if (Overlap(home.Identity, protectedHome.Identity))
+            var protectedFixture = fixtureRoot is not null
+                && (IsAtOrBelow(fixture.Identity, protectedHome.Identity, windows, inputs.IgnorePathCase)
+                    || (protectedHome.Path == protectedHome.ExistingPath && Overlap(fixture.Identity, protectedHome.Identity)));
+            if (Overlap(home.Identity, protectedHome.Identity) || protectedFixture)
                 throw Refusal("the disposable home resolves to a protected directory");
 
             if (windows || home.FileIdentity.Device != protectedHome.FileIdentity.Device)
@@ -139,8 +169,11 @@ internal static partial class CodexTestHome
             && (selected.Length == prefix.Length || selected[prefix.Length] == separator);
     }
 
+    private readonly record struct DirectoryAnchor(string Path, PosixFileIdentity Posix, WindowsFileIdentity Windows);
+
     private readonly record struct ResolvedDirectory(
-        string Path, string Identity, string ExistingPath, PosixFileIdentity FileIdentity = default);
+        string Path, string Identity, string ExistingPath, PosixFileIdentity FileIdentity = default,
+        WindowsFileIdentity WindowsIdentity = default);
 
     private static ResolvedDirectory ResolveDirectory(
         string path, bool windows, bool requireExisting = false, bool rejectLeafAlias = false)
@@ -253,7 +286,7 @@ internal static partial class CodexTestHome
         if (!Directory.Exists(path))
             throw Refusal("the resolved Windows path is not a directory");
         path = Path.TrimEndingDirectorySeparator(path);
-        return new ResolvedDirectory(path, Path.TrimEndingDirectorySeparator(identity), path);
+        return new ResolvedDirectory(path, Path.TrimEndingDirectorySeparator(identity), path, WindowsIdentity: WindowsIdentity(handle));
     }
 
     internal static bool IsSingleLinkWindowsFile(string path)

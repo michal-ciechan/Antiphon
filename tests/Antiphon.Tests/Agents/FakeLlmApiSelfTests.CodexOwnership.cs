@@ -19,14 +19,15 @@ public partial class FakeLlmApiSelfTests
             File.WriteAllText(sentinel, "synthetic protected data");
             var inputs = new CodexTestHomeInputs(sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"), candidate);
 
+            RealCliStubEnv.CodexLaunchOverlay? overlay = null;
             try
             {
                 Should.Throw<InvalidOperationException>(() =>
-                    RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs));
+                    overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs));
             }
             finally
             {
-                CodexRealCliStubProxyCanaryTests.CleanupExecFixture(fixture.FullName);
+                CodexRealCliStubProxyCanaryTests.CleanupExecFixture(overlay);
             }
 
             File.Exists(sentinel).ShouldBeTrue("canary refusal and cleanup must preserve the protected sentinel inside the fixture");
@@ -46,7 +47,7 @@ public partial class FakeLlmApiSelfTests
         try
         {
             var profile = sandbox.CreateSubdirectory("profile");
-            profile.CreateSubdirectory(".codex");
+            var protectedHome = profile.CreateSubdirectory(".codex");
             var candidate = Path.Combine(profile.FullName, "codex-home");
             CodexTestHome.RuntimeInputsOverride.Value = new(
                 sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"), profile.FullName);
@@ -56,6 +57,12 @@ public partial class FakeLlmApiSelfTests
 
             Directory.Exists(candidate).ShouldBeFalse("a profile under temp cannot grant fixture ownership");
             error.ShouldNotBeNull();
+
+            protectedHome.Delete();
+            var withoutCodex = RecordCodexHomeRefusal(() =>
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, profile));
+            Directory.Exists(candidate).ShouldBeFalse("the profile is also protected before its .codex exists");
+            withoutCodex.ShouldNotBeNull();
         }
         finally
         {
@@ -107,7 +114,7 @@ public partial class FakeLlmApiSelfTests
     public void Codex_ownership_parent_swap_after_validation_cannot_redirect_seed()
     {
         if (!OperatingSystem.IsLinux())
-            return;
+            throw new TUnit.Core.Exceptions.SkipTestException("This witness uses a Linux directory symlink.");
 
         var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
         try
