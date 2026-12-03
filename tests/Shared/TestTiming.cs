@@ -813,6 +813,9 @@ public sealed class TestTimingSession : IDisposable
         "initialize rc project repository", "commit rc project fixture",
         "pin proof fixture compiler inputs", "emit proof fixture reference", "write pinned release graph",
         "proof replay setup", "commit replay endpoint", "execute replay case probe",
+        "native-policy-read", "native-policy-roslyn-references", "native-policy-fixture-emit",
+        "native-policy-fixture-emit-load", "native-policy-inspect", "checkpoint-coverage-bind",
+        "git-probe-server-sources", "git-probe-server-compilation", "git-probe-bind-references",
     };
 
     private static string BoundOperation(string? operation) =>
