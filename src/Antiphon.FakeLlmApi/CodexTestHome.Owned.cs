@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.FakeLlmApi;
@@ -27,6 +28,13 @@ internal static partial class CodexTestHome
         internal static OwnedHome Create(string candidate, DirectoryInfo? fixtureRoot,
             CodexTestHomeInputs inputs, Action? beforeHomeCreate)
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                var platform = OperatingSystem.IsLinux() ? OSPlatform.Linux
+                    : OperatingSystem.IsMacOS() ? OSPlatform.OSX : default;
+                RequireSupportedPosixOwnedHome(platform, RuntimeInformation.ProcessArchitecture);
+            }
+
             var (home, parent) = ValidateDisposable(candidate, fixtureRoot, inputs);
             var anchor = OpenDirectory(parent.Path);
             try
@@ -107,7 +115,9 @@ internal static partial class CodexTestHome
             }
         }
 
-        public void Dispose()
+        public void Dispose() => Dispose(beforeDirectoryRemove: null);
+
+        internal void Dispose(Action? beforeDirectoryRemove)
         {
             if (_disposed)
                 return;
@@ -120,7 +130,7 @@ internal static partial class CodexTestHome
 
                 // Entries written by the CLI or another writer have no creation receipt here.
                 // A nonempty home is retained without enumerating or traversing any of them.
-                TryRemoveOwnedEntry(_parent, _name, _directory, directory: true);
+                TryRemoveOwnedEntry(_parent, _name, _directory, directory: true, beforeDirectoryRemove);
             }
             finally
             {
@@ -164,19 +174,21 @@ internal static partial class CodexTestHome
                 ? OpenWindowsAt(parent, name, allowMissing: allowMissing)
                 : OpenPosixEntryAt(parent, name, allowMissing: allowMissing);
 
-        private static void TryRemoveOwnedEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory)
+        private static void TryRemoveOwnedEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory,
+            Action? beforeDirectoryRemove = null)
         {
             try
             {
                 if (OperatingSystem.IsWindows())
                 {
+                    beforeDirectoryRemove?.Invoke();
                     using var named = OpenWindowsAt(parent, name, directory: directory, delete: true);
                     if (SameEntry(expected, named))
                         TryDeleteWindowsHandle(named);
                 }
                 else
                 {
-                    TryRemovePosixEntry(parent, name, expected, directory);
+                    TryRemovePosixEntry(parent, name, expected, directory, beforeDirectoryRemove);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException

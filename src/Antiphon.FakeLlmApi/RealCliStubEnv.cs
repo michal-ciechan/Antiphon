@@ -91,6 +91,8 @@ public static class RealCliStubEnv
         internal void WriteFixtureMarker(string nonce) => _home.WriteSeed("fixture-owner.txt", nonce, beforeSeedCreate: null);
 
         public void Dispose() => _home.Dispose();
+
+        internal void Dispose(Action beforeDirectoryRemove) => _home.Dispose(beforeDirectoryRemove);
     }
 
     /// <summary>

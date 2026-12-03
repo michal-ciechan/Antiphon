@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Antiphon.FakeLlmApi;
 using Shouldly;
 using TUnit.Core;
@@ -6,6 +7,64 @@ namespace Antiphon.Tests.Agents;
 
 public partial class FakeLlmApiSelfTests
 {
+    [Test]
+    public void Codex_owned_home_retains_unknown_file_at_public_name()
+    {
+        var fixture = Directory.CreateTempSubdirectory("codex-guard-");
+        var previousInputs = CodexTestHome.RuntimeInputsOverride.Value;
+        RealCliStubEnv.CodexLaunchOverlay? competing = null;
+        try
+        {
+            CodexTestHome.RuntimeInputsOverride.Value = new(fixture.Parent!.FullName,
+                Path.Combine(fixture.FullName, "local-app-data"), Path.Combine(fixture.FullName, "profile"));
+            var candidate = Path.Combine(fixture.FullName, "codex-home");
+            using var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture);
+            var sentinel = Path.Combine(overlay.Env["CODEX_HOME"], "cli-output.txt");
+            File.WriteAllText(sentinel, "synthetic CLI output");
+
+            var attemptedClaim = false;
+            InvalidOperationException? refusal = null;
+            overlay.Dispose(() =>
+            {
+                attemptedClaim = true;
+                refusal = RecordCodexHomeRefusal(() => competing = RealCliStubEnv.ForCodex(
+                    "http://127.0.0.1:9", "stub-codex-key", candidate, fixture));
+            });
+
+            attemptedClaim.ShouldBeTrue("the same-name claim must race the directory removal");
+            File.Exists(sentinel).ShouldBeTrue("the retained home must remain at its public name during a competing claim");
+            File.ReadAllText(sentinel).ShouldBe("synthetic CLI output");
+            refusal.ShouldNotBeNull().Message.ShouldContain("the disposable home already exists");
+            Directory.GetFileSystemEntries(fixture.FullName, ".codex-discard-*").ShouldBeEmpty();
+        }
+        finally
+        {
+            competing?.Dispose();
+            CodexTestHome.RuntimeInputsOverride.Value = previousInputs;
+            fixture.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Codex_owned_home_refuses_linux_arm64()
+    {
+        var error = Should.Throw<InvalidOperationException>(() =>
+            CodexTestHome.RequireSupportedPosixOwnedHome(OSPlatform.Linux, Architecture.Arm64));
+
+        error.Message.ShouldContain("Linux");
+        error.Message.ShouldContain("x86-64");
+    }
+
+    [Test]
+    public void Codex_owned_home_refuses_macos_arm64()
+    {
+        var error = Should.Throw<InvalidOperationException>(() =>
+            CodexTestHome.RequireSupportedPosixOwnedHome(OSPlatform.OSX, Architecture.Arm64));
+
+        error.Message.ShouldContain("macOS");
+        error.Message.ShouldContain("x86-64");
+    }
+
     [Test]
     public void Codex_ownership_refused_canary_cleanup_preserves_internal_protected_sentinel()
     {

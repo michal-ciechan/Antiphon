@@ -10,6 +10,12 @@ internal static partial class CodexTestHome
     private static int PosixNoFollow => OperatingSystem.IsLinux() ? 0x20000 : 0x100;
     private static int PosixCloseOnExec => OperatingSystem.IsLinux() ? 0x80000 : 0x1000000;
 
+    internal static void RequireSupportedPosixOwnedHome(OSPlatform platform, Architecture architecture)
+    {
+        if (platform != OSPlatform.Linux && platform != OSPlatform.OSX)
+            throw Refusal("directory identity is unavailable on this platform");
+    }
+
     private static SafeFileHandle OpenPosixOwnedDirectory(string path)
         => OwnedPosixHandle(OpenPath(path, PosixDirectoryFlag | PosixNoFollow | PosixCloseOnExec));
 
@@ -90,7 +96,8 @@ internal static partial class CodexTestHome
         return new PosixFileIdentity(info.Device, info.Inode, Mount: 0);
     }
 
-    private static void TryRemovePosixEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory)
+    private static void TryRemovePosixEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory,
+        Action? beforeDirectoryRemove = null)
     {
         using var named = OpenPosixEntryAt(parent, name, directory);
         var identity = PosixIdentity(expected);
@@ -106,6 +113,7 @@ internal static partial class CodexTestHome
         var deleted = false;
         try
         {
+            beforeDirectoryRemove?.Invoke();
             using var moved = OpenPosixEntryAt(parent, held, directory);
             if (PosixIdentity(moved) == identity)
             {
