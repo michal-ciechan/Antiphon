@@ -367,8 +367,10 @@ public sealed class AgentPinnedInstructionService
         }
     }
 
+    // Static: an integration kind (Codex) answers through the Default registry.
     public static bool IsRuntimeSupported(AgentKind kind) =>
-        kind is AgentKind.ClaudeCode or AgentKind.Codex or AgentKind.Grok;
+        kind is AgentKind.ClaudeCode or AgentKind.Grok
+        || AgentKindIntegrations.Default.For(kind).SupportsPinnedInstructions;
 
     private async Task<PinnedInstructionMutationResult?> TryReplayAsync(
         Guid agentId,

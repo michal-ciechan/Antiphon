@@ -326,6 +326,25 @@ public class AgentTaskCheckSweepTests
     // ---- running a check -----------------------------------------------------------------------
 
     [Test]
+    public async Task a_pending_check_note_is_logged_as_queued()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var seed = await harness.SeedDelegateAsync(nextCheckInMinutes: -1);
+
+        await harness.Dispatcher.RunScheduledChecksAsync(CancellationToken.None);
+        await harness.Checks.RunCheckAsync(seed.Task.Id, CancellationToken.None);
+
+        await using var verify = harness.CreateContext();
+        var note = await verify.SessionQueuedMessages.SingleAsync(
+            m => m.AgentSessionId == seed.CallerSessionId && m.Origin == QueuedMessageOrigin.Check);
+        note.Status.ShouldBe(QueuedMessageStatus.Pending);
+
+        var outcome = harness.CheckLog.Entries.Single(entry =>
+            entry.State.TryGetValue("SessionId", out var sessionId) && Equals(sessionId, seed.CallerSessionId));
+        outcome.State["Outcome"].ShouldBe("queued");
+    }
+
+    [Test]
     public async Task a_check_delivers_a_digest_note_to_the_caller()
     {
         await using var harness = await Harness.CreateAsync();
@@ -1031,6 +1050,7 @@ public class AgentTaskCheckSweepTests
 
             var services = new ServiceCollection();
             services.AddLogging();
+            services.AddSingleton<Microsoft.Extensions.Logging.ILogger<AgentTaskCheckService>>(CheckLog);
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(_schema.ConnectionString));
             services.AddSingleton<IEventBus>(eventBus ?? new MockEventBus());
             services.AddSingleton(TimeProvider.System);
@@ -1093,6 +1113,7 @@ public class AgentTaskCheckSweepTests
         }
 
         public RecordingRunnerClient Runner { get; } = new();
+        public RecordingLogger<AgentTaskCheckService> CheckLog { get; } = new();
         public AgentTaskDispatcher Dispatcher { get; }
         public AgentTaskCheckService Checks { get; }
         public AgentTaskReplyService Replies { get; }

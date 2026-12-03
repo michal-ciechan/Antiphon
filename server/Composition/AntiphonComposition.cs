@@ -163,6 +163,8 @@ internal static class AntiphonComposition
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),
                 $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default) or '{ReviewAgentTransports.Cli}'.")
             .ValidateOnStart();
+        // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
+        builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
         builder.Services.Configure<ReviewPolicySettings>(builder.Configuration.GetSection(ReviewPolicySettings.SectionName));
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
@@ -421,7 +423,8 @@ internal static class AntiphonComposition
             sp.GetRequiredService<RemoteSpillCourier>(),
             sp.GetRequiredService<ILogger<PhoneHomeRunnerDirectory>>(),
             sp.GetService<IRunnerEligibilityObserver>(),
-            sp.GetRequiredService<DesktopRunnerHostPollClient>()));
+            sp.GetRequiredService<DesktopRunnerHostPollClient>(),
+            sp.GetRequiredService<IAgentKindIntegrations>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
@@ -519,6 +522,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IVerificationWorkspaceDirectory,
             Antiphon.Server.Infrastructure.Agents.SessionRunner.VerificationWorkspaceDirectory>();
         builder.Services.AddScoped<VerificationExecutionService>();
+        builder.Services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
         builder.Services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
         builder.Services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
         builder.Services.AddScoped<VerificationCleanupService>();
@@ -899,6 +903,10 @@ internal static class AntiphonComposition
         // CARD-0097: GET /api/role-policy reads RolePolicy beside the stage pins.
         builder.Services.AddScoped<RolePolicyReadService>();
         builder.Services.AddScoped<StandingSpecialistRoutingService>();
+        builder.Services.AddScoped<IStandingSpecialistRoutingStore, StandingSpecialistRoutingStore>();
+        builder.Services.AddScoped<CardCompletionAcceptanceService>();
+        builder.Services.AddScoped<ICardCompletionAcceptanceStore, CardCompletionAcceptanceStore>();
+        builder.Services.AddScoped<ICardCompletionReviewEvidence, CardCompletionReviewEvidence>();
         builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
         builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();
@@ -926,6 +934,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<BootReplyWatchdogService>();
         // Compaction recovery (incident + workspace re-read note); dispatched lazily from the runtime
         // on CompactBoundary transcript entries.
+        builder.Services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        builder.Services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         builder.Services.AddSingleton<CompactionRecoveryService>();
         builder.Services.AddOptions<Antiphon.SessionRunner.Contracts.GrokRulesSettings>()
             .Bind(builder.Configuration.GetSection("GrokRules"))

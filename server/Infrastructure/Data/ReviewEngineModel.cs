@@ -75,6 +75,7 @@ public partial class AppDbContext
             e.Property(r => r.WorkflowName).HasMaxLength(200);
             e.Property(r => r.WorkflowHash).HasMaxLength(64);
             e.Property(r => r.BaseTipSha).HasMaxLength(64);
+            e.Property(r => r.CliProfile).HasMaxLength(64);
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(r => r.Iterations).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReviewWorkflowRevision>().WithMany().HasForeignKey(r => r.WorkflowRevisionId).OnDelete(DeleteBehavior.Restrict);
@@ -101,6 +102,8 @@ public partial class AppDbContext
             e.Property(n => n.Model).HasMaxLength(200);
             e.Property(n => n.CostUsd).HasPrecision(18, 6);
             e.Property(n => n.CostBasis).HasMaxLength(32);
+            e.Property(n => n.CliName).HasMaxLength(64);
+            e.Property(n => n.CliVersion).HasMaxLength(100);
             e.Property(n => n.InputsHash).HasMaxLength(64);
             e.Property(n => n.ItemKey).HasMaxLength(200);
             e.Property(n => n.Outcome).HasMaxLength(100);

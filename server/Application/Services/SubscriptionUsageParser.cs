@@ -42,7 +42,8 @@ public static class SubscriptionUsageParser
     {
         // A kind whose integration reads its own panel (Codex: CodexUsagePanel, docs/agent-kinds.md
         // "Codex boundary") cleans the buffer its own way and answers first; a null panel falls
-        // through to the arm below, which is Unparsed for every kind but Grok.
+        // through to the arm below, which is Unparsed for every kind but Grok. A static parser with no
+        // DI, so it reads the Default registry (parsing needs no adapter).
         var integration = AgentKindIntegrations.Default.For(kind);
         var stripped = integration.CleanUsageScreen(rawBuffer);
         var excerpt = Cap(stripped);

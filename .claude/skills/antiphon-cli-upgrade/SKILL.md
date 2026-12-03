@@ -26,7 +26,7 @@ first real screen of the new CLI.
 
 1. **Find the version and what it unlocks.** `npm view @openai/codex version`, the vendor
    changelog, the first CLI whose catalogue lists the slug. List every repo place that names a
-   model (runbook step 0 table): `ModelLevelAliases.cs`, `ModelAlias.cs`, `AgentTuiRunnerCatalog.cs`,
+   model (runbook step 0 table): `CodexModelLadder.cs`, `ModelLevelAliases.cs`, `ModelAlias.cs`, `AgentTuiRunnerCatalog.cs`, `CodexAgentKindIntegration.cs`,
    holds, `GET /api/complexity-chains`, `docs/agent-kinds.md`, the Dockerfile pins and their
    contract tests, the desktop install.
 2. **Throwaway environment, real screens.** New CLI in a scratch prefix, a logged-in throwaway

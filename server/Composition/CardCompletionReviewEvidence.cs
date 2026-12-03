@@ -1,0 +1,12 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
+
+namespace Antiphon.Server.Composition;
+
+internal sealed class CardCompletionReviewEvidence(AppDbContext db) : ICardCompletionReviewEvidence
+{
+    public Task RequireUsableAsync(Guid evidenceId, string sourceSha, AgentTask owner, CancellationToken ct) =>
+        LandApproval.LoadUsableEvidenceAsync(db, evidenceId, sourceSha, owner, ct);
+}

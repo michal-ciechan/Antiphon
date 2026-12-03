@@ -153,7 +153,8 @@ public class StandingSpecialistSeatTests
         await using var scope = h.Provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var owner = await OwnerAsync(h, db, settings);
-        var routing = new StandingSpecialistRoutingService(db, Options.Create(settings), TimeProvider.System, h.EventBus, NullLogger<StandingSpecialistRoutingService>.Instance);
+        var routing = new StandingSpecialistRoutingService(new StandingSpecialistRoutingStore(db),
+            new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(settings), TimeProvider.System, h.EventBus, NullLogger<StandingSpecialistRoutingService>.Instance);
         var saved = await routing.PutAsync(owner.Id, new(null, true,
             [new(AgentKind.ClaudeCode, AgentModelLevel.Low), new(AgentKind.ClaudeCode, AgentModelLevel.Medium), new(AgentKind.Codex, AgentModelLevel.Low)]), CancellationToken.None);
         var service = Service(h, db, settings);

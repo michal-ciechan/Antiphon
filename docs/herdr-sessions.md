@@ -63,6 +63,8 @@ Activation requires both server and runner restart after the normal review/landi
 
 ## Herdr boundary
 
+Progress, the remaining slices and lessons: [Herdr and Codex extraction plan](superpowers/plans/2026-12-02-herdr-codex-extraction.md) (parked 2026-12-03).
+
 Owner decision 2026-12-01: Herdr moves into its own project(s). `IHerdrLane`
 (`server/Application/Interfaces/IHerdrLane.cs`, implemented by the scoped `HerdrLane`) is the only
 way non-Herdr server code reaches Herdr behaviour. Today it covers:

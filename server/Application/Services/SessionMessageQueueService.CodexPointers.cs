@@ -58,7 +58,7 @@ public sealed partial class SessionMessageQueueService
         var incomplete = TranscriptConfirm.None;
         foreach (var text in await prompts.OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync(ct))
         {
-            var match = TranscriptConfirm.Classify(body, text);
+            var match = TranscriptConfirm.Classify(body, text, TranscriptKinds.UserPrompt);
             if (match.Complete) return match;
             if (match.Identity && !incomplete.Identity) incomplete = match;
         }
@@ -128,7 +128,7 @@ public sealed partial class SessionMessageQueueService
         {
             if (!receipt.Complete) return DeliveryOutcome.Of(DeliveryVerdict.Truncated, receipt.Text);
             PointerMilestone(sessionId, attempt, "complete-receipt");
-            return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript);
+            return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, receipt.Kind);
         }
     }
 

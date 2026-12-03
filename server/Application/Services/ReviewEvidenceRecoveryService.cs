@@ -133,12 +133,14 @@ public sealed class ReviewEvidenceRecoveryService(
         return Receipt("bound", reviewId, old.Id, row, digest);
     }
 
-    internal static Task LockTasksAsync(AppDbContext db, IEnumerable<Guid> ids, CancellationToken ct) => LockAllAsync(db, ids, ct);
-    private static async Task LockAllAsync(AppDbContext db, IEnumerable<Guid> ids, CancellationToken ct)
+    internal static async Task LockTasksAsync(IRowLocks rowLocks, IEnumerable<Guid> ids, CancellationToken ct)
     {
         foreach (var id in ids.Distinct().Order())
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
+            await rowLocks.LockAsync<AgentTask>(id, ct);
     }
+
+    internal static Task LockTasksAsync(AppDbContext db, IEnumerable<Guid> ids, CancellationToken ct) =>
+        LockTasksAsync(new EfRowLocks(db), ids, ct);
 
     private static void RequireEligible(AgentTask review)
     {

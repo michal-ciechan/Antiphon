@@ -72,9 +72,11 @@ Every repo place that names a model or a CLI version (check all of them in the s
 
 | Place | What it holds |
 |---|---|
-| `server/Application/Services/ModelLevelAliases.cs` | The ladder (`ForCodexEntry`, `ForClaude`, `ForGrok`) and `MinimumCodexCliVersion` floors. The runner uses the shared GPT-6.2 catalog floor at cold launch when the selected launcher has a fresh, matching version observation. |
+| `server/Application/Core/CodexModelLadder.cs` | The Codex ladder (`For`, `ModelFor`) and its CLI floors (`MinimumCliVersion`), reached through `CodexAgentKindIntegration` (`LevelModel`, `MinimumCliVersionForModel`). The runner uses the shared GPT-6.2 catalog floor at cold launch when the selected launcher has a fresh, matching version observation. |
+| `server/Application/Services/ModelLevelAliases.cs` | The Claude and Grok ladders (`ForClaude`, `ForGrok`) and the kind dispatch (`For`, `ForLaunch`, `MinimumCodexCliVersion`) that asks the integration first. |
+| `server/Application/Core/CodexAgentKindIntegration.cs` | The Codex curated profile model list (`TuiRunnerProfile`). |
 | `server/Application/Core/ModelAlias.cs` | Slug constants, `DelegatableAliases` (what `--model` and holds accept), `Normalize`, `CanonicalHoldAlias`. |
-| `server/Application/Services/AgentTuiRunnerCatalog.cs` | Curated profile model lists per kind. |
+| `server/Application/Services/AgentTuiRunnerCatalog.cs` | Curated profile model lists for Claude Code, OpenCode and Grok. |
 | `GET /api/model-availability` / `scripts/antiphon model-availability` | Live holds (verbs `get`, `hold`, `clear`). |
 | `GET /api/complexity-chains` | The role x complexity matrix (cells, not pins). |
 | `docs/agent-kinds.md` §3 and §4-6 | Ladder table, floors, per-kind launch notes. |
@@ -293,7 +295,7 @@ refusal, exit 5 a SHA mismatch with the lock retained ([apphost-runbook.md](apph
 Two canaries, then one real-work task. Each is a sanctioned spend of one launch.
 
 ```powershell
-# Ladder: no --model. High resolves through ForCodex.
+# Ladder: no --model. High resolves through CodexModelLadder.
 scripts/antiphon delegate create --role Custom --kind Codex --level High --runner server2 --no-commit --title '<ver> ladder canary' --goal 'Reply with one line ready. Do not edit files.'
 # Explicit slug.
 scripts/antiphon delegate create --role Custom --kind Codex --level High --model <new slug> --runner server2 --no-commit --title '<ver> explicit canary' --goal 'Reply with one line ready. Do not edit files.'
@@ -333,7 +335,7 @@ When a canary fails, read in this order:
 
 Only after step 6 passes on the new CLI everywhere:
 
-- Ladder cells: change `ModelLevelAliases` (and `docs/agent-kinds.md` §3) in a reviewed change. The
+- Ladder cells: change `CodexModelLadder` for Codex or `ModelLevelAliases` for Claude and Grok (and `docs/agent-kinds.md` §3) in a reviewed change. The
   role x complexity matrix is `GET /api/complexity-chains`: edit cells there, not routing pins.
 - Model availability: `scripts/antiphon model-availability get`, `hold --kind Codex
   --model <slug> [--until <ISO-8601Z>] [--reason r]`, `clear --kind Codex --model <slug>`. A hold refuses
@@ -364,7 +366,7 @@ Only after step 6 passes on the new CLI everywhere:
 - AppHost: detach `C:\src\Antiphon` at the previous rc tip and `scripts\antiphon.cmd restart-apphost
   --expected-server-sha <previous tip>`. Check migrations first: a migration whose `Down` throws
   (for example `20261120091515_AddRequestedModelAlias`) cannot be downgraded.
-- Ladder: put the previous slug back in `ModelLevelAliases`; a hold on the new slug is the
+- Ladder: put the previous slug back in `CodexModelLadder` (or `ModelLevelAliases`); a hold on the new slug is the
   immediate stop without a restart.
 
 ## Claude Code

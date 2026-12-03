@@ -45,13 +45,34 @@ public sealed class ReviewEvidenceRecoveryTests
     private sealed class ObserveLocks : DbCommandInterceptor
     {
         public List<Guid> Ids { get; } = [];
+        public List<string> Statements { get; } = [];
         public TaskCompletionSource Attempt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
             CommandEventData data, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            if (command.CommandText.Contains("FOR UPDATE"))
-            { lock (Ids) Ids.Add((Guid)command.Parameters[0].Value!); Attempt.TrySetResult(); }
+            Observe(command);
             return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData data, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            Observe(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Observe(DbCommand command)
+        {
+            if (!command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal))
+                return;
+
+            lock (Ids)
+            {
+                Ids.Add((Guid)command.Parameters[0].Value!);
+                Statements.Add(command.CommandText.Trim());
+            }
+            Attempt.TrySetResult();
         }
     }
     private static async Task ProbeAsync(ReviewRecoveryWorld w, Guid id, string label)
@@ -179,6 +200,8 @@ public sealed class ReviewEvidenceRecoveryTests
                 var locks = new ObserveLocks();
                 await w.FindingAsync(id, interceptors: [locks]).WaitAsync(Guard);
                 locks.Ids.ShouldBe(new[] { w.ReviewId, id }.Order().ToList(), "G45 stable GUID order");
+                const string statement = """SELECT 1 AS "Value" FROM "AgentTasks" WHERE "Id" = @p0 FOR UPDATE""";
+                string.Join("\n", locks.Statements).ShouldBe(statement + "\n" + statement, "G45 direct row locks");
             }
         }
     }

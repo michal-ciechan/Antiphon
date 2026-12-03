@@ -126,6 +126,7 @@ public sealed class AgentTaskCheckService
         /// <summary>There is no caller session to deliver to.</summary>
         NoRecipient = 2,
 
+        /// <summary>Legacy name for successful publication, including a durable publication record.</summary>
         Delivered = 3,
 
         /// <summary>Facts were gathered but the note could not be queued (transport).</summary>
@@ -268,10 +269,13 @@ public sealed class AgentTaskCheckService
 
         await _eventBus.PublishToAllAsync(
             "AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
+        // A durable publication can record only the timeline. The queue logs transcript confirmation.
+        var publicationOutcome = suppress ? "suppressed"
+            : interpretation.RequestId is not null ? "publication recorded"
+            : "queued";
         _logger.LogInformation(
             "Check #{Number} on task {ShortId} {Outcome} for session {SessionId}",
-            facts.Task.CheckNumber, DelegationReportFormatter.Short(task.Id),
-            suppress ? "suppressed" : "delivered", parentSession);
+            facts.Task.CheckNumber, DelegationReportFormatter.Short(task.Id), publicationOutcome, parentSession);
         return suppress ? CheckOutcome.SupersededBeforeDelivery : CheckOutcome.Delivered;
     }
 

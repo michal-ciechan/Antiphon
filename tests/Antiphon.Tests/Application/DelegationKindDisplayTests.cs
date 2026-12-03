@@ -64,7 +64,7 @@ public class ModelLevelAliasDisplayTests
     {
         // High and Medium share gpt-6.2-sol; effort keeps their tiers distinct.
         ModelLevelAliases.For(AgentKind.Codex, level).ShouldBe(expected);
-        ModelLevelAliases.For(AgentKind.Codex, level).ShouldBe(ModelLevelAliases.ForCodex(level));
+        ModelLevelAliases.For(AgentKind.Codex, level).ShouldBe(CodexModelLadder.ModelFor(level));
     }
 
     [Test]

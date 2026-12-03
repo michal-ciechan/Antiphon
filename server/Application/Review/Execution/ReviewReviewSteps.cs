@@ -119,7 +119,7 @@ public static class ReviewReviewSteps
                 {
                     var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
-                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id), ct);
+                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile), ct);
                     Usage(child, result.Usage);
                     if (result.Status == ReviewAgentStatus.Retry)
                     {
@@ -626,6 +626,8 @@ public static class ReviewReviewSteps
         child.OutputTokens += usage.OutputTokens;
         child.CostUsd += usage.CostUsd;
         child.CostBasis = usage.CostBasis;
+        if (usage.CliName is not null)
+            (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }
 
     private static string CommentBody(ReviewFinding finding, string? findingLink)

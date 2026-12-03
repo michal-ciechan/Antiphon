@@ -172,11 +172,11 @@ public class ModelAliasTests
         ModelAlias.Normalize(AgentKind.Codex, "gpt-5.6-terra").ShouldBe(ModelAlias.Gpt56Terra);
 
         // And the ladder the hold vocabulary is derived from names the new pin, not the old one.
-        ModelLevelAliases.ForCodex(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
-        ModelLevelAliases.ForCodex(AgentModelLevel.Medium).ShouldBe("gpt-6.2-sol");
-        ModelLevelAliases.ForCodex((AgentModelLevel)999).ShouldBe("gpt-6.2-sol");
-        ModelLevelAliases.ForCodex(AgentModelLevel.Frontier).ShouldBe(ModelAlias.Gpt62Astra);
-        ModelLevelAliases.ForCodex(AgentModelLevel.Low).ShouldBe(ModelAlias.Gpt56Luna);
+        CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
+        CodexModelLadder.ModelFor(AgentModelLevel.Medium).ShouldBe("gpt-6.2-sol");
+        CodexModelLadder.ModelFor((AgentModelLevel)999).ShouldBe("gpt-6.2-sol");
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(ModelAlias.Gpt62Astra);
+        CodexModelLadder.ModelFor(AgentModelLevel.Low).ShouldBe(ModelAlias.Gpt56Luna);
         ModelAlias.DelegatableAliases
             .Where(entry => entry.Kind == AgentKind.Codex)
             .Select(entry => entry.Alias)
