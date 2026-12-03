@@ -177,6 +177,29 @@ public sealed class SubscriptionUsageMonitorTests
     }
 
     [Test]
+    public async Task Standing_Codex_attempts_the_oldest_due_binding_first()
+    {
+        await using var fixture = await StandingFixture.CreateAsync();
+        await using var db = fixture.OpenDb();
+        var newer = fixture.Enrollment with { BindingId = Guid.Parse("00000000-0000-0000-0000-000000000001") };
+        var older = fixture.Enrollment with { BindingId = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff") };
+        fixture.Settings.CodexEnrollments = [newer, older];
+        foreach (var (enrollment, minutesAgo) in new[] { (newer, 30), (older, 60) })
+        {
+            var slot = StandingFixture.Start.UtcDateTime.AddMinutes(-minutesAgo);
+            db.SubscriptionQuotaObservations.Add(new SubscriptionQuotaObservation
+            {
+                BindingId = enrollment.BindingId, Generation = enrollment.Generation, SlotAt = slot,
+                ObservedAt = slot, Provider = AgentKind.Codex, Bucket = "codex",
+            });
+        }
+        await db.SaveChangesAsync();
+
+        (await fixture.Service().SweepAsync(CancellationToken.None)).ShouldBe(2);
+        fixture.Probe.Requests.Select(request => request.BindingId).ShouldBe([older.BindingId, newer.BindingId]);
+    }
+
+    [Test]
     public async Task Standing_Codex_prunes_slots_before_the_existing_quota_retention_cutoff()
     {
         await using var fixture = await StandingFixture.CreateAsync();

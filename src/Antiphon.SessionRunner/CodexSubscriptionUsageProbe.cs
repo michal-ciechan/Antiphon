@@ -114,7 +114,7 @@ public sealed class CodexSubscriptionUsageProbe
     private async Task<CodexQuotaReadResult> ReadChildAsync(PhoneHomeSettings settings,
         CodexQuotaProbeBinding binding, CodexQuotaReadRequest request, CancellationToken ct)
     {
-        var start = CreateStartInfo(settings, binding);
+        var start = CreateStartInfo(settings, binding, Environment.GetEnvironmentVariable("SystemRoot"));
         ct.ThrowIfCancellationRequested();
         using var child = _start(start) ?? throw new InvalidOperationException("Codex quota child did not start.");
         using var drain = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -186,7 +186,8 @@ public sealed class CodexSubscriptionUsageProbe
         }
     }
 
-    internal static ProcessStartInfo CreateStartInfo(PhoneHomeSettings settings, CodexQuotaProbeBinding binding)
+    internal static ProcessStartInfo CreateStartInfo(PhoneHomeSettings settings, CodexQuotaProbeBinding binding,
+        string? systemRoot)
     {
         var quota = settings.CodexQuota;
         if (!Path.IsPathFullyQualified(quota.HomeRoot) || !Path.IsPathFullyQualified(quota.Executable))
@@ -227,7 +228,7 @@ public sealed class CodexSubscriptionUsageProbe
         start.Environment["CODEX_HOME"] = home;
         start.Environment["HOME"] = home;
         start.Environment["USERPROFILE"] = home;
-        if (Environment.GetEnvironmentVariable("SystemRoot") is { Length: > 0 } systemRoot)
+        if (!string.IsNullOrEmpty(systemRoot))
             start.Environment["SystemRoot"] = systemRoot;
         return start;
     }

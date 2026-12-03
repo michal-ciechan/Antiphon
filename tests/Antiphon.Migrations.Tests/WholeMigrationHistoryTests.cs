@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Shouldly;
 using TUnit.Core;
 
@@ -109,6 +110,23 @@ public sealed class WholeMigrationHistoryTests
 
         (await LedgerAsync(db, ct)).ShouldBe(ledger);
         (await CatalogAsync(db, ct)).ShouldBe(catalog);
+    }
+
+    [Test]
+    public void Standing_quota_migration_adds_only_its_ledger_and_refuses_downgrade()
+    {
+        var migration = new AddSubscriptionQuotaObservations();
+        var table = migration.UpOperations.OfType<CreateTableOperation>().ShouldHaveSingleItem();
+        table.Name.ShouldBe("SubscriptionQuotaObservations");
+        table.PrimaryKey.ShouldNotBeNull();
+        table.PrimaryKey.Columns.ShouldBe(["BindingId", "Generation", "SlotAt"]);
+        var retentionIndex = migration.UpOperations.OfType<CreateIndexOperation>().ShouldHaveSingleItem();
+        retentionIndex.Table.ShouldBe(table.Name);
+        retentionIndex.Columns.ShouldBe(["SlotAt"]);
+        migration.UpOperations.Count.ShouldBe(2);
+
+        var failure = Should.Throw<NotSupportedException>(() => { _ = migration.DownOperations; });
+        failure.Message.ShouldContain("expanded schema");
     }
 
     private sealed class BaselineDownProbe : Baseline

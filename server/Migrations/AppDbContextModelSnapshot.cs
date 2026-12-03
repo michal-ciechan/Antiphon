@@ -10493,6 +10493,57 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("StandingSpecialistRoutings", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SubscriptionQuotaObservation", b =>
+                {
+                    b.Property<Guid>("BindingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Generation")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("SlotAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Bucket")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("ObservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("PrimaryDurationMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("PrimaryRemainingPercent")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PrimaryResetsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SecondaryDurationMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SecondaryRemainingPercent")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SecondaryResetsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("BindingId", "Generation", "SlotAt")
+                        .HasName("PK_SubscriptionQuotaObservations");
+
+                    b.HasIndex("SlotAt");
+
+                    b.ToTable("SubscriptionQuotaObservations", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.SubscriptionUsageSample", b =>
                 {
                     b.Property<Guid>("Id")

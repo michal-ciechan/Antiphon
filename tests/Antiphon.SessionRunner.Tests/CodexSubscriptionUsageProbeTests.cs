@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
@@ -28,6 +29,7 @@ public sealed class CodexSubscriptionUsageProbeTests
     public async Task Pinned_stdio_replay_requires_the_same_verified_owner_and_reaps_the_child(
         string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
     {
+        using var replay = TestTrace.ChunkSpan("standing Codex stdio exchange");
         using var fixture = new Replay(scenario);
         var answer = await fixture.DispatchAsync(fixture.Request, ct);
 
@@ -73,6 +75,23 @@ public sealed class CodexSubscriptionUsageProbeTests
         answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
         answer.Primary.ShouldBeNull();
         fixture.Child.ShouldBeNull();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("synthetic-system-root")]
+    public void Process_environment_handles_absent_empty_and_populated_system_root(string? systemRoot)
+    {
+        using var fixture = new Replay("verified");
+        var start = CodexSubscriptionUsageProbe.CreateStartInfo(
+            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), systemRoot);
+
+        start.Environment["CODEX_HOME"].ShouldBe(fixture.Home);
+        if (string.IsNullOrEmpty(systemRoot))
+            start.Environment.ContainsKey("SystemRoot").ShouldBeFalse();
+        else
+            start.Environment["SystemRoot"].ShouldBe(systemRoot);
     }
 
     private sealed class Replay : IDisposable

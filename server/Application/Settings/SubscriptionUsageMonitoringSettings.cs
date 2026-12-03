@@ -9,7 +9,7 @@ namespace Antiphon.Server.Application.Settings;
 /// </summary>
 public sealed class SubscriptionUsageMonitoringSettings
 {
-    /// <summary>The whole feature gate. Default false.</summary>
+    /// <summary>The legacy live-session poll gate. Default false.</summary>
     public bool Enabled { get; set; }
 
     /// <summary>Independent opt-in for runner-bound accounts, with one attempt per UTC half hour.</summary>
