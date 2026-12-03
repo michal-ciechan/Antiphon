@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -158,6 +159,74 @@ public class TaskDeadlinePolicyTests
             "and that it is a boot turn (CARD-1151: a notice, never a licence to kill)");
         verdict.Boot.ShouldNotBeNull("the boot facts ride the verdict (CARD-1151 D-1)");
         verdict.Boot.BootDueAt.ShouldBe(verdict.Boot.PromptAt.AddMinutes(8));
+    }
+
+    [Test]
+    public async Task a_title_tail_keeps_the_accepted_boot_prompt_deadline()
+    {
+        var promptAt = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(promptAt.AddMinutes(6));
+        await using var scenario = new Scenario(clock);
+        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 9);
+        await scenario.SeedEntriesAsync(
+            (TranscriptKinds.UserPrompt, "the initial brief", 8),
+            (TranscriptKinds.UserPrompt, "the latest accepted brief", 6),
+            (TranscriptKinds.TurnTitle, "Boot turn", 0));
+
+        (await scenario.EvaluateAsync(task)).ShouldBeNull("the latest prompt is still below preview age");
+        clock.Advance(TimeSpan.FromSeconds(24));
+        var preview = await scenario.EvaluateAsync(task);
+        clock.Advance(TimeSpan.FromSeconds(96));
+        var due = await scenario.EvaluateAsync(task);
+
+        due.ShouldNotBeNull("a title must not hide an accepted, unanswered boot prompt at eight minutes");
+        due.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.BootModelWait);
+        due.Elapsed.ShouldBe(TimeSpan.FromMinutes(8));
+        due.Breached.ShouldBeTrue();
+        due.Phase.ShouldBe(TranscriptKinds.TurnTitle);
+        due.LastEntryAge.ShouldBe(TimeSpan.FromMinutes(2));
+        due.Boot.ShouldNotBeNull();
+        due.Boot.PromptAt.ShouldBe(promptAt.UtcDateTime);
+        due.Boot.BootDueAt.ShouldBe(promptAt.AddMinutes(8).UtcDateTime);
+        BootStallPolicy.DueStage(due.Boot, clock.GetUtcNow().UtcDateTime).ShouldBe(BootStallPolicy.Stage.Detected);
+
+        preview.ShouldNotBeNull();
+        preview.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.BootModelWait);
+        preview.WorthSurfacing.ShouldBeTrue();
+        preview.Breached.ShouldBeFalse();
+        preview.Elapsed.ShouldBe(TimeSpan.FromMinutes(6) + TimeSpan.FromSeconds(24));
+
+        var withoutCeiling = new DelegationSettings
+        {
+            RolePolicy = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Code"] = new DelegationSettings.RolePolicyEntry { TimeoutMinutes = 0 },
+            },
+        };
+        var noCeiling = await scenario.EvaluateAsync(task, withoutCeiling);
+        noCeiling.ShouldNotBeNull();
+        noCeiling.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.BootModelWait);
+        noCeiling.Breached.ShouldBeTrue();
+
+        clock.Advance(TimeSpan.FromMinutes(12));
+        var escalated = await scenario.EvaluateAsync(task);
+        escalated.ShouldNotBeNull();
+        escalated.Boot.ShouldNotBeNull();
+        escalated.Boot.OperatorDueAt.ShouldBe(promptAt.AddMinutes(20).UtcDateTime);
+        BootStallPolicy.DueStage(escalated.Boot, clock.GetUtcNow().UtcDateTime).ShouldBe(BootStallPolicy.Stage.NeedsOperator);
+
+        await scenario.SeedEntriesAsync(
+            (TranscriptKinds.AssistantText, "the first reply", 11),
+            (TranscriptKinds.TurnTitle, "Answered turn", 1));
+        (await scenario.EvaluateAsync(task)).ShouldBeNull("a qualifying reply clears the boot verdict");
+
+        await using var queued = new Scenario(clock);
+        var queuedTask = await queued.SeedTaskAsync(dispatchedMinutesAgo: 30);
+        await queued.SeedEntriesAsync(
+            (TranscriptKinds.ToolCall, "an inherited turn keeps the session working", 31),
+            (TranscriptKinds.QueuedUserPrompt, "the brief was queued", 20),
+            (TranscriptKinds.TurnTitle, "Queued turn", 1));
+        (await queued.EvaluateAsync(queuedTask)).ShouldBeNull("a queued prompt opens no boot episode");
     }
 
     [Test]
@@ -646,8 +715,9 @@ public class TaskDeadlinePolicyTests
 
     // ---- helpers ---------------------------------------------------------------------------------
 
-    private sealed class Scenario : IAsyncDisposable
+    private sealed class Scenario(TimeProvider? clock = null) : IAsyncDisposable
     {
+        private readonly TimeProvider _clock = clock ?? TimeProvider.System;
         private readonly Guid _sessionId = Guid.NewGuid();
         private readonly List<Guid> _tasks = [];
         private long _seq;
@@ -655,7 +725,8 @@ public class TaskDeadlinePolicyTests
         public async Task<AgentTask> SeedTaskAsync(
             int dispatchedMinutesAgo, AgentTaskRole role = AgentTaskRole.Code)
         {
-            var dispatched = DateTime.UtcNow.AddMinutes(-dispatchedMinutesAgo);
+            var now = _clock.GetUtcNow().UtcDateTime;
+            var dispatched = now.AddMinutes(-dispatchedMinutesAgo);
             await using var db = CreateContext();
             if (!await db.AgentSessions.AnyAsync(s => s.Id == _sessionId))
             {
@@ -670,7 +741,7 @@ public class TaskDeadlinePolicyTests
                     Rows = 30,
                     CreatedAt = dispatched,
                     StartedAt = dispatched,
-                    LastSeenAt = DateTime.UtcNow,
+                    LastSeenAt = now,
                 });
             }
 
@@ -702,7 +773,7 @@ public class TaskDeadlinePolicyTests
             await using var db = CreateContext();
             foreach (var (kind, text, minutesAgo) in entries)
             {
-                var at = DateTime.UtcNow.AddMinutes(-minutesAgo);
+                var at = _clock.GetUtcNow().UtcDateTime.AddMinutes(-minutesAgo);
                 db.TranscriptEntries.Add(new TranscriptEntry
                 {
                     Id = Guid.NewGuid(),
@@ -726,7 +797,7 @@ public class TaskDeadlinePolicyTests
             await using var db = CreateContext();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == _sessionId);
             session.AgentKind = AgentKind.Codex;
-            session.CodexTokenCountAt = DateTime.UtcNow.AddMinutes(-minutesAgo);
+            session.CodexTokenCountAt = _clock.GetUtcNow().UtcDateTime.AddMinutes(-minutesAgo);
             await db.SaveChangesAsync();
         }
 
@@ -749,7 +820,7 @@ public class TaskDeadlinePolicyTests
         {
             await using var db = CreateContext();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == _sessionId);
-            session.LaunchResumedAt = DateTime.UtcNow.AddMinutes(-minutesAgo);
+            session.LaunchResumedAt = _clock.GetUtcNow().UtcDateTime.AddMinutes(-minutesAgo);
             await db.SaveChangesAsync();
         }
 
@@ -764,7 +835,7 @@ public class TaskDeadlinePolicyTests
         {
             await using var db = CreateContext();
             return await TaskDeadlinePolicy.EvaluateAsync(
-                db, task, DateTime.UtcNow, settings ?? new DelegationSettings(), CancellationToken.None);
+                db, task, _clock.GetUtcNow().UtcDateTime, settings ?? new DelegationSettings(), CancellationToken.None);
         }
 
         public async ValueTask DisposeAsync()
