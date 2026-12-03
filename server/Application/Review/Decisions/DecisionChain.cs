@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging;
@@ -66,6 +67,13 @@ public sealed class DecisionChain(
     ILogger<DecisionChain> logger,
     Cache.ReviewModelCache? cache = null)
 {
+    public const string MeterName = "Antiphon.Review.Decisions";
+    private static readonly Meter Meter = new(MeterName);
+    private static readonly Counter<long> EvaluatedAnswers = Meter.CreateCounter<long>(
+        "review.decision.answers.evaluated", description: "Question answers evaluated by the chain, including refusals.");
+    private static readonly Counter<long> EscalatedAnswers = Meter.CreateCounter<long>(
+        "review.decision.answers.escalated", description: "Question answers handed off to the next responding provider.");
+
     // GitHub #118: with a model-call cache registered, each model is served through it (a pass-through when it is off).
     private readonly IReadOnlyList<IDecisionModel> _models = cache is null ? models.ToList() : models.Select(m => cache.Wrap(m)).ToList();
 
@@ -111,6 +119,7 @@ public sealed class DecisionChain(
                 if (!escalations.TryGetValue(question.Name, out var history))
                     escalations[question.Name] = history = [];
                 history.Add(new DecisionEscalation(source.Provider, entry.Provider, source.Confidence, source.Threshold));
+                EscalatedAnswers.Add(1, AnswerTags(chain, question.Name, source.Provider));
                 logger.LogInformation(
                     "Decision chain {Chain} escalated {Question} from {FromProvider} to {ToProvider} at confidence {Confidence} and threshold {Threshold}",
                     chain, question.Name, source.Provider, entry.Provider, source.Confidence, source.Threshold);
@@ -119,6 +128,7 @@ public sealed class DecisionChain(
             var escalate = new List<DecisionQuestion>();
             foreach (var question in remaining)
             {
+                EvaluatedAnswers.Add(1, AnswerTags(chain, question.Name, entry.Provider));
                 if (!result.Answers.TryGetValue(question.Name, out var answer))
                     answer = new DecisionAnswer(question.Name, question.Kind, null, null, null, Refused: true);
                 answer = answer with { ServedBy = result.ServedBy };
@@ -170,6 +180,9 @@ public sealed class DecisionChain(
             AnswerTraces = traces,
         };
     }
+
+    private static TagList AnswerTags(string chain, string question, string provider) =>
+        new() { { "chain", chain }, { "question", question }, { "provider", provider } };
 
     private async Task<DecisionResult?> TryEntryAsync(
         string chain,

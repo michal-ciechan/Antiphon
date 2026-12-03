@@ -450,6 +450,13 @@ Set `QuestionConfidenceThresholds:<question-id>` on any decision provider to ove
 `ConfidenceThreshold` for that question. The chain uses the effective threshold to decide whether
 to ask the next provider and records it in the answer trace.
 
+For escalation dashboards, collect the `Antiphon.Review.Decisions` meter and divide the increase in
+`review.decision.answers.escalated` by the increase in `review.decision.answers.evaluated` over the
+same interval, grouped by `chain`, `question` and `provider`. Treat an absent escalation series as
+zero when the corresponding evaluated series is present. The evaluated count includes refusals
+and omitted answers from responding providers. The escalation count is attributed to the source
+provider once the next provider responds, even if the chain ultimately keeps the original answer.
+
 **Categorise settings.** Under `Review:Decisions:Categorise`, set `Preamble` to add repository
 context for the instance or `SectionOrder` to reorder the state sections. The default order is
 `title`, `description`, `scope`, `files`, `diff`. Any omitted sections follow in default order.

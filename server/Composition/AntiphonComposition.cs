@@ -1350,7 +1350,8 @@ internal static class AntiphonComposition
                 // Existing request tracing is unchanged; live phase export is explicitly enabled.
                 .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
                 .AddConsoleExporter())
-            .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics());
+            .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
+            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName));
 
         return hangfirePostgres;
     }

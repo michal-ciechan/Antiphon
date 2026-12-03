@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -631,10 +632,38 @@ public class DecisionChainTests
             ("secondary", JevDialects.TypeSafeNative, "https://secondary.example"));
         settings.Value.Providers["primary"].ConfidenceThreshold = 0.5;
         settings.Value.Providers["primary"].QuestionConfidenceThresholds["change_kind"] = 0.8;
+        settings.Value.Providers["secondary"].QuestionConfidenceThresholds["reach"] = 0.8;
         settings.Value.Providers["seat"] = new ReviewDecisionProvider { Dialect = ReviewDecisionSettings.SeatDialect };
         settings.Value.Chains["test"].Insert(1, new ReviewDecisionChainEntry { Provider = "seat", Transport = "Seat" });
 
-        var result = await Chain(handler, settings).DecideAsync("test", Request, CancellationToken.None);
+        const string chainName = "selective-escalation-metrics";
+        settings.Value.Chains[chainName] = settings.Value.Chains["test"];
+        var measurements = new List<(string Instrument, string Question, string Provider, long Count)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == DecisionChain.MeterName)
+                meterListener.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, count, tags, _) =>
+        {
+            var dimensions = tags.ToArray().ToDictionary(tag => tag.Key, tag => (string)tag.Value!);
+            if (dimensions["chain"] == chainName)
+                measurements.Add((instrument.Name, dimensions["question"], dimensions["provider"], count));
+        });
+        listener.Start();
+
+        var result = await Chain(handler, settings).DecideAsync(chainName, Request, CancellationToken.None);
+
+        measurements.Where(m => m.Instrument == "review.decision.answers.evaluated")
+            .Select(m => (m.Question, m.Provider, m.Count)).ShouldBe([
+                ("persistent_data", "primary", 1L), ("change_kind", "primary", 1L), ("reach", "primary", 1L),
+                ("change_kind", "secondary", 1L), ("reach", "secondary", 1L),
+            ]);
+        measurements.Where(m => m.Instrument == "review.decision.answers.escalated")
+            .Select(m => (m.Question, m.Provider, m.Count)).ShouldBe([
+                ("change_kind", "primary", 1L), ("reach", "primary", 1L),
+            ]);
 
         result.Answers["persistent_data"].ServedBy!.Provider.ShouldBe("primary");
         result.Answers["change_kind"].ServedBy!.Provider.ShouldBe("secondary", "0.55 is below the 0.8 threshold");
@@ -658,6 +687,8 @@ public class DecisionChainTests
         choice.Confidence.ShouldBe(0.9);
         choice.Escalated.ShouldBeTrue();
         choice.Escalations.ShouldHaveSingleItem().ShouldBe(new DecisionEscalation("primary", "secondary", 0.55, 0.8));
+        answers["reach"].Threshold.ShouldBe(0.8);
+        answers["reach"].Escalations.ShouldHaveSingleItem();
         answers["reach"].Probabilities!["A few"].ShouldBe(0.7);
         var secondBody = JsonNode.Parse(handler.Requests[1].Body)!["questions"]!.AsObject();
         secondBody.Select(q => q.Key).ShouldBe(["change_kind", "reach"]);
