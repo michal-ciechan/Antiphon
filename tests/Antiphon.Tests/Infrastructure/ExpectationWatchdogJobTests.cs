@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
@@ -254,8 +255,11 @@ public sealed class ExpectationWatchdogJobTests
             if (includeObservation) services.AddScoped<ExpectationObservationAdapter>();
             services.AddScoped<ExpectationLedger>(sp => new ExpectationLedger(sp.GetRequiredService<AppDbContext>(),
                 Clock, new ExpectationTestWorld.QuietBus()));
-            services.AddScoped<ExpectationWatchdogService>(sp => new ExpectationWatchdogService(
-                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ExpectationLedger>(), Clock,
+            services.AddScoped<IExpectationWatchdogStore, ExpectationWatchdogStore>();
+            services.AddScoped<ExpectationWatchdogService>(sp => ExpectationWatchdogFactory.Create(
+                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<IExpectationWatchdogStore>(),
+                sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<ISetBasedWriter>(),
+                sp.GetRequiredService<ExpectationLedger>(), Clock,
                 catchUp: sp.GetRequiredService<IExpectationCatchUp>(), timing: Settings.Timing));
             services.AddScoped<IExpectationNudgeDeliveryStore, ExpectationNudgeDeliveryStore>();
             services.AddScoped<ExpectationNudgeDeliveryService>();

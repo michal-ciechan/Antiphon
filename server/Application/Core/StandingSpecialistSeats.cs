@@ -16,6 +16,13 @@ public static class StandingSpecialistSeats
     public static readonly Expression<Func<Agent, bool>> Alternate =
         a => a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId != a.Id;
 
+    /// <summary>The logical owner — the seat that owns itself.</summary>
+    public static readonly Expression<Func<Agent, bool>> Owner =
+        a => a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId == a.Id;
+
+    /// <summary>Work admitted to a standing seat.</summary>
+    public static readonly Expression<Func<AgentTask, bool>> SeatWork = t => t.Role == Role;
+
     /// <summary>The logical owner or the compatibility seat awaiting adoption.</summary>
     public static Expression<Func<Agent, bool>> OwnerOrSlug(string slug) =>
         a => a.Slug == slug || (a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId == a.Id);

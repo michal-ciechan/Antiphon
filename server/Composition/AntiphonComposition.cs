@@ -886,8 +886,11 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IExpectationCatchUp, ExpectationTranscriptCatchUp>();
         builder.Services.AddScoped<ExpectationObservationAdapter>();
         builder.Services.AddScoped<ExpectationLedger>();
-        builder.Services.AddScoped<ExpectationWatchdogService>(sp => new ExpectationWatchdogService(
-            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ExpectationLedger>(),
+        builder.Services.AddScoped<IExpectationWatchdogStore, ExpectationWatchdogStore>();
+        builder.Services.AddScoped<ExpectationWatchdogService>(sp => ExpectationWatchdogFactory.Create(
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<IExpectationWatchdogStore>(),
+            sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<ISetBasedWriter>(),
+            sp.GetRequiredService<ExpectationLedger>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<IOptions<DelegationSettings>>().Value,
             sp.GetRequiredService<IExpectationCatchUp>(),
@@ -930,6 +933,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
         builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();
+        builder.Services.AddScoped<IStandingSpecialistHealthStore, StandingSpecialistHealthStore>();
         builder.Services.AddScoped<StandingSpecialistHealthService>();
     builder.Services.AddScoped<ISpecialistExecutionEvidenceReader, SpecialistExecutionEvidenceReader>();
     builder.Services.AddScoped<SpecialistRequestService>();

@@ -13,12 +13,7 @@ namespace Antiphon.Server.Application.Services;
 public static class CheckCompactionAdmission
 {
     public static bool ClosesAdmission(CheckCompactionRecoveryState state) =>
-        state is CheckCompactionRecoveryState.Confirmed
-            or CheckCompactionRecoveryState.StopRequested
-            or CheckCompactionRecoveryState.Stopped
-            or CheckCompactionRecoveryState.ResumeReserved
-            or CheckCompactionRecoveryState.NeedsDecision
-            or CheckCompactionRecoveryState.DisabledNeedsDecision;
+        CheckCompactionRecoveryStates.ClosesAdmission(state);
 
     public static async Task<bool> ClosesSeatAsync(AppDbContext db, Guid physicalAgentId, CancellationToken ct)
     {
@@ -31,26 +26,6 @@ public static class CheckCompactionAdmission
     {
         var state = await ActiveStateAsync(db, agentId, ct);
         return state is { } value && CheckCompactionRecoveryStates.IsUnresolved(value);
-    }
-
-    public static async Task<HashSet<Guid>> ClosedSeatIdsAsync(AppDbContext db, CancellationToken ct)
-    {
-        var rows = await db.AgentSupervisionStates.AsNoTracking()
-            .Where(s => s.ActiveCompactionRecoveryId != null)
-            .Join(
-                db.CheckCompactionRecoveries.AsNoTracking(),
-                s => s.ActiveCompactionRecoveryId,
-                r => r.Id,
-                (s, r) => new { s.AgentId, r.State })
-            .ToListAsync(ct);
-        var closed = new HashSet<Guid>();
-        foreach (var row in rows)
-        {
-            if (ClosesAdmission(row.State))
-                closed.Add(row.AgentId);
-        }
-
-        return closed;
     }
 
     /// <summary>
