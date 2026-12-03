@@ -139,6 +139,7 @@ export interface ReviewRunSummaryDto {
   startedAt: string
   updatedAt: string
   waitingOn: WaitingOn | null
+  activeExecutions?: { nodeId: string; itemKey: string | null; startedAt: string | null }[]
   /** GitHub #90: the gate the run is parked on, or null */
   openGate?: ReviewOpenGateDto | null
   /** GitHub #88: a dry run sends nothing to the code host */

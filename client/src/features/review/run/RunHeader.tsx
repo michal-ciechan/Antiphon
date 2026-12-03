@@ -9,7 +9,7 @@ import { PersonChip } from '../components/PersonChip'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, runCostSplit, shortSha } from '../reviewFormat'
-import { WAITING_ON_META } from '../reviewMeta'
+import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { useReconcileReviewRun } from '../useReview'
 
 /** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
@@ -70,7 +70,7 @@ export function RunHeader({
                 </Group>
               </Anchor>
             )}
-            <RunStatusBadge status={run.status} />
+            <RunStatusBadge status={displayedRunStatus(run)} />
             <StageText stage={run.stage} openGate={run.openGate} />
             {run.dryRun && (
               <Tooltip
