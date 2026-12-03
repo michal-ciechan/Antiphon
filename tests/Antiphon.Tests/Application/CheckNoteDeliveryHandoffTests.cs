@@ -92,7 +92,8 @@ public partial class CheckNoteDeliveryHandoffTests
 
         public static async Task<Handoff> CreateAsync(bool withInterpreter,
             Action<DbContextOptionsBuilder>? configureDbContext = null,
-            Action<IServiceCollection>? configureServices = null)
+            Action<IServiceCollection>? configureServices = null,
+            Action<DelegationSettings>? configureDelegation = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var scratch = Directory.CreateTempSubdirectory("antiphon-c501-handoff").FullName;
@@ -114,6 +115,7 @@ public partial class CheckNoteDeliveryHandoffTests
                     CheckInterpreterWorkingDirectory = scratch,
                     CheckInterpreterWaitSeconds = 60,
                 };
+                configureDelegation?.Invoke(delegation);
                 var harness = await ClaudeDialogFixture.CreateBridgeAsync(new()
                 {
                     ConnectionString = schema.ConnectionString,
@@ -611,7 +613,9 @@ public partial class CheckNoteDeliveryHandoffTests
         const string observation = "463.3% (configured ceiling 200000 tokens at capture; historical transcript usage at 2026-08-19 14:59:00Z)";
         var failure = new FailFirstInsert("SessionQueuedMessages");
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
-            configureDbContext: o => o.AddInterceptors(failure));
+            configureDbContext: o => o.AddInterceptors(failure),
+            // Exercise the inline delivery supported by the PTY's measured safe size.
+            configureDelegation: settings => settings.BriefInlineMaxBytes = settings.PtyInlineSafeChars);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
         Guid sessionId;
