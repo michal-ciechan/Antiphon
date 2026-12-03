@@ -28,6 +28,8 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
     private readonly string _tokenPath;
     private readonly ILogger<GhMasterCiRunReader> _logger;
     private readonly Func<ProcessStartInfo, CancellationToken, Task<GhCapture>> _run;
+    private readonly Func<Process, bool> _startProcess;
+    private readonly Action<Process> _killProcessTree;
     private int _readingToken;
     private Task? _pendingProcessCleanup;
 
@@ -38,7 +40,8 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
     }
 
     internal GhMasterCiRunReader(string executable, string repository, long workflowId, string tokenPath,
-        ILogger<GhMasterCiRunReader> logger, Func<ProcessStartInfo, CancellationToken, Task<GhCapture>>? run)
+        ILogger<GhMasterCiRunReader> logger, Func<ProcessStartInfo, CancellationToken, Task<GhCapture>>? run,
+        Func<Process, bool>? startProcess = null, Action<Process>? killProcessTree = null)
     {
         _executable = executable;
         _repository = repository;
@@ -46,6 +49,8 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
         _tokenPath = tokenPath;
         _logger = logger;
         _run = run ?? RunProcessAsync;
+        _startProcess = startProcess ?? (static process => process.Start());
+        _killProcessTree = killProcessTree ?? (static process => process.Kill(entireProcessTree: true));
     }
 
     public async Task<MasterCiReadResult> ReadAsync(CancellationToken cancellationToken)
@@ -297,7 +302,7 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            if (!process.Start())
+            if (!_startProcess(process))
                 return GhCapture.Unknown(MasterCiReadOutcome.ProcessUnavailable);
         }
         finally
@@ -404,7 +409,7 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
         try
         {
             if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
+                _killProcessTree(process);
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException)
         {

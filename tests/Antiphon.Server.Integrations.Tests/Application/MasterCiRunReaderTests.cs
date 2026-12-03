@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Interfaces;
 using GhCapture = Antiphon.Server.Infrastructure.GitHub.GhMasterCiRunReader.GhCapture;
 
 namespace Antiphon.Tests.Application;
@@ -181,6 +183,15 @@ public sealed class MasterCiRunReaderTests
     }
 
     [Test]
+    public async Task Conflicting_run_identity_on_another_branch_rejects_master_success()
+    {
+        using var fixture = new CredentialFile();
+        var reader = fixture.Reader(Response(Run(conclusion: "success"), Run(branch: "feat/other")));
+
+        (await reader.ReadAsync(CancellationToken.None)).ShouldBe(new(MasterCiReadOutcome.InvalidResponse));
+    }
+
+    [Test]
     public async Task Missing_empty_and_invalid_token_files_never_start_gh()
     {
         using var fixture = new CredentialFile();
@@ -323,6 +334,60 @@ public sealed class MasterCiRunReaderTests
         await Should.ThrowAsync<OperationCanceledException>(async () => await read);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Failed_tree_termination_keeps_the_live_child_owned_across_polls(bool partialKill)
+    {
+        using var fixture = new CredentialFile();
+        Process? child = null;
+        var launches = 0;
+        var kills = 0;
+        var reader = new GhMasterCiRunReader("pwsh", Repo, WorkflowId, fixture.Path,
+            NullLogger<GhMasterCiRunReader>.Instance, run: null, startProcess: process =>
+            {
+                var firstLaunch = ++launches == 1;
+                process.StartInfo.ArgumentList.Clear();
+                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command" })
+                    process.StartInfo.ArgumentList.Add(arg);
+                process.StartInfo.ArgumentList.Add(firstLaunch
+                    ? "[Console]::Error.Write('x' * 4097); [Console]::Out.Write('x' * 65537); Start-Sleep -Seconds 30"
+                    : "exit 0");
+                if (!process.Start())
+                    return false;
+                if (firstLaunch)
+                    child = Process.GetProcessById(process.Id);
+                return true;
+            }, killProcessTree: _ =>
+            {
+                kills++;
+                var denied = new Win32Exception(5);
+                throw partialKill ? new AggregateException(denied) : denied;
+            });
+
+        try
+        {
+            (await reader.ReadAsync(CancellationToken.None)).ShouldBe(new(MasterCiReadOutcome.Truncated));
+            kills.ShouldBe(1);
+            child.ShouldNotBeNull().HasExited.ShouldBeFalse();
+            (await reader.ReadAsync(CancellationToken.None)).ShouldBe(new(MasterCiReadOutcome.ProcessUnavailable));
+            launches.ShouldBe(1);
+        }
+        finally
+        {
+            if (child is not null)
+            {
+                using (child)
+                {
+                    if (!child.HasExited)
+                        child.Kill(entireProcessTree: true);
+                    await child.WaitForExitAsync();
+                }
+            }
+        }
+    }
+
     private static string Run(long id = RunId, long number = 19, int attempt = 2, long workflow = WorkflowId,
         string branch = "master", string trigger = "push", string status = "completed", string conclusion = "failure",
         string sha = HeadSha, string updatedAt = "2026-12-02T10:11:12Z") =>
@@ -363,4 +428,9 @@ public sealed class MasterCiRunReaderTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception) + exception);
     }
+}
+
+public sealed class ProcessSpawnLimit : IParallelLimit
+{
+    public int Limit => 1;
 }
