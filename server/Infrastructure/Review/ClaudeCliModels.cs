@@ -30,7 +30,7 @@ public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewComp
         ClaudeCliResult result;
         try
         {
-            result = await ClaudeCliScratch.RunAsync(cli, Prompt(request), model.Trim(), timeout, ct);
+            result = await ClaudeCliScratch.RunAsync(cli, Prompt(request), model.Trim(), timeout, ct, provider.CliProfile);
         }
         catch (ClaudeCliException ex)
         {
@@ -75,7 +75,7 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
         ClaudeCliResult result;
         try
         {
-            result = await ClaudeCliScratch.RunAsync(cli, Prompt(request), model.Trim(), timeout, ct);
+            result = await ClaudeCliScratch.RunAsync(cli, Prompt(request), model.Trim(), timeout, ct, provider.CliProfile);
         }
         catch (ClaudeCliException ex)
         {
@@ -303,18 +303,20 @@ internal static class ClaudeCliScratch
 
     public static DecisionFailureKind FailureKind(ClaudeCliFailureKind kind) => kind switch
     {
-        ClaudeCliFailureKind.Start or ClaudeCliFailureKind.Authentication => DecisionFailureKind.Rejected,
+        ClaudeCliFailureKind.Start or ClaudeCliFailureKind.Authentication or ClaudeCliFailureKind.Refused => DecisionFailureKind.Rejected,
         ClaudeCliFailureKind.Timeout => DecisionFailureKind.Timeout,
         _ => DecisionFailureKind.Unavailable,
     };
 
-    public static async Task<ClaudeCliResult> RunAsync(IClaudeCli cli, string prompt, string model, TimeSpan timeout, CancellationToken ct)
+    /// <summary><paramref name="profile"/> is the provider's <c>CliProfile</c> (GitHub #120); null is claude-code.</summary>
+    public static async Task<ClaudeCliResult> RunAsync(IClaudeCli cli, string prompt, string model, TimeSpan timeout, CancellationToken ct,
+        string? profile = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "antiphon-review-cli", "calls", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
-            var result = await cli.RunAsync(new ClaudeCliRequest(prompt, model, [], directory, timeout), ct);
+            var result = await cli.RunAsync(new ClaudeCliRequest(prompt, model, [], directory, timeout, string.IsNullOrWhiteSpace(profile) ? null : profile.Trim()), ct);
             if (string.IsNullOrWhiteSpace(result.Text))
                 throw new ClaudeCliException("claude -p answered with no result text.");
             return result;

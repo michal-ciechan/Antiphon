@@ -231,6 +231,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
 | `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Cli:Profile` (`claude-code`), `Cli:GroupProfiles:<group>`, `Repos:<n>:CliProfile`, `Cli:Profiles:<name>:Command`, `Cli:Profiles:<name>:Models:<tier>`, `Cli:Profiles:<name>:DefaultModel` | GitHub #120: which agent CLI the `cli` transport runs (section 5.1, [CLI profiles](#cli-profiles)). An unknown profile, or one that cannot stay read-only, stops the server at startup. |
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
 
@@ -314,7 +315,8 @@ picks checks.
 
 ### 5.1 Reviewers
 
-- **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only. A group
+- **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only (or another
+  agent CLI, see [CLI profiles](#cli-profiles)). A group
   with a check of major severity or worse uses `Cli:Models:deep` (`opus`); the rest use
   `Cli:Models:standard` (`sonnet`). At most `Cli:MaxParallel` reviewers run at once. Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
@@ -329,6 +331,72 @@ picks checks.
 **Tokens:** both transports use the agent CLI's own sign-in on the machine that runs it (for
 example `claude` logged in to a Claude subscription). There is no API key to set. If the server's
 `PATH` doesn't include `claude`, set `Cli:Command` to its full path.
+
+#### CLI profiles
+
+GitHub #120. The `cli` transport, and the `claude-cli` decision and completion dialects, run one
+**CLI profile**. Each profile has its own executable, argument template, output mode and parser. The
+profiles are built in, and with none configured the transport runs `claude-code`, so its argument
+list, environment and parsing are unchanged.
+
+| Profile | Executable | Call | Output | Read-only reviewer contract |
+|---|---|---|---|---|
+| `claude-code` (default) | `claude` (`Cli:Command`) | `claude -p --model <m> --output-format json --tools Read,Grep,Glob --allowedTools Read,Grep,Glob --setting-sources "" --no-session-persistence --strict-mcp-config`, prompt on stdin | One JSON result | Enforced by the exact tool allowlist (no tools for a decision or completion). |
+| `codex` | `codex` | `codex exec --json --skip-git-repo-check -c sandbox_mode="read-only" [-m <m>] -`, prompt on stdin | JSON lines: the last `agent_message` is the answer, `turn.completed` the usage | Enforced by Codex's read-only sandbox, which refuses every write. Codex has no tool list, so the reviewer reads with the shell commands that sandbox allows (for example `rg` and `cat`), not with named Read, Grep and Glob tools. |
+| `grok` | `grok` | `grok -p <prompt> [--model <m>] --no-subagents --disable-web-search` | Plain text; a pre-session error is a `{"type":"error"}` line | **Refused.** See below. |
+
+The reviewer's answer must be the `review-findings/1` document in every profile. The brief asks for
+it, and the engine parses it whatever CLI produced it.
+
+**What each profile cannot do.**
+
+- `codex` reports no cost and no model, so its cost is recorded as 0 and its model is the one
+  requested (`unknown` when none is configured). No documented flag isolates the user's Codex
+  configuration (`CODEX_HOME`) or keeps out the checkout's `AGENTS.md`. Its usage is recorded under
+  provider `codex-cli`.
+- `grok`: the repository documents only part of Grok's headless mode
+  ([docs/agent-kinds.md](../../agent-kinds.md) and the 2026-09-06 and 2026-08-19 investigations). It
+  documents `-p` with the prompt as an argument, `--model`, `--no-subagents`,
+  `--disable-web-search`, the reply on stdout, and the pre-session error line. It documents no tool
+  allowlist, read-only sandbox, settings isolation, stdin prompt or JSON result for a successful
+  turn, so a Grok one-shot call cannot be kept read-only. Choosing `grok` anywhere is refused: at
+  startup for configuration, with a 422 for a run or eval case, and before launch at run start. The
+  profile and its template are kept so that the refusal can be lifted once those flags are measured.
+  A prompt on the command line is also bounded by the operating system's command-line length.
+- A profile's flags are fixed in code. A custom argument template from configuration is not
+  supported, because Antiphon could not check that it keeps the call read-only.
+
+**Choosing a profile.** The most specific choice wins:
+
+1. **The run**: `cliProfile` on `POST /api/review-runs`, or `cliProfile` on a regression-eval case.
+   Two cases on the same PR can then compare harnesses.
+2. **The reviewer group**: `Cli:GroupProfiles:<group key>`, for example `security: codex`. A
+   numbered split such as `security-2` uses the `security` row when it has no row of its own.
+3. **The repo**: `Repos:<n>:CliProfile`.
+4. **The instance**: `Cli:Profile`.
+5. Otherwise `claude-code`.
+
+A profile's executable and models come from `Cli:Profiles:<name>` (`Command`, `Models:<tier>`,
+`DefaultModel`). For `claude-code`, `Cli:Command`, `Cli:Models` and `Cli:DefaultModel` apply unless
+its row sets them. Another profile with no model configured sends no model flag and uses the
+CLI's own default. A decision or completion provider of dialect `claude-cli` picks its profile with
+`CliProfile` and keeps its own `Model`. The profile settings apply to the `cli` transport only;
+`delegation` reviewers ignore a run's `cliProfile`.
+
+**The read-only refusal.** A profile that is unknown or cannot enforce read-only is refused:
+
+- **At startup**: the server stops, and the message names each bad key, for example
+  `Review:Agents:Cli:GroupProfiles:security: CLI profile 'grok' cannot enforce the read-only reviewer contract: ...`.
+- **When a run or eval starts**: a 422 on `cliProfile`. An eval checks every case before it creates
+  any run.
+- **When a reviewer starts**: the reviewer node fails with
+  `Reviewer <group> was not started (<source> CLI profile): ...`. No checkout is made and no
+  process is launched.
+
+**Which CLI ran.** Each reviewer execution records the profile (`cliName`) and the version its
+executable reported (`cliVersion`). The version is read once per executable with `--version`,
+after its first answer. The node panel shows both under the model, and the run detail's
+`nodes[]` returns them.
 
 ### 5.2 Decisions and completions
 
@@ -1205,7 +1273,7 @@ expect:
 - `GET /api/review-evals/suites` lists the suites and their cases.
 - `POST /api/review-evals/runs { suite }` starts one dry run (#88) per case and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
-- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision.
+- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the

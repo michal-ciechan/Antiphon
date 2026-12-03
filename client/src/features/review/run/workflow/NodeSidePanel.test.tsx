@@ -164,3 +164,18 @@ describe('NodeSidePanel prompt execution (GH-63)', () => {
     expect(screen.queryByText('No raw prompt or response is stored.')).toBeNull()
   })
 })
+
+describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
+  const reviewerDef: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+
+  it('shows the CLI profile and version an execution recorded, and nothing for rows without one', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'cli', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', model: 'claude-opus-5-5', cliName: 'codex', cliVersion: '0.172.0' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'correctness', model: 'claude-sonnet-5-5' }),
+    )
+
+    expect(screen.getByText('cli codex 0.172.0')).toBeTruthy()
+    expect(screen.getAllByText(/^cli /)).toHaveLength(1)
+  })
+})

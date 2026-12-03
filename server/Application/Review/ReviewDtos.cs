@@ -151,7 +151,9 @@ public sealed record NodeExecutionDto(
     NodeDecisionDto? Decision = null,
     NodePromptDto? Prompt = null,
     bool SummaryTruncated = false,
-    int? SummaryLength = null);
+    int? SummaryLength = null,
+    string? CliName = null,
+    string? CliVersion = null);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
@@ -323,7 +325,8 @@ public sealed record CreateReviewRunRequest(
     string? HeadSha = null,
     string? Title = null,
     bool DryRun = false,
-    Guid? WorkflowRevisionId = null);
+    Guid? WorkflowRevisionId = null,
+    string? CliProfile = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);
