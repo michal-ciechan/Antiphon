@@ -1,6 +1,6 @@
 # CARD-0275 · Create canonical server-test front door
 
-**Partly addressed on master.** CARD-0723 shipped the machinery to run both TUnit projects sequentially in one checkpoint run, pass filters and child environment, and return a combined checkpoint verdict. The ad hoc path still asks callers to enforce the sequence themselves. Master has no documented command that selects the pair, manages headed opt-in, and guarantees a nonzero native test-host exit from either project reaches the caller. The remaining gap is confirmed from the board contract, the CLI entry points, and the execution paths at `3ecb45aa0c8458dfab95e1ff30b726fdc6348967`.
+**Partly addressed on master.** CARD-0723 shipped the machinery to run both TUnit projects sequentially in one checkpoint run, pass filters and child environment, and return a combined checkpoint verdict. The ad hoc path still asks callers to enforce the sequence themselves. Master has no documented command that selects the pair, manages headed opt-in, and guarantees a nonzero native test-host exit from either project reaches the caller. The remaining gap is confirmed from the board contract, the CLI entry points, and the execution paths at `3ecb45aa0c8458dfab95e1ff30b726fdc6348967`. Master advanced to `dd34bd6cae52f5743303df5565e0382a8fa16398` during the investigation. Its diff leaves the cited execution paths and test guidance unchanged.
 
 ## Board record
 
