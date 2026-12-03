@@ -14,12 +14,14 @@ namespace Antiphon.Server.Application.Services;
 public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTransitionSettings> settings,
     LandDeliveryBoundary boundary, TimeProvider clock)
 {
+    private readonly CardCompletionAcceptanceStore _acceptances = new(db);
+
     internal AppDbContext Database => db;
     internal LandDeliveryBoundary Boundary => boundary;
 
     public async Task<PublishedCardCompletionProposal> ProposeAsync(Guid cardId, CancellationToken ct)
     {
-        var row = await LatestAsync(db, cardId, ct) ?? throw Refuse("acceptance_missing");
+        var row = await _acceptances.ReadLatestAsync(cardId, ct) ?? throw Refuse("acceptance_missing");
         var proposal = new PublishedCardCompletionProposal(cardId, row.ExpectedCardToken, row.Revision, row.Id,
             row.WorkflowRunId, row.PipelineDefinitionRevisionId, row.CurrentStageId, row.WorkflowUpdatedAt,
             row.PolicyRevision, row.DecisionRevision);
@@ -109,7 +111,7 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
     internal async Task<CardCompletionAcceptance> ValidateAsync(Card card, PublishedCardCompletionProposal proposal, CancellationToken ct)
     {
         RequirePolicy(proposal);
-        var acceptance = await LatestAsync(db, card.Id, ct) ?? throw Refuse("acceptance_missing");
+        var acceptance = await _acceptances.ReadLatestAsync(card.Id, ct) ?? throw Refuse("acceptance_missing");
         if (acceptance.Id != proposal.AcceptanceId || acceptance.Revision != proposal.AcceptanceRevision)
             throw Refuse("acceptance_changed");
         if (card.ConcurrencyToken != proposal.CardToken || acceptance.ExpectedCardToken != proposal.CardToken)
@@ -122,12 +124,12 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
         if (acceptance.WorkflowRunId != proposal.WorkflowRunId || acceptance.PipelineDefinitionRevisionId != proposal.PipelineDefinitionRevisionId
             || acceptance.CurrentStageId != proposal.CurrentStageId || acceptance.WorkflowUpdatedAt != proposal.WorkflowUpdatedAt)
             throw Refuse("workflow_changed");
-        await RequireWorkflowAsync(db, card, proposal.WorkflowRunId, proposal.PipelineDefinitionRevisionId,
+        await RequireWorkflowAsync(_acceptances, new EfRowLocks(db), card, proposal.WorkflowRunId, proposal.PipelineDefinitionRevisionId,
             proposal.CurrentStageId, proposal.WorkflowUpdatedAt, ct);
         var evidence = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == acceptance.ReviewEvidenceId, ct);
         if (evidence?.StageTaskId is not Guid reviewId) throw Refuse("review_missing");
         // Shared order: card, workflow, then sorted task/evidence locks. Finding/recovery writers use these same task locks.
-        await ReviewEvidenceRecoveryService.LockTasksAsync(db, [acceptance.ImplementationTaskId, reviewId], ct);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(new EfRowLocks(db), [acceptance.ImplementationTaskId, reviewId], ct);
         await boundary.ReachedAsync("completion-review-locked", card.Id, reviewId, ct);
         var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == acceptance.ImplementationTaskId, ct);
         RequireOwner(card, owner, acceptance.RepositoryPath, acceptance.SourceRef);

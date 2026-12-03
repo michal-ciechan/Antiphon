@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -51,6 +53,9 @@ public sealed class AgentTaskLandAdmissionTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentTaskDispatcher>();
+            services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
             services.AddScoped<DispatchBaseWarningIntentService>();
         };
         await h.InitializeAsync();

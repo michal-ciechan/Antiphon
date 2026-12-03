@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -11,7 +10,9 @@ namespace Antiphon.Server.Application.Services;
 /// and materializes the Warning/notification pair later. Never types or enqueues.
 /// </summary>
 public sealed class DispatchBaseWarningIntentService(
-    AppDbContext db,
+    IDispatchBaseWarningIntentStore store,
+    IUnitOfWork unitOfWork,
+    IRowLocks rowLocks,
     TimeProvider clock,
     LandDeliveryBoundary? boundary = null)
 {
@@ -35,10 +36,7 @@ public sealed class DispatchBaseWarningIntentService(
         {
             if (string.IsNullOrWhiteSpace(draft.WarningKey) || string.IsNullOrWhiteSpace(draft.Detail))
                 continue;
-            var existing = db.AgentTaskDispatchWarningIntents.Local
-                .FirstOrDefault(i => i.DispatchEventId == dispatchEvent.Id && i.WarningKey == draft.WarningKey)
-                ?? await db.AgentTaskDispatchWarningIntents
-                    .FirstOrDefaultAsync(i => i.DispatchEventId == dispatchEvent.Id && i.WarningKey == draft.WarningKey, ct);
+            var existing = await store.FindCapturedAsync(dispatchEvent.Id, draft.WarningKey, ct);
             if (existing is not null)
             {
                 ids.Add(existing.Id);
@@ -50,7 +48,7 @@ public sealed class DispatchBaseWarningIntentService(
             var payload = DispatchBaseNotificationPayload.Capture(
                 warningId, notificationId, task.Id, dispatchEvent.Id, task.Attempt, draft.WarningKey,
                 task.ReplyTo, task.ParentSessionId, draft.Detail, createdAt);
-            db.AgentTaskDispatchWarningIntents.Add(new AgentTaskDispatchWarningIntent
+            store.AddIntent(new AgentTaskDispatchWarningIntent
             {
                 Id = payload.WarningEventId,
                 DispatchEventId = payload.DispatchEventId,
@@ -82,11 +80,9 @@ public sealed class DispatchBaseWarningIntentService(
 
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"AgentTaskDispatchWarningIntents\" WHERE \"Id\" = {intentId} FOR UPDATE", ct);
-            var intent = await db.AgentTaskDispatchWarningIntents.SingleAsync(i => i.Id == intentId, ct);
-            await db.Entry(intent).ReloadAsync(ct);
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            await rowLocks.LockAsync<AgentTaskDispatchWarningIntent>(intentId, ct);
+            var intent = await store.ReloadAsync(intentId, ct);
             if (intent.MaterializedAt is not null)
             {
                 await transaction.CommitAsync(ct);
@@ -100,10 +96,7 @@ public sealed class DispatchBaseWarningIntentService(
                 return;
             }
 
-            var owner = await db.AgentTaskEvents.AsNoTracking()
-                .Where(e => e.Id == intent.DispatchEventId)
-                .Select(e => (Guid?)e.AgentTaskId)
-                .SingleOrDefaultAsync(ct);
+            var owner = await store.FindDispatchOwnerAsync(intent.DispatchEventId, ct);
             if (owner != intent.TaskId)
             {
                 await transaction.RollbackAsync(ct);
@@ -111,8 +104,8 @@ public sealed class DispatchBaseWarningIntentService(
                 return;
             }
 
-            var warningExists = await db.AgentTaskEvents.AnyAsync(e => e.Id == intent.Id, ct);
-            var noteExists = await db.AgentTaskLandNotifications.AnyAsync(n => n.Id == intent.NotificationId, ct);
+            var warningExists = await store.WarningExistsAsync(intent.Id, ct);
+            var noteExists = await store.NotificationExistsAsync(intent.NotificationId, ct);
             if (warningExists || noteExists)
             {
                 await transaction.RollbackAsync(ct);
@@ -120,20 +113,20 @@ public sealed class DispatchBaseWarningIntentService(
                 return;
             }
 
-            db.AgentTaskEvents.Add(DispatchBaseNotificationPayload.WarningEvent(intent));
-            db.AgentTaskLandNotifications.Add(DispatchBaseNotificationPayload.Materialize(intent));
+            store.AddProjection(DispatchBaseNotificationPayload.WarningEvent(intent),
+                DispatchBaseNotificationPayload.Materialize(intent));
             intent.MaterializedAt = clock.GetUtcNow().UtcDateTime;
             intent.ConcurrencyToken = Guid.NewGuid();
             if (boundary is not null)
                 await boundary.ReachedAsync("dispatch-warning-before-commit", intent.TaskId, intent.Id, ct);
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             if (boundary is not null)
                 await boundary.ReachedAsync("dispatch-warning-materialized", intent.TaskId, intent.Id, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            db.ChangeTracker.Clear();
+            unitOfWork.Discard();
             await RecordErrorAsync(intentId, "intent_materialize_failed:" + ex.GetType().Name, ct);
         }
     }
@@ -164,11 +157,8 @@ public sealed class DispatchBaseWarningIntentService(
 
     public async Task ValidateDispatchBindingAsync(AgentTaskDispatchWarningIntent intent, CancellationToken ct)
     {
-        var owner = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.Id == intent.DispatchEventId)
-            .Select(e => e.AgentTaskId)
-            .SingleOrDefaultAsync(ct);
-        if (owner != intent.TaskId)
+        var owner = await store.FindDispatchOwnerAsync(intent.DispatchEventId, ct);
+        if (owner.GetValueOrDefault() != intent.TaskId)
             throw new ValidationException(nameof(intent.DispatchEventId), "Dispatch event does not belong to the claimed task.");
     }
 
@@ -176,11 +166,9 @@ public sealed class DispatchBaseWarningIntentService(
     {
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"AgentTaskDispatchWarningIntents\" WHERE \"Id\" = {intentId} FOR UPDATE", ct);
-            var intent = await db.AgentTaskDispatchWarningIntents.SingleAsync(i => i.Id == intentId, ct);
-            await db.Entry(intent).ReloadAsync(ct);
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            await rowLocks.LockAsync<AgentTaskDispatchWarningIntent>(intentId, ct);
+            var intent = await store.ReloadAsync(intentId, ct);
             if (intent.MaterializedAt is not null)
             {
                 await transaction.CommitAsync(ct);
@@ -194,12 +182,12 @@ public sealed class DispatchBaseWarningIntentService(
             intent.NextAttemptAt = now.AddSeconds(
                 AgentTaskLandNotificationService.RetrySeconds(intent.MaterializationAttempts));
             intent.ConcurrencyToken = Guid.NewGuid();
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            db.ChangeTracker.Clear();
+            unitOfWork.Discard();
             // Bookkeeping failure must not discharge the pending row; the next scan retries it.
             _ = ex;
         }

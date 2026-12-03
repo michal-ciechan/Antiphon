@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -99,14 +100,14 @@ public partial class DispatchBaseNotificationTests
         await using var db = CreateContext(schema);
         var task = await SeedBareTaskAsync(db, Guid.NewGuid());
         var dispatch = await SeedDispatchEventAsync(db, task.Id, DateTime.UtcNow);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatch,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "obligation detail")], ct);
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
 
         await using var projector = CreateContext(schema);
-        await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(ids[0], ct);
+        await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(ids[0], ct);
 
         await using var verify = CreateContext(schema);
         var intent = await verify.AgentTaskDispatchWarningIntents.AsNoTracking().SingleAsync(i => i.Id == ids[0], ct);
@@ -131,7 +132,7 @@ public partial class DispatchBaseNotificationTests
         await using var db = CreateContext(schema);
         var task = await SeedBareTaskAsync(db, Guid.NewGuid());
         var dispatch = await SeedDispatchEventAsync(db, task.Id, DateTime.UtcNow);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatch,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "atomic detail")], ct);
         await db.SaveChangesAsync(ct);
@@ -143,7 +144,7 @@ public partial class DispatchBaseNotificationTests
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(schema.ConnectionString).AddInterceptors(interceptor).Options;
         await using (var projector = new AppDbContext(options))
-            await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(original.Id, ct);
+            await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(original.Id, ct);
         ((ProjectionSaveFailure)interceptor).Fired.ShouldBeTrue();
 
         await using var check = CreateContext(schema);
@@ -153,7 +154,7 @@ public partial class DispatchBaseNotificationTests
             .MaterializedAt.ShouldBeNull("PC-51: an after-save fault must leave the marker null");
 
         await using var retry = CreateContext(schema);
-        await new DispatchBaseWarningIntentService(retry, TimeProvider.System).MaterializeAsync(original.Id, ct);
+        await CreateDispatchWarningIntentService(retry, TimeProvider.System).MaterializeAsync(original.Id, ct);
         await using var final = CreateContext(schema);
         (await final.AgentTaskEvents.CountAsync(e => e.Id == original.Id, ct)).ShouldBe(1);
         (await final.AgentTaskLandNotifications.CountAsync(n => n.Id == original.NotificationId, ct)).ShouldBe(1);
@@ -174,11 +175,11 @@ public partial class DispatchBaseNotificationTests
         await using var db = CreateContext(schema);
         var task = await SeedBareTaskAsync(db, h.SessionId);
         var dispatch = await SeedDispatchEventAsync(db, task.Id, DateTime.UtcNow);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatch,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "ordinary report")], ct);
         await db.SaveChangesAsync(ct);
-        await new DispatchBaseWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], ct);
+        await CreateDispatchWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], ct);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == ids[0], ct);
         await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, ct);
@@ -207,11 +208,11 @@ public partial class DispatchBaseNotificationTests
         await using var db = CreateContext(schema);
         var task = await SeedBareTaskAsync(db, h.SessionId);
         var dispatch = await SeedDispatchEventAsync(db, task.Id, DateTime.UtcNow);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatch,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "digest collision")], ct);
         await db.SaveChangesAsync(ct);
-        await new DispatchBaseWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], ct);
+        await CreateDispatchWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], ct);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == ids[0], ct);
         await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, ct);
@@ -557,7 +558,7 @@ public partial class DispatchBaseNotificationTests
         var task = await SeedBareTaskAsync(db, Guid.NewGuid());
         var at = new DateTime(2026, 9, 14, 8, 0, 0, DateTimeKind.Utc);
         var dispatch = await SeedDispatchEventAsync(db, task.Id, at);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatch,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "bookkeeping")], ct);
         await db.SaveChangesAsync(ct);
@@ -572,7 +573,7 @@ public partial class DispatchBaseNotificationTests
         for (var pass = 0; pass < 2; pass++)
         {
             await using var projector = new AppDbContext(options);
-            await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(ids[0], ct);
+            await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(ids[0], ct);
         }
         fault.Fired.ShouldBeTrue();
 
@@ -586,7 +587,7 @@ public partial class DispatchBaseNotificationTests
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.ContentDigest, originalDigest), ct);
 
         await using var clean = CreateContext(schema);
-        await new DispatchBaseWarningIntentService(clean, TimeProvider.System).MaterializeAsync(ids[0], ct);
+        await CreateDispatchWarningIntentService(clean, TimeProvider.System).MaterializeAsync(ids[0], ct);
         await using var final = CreateContext(schema);
         var settled = await final.AgentTaskDispatchWarningIntents.SingleAsync(i => i.Id == ids[0], ct);
         settled.MaterializedAt.ShouldNotBeNull();
@@ -696,11 +697,11 @@ public partial class DispatchBaseNotificationTests
 
         var dueNoteTask = await SeedBareTaskAsync(db, h.SessionId);
         var dueDispatch = await SeedDispatchEventAsync(db, dueNoteTask.Id, now);
-        var dueIds = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var dueIds = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             dueNoteTask, dueDispatch,
             [new DispatchWarningDraft(DispatchBaseNotificationPayload.DefaultUnresolvedKey, "unrelated due note")], ct);
         await db.SaveChangesAsync(ct);
-        await new DispatchBaseWarningIntentService(db, TimeProvider.System).MaterializeAsync(dueIds[0], ct);
+        await CreateDispatchWarningIntentService(db, TimeProvider.System).MaterializeAsync(dueIds[0], ct);
         var dueNote = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == dueIds[0], ct);
         dueNote.State = LandNotificationState.Queued;
         dueNote.QueueMessageId = null;

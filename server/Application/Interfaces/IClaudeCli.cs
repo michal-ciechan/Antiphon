@@ -16,6 +16,23 @@ public interface IClaudeCli
 }
 
 /// <summary>
+/// GitHub #118: the version a CLI profile's executable reports, before any call, so the model-call cache can key a CLI
+/// call on it. Null when the profile is refused or the version cannot be read; the cache then does not key the call.
+/// </summary>
+public interface IClaudeCliVersionProbe
+{
+    Task<string?> VersionAsync(string? profile, CancellationToken ct);
+}
+
+/// <summary>A probe that knows no version: a CLI call is then never keyed, so never cached.</summary>
+public sealed class NoClaudeCliVersionProbe : IClaudeCliVersionProbe
+{
+    public static readonly NoClaudeCliVersionProbe Instance = new();
+
+    public Task<string?> VersionAsync(string? profile, CancellationToken ct) => Task.FromResult<string?>(null);
+}
+
+/// <summary>
 /// One call. <see cref="Tools"/> are the built-in tools the model may use (sent as both <c>--tools</c> and
 /// <c>--allowedTools</c>); empty means none. The prompt goes on stdin and is never logged. <see cref="Profile"/> is the
 /// CLI profile (GitHub #120, <see cref="ReviewCliProfiles"/>); null is <c>claude-code</c>, the call it always was. An

@@ -8,13 +8,23 @@ namespace Antiphon.Server.Application.Settings;
 /// <summary>CARD-0824 S1c (T-D-2). The one registration path for <see cref="DelegationSettings"/>: Program and the tests call it.</summary>
 public static class DelegationSettingsRegistration
 {
-    public static IServiceCollection AddDelegationSettings(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddDelegationSettings(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddDelegationSettings(configuration, OperatingSystem.IsWindows());
+
+    public static IServiceCollection AddDelegationSettings(
+        this IServiceCollection services, IConfiguration configuration, bool isWindows)
     {
         services.AddRefOnlyDesktopSettings(configuration);
         services.AddSingleton<IValidateOptions<DelegationSettings>, DelegationSettingsValidator>();
         services.AddSingleton<IValidateOptions<DelegationSettings>>(new DelegationSettingsShapeValidator(configuration));
         services.AddOptions<DelegationSettings>()
             .Bind(configuration.GetSection("Delegation"))
+            .Validate(settings => !isWindows
+                || !WindowsPathSettingsValidation.HasForwardSlash(settings.CheckInterpreterWorkingDirectory),
+                "Delegation:CheckInterpreterWorkingDirectory must use backslashes on Windows.")
+            .Validate(settings => !isWindows
+                || !WindowsPathSettingsValidation.HasForwardSlash(settings.DiagnoseWorkingDirectory),
+                "Delegation:DiagnoseWorkingDirectory must use backslashes on Windows.")
             .ValidateOnStart();
         return services;
     }

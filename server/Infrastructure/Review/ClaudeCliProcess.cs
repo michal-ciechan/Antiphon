@@ -24,7 +24,8 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// GitHub #120: that is the <c>claude-code</c> CLI profile; a request may name another profile, whose argument
 /// template and parser are its <see cref="ICliProfileAdapter"/> (<c>codex exec</c>; <c>grok</c> is refused).
 /// </summary>
-public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> settings, ILogger<ClaudeCliProcess> logger) : IClaudeCli
+public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> settings, ILogger<ClaudeCliProcess> logger)
+    : IClaudeCli, IClaudeCliVersionProbe
 {
     /// <summary>The variables a parent Claude Code session sets that would make the child think it is nested.</summary>
     public static readonly IReadOnlyList<string> NestingMarkers =
@@ -88,6 +89,20 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             profile.Label, request.Model, Stopwatch.GetElapsedTime(started).TotalSeconds, result.Model, result.InputTokens, result.OutputTokens,
             result.CostUsd);
         return result with { CliName = profile.Name, CliVersion = await VersionAsync(command, adapter, ct) };
+    }
+
+    /// <summary>GitHub #118: the profile's executable version (read once per command), for the model-call cache key.</summary>
+    public Task<string?> VersionAsync(string? profile, CancellationToken ct)
+    {
+        try
+        {
+            var resolved = ReviewCliProfiles.RequireReadOnly(profile);
+            return VersionAsync(settings.Value.Cli.CommandFor(resolved), CliProfileAdapters.For(resolved), ct);
+        }
+        catch (CliProfileRefusedException)
+        {
+            return Task.FromResult<string?>(null);
+        }
     }
 
     /// <summary>The executable's version, read once per command with <c>--version</c>; null when it cannot be read.</summary>

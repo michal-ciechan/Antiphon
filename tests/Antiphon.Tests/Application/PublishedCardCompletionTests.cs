@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -27,13 +28,40 @@ public sealed class PublishedCardCompletionTests
         await using var w = await World.CreateAsync(publish: false);
         await w.WriteAsync();
         await using var db = w.Db();
-        var view = await new CardCompletionAcceptanceService(db, TimeProvider.System).GetAsync(w.CardId, default);
+        var view = await new CardCompletionAcceptanceService(new CardCompletionAcceptanceStore(db),
+            new EfUnitOfWork(db), new EfRowLocks(db),
+            new CardCompletionReviewEvidence(db), TimeProvider.System).GetAsync(w.CardId, default);
         view.Readiness.ShouldBe("ready for release", "ready-metadata-survives-restart");
         view.Acceptance!.ReviewedSourceSha.ShouldBe(w.SourceSha);
         (await db.Cards.SingleAsync(c => c.Id == w.CardId)).Status.ShouldBe(CardStatus.Review, "ready-status-review");
         (await db.BoardColumns.CountAsync()).ShouldBe(2, "no-new-board-column");
         (await db.AgentSessions.CountAsync()).ShouldBe(0, "no-waiting-session");
         await Should.ThrowAsync<ConflictException>(() => w.CloseAsync());
+    }
+
+    [Test]
+    public async Task Competing_acceptance_writes_serialize_at_the_card_revision()
+    {
+        await using var w = await World.CreateAsync(publish: false);
+
+        async Task<string> WriteAsync()
+        {
+            try
+            {
+                await w.WriteAsync();
+                return "saved";
+            }
+            catch (ConflictException error)
+            {
+                return error.Code;
+            }
+        }
+
+        var results = await Task.WhenAll(WriteAsync(), WriteAsync());
+        results.Count(result => result == "saved").ShouldBe(1);
+        results.Count(result => result == "card_completion_acceptance_changed").ShouldBe(1);
+        await using var db = w.Db();
+        (await db.CardCompletionAcceptances.SingleAsync()).Revision.ShouldBe(1);
     }
 
     [Test]
@@ -607,7 +635,9 @@ public sealed class PublishedCardCompletionTests
         public async Task WriteAsync()
         {
             await using var db = Db();
-            await new CardCompletionAcceptanceService(db, TimeProvider.System).WriteAsync(CardId, Request, "operator", default);
+            var service = new CardCompletionAcceptanceService(new CardCompletionAcceptanceStore(db),
+                new EfUnitOfWork(db), new EfRowLocks(db), new CardCompletionReviewEvidence(db), TimeProvider.System);
+            await service.WriteAsync(CardId, Request, "operator", default);
         }
         public ValueTask DisposeAsync() => Land.DisposeAsync();
     }

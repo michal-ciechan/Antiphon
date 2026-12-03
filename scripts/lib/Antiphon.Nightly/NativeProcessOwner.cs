@@ -84,7 +84,7 @@ namespace Antiphon.Nightly
         public double ExecutionStopToExitSeconds { get; set; } = -1;
     }
 
-    public sealed class NativeProcessOwner
+    public sealed partial class NativeProcessOwner
     {
         internal const int DefaultCleanupTimeoutMilliseconds = 15000;
         private const int OutputDrainTimeoutMilliseconds = 15000;

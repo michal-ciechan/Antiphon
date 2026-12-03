@@ -1,10 +1,10 @@
+using System.Linq.Expressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
+using static Antiphon.Server.Application.Interfaces.ColumnValue<Antiphon.Server.Domain.Entities.ExpectationNudge>;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -22,20 +22,26 @@ public sealed record ExpectationDeliveryResult(Guid NudgeId, ExpectationSendOutc
 /// </summary>
 public sealed class ExpectationNudgeDeliveryService
 {
-    private readonly AppDbContext _db;
+    private readonly IExpectationNudgeDeliveryStore _store;
+    private readonly IUnitOfWork _work;
+    private readonly ISetBasedWriter _writer;
     private readonly IExpectationPromptSender _sender;
     private readonly TimeProvider _time;
     private readonly IExpectationCatchUp _catchUp;
     private readonly ExpectationTimingSettings _timing;
 
     public ExpectationNudgeDeliveryService(
-        AppDbContext db,
+        IExpectationNudgeDeliveryStore store,
+        IUnitOfWork work,
+        ISetBasedWriter writer,
         IExpectationPromptSender sender,
         TimeProvider time,
         IExpectationCatchUp? catchUp = null,
         ExpectationTimingSettings? timing = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
+        _writer = writer;
         _sender = sender;
         _time = time;
         _catchUp = catchUp ?? NoExpectationCatchUp.Instance;
@@ -45,31 +51,25 @@ public sealed class ExpectationNudgeDeliveryService
     public async Task<ExpectationDeliveryResult> DeliverAsync(
         ExpectationDirectiveSettings directive, Guid nudgeId, CancellationToken ct)
     {
-        var nudge = await _db.ExpectationNudges.AsNoTracking().SingleOrDefaultAsync(n => n.Id == nudgeId, ct)
+        var nudge = await _store.FindNudgeAsync(nudgeId, ct)
             ?? throw new InvalidOperationException($"Expectation nudge {nudgeId} does not exist.");
         if (!string.Equals(nudge.DirectiveId, directive.Id, StringComparison.Ordinal))
             throw new InvalidOperationException($"Expectation nudge {nudgeId} belongs to directive '{nudge.DirectiveId}'.");
         if (!directive.Enabled || directive.ActiveUntilUtc <= _time.GetUtcNow()
             || (nudge.ConfigDigest.Length > 0
-                && nudge.ConfigDigest != await ExpectationConfigIdentity.ResolveAsync(_db, directive, _timing, ct)))
+                && nudge.ConfigDigest != await _store.ResolveConfigDigestAsync(directive, _timing, ct)))
             return new ExpectationDeliveryResult(nudgeId, null, "directive_inactive_or_changed");
 
         if (nudge.AttemptState != ExpectationAttemptState.None)
             return await ReconcileAsync(nudge, ct);
 
         // Resolve the standing agent's current owned session for this nudge; never an old caller session.
-        var agent = await _db.Agents.AsNoTracking()
-            .Where(a => a.Id == directive.AgentId)
-            .Select(a => new { a.Id, a.IsPoolDelegate, a.PersistentSessionId })
-            .SingleOrDefaultAsync(ct);
+        var agent = await _store.FindAgentAsync(directive.AgentId, ct);
         if (agent is null || agent.IsPoolDelegate)
             return await RefuseUnclaimedAsync(nudgeId, "no_standing_agent", ct);
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return await RefuseUnclaimedAsync(nudgeId, "no_current_session", ct);
-        var session = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.StandingAgentId, s.Status, s.StartedAt })
-            .SingleOrDefaultAsync(ct);
+        var session = await _store.FindSessionAsync(sessionId, ct);
         if (session is null || session.StandingAgentId != agent.Id || session.Status != SessionStatus.Running)
             return await RefuseUnclaimedAsync(nudgeId, "destination_unavailable", ct);
 
@@ -77,16 +77,17 @@ public sealed class ExpectationNudgeDeliveryService
         async Task<bool> CommitAttemptAsync(ExpectationSendAttempt attempt, CancellationToken token)
         {
             var started = _time.GetUtcNow().UtcDateTime;
-            var rows = await _db.ExpectationNudges
-                .Where(n => n.Id == nudgeId && n.AttemptState == ExpectationAttemptState.None)
-                .ExecuteUpdateAsync(u => u
-                    .SetProperty(n => n.AttemptState, ExpectationAttemptState.Attempting)
-                    .SetProperty(n => n.DestinationSessionId, attempt.SessionId)
-                    .SetProperty(n => n.DestinationGeneration, attempt.Generation)
-                    .SetProperty(n => n.BaselineSequence, attempt.BaselineSequence)
-                    .SetProperty(n => n.AttemptStartedAt, started)
-                    .SetProperty(n => n.AnswerDueAt, started.AddMinutes(_timing.AnswerMinutes))
-                    .SetProperty(n => n.ConcurrencyToken, Guid.NewGuid()), token);
+            var rows = await _writer.UpdateAsync<ExpectationNudge>(
+                n => n.Id == nudgeId && n.AttemptState == ExpectationAttemptState.None,
+                [
+                    Of(n => n.AttemptState, ExpectationAttemptState.Attempting),
+                    Of<Guid?>(n => n.DestinationSessionId, attempt.SessionId),
+                    Of<DateTime?>(n => n.DestinationGeneration, attempt.Generation),
+                    Of<long?>(n => n.BaselineSequence, attempt.BaselineSequence),
+                    Of<DateTime?>(n => n.AttemptStartedAt, started),
+                    Of<DateTime?>(n => n.AnswerDueAt, started.AddMinutes(_timing.AnswerMinutes)),
+                    Of(n => n.ConcurrencyToken, Guid.NewGuid()),
+                ], token);
             claimed = rows == 1;
             return claimed;
         }
@@ -167,19 +168,12 @@ public sealed class ExpectationNudgeDeliveryService
     private async Task<(DateTime At, long Sequence)?> FindReceiptAsync(
         Guid sessionId, DateTime? generation, long floor, string body, CancellationToken ct)
     {
-        var current = await _db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-            .Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
+        var current = await _store.ReadSessionStartAsync(sessionId, ct);
         if (generation is not { } frozen || current is not { } started
             || !SessionGeneration.Equal(frozen, SessionGeneration.Normalize(started)))
             return null;
         var typed = Antiphon.Agents.Pty.PtyInputEncoding.NormalizeBody(body.Trim());
-        var candidates = await _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Sequence > floor
-                && t.Kind == TranscriptKinds.UserPrompt)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Text, t.Timestamp, t.CreatedAt, t.Sequence })
-            .ToListAsync(ct);
+        var candidates = await _store.ListReceiptCandidatesAsync(sessionId, floor, ct);
         var match = candidates.FirstOrDefault(t => PromptSubmissionMatch.IsConfirmedBy(typed, t.Text)
             && PromptSubmissionMatch.IsCompleteIn(typed, t.Text));
         return match is null ? null : (match.Timestamp ?? match.CreatedAt, match.Sequence);
@@ -201,49 +195,41 @@ public sealed class ExpectationNudgeDeliveryService
         long? receiptSequence = null)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        var rows = _db.ExpectationNudges.Where(n => n.Id == nudgeId && n.AttemptState == from);
+        await using var tx = await _work.BeginAsync(ct, joinExisting: false);
+        Expression<Func<ExpectationNudge, bool>> observed =
+            n => n.Id == nudgeId && n.AttemptState == from;
         int changed;
         if (to == ExpectationAttemptState.Confirmed)
         {
-            changed = await rows.ExecuteUpdateAsync(u => u
-                .SetProperty(n => n.AttemptState, to)
-                .SetProperty(n => n.ReceiptAt, receiptAt ?? now)
-                .SetProperty(n => n.ReceiptSequence, receiptSequence)
-                .SetProperty(n => n.ConcurrencyToken, Guid.NewGuid()), ct);
+            changed = await _writer.UpdateAsync(observed,
+                [
+                    Of(n => n.AttemptState, to),
+                    Of<DateTime?>(n => n.ReceiptAt, receiptAt ?? now),
+                    Of(n => n.ReceiptSequence, receiptSequence),
+                    Of(n => n.ConcurrencyToken, Guid.NewGuid()),
+                ], ct);
         }
         else if (to == ExpectationAttemptState.Submitted)
         {
-            changed = await rows.ExecuteUpdateAsync(u => u
-                .SetProperty(n => n.AttemptState, to)
-                .SetProperty(n => n.ConcurrencyToken, Guid.NewGuid()), ct);
+            changed = await _writer.UpdateAsync(observed,
+                [
+                    Of(n => n.AttemptState, to),
+                    Of(n => n.ConcurrencyToken, Guid.NewGuid()),
+                ], ct);
         }
         else
         {
             // Refused is the sender's definitive zero-byte result. A late guard may have
             // claimed custody before refusing; retain its audit, but consume no input attempt.
-            changed = await rows.ExecuteUpdateAsync(u => u
-                .SetProperty(n => n.AttemptState, to)
-                .SetProperty(n => n.AttemptStartedAt, n => to == ExpectationAttemptState.Refused ? null : n.AttemptStartedAt)
-                .SetProperty(n => n.AnswerDueAt, n => to == ExpectationAttemptState.Refused ? null : n.AnswerDueAt)
-                .SetProperty(n => n.OperatorOutboxState, n => n.OperatorOutboxState == ExpectationOperatorOutboxState.None
-                    ? ExpectationOperatorOutboxState.Due
-                    : n.OperatorOutboxState)
-                .SetProperty(n => n.OperatorNextAttemptAt, n => n.OperatorOutboxState == ExpectationOperatorOutboxState.None
-                    ? now
-                    : n.OperatorNextAttemptAt)
-                .SetProperty(n => n.OperatorFirstDueAt, n => n.OperatorFirstDueAt ?? now)
-                .SetProperty(n => n.ConcurrencyToken, Guid.NewGuid()), ct);
+            changed = await _store.SetDebtOutcomeAsync(nudgeId, from, to, now, ct);
         }
         if (changed == 1)
         {
-            var nudge = await _db.ExpectationNudges.AsNoTracking().Where(n => n.Id == nudgeId)
-                .Select(n => new { n.AuditCommentId, n.CheckEventIdsJson }).SingleAsync(ct);
-            await ExpectationAuditWriter.AddAsync(_db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
+            await _store.AddAuditAsync(nudgeId,
                 $"[expectation-nudge:{nudgeId:D}] Attempt {from} -> {to}; receipt sequence "
                 + (receiptSequence?.ToString() ?? "none") + ".",
                 ExpectationLedger.AuditAuthor, now, ct);
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         }
         await tx.CommitAsync(ct);
         return changed == 1;
@@ -257,16 +243,13 @@ public sealed class ExpectationNudgeDeliveryService
     {
         if (state is not (ExpectationAttemptState.Unconfirmed or ExpectationAttemptState.Uncertain))
             return;
-        var nudge = await _db.ExpectationNudges.AsNoTracking()
-            .Where(n => n.Id == nudgeId)
-            .Select(n => new { n.DestinationSessionId, n.AuditCommentId, n.CheckEventIdsJson })
-            .SingleAsync(ct);
-        if (nudge.DestinationSessionId is not { } sessionId)
+        var target = await _store.ReadHoldAuditTargetAsync(nudgeId, ct);
+        if (target.DestinationSessionId is not { } sessionId)
             return;
-        await ExpectationAuditWriter.AddAsync(
-            _db, nudge.AuditCommentId, nudge.CheckEventIdsJson, ExpectationHoldAudit.HoldNote(nudgeId, sessionId, state),
+        await _store.AddHoldAuditAsync(
+            target, ExpectationHoldAudit.HoldNote(nudgeId, sessionId, state),
             ExpectationLedger.AuditAuthor, _time.GetUtcNow().UtcDateTime, ct);
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
     }
 
     /// <summary>Submitted keeps the Unconfirmed receipt verdict; only the composer hold differs.</summary>

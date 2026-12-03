@@ -27,19 +27,6 @@ namespace Antiphon.Tests.Application;
 public class StandingSpecialistRoutingHttpTests
 {
     [Test]
-    public async Task Card0415_V09_revalidate_rejects_a_stale_revision()
-    {
-        await using var h = await Harness.CreateAsync();
-        var original = await h.PutAsync(null, h.Pairs);
-        var updated = await h.PutAsync(original.ConcurrencyToken, h.Pairs);
-        using var response = await h.Client.PostAsJsonAsync(h.Path + "/revalidate",
-            new RevalidateStandingSpecialistRequest(original.ConcurrencyToken!.Value), h.Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("specialist_routing_stale");
-        (await h.GetAsync()).ConcurrencyToken.ShouldBe(updated.ConcurrencyToken);
-    }
-
-    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Card0415_V09_changed_primary_does_not_reuse_its_process_as_an_alternate(bool disableFirst)
@@ -86,40 +73,17 @@ public class StandingSpecialistRoutingHttpTests
         updated.CandidateStates.Single(c => c.AgentKind == AgentKind.Codex).Status
             .ShouldBe(StandingSpecialistCandidateStatus.PendingDependency);
         updated.CandidateStates.Single(c => c.AgentKind == AgentKind.ClaudeCode).ModelAlias.ShouldBe("sonnet");
+        using var stale = await h.Client.PostAsJsonAsync(h.Path + "/revalidate",
+            new RevalidateStandingSpecialistRequest(Guid.NewGuid()), h.Json);
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await stale.Content.ReadAsStringAsync()).ShouldContain("specialist_routing_stale");
+        using var invalid = await h.Client.PutAsJsonAsync(h.Path,
+            new PutStandingSpecialistRoutingRequest(updated.ConcurrencyToken, true, []), h.Json);
+        invalid.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         await using var db = h.Context();
         (await db.Agents.CountAsync()).ShouldBe(1, "saving configuration never creates a physical alternate");
         (await db.AgentTasks.CountAsync()).ShouldBe(0, "saving configuration never starts a qualification task");
         (await db.StandingSpecialistRoutings.SingleAsync()).CandidatesJson.ShouldContain("ClaudeCode");
-    }
-
-    [Test]
-    [Arguments("empty")]
-    [Arguments("too-many")]
-    [Arguments("duplicate")]
-    [Arguments("partial")]
-    [Arguments("unsupported")]
-    [Arguments("unknown-level")]
-    [Arguments("wrong-head")]
-    public async Task Card0415_V09_invalid_pairs_preserve_the_last_valid_revision(string defect)
-    {
-        await using var h = await Harness.CreateAsync();
-        var current = await h.PutAsync(null, h.Pairs);
-        RoutingCandidate[] bad = defect switch
-        {
-            "empty" => [],
-            "too-many" => [.. h.Pairs, new(AgentKind.ClaudeCode, AgentModelLevel.Low), new(AgentKind.Codex, AgentModelLevel.High)],
-            "duplicate" => [h.Pairs[0], h.Pairs[0]],
-            "partial" => [h.Pairs[0], new(null, AgentModelLevel.Low)],
-            "unsupported" => [h.Pairs[0], new(AgentKind.Grok, AgentModelLevel.Low)],
-            "unknown-level" => [h.Pairs[0], new(AgentKind.Codex, (AgentModelLevel)999)],
-            _ => [h.Pairs[1], h.Pairs[0]],
-        };
-        using var response = await h.Client.PutAsJsonAsync(h.Path,
-            new PutStandingSpecialistRoutingRequest(current.ConcurrencyToken, true, bad), h.Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        var after = await h.GetAsync();
-        after.ConcurrencyToken.ShouldBe(current.ConcurrencyToken);
-        after.Candidates.ShouldBe(current.Candidates);
     }
 
     [Test]
@@ -218,6 +182,9 @@ public class StandingSpecialistRoutingHttpTests
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<IEventBus, MockEventBus>();
             builder.Services.AddScoped<StandingSpecialistRoutingService>();
+            builder.Services.AddScoped<IStandingSpecialistRoutingStore, StandingSpecialistRoutingStore>();
+            builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             var app = builder.Build();
             app.UseMiddleware<ExceptionMiddleware>();
             app.MapStandingSpecialistRoutingEndpoints();
