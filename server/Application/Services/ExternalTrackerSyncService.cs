@@ -1,3 +1,4 @@
+using System.Data;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
@@ -69,6 +70,27 @@ public sealed class ExternalTrackerSyncService
             query = query.Where(b => b.Id == id);
 
         var boards = await query.OrderBy(b => b.Id).ToListAsync(ct);
+        if (boards.Count == 0)
+            return [];
+
+        var results = await StageAndSaveAsync(boards, boardId.HasValue, utcNow, ct);
+        foreach (var result in results.Where(result => result.BoardChanged && result.Failure != TrackerImportFailure.SaveFailure))
+            await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = result.Board.Id }, ct);
+        foreach (var queueRemoval in _pendingQueueRemovals)
+            await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, queueRemoval, ct);
+        if (_taskSettlement is not null)
+        {
+            foreach (var closure in _pendingClosures)
+                await _taskSettlement.SettleClosedCardAsync(closure, ct);
+        }
+
+        _pendingClosures.Clear();
+        return results;
+    }
+
+    private async Task<IReadOnlyList<TrackerBoardImportResult>> StageAndSaveAsync(
+        IReadOnlyList<Board> boards, bool selectedBoard, DateTime utcNow, CancellationToken ct)
+    {
         var sharedCache = new TrackerCache();
         // Pending inserts are invisible to each board's reference query until the batch saves.
         var stagedIssueKeys = new HashSet<(TrackerKind Kind, string ExternalId)>();
@@ -76,19 +98,44 @@ public sealed class ExternalTrackerSyncService
         _pendingQueueRemovals.Clear();
         _pendingClosures.Clear();
 
+        // The scheduled batch and explicit board pass must observe the same committed issue owners.
+        // Read Committed gives the reference queries a fresh snapshot after a competing pass commits.
+        await using var transaction = _db.Database.IsNpgsql()
+            ? await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct)
+            : null;
+        try
+        {
+            if (transaction is not null)
+            {
+                await _db.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock(hashtext('antiphon.tracker.issue-import'))", ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            ct.ThrowIfCancellationRequested();
+            return boards.Select(board => Fail(new TrackerBoardImportResult(board), TrackerImportFailure.SaveFailure, ex))
+                .ToList();
+        }
+
         foreach (var board in boards)
         {
             ct.ThrowIfCancellationRequested();
             results.Add(await ImportBoardAsync(board, sharedCache, stagedIssueKeys, utcNow, ct));
         }
 
-        var changedBoards = results.Where(result => result.BoardChanged).ToList();
-        if (changedBoards.Count == 0)
+        var refreshedRefs = _db.ChangeTracker.Entries<ExternalIssueRef>()
+            .Where(entry => entry.State == EntityState.Modified).ToList();
+        // Finish an explicit board's import before its caller can move on to another board.
+        if (!results.Any(result => result.BoardChanged) && !(selectedBoard && refreshedRefs.Count > 0))
             return results;
 
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
+            if (transaction is not null)
+                await transaction.CommitAsync(ct);
+            _db.ChangeTracker.AcceptAllChanges();
         }
         catch (Exception ex)
         {
@@ -96,8 +143,7 @@ public sealed class ExternalTrackerSyncService
 
             // A substantive change starts the batch save. It can also include timestamp
             // refreshes on otherwise unchanged refs from other boards in this pass.
-            var refreshedBoardIds = _db.ChangeTracker.Entries<ExternalIssueRef>()
-                .Where(entry => entry.State == EntityState.Modified)
+            var refreshedBoardIds = refreshedRefs
                 .Select(entry => entry.Entity.Card?.BoardId)
                 .ToHashSet();
             foreach (var result in results)
@@ -112,20 +158,8 @@ public sealed class ExternalTrackerSyncService
             _db.ChangeTracker.Clear();
             _pendingQueueRemovals.Clear();
             _pendingClosures.Clear();
-            return results;
         }
 
-        foreach (var result in changedBoards)
-            await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = result.Board.Id }, ct);
-        foreach (var queueRemoval in _pendingQueueRemovals)
-            await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, queueRemoval, ct);
-        if (_taskSettlement is not null)
-        {
-            foreach (var closure in _pendingClosures)
-                await _taskSettlement.SettleClosedCardAsync(closure, ct);
-        }
-
-        _pendingClosures.Clear();
         return results;
     }
 
@@ -179,10 +213,11 @@ public sealed class ExternalTrackerSyncService
         {
             issues = await cache.FetchCandidatesAsync(tracker, config, ct);
         }
-        catch (InsecureGitHubTrackerTransportException)
+        catch (InsecureGitHubTrackerTransportException ex)
         {
             ct.ThrowIfCancellationRequested();
-            return Fail(result, TrackerImportFailure.InsecureTransport);
+            result.DestinationError = ex.PublicMessage;
+            return Fail(result, TrackerImportFailure.InsecureTransport, ex);
         }
         catch (Exception ex)
         {
@@ -218,9 +253,10 @@ public sealed class ExternalTrackerSyncService
     private void LogFailure(Guid boardId, TrackerImportFailure failure, Exception? exception = null)
     {
         var status = (exception as HttpRequestException)?.StatusCode;
+        var host = (exception as InsecureGitHubTrackerTransportException)?.Host;
         _logger.LogWarning(
-            "Tracker issue import failed for board {BoardId} ({Failure}, HTTP {StatusCode})",
-            boardId, failure, (int?)status);
+            "Tracker issue import failed for board {BoardId} ({Failure}, HTTP {StatusCode}, endpoint host {EndpointHost})",
+            boardId, failure, (int?)status, host);
     }
 
     private async Task<bool> UpsertIssuesAsync(
@@ -818,6 +854,7 @@ internal sealed class TrackerBoardImportResult(Board board)
     public Board Board { get; } = board;
     public string? SkipReason { get; set; }
     public TrackerImportFailure? Failure { get; set; }
+    public string? DestinationError { get; set; }
     public int IssuesPulled { get; set; }
     public bool BoardChanged { get; set; }
 

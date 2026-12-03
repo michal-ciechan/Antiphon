@@ -105,7 +105,7 @@ public sealed class TrackerBidirectionalSyncService
         var issuesPulled = import.IssuesPulled;
         if (import.Failure is { } failure)
             return new TrackerSyncBoardResult(
-                board.Id, board.Name, issuesPulled, 0, 0, 0, 0, 0, [], Error: ImportError(failure));
+                board.Id, board.Name, issuesPulled, 0, 0, 0, 0, 0, [], Error: import.DestinationError ?? ImportError(failure));
 
         if (import.SkipReason is { } skip)
             return new TrackerSyncBoardResult(board.Id, board.Name, 0, 0, 0, 0, 0, 0, [skip]);
@@ -174,7 +174,6 @@ public sealed class TrackerBidirectionalSyncService
         {
             TrackerImportFailure.TokenUnresolved => "The stored tracker key could not be resolved.",
             TrackerImportFailure.KeyStoreFailure => "The tracker key store could not be read.",
-            TrackerImportFailure.InsecureTransport => InsecureGitHubTrackerTransportException.UserMessage,
             TrackerImportFailure.CandidateFetchFailure => "Tracker issue import failed to fetch candidates.",
             TrackerImportFailure.SecondaryReadFailure => "Tracker issue import was partial because a follow-up read failed.",
             TrackerImportFailure.SaveFailure => "Tracker issue import failed to save its changes.",

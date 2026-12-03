@@ -78,19 +78,26 @@ Work on {{ issue.identifier }}.
 For GitHub, both triggers resolve a configured `token_key` once per board per pass, using the
 board's project key before a global key with the same name. Candidate and follow-up reads use
 that credential.
-The stored key requires an HTTPS endpoint. An insecure endpoint or a missing, unreadable or
-blank stored key fails the import before any tracker request.
+The stored key requires an HTTPS endpoint at `api.github.com` or an operator-approved GitHub
+Enterprise API host. Set `Tracker:GitHubEnterpriseHosts` in server configuration to an array of
+bare DNS hostnames, for example `["ghe.example.com"]`. The default is empty, so only
+`api.github.com` is approved. Host matching is exact and case-insensitive. The workflow's
+`base_url` still specifies the API path, such as `https://ghe.example.com/api/v3`.
+GitHub tracker URLs with user information are rejected before caching or sending. A disallowed
+destination or a missing, unreadable or blank stored key fails the import before any tracker request.
 Workflows without a stored key can use `api_key_env` or run unauthenticated.
 
 An explicit import failure appears in the board's `error` field and makes `github-sync` exit 1.
 That board stops before comments, pushes or creates, and the run continues with other boards.
-An unexpected failure discards the board's pending changes before the next board runs.
+Each explicit board saves its import before the next board runs, including a refresh that only
+updates `LastSyncedAt`. An unexpected failure discards that board's pending changes.
 If a follow-up read fails, successfully saved candidate updates still count as pulled. If saving
 fails, the pull count excludes discarded work. Scheduled imports log a warning with the board ID
 and failure code, then wait for the next configured sync interval.
 
-An existing issue link keeps its board. When several boards can import the same new issue in
-one scheduled pass, the first eligible board by ID links it.
+An existing issue link keeps its board. Scheduled and explicit imports share a Postgres
+transaction lock around issue ownership reads and the import save. When several boards can
+import the same new issue in one scheduled pass, the first eligible board by ID links it.
 
 ## Comment identity and echoes (CARD-0436)
 

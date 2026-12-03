@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Resilience;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Resilience;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Application.Interfaces;
@@ -16,20 +17,63 @@ public sealed class GitHubIssuesTracker : IBidirectionalIssueTracker
     private readonly IHttpClientFactory? _httpClientFactory;
     private readonly TimeProvider _time;
     private readonly IOptionsMonitor<ResilienceSettings>? _resilience;
+    private readonly TrackerSettings _settings;
 
     public GitHubIssuesTracker(
         HttpClient httpClient,
         IHttpClientFactory? httpClientFactory = null,
         TimeProvider? time = null,
-        IOptionsMonitor<ResilienceSettings>? resilience = null)
+        IOptionsMonitor<ResilienceSettings>? resilience = null,
+        IOptions<TrackerSettings>? settings = null)
     {
         _httpClient = httpClient;
         _httpClientFactory = httpClientFactory;
         _time = time ?? TimeProvider.System;
         _resilience = resilience;
+        _settings = settings?.Value ?? new TrackerSettings();
     }
 
     public TrackerKind Kind => TrackerKind.GitHubIssues;
+
+    public void ValidateDestination(IssueTrackerConfig config) => ValidateDestination(config, ParseBaseUri(config));
+
+    private static Uri ParseBaseUri(IssueTrackerConfig config)
+    {
+        if (!Uri.TryCreate(config.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var uri)
+            || string.IsNullOrEmpty(uri.Host))
+        {
+            throw new InsecureGitHubTrackerTransportException(
+                "(unavailable)", "The GitHub tracker endpoint requires an absolute URL with a host.");
+        }
+
+        return uri;
+    }
+
+    private void ValidateDestination(IssueTrackerConfig config, Uri endpoint)
+    {
+        var host = endpoint.IdnHost;
+        if (endpoint.UserInfo.Length > 0)
+        {
+            throw new InsecureGitHubTrackerTransportException(
+                host, $"The GitHub tracker endpoint for '{host}' must omit URL user information.");
+        }
+
+        if (string.IsNullOrWhiteSpace(config.TokenKeyName))
+            return;
+
+        if (endpoint.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InsecureGitHubTrackerTransportException(
+                host, "The stored GitHub tracker key requires an HTTPS endpoint.");
+        }
+
+        if (!host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase)
+            && !_settings.GitHubEnterpriseHosts.Contains(host, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new InsecureGitHubTrackerTransportException(
+                host, $"The GitHub tracker endpoint host '{host}' requires operator approval for stored keys.");
+        }
+    }
 
     public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(
         IssueTrackerConfig config,
@@ -282,12 +326,9 @@ public sealed class GitHubIssuesTracker : IBidirectionalIssueTracker
         string? operation = null,
         ResilienceBudget? budget = null)
     {
-        var baseUri = new Uri(config.BaseUrl.TrimEnd('/') + "/");
-        var endpoint = new Uri(baseUri, path);
+        var endpoint = new Uri(ParseBaseUri(config), path);
+        ValidateDestination(config, endpoint);
         var token = ResolveToken(config);
-        if (!string.IsNullOrWhiteSpace(config.TokenKeyName) && token is { Length: > 0 }
-            && endpoint.Scheme != Uri.UriSchemeHttps)
-            throw new InsecureGitHubTrackerTransportException();
 
         using var request = new HttpRequestMessage(method, endpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));

@@ -11,7 +11,7 @@ public sealed class TrackerCache
         IssueTrackerConfig config,
         CancellationToken ct) =>
         GetOrAdd(
-            $"candidates:{ConfigKey(config)}",
+            tracker, config, "candidates", "",
             () => tracker.FetchCandidatesAsync(config, ct));
 
     public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
@@ -20,7 +20,7 @@ public sealed class TrackerCache
         IReadOnlyList<string> states,
         CancellationToken ct) =>
         GetOrAdd(
-            $"states:{ConfigKey(config)}:{SetKey(states)}",
+            tracker, config, "states", SetKey(states),
             () => tracker.FetchByStatesAsync(config, states, ct));
 
     public Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
@@ -29,13 +29,22 @@ public sealed class TrackerCache
         IReadOnlyList<string> externalIds,
         CancellationToken ct) =>
         GetOrAdd(
-            $"ids:{ConfigKey(config)}:{SetKey(externalIds)}",
+            tracker, config, "ids", SetKey(externalIds),
             () => tracker.FetchByIdsAsync(config, externalIds, ct));
 
     private Task<IReadOnlyList<TrackedIssue>> GetOrAdd(
-        string key,
+        IIssueTracker tracker,
+        IssueTrackerConfig config,
+        string operation,
+        string selection,
         Func<Task<IReadOnlyList<TrackedIssue>>> factory)
     {
+        tracker.ValidateDestination(config);
+        // Adapters that accept credential-bearing URLs can still read them without a cache entry.
+        if (Uri.TryCreate(config.BaseUrl, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0)
+            return factory();
+
+        var key = $"{operation}:{ConfigKey(config)}:{selection}";
         if (_entries.TryGetValue(key, out var existing))
             return existing;
 
@@ -69,7 +78,9 @@ public sealed class TrackerCache
         string.Join(
             ",",
             options
-                .Where(option => !string.IsNullOrWhiteSpace(option.Key))
+                // The chosen URL is already represented by BaseUrl. An unused alias can
+                // contain user information even when the chosen URL passed validation.
+                .Where(option => !string.IsNullOrWhiteSpace(option.Key) && option.Key is not ("base_url" or "endpoint"))
                 .Select(option => $"{option.Key.Trim()}={option.Value.Trim()}")
                 .Order(StringComparer.Ordinal));
 }

@@ -1,6 +1,6 @@
 namespace Antiphon.Server.Application.Settings;
 
-/// <summary>CARD-0347: per-card tracker write settings. Bound from the <c>Tracker</c> section.</summary>
+/// <summary>Server-side tracker settings. Bound from the <c>Tracker</c> section.</summary>
 public sealed class TrackerSettings
 {
     public const string SectionName = "Tracker";
@@ -16,4 +16,7 @@ public sealed class TrackerSettings
     /// this rather than HttpClient's 100 s default.
     /// </summary>
     public int CardStatePushTimeoutSeconds { get; set; } = 15;
+
+    /// <summary>Additional HTTPS API hostnames approved to receive stored GitHub tracker keys.</summary>
+    public string[] GitHubEnterpriseHosts { get; set; } = [];
 }

@@ -1,7 +1,9 @@
 namespace Antiphon.Server.Application.Exceptions;
 
-internal sealed class InsecureGitHubTrackerTransportException()
-    : ValidationException("tracker.base_url", UserMessage, "tracker_insecure_transport", UserMessage)
+internal sealed class InsecureGitHubTrackerTransportException(string host, string publicMessage)
+    : ValidationException("tracker.base_url", publicMessage, "tracker_insecure_transport",
+        $"{publicMessage} Endpoint host: {host}.")
 {
-    public const string UserMessage = "The stored GitHub tracker key requires an HTTPS endpoint.";
+    public string Host { get; } = host;
+    public string PublicMessage { get; } = publicMessage;
 }

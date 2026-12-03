@@ -28,10 +28,12 @@ namespace Antiphon.Tests.Application;
 public class TrackerBidirectionalSyncTests
 {
     [Test]
-    [Arguments("https://evil.example/", "evil.example", false)]
-    [Arguments("https://user:pw@api.github.com/", "api.github.com", false)]
-    [Arguments("https://api.github.com/", "api.github.com", true)]
-    public async Task Stored_key_import_checks_the_GitHub_destination(string url, string host, bool allowed)
+    [Arguments("https://evil.example/", "evil.example", false, null)]
+    [Arguments("https://user:pw@api.github.com/", "api.github.com", false, null)]
+    [Arguments("https://api.github.com/", "api.github.com", true, null)]
+    [Arguments("https://ghe.example/api/v3", "ghe.example", true, "GHE.example")]
+    public async Task Stored_key_import_checks_the_GitHub_destination(
+        string url, string host, bool allowed, string? enterpriseHost)
     {
         await using var db = CreateContext();
         var tempRoot = NewTempRoot();
@@ -50,7 +52,11 @@ public class TrackerBidirectionalSyncTests
             using var handler = new CountingIssueHandler(req =>
                 req.RequestUri!.Host == host && req.Headers.Authorization?.Parameter == credential);
             using var client = new HttpClient(handler);
-            var tracker = new GitHubIssuesTracker(client);
+            var settings = new TrackerSettings
+            {
+                GitHubEnterpriseHosts = enterpriseHost is null ? [] : [enterpriseHost]
+            };
+            var tracker = new GitHubIssuesTracker(client, settings: Options.Create(settings));
             var result = (await NewSut(db, tracker, clock).RunAsync(graph.Board.Id, ct)).Boards.Single();
 
             if (allowed)
@@ -62,9 +68,10 @@ public class TrackerBidirectionalSyncTests
             else
             {
                 handler.RequestCount.ShouldBe(0);
-                result.Error.ShouldNotBeNull().ShouldContain(host);
-                result.Error.Contains(credential, StringComparison.Ordinal).ShouldBeFalse();
-                result.Error.Contains("user:pw", StringComparison.Ordinal).ShouldBeFalse();
+                var error = result.Error.ShouldNotBeNull();
+                error.ShouldContain(host);
+                error.Contains(credential, StringComparison.Ordinal).ShouldBeFalse();
+                error.Contains("user:pw", StringComparison.Ordinal).ShouldBeFalse();
             }
         }
         finally

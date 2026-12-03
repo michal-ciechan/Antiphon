@@ -6,6 +6,8 @@ public interface IIssueTracker
 {
     TrackerKind Kind { get; }
 
+    void ValidateDestination(IssueTrackerConfig config) { }
+
     Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct);
 
     Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
