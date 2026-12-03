@@ -16,7 +16,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -768,7 +767,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
     [Timeout(180_000)]
     public async Task A_rebind_survives_a_failed_target_mirror_and_a_fresh_dispatcher_without_a_second_rebind()
     {
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = QueueTestClock.Advancing();
         await using var world = await RollingWorld.StartAsync(new RollingOptions { Clock = clock });
         world.PeerBMirrorErrors = 1;
         var id = await world.SeedQueuedAsync(RollingRunnerSettings.Server2, "retry-mirror", task =>

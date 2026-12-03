@@ -93,10 +93,12 @@ public partial class StandingResumeReceiptReadinessTests
     public async Task Hard_receipt_refusals_back_off_and_operator_abandon_releases_the_queue()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var time = new FakeTimeProvider(new DateTimeOffset(SessionGeneration.Normalize(DateTime.UtcNow)));
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
-            ConnectionString = schema.ConnectionString, TimeProvider = time
+            ConnectionString = schema.ConnectionString,
+            TimeProvider = time,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Step across exact receipt backoff boundaries on an already-sent note.")
         });
         var generation = await OwnAsync(h);
         var noteId = await EnqueueNoteAsync(h, generation);
@@ -234,7 +236,8 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            TimeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow)
+            TimeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow),
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("A refused or disconnected receipt read must hold the note before any input.")
         });
         var generation = await OwnAsync(h);
         var client = new RunnerScopedSessionRunnerClient(host.Directory, host.AllowedRunnerId);

@@ -174,7 +174,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
-        await using var h = await OpenProducerAsync(schema.ConnectionString, clock);
+        await using var h = await OpenWithheldProducerAsync(schema.ConnectionString, clock);
         await h.InsertStoreVisibleTurnAsync("earlier prompt", "earlier reply");
         await ProduceWithholdAsync(h, clock, "busy body");
         await h.MarkWorkingAsync();
@@ -197,7 +197,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
-        await using var h = await OpenProducerAsync(schema.ConnectionString, clock);
+        await using var h = await OpenWithheldProducerAsync(schema.ConnectionString, clock);
         await h.InsertStoreVisibleTurnAsync("earlier prompt", "earlier reply");
         await ProduceWithholdAsync(h, clock, "held body " + hold);
         await using (var db = Db(schema.ConnectionString))
@@ -234,7 +234,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
-        await using var h = await OpenProducerAsync(schema.ConnectionString, clock);
+        await using var h = await OpenWithheldProducerAsync(schema.ConnectionString, clock);
         await h.InsertStoreVisibleTurnAsync("earlier prompt", "earlier reply");
         var seed = await ProduceWithholdAsync(h, clock, "stamped body " + stamp);
         var at = clock.GetUtcNow().UtcDateTime;
@@ -473,7 +473,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
-        await using var h = await OpenProducerAsync(schema.ConnectionString, clock);
+        await using var h = await OpenWithheldProducerAsync(schema.ConnectionString, clock);
         await h.InsertStoreVisibleTurnAsync("earlier prompt", "earlier reply");
         var chat = await h.BindChannelAsync();
         await using (var db = Db(schema.ConnectionString))
@@ -615,6 +615,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         await using var restarted = await BridgeQueueHarness.CreateAsync(new()
         {
             ConnectionString = schema.ConnectionString, TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Replay the exact withheld-incident scan time after restart."),
             PreserveDatabaseOnDispose = true, AttachAgentId = agentId, AttachSessionId = sessionId,
             Bridge = new ChannelBridgeSettings { Enabled = true, AgedHoldIncidentMinutes = 10 },
         });
@@ -720,16 +721,23 @@ public sealed partial class ChannelInputWithheldIncidentTests
         {
             ConnectionString = connectionString,
             TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Scan the age of withheld rows without typing their input."),
             PreserveDatabaseOnDispose = true,
             Bridge = new ChannelBridgeSettings { Enabled = true, AgedHoldIncidentMinutes = 10 },
             ConfigureDbContext = configureDb,
         });
 
-    private static Task<BridgeQueueHarness> OpenProducerAsync(string connectionString, TimeProvider clock) =>
+    private static Task<BridgeQueueHarness> OpenWithheldProducerAsync(string connectionString, FakeTimeProvider clock) =>
+        OpenProducerAsync(connectionString, clock,
+            QueueTestClock.WithoutQueueTimers("Read a withheld provider dialog without sending input."));
+
+    private static Task<BridgeQueueHarness> OpenProducerAsync(string connectionString, TimeProvider clock,
+        QueueTestClock? clockOptIn = null) =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             ConnectionString = connectionString,
             TimeProvider = clock,
+            QueueClockOptIn = clockOptIn,
             PreserveDatabaseOnDispose = true,
             Bridge = new ChannelBridgeSettings
             {

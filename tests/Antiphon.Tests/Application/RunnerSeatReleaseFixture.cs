@@ -164,6 +164,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
             var harnessOptions = new BridgeQueueHarness.HarnessOptions
             {
                 ConnectionString = schema.ConnectionString, TimeProvider = clock,
+                QueueClockOptIn = QueueTestClock.DriveQueueTimers("DriveAsync advances registered release and delivery timers while the operation is joined."),
                 AlwaysOn = false, PreserveDatabaseOnDispose = true,
                 // Inbox fallback spills a normal completion batch into a pointer. The caller
                 // receipt names the evidence only when that batch is typed whole.
@@ -487,7 +488,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
 
     public async Task<AgentTaskSummaryDto> DriveAnswerAsync(string text, CancellationToken ct)
     {
-        var answer = AnswerAsync(text, ct: ct);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(120));
+        var answer = AnswerAsync(text, ct: deadline.Token);
         await DriveAsync(answer);
         return await answer;
     }
@@ -507,7 +510,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
     public async Task<AgentTaskDispatcher.TickResult> DispatchAsync(CancellationToken ct = default)
     {
         using var scope = Harness.Provider.CreateScope();
-        var work = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(ct);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(120));
+        var work = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(deadline.Token);
         await DriveAsync(work);
         return await work;
     }
@@ -516,7 +521,11 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
     /// on the clock (<see cref="JumpingClock.DriveAsync"/>).</summary>
     private Task DriveAsync(Task work) => Time.DriveAsync(work);
 
-    public Task FlushAsync(Guid sessionId) => DriveAsync(Harness.Queue.FlushSessionAsync(sessionId, default));
+    public async Task FlushAsync(Guid sessionId)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await DriveAsync(Harness.Queue.FlushSessionAsync(sessionId, deadline.Token));
+    }
 
     public Task PrepareContinuationAsync() => EditAsync((t, _) =>
     {

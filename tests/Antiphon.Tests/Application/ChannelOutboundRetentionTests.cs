@@ -288,7 +288,9 @@ public sealed class ChannelOutboundRetentionTests
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 5, 0, 0, 0, TimeSpan.Zero));
             var h = await BridgeQueueHarness.CreateAsync(new() { ConnectionString = schema.ConnectionString,
-                AlwaysOn = false, PreserveDatabaseOnDispose = true, TimeProvider = clock, ConfigureServices = s =>
+                AlwaysOn = false, PreserveDatabaseOnDispose = true, TimeProvider = clock,
+                QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Evaluate retention and outbound discovery against the same persisted timestamps."),
+                ConfigureServices = s =>
                     s.AddSingleton<IOptions<ChannelOutboundSettings>>(Options.Create(new ChannelOutboundSettings { UnifiedRecoveryEnabled = true })) });
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
             var project = Guid.NewGuid(); var board = Guid.NewGuid();

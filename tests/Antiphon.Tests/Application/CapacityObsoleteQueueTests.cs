@@ -677,12 +677,12 @@ public class CapacityObsoleteQueueTests
     {
         public required IsolatedTestSchema Schema { get; init; }
         public required BridgeQueueHarness Harness { get; init; }
-        public required OffsetClock Time { get; init; }
+        public required ScaledTimeProvider Time { get; init; }
         public CapacityRecoveryService Recovery => Harness.Provider.GetRequiredService<CapacityRecoveryService>();
         public SessionMessageQueueService Queue => Harness.Queue;
         public FakeAgentProtocolAdapter Adapter => Harness.Adapter;
         public Guid SessionId => Harness.SessionId;
-        public DateTime Now => Time.GetUtcNow().UtcDateTime;
+        public DateTime Now => SessionGeneration.Normalize(Time.GetUtcNow().UtcDateTime);
 
         public static async Task<QueueFixture> OpenAsync(
             ProbeBoundary? boundary = null,
@@ -690,7 +690,7 @@ public class CapacityObsoleteQueueTests
             int maxDeliveryAttempts = 3,
             int batch = 100)
         {
-            var time = new OffsetClock(DateTimeOffset.UtcNow);
+            var time = QueueTestClock.Advancing();
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
             {
@@ -1674,29 +1674,6 @@ public class CapacityObsoleteQueueTests
                 MaxDeliveryAttempts = maxDeliveryAttempts,
             },
         };
-    }
-
-    /// <summary>
-    /// Manual capacity clock with real timers. A frozen <c>FakeTimeProvider</c> never completes
-    /// the queue's composer-settle delay, so a successful delivery would wait forever.
-    /// </summary>
-    private sealed class OffsetClock : TimeProvider
-    {
-        private long _offsetTicks;
-
-        public OffsetClock(DateTimeOffset start)
-        {
-            var aligned = start.Ticks - start.Ticks % 10;
-            _offsetTicks = aligned - DateTimeOffset.UtcNow.Ticks;
-        }
-
-        public override DateTimeOffset GetUtcNow()
-        {
-            var ticks = DateTimeOffset.UtcNow.Ticks + Interlocked.Read(ref _offsetTicks);
-            return new DateTimeOffset(ticks - ticks % 10, TimeSpan.Zero);
-        }
-
-        public void Advance(TimeSpan by) => Interlocked.Add(ref _offsetTicks, by.Ticks);
     }
 
     private sealed record CanceledBatch(List<Guid> Ids, Guid Control, string ControlAction);

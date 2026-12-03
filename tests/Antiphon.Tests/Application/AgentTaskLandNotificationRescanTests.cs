@@ -66,6 +66,7 @@ public sealed class AgentTaskLandNotificationRescanTests
             AlwaysOn = false,
             ConnectionString = _schema.ConnectionString,
             TimeProvider = _clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Keep receipt-only rescan passes inside the same park backoff."),
             ConfigureDbContext = options => options.AddInterceptors(_observer),
             ConfigureServices = services =>
             {

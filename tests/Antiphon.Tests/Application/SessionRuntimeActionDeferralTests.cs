@@ -189,7 +189,10 @@ public class SessionRuntimeActionDeferralTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
-        { ConnectionString = schema.ConnectionString, TimeProvider = clock, AlwaysOn = false });
+        {
+            ConnectionString = schema.ConnectionString, TimeProvider = clock, AlwaysOn = false,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Finish ineligible turn actions without retyping parked input.")
+        });
         var actions = h.Provider.GetRequiredService<SessionRuntimeActionCoordinator>();
         var cap = h.Provider.GetRequiredService<IOptions<SupervisionSettings>>().Value.DeliveryVerification.MaxDeliveryAttempts;
         var attempts = variant is "parked" or "accumulated-turns" ? cap : 0;
@@ -231,7 +234,10 @@ public class SessionRuntimeActionDeferralTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
-        { ConnectionString = schema.ConnectionString, TimeProvider = clock });
+        {
+            ConnectionString = schema.ConnectionString, TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Measure the exact retry schedule while the session stays working.")
+        });
         await h.Runtime.ObserveTranscriptAsync(Entry(h, 1, TranscriptKinds.UserPrompt, "still working"), default);
         var actions = h.Provider.GetRequiredService<SessionRuntimeActionCoordinator>();
         await actions.RequestAsync(h.SessionId, "status", default);
@@ -260,7 +266,10 @@ public class SessionRuntimeActionDeferralTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
-        { ConnectionString = schema.ConnectionString, TimeProvider = clock, AlwaysOn = false });
+        {
+            ConnectionString = schema.ConnectionString, TimeProvider = clock, AlwaysOn = false,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Replace backed-off actions without sending the parked input.")
+        });
         var actions = h.Provider.GetRequiredService<SessionRuntimeActionCoordinator>();
         var cap = h.Provider.GetRequiredService<IOptions<SupervisionSettings>>().Value.DeliveryVerification.MaxDeliveryAttempts;
         await h.SeedPendingMessageAsync("never type this parked row", deliveryAttempts: cap);

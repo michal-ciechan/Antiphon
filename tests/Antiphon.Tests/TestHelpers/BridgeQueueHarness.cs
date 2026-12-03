@@ -63,6 +63,9 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         public bool ValidateScopes { get; init; }
         public TimeProvider? TimeProvider { get; init; }
 
+        /// <summary>Explicit admission for an exact-time clock passed through <see cref="TimeProvider"/>.</summary>
+        public QueueTestClock? QueueClockOptIn { get; init; }
+
         /// <summary>
         /// Opt-in scaled clock (CARD-0735). Registers a <see cref="ScaledTimeProvider"/> at this
         /// multiple of real time. Mutually exclusive with <see cref="TimeProvider"/>. Null keeps
@@ -137,13 +140,15 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         if (options.ClockSpeed is not null && options.TimeProvider is not null)
             throw new InvalidOperationException(
                 "HarnessOptions.ClockSpeed and TimeProvider are mutually exclusive.");
+        if (options.QueueClockOptIn is not null && options.TimeProvider is null)
+            throw new InvalidOperationException("BridgeQueueHarness QueueClockOptIn requires an explicit TimeProvider.");
         var clock = options.ClockSpeed is double speed
-            ? new ScaledTimeProvider(speed)
+            ? QueueTestClock.Advancing(speed)
             : options.TimeProvider ?? TimeProvider.System;
+        var queueClock = QueueTestClock.Admit(nameof(BridgeQueueHarness), clock, options.QueueClockOptIn);
         var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-bridge-queue-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRoot);
 
-        var services = new ServiceCollection();
+        IServiceCollection services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(o =>
         {
             UseStore(o, options.ConnectionString ?? TestDbFixture.ConnectionString);
@@ -156,7 +161,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton(messaging);
         services.AddSingleton<IAntiphonMessagingProducer>(messaging);
         services.AddSingleton<IAntiphonMessagingConsumer>(messaging);
-        services.AddSingleton(clock);
+        var clockRegistration = ServiceDescriptor.Singleton<TimeProvider>(clock);
+        services.Add(clockRegistration);
         var verification = new DeliveryVerificationSettings
         {
             Enabled = true,
@@ -202,7 +208,9 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<ChannelInboundDebouncer>();
         services.AddSingleton<ChannelInboundWakeSignal>();
-        services.AddSingleton<SessionMessageQueueService>();
+        var queueRegistration = ServiceDescriptor.Singleton<SessionMessageQueueService>(sp =>
+            ActivatorUtilities.CreateInstance<SessionMessageQueueService>(sp, queueClock));
+        services.Add(queueRegistration);
         services.AddSingleton<PolicyRefreshService>();
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddSingleton<CapacityRecoveryService>();
@@ -289,6 +297,14 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
                 new System.IO.Abstractions.FileSystem()));
         services.AddLogging();
         options.ConfigureServices?.Invoke(services);
+        if (services.LastOrDefault(d => d.ServiceType == typeof(TimeProvider) && !d.IsKeyedService) != clockRegistration)
+            throw new InvalidOperationException(
+                "BridgeQueueHarness.ConfigureServices cannot replace the unkeyed TimeProvider. Use HarnessOptions.TimeProvider.");
+        if (services.LastOrDefault(d => d.ServiceType == typeof(SessionMessageQueueService) && !d.IsKeyedService) != queueRegistration)
+            throw new InvalidOperationException(
+                "BridgeQueueHarness.ConfigureServices cannot replace the guarded SessionMessageQueueService.");
+
+        Directory.CreateDirectory(tempRoot);
         ServiceProvider provider;
         using (TestTrace.Span("harness di-build"))
             provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = options.ValidateScopes });

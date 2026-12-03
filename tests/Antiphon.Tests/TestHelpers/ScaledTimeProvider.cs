@@ -11,7 +11,7 @@ internal sealed class ScaledTimeProvider : TimeProvider
     private readonly TimeProvider _source;
     private readonly DateTimeOffset _start;
     private readonly long _origin;
-    private TimeSpan _offset;
+    private long _offsetTicks;
 
     public ScaledTimeProvider(double speed, DateTimeOffset? start = null, TimeProvider? source = null)
     {
@@ -23,14 +23,16 @@ internal sealed class ScaledTimeProvider : TimeProvider
         _origin = _source.GetTimestamp();
     }
 
+    internal bool UsesSystemClock => ReferenceEquals(_source, TimeProvider.System);
+
     /// <summary>Jumps <see cref="GetUtcNow"/> without completing a pending <see cref="Task.Delay"/>.</summary>
-    public void Advance(TimeSpan by) => _offset += by;
+    public void Advance(TimeSpan by) => Interlocked.Add(ref _offsetTicks, by.Ticks);
 
     public override DateTimeOffset GetUtcNow()
     {
         var elapsed = _source.GetElapsedTime(_origin, _source.GetTimestamp());
         var scaled = TimeSpan.FromTicks((long)Math.Round(elapsed.Ticks * _speed));
-        return _start + _offset + scaled;
+        return _start.AddTicks(Interlocked.Read(ref _offsetTicks)) + scaled;
     }
 
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
@@ -40,7 +42,8 @@ internal sealed class ScaledTimeProvider : TimeProvider
     public override long GetTimestamp()
     {
         var scaled = (long)Math.Round((_source.GetTimestamp() - _origin) * _speed);
-        var offset = (long)Math.Round(_offset.Ticks * (TimestampFrequency / (double)TimeSpan.TicksPerSecond));
+        var offset = (long)Math.Round(Interlocked.Read(ref _offsetTicks)
+            * (TimestampFrequency / (double)TimeSpan.TicksPerSecond));
         return _origin + scaled + offset;
     }
 

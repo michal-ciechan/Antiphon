@@ -35,6 +35,7 @@
     <Compile Include="..\Antiphon.Tests\Application\ExpectationDeliveryFixture.cs" Link="Linked\Antiphon.Tests\ExpectationDeliveryFixture.cs" />
     <Compile Include="..\Antiphon.Tests\Application\ExpectationTestWorld.cs" Link="Linked\Antiphon.Tests\ExpectationTestWorld.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\BridgeQueueHarness.cs" Link="Linked\Antiphon.Tests\BridgeQueueHarness.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\QueueTestClock.cs" Link="Linked\Antiphon.Tests\QueueTestClock.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\DirectSessionRunnerClient.cs" Link="Linked\Antiphon.Tests\DirectSessionRunnerClient.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestOwnedPtyHost.cs" Link="Linked\Antiphon.Tests\TestOwnedPtyHost.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProductionRunnerGuard.cs" Link="Linked\Antiphon.Tests\ProductionRunnerGuard.cs" />

@@ -339,9 +339,9 @@ public class PhoneHomeLaunchTransportTests
             {
                 AlwaysOn = false,
                 ConnectionString = world._schema.ConnectionString,
-                TimeProvider = world.Clock,
                 ConfigureServices = s =>
                 {
+                    s.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSessionService>(sp, world.Clock));
                     s.AddSingleton<IAgentProtocolAdapterFactory>(sp => new AgentProtocolAdapterFactory(
                         Options.Create(new AgentRegistrySettings()),
                         localClient ?? sp.GetRequiredService<ISessionRunnerClient>(),

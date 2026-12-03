@@ -34,7 +34,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public bool Remote { get; init; } = true;
         public bool Busy { get; set; }
         public AgentKind Kind { get; init; } = AgentKind.Codex;
-        public RecoveryClock Clock { get; } = new();
+        public ScaledTimeProvider Clock { get; } = QueueTestClock.Advancing();
         public QueueFault Fault { get; } = new();
         public PhoneHomeTestHost Host { get; private set; } = null!;
         public PhoneHomeScriptedPeer Peer { get; private set; } = null!;
@@ -229,13 +229,6 @@ internal static partial class CodexCliRemoteDeliveryFixture
             foreach (var root in _roots.Append(Root))
                 if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, recursive: true);
         }
-    }
-
-    internal sealed class RecoveryClock : TimeProvider
-    {
-        private TimeSpan _offset;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + _offset;
-        public void Advance(TimeSpan time) => _offset += time;
     }
 
     // Fault only the identified task's production queue insert or verdict save. No fake queue.

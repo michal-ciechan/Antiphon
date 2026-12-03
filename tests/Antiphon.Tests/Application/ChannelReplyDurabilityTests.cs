@@ -517,6 +517,7 @@ public class ChannelReplyDurabilityTests
                 Outbound = new ChannelOutboundSettings { UnifiedRecoveryEnabled = true },
                 AlwaysOn = true,
                 TimeProvider = time,
+                QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Withhold a persisted quota-error turn and resolve its exact reset time."),
                 Bridge = new ChannelBridgeSettings { Enabled = true, DebounceWindowMs = 0 },
             });
         await using (var stamp = CreateContext())

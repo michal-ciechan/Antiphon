@@ -72,7 +72,7 @@ public class OutputDistillationDeadlineTests
     [Arguments(0, "claim")]
     public async Task Expired_brief_is_rejected_before_first_input(int attempts, string expiresAt)
     {
-        var clock = new BriefClock();
+        var clock = QueueTestClock.Advancing();
         var probe = new ClaimClock(clock);
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         { TimeProvider = clock, ConfigureDbContext = o => o.AddInterceptors(probe) });
@@ -99,7 +99,7 @@ public class OutputDistillationDeadlineTests
         var sem = h.Queue.GetLock(h.SessionId);
         if (expiresAt == "lock") await sem.WaitAsync();
         var flush = h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
-        if (expiresAt == "lock") { clock.Offset = TimeSpan.FromSeconds(45); sem.Release(); }
+        if (expiresAt == "lock") { clock.Advance(TimeSpan.FromSeconds(45)); sem.Release(); }
         await flush.WaitAsync(TimeSpan.FromSeconds(10));
         await using var verify = BridgeQueueHarness.CreateContext();
         var task = await verify.AgentTasks.SingleAsync(t => t.Id == id);
@@ -113,20 +113,14 @@ public class OutputDistillationDeadlineTests
         h.Adapter.KillCount.ShouldBe(0);
     }
 
-    private sealed class BriefClock : TimeProvider
-    {
-        public TimeSpan Offset;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Offset;
-    }
-
-    private sealed class ClaimClock(BriefClock clock) : DbCommandInterceptor
+    private sealed class ClaimClock(ScaledTimeProvider clock) : DbCommandInterceptor
     {
         public bool Armed;
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
             CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
             if (Armed && command.CommandText.StartsWith("UPDATE") && command.CommandText.Contains("SessionQueuedMessages"))
-            { Armed = false; clock.Offset = TimeSpan.FromSeconds(45); }
+            { Armed = false; clock.Advance(TimeSpan.FromSeconds(45)); }
             return ValueTask.FromResult(result);
         }
     }

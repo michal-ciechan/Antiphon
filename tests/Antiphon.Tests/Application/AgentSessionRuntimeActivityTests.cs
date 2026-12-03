@@ -1,10 +1,12 @@
 using System.Data.Common;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -27,11 +29,13 @@ public class AgentSessionRuntimeActivityTests
         await using var h = await BridgeQueueHarness.CreateAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            TimeProvider = clock,
+            ConfigureServices = services => UseRuntimeClock(services, clock),
             ConfigureDbContext = o => o.AddInterceptors(budget),
         });
-        // The harness seeds LastSeenAt from this clock. Step past that instant so the first
-        // claimed write is a new stamp, then keep the burst inside the one-second claim.
+        await using (var seed = h.CreateObserverContext())
+            await seed.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.LastSeenAt, clock.GetUtcNow().UtcDateTime));
+        // Step past the persisted baseline for the first claim, then keep the burst inside its one-second window.
         clock.Advance(TimeSpan.FromSeconds(5));
 
         var burstStart = clock.GetUtcNow();
@@ -64,7 +68,7 @@ public class AgentSessionRuntimeActivityTests
         await using var h = await BridgeQueueHarness.CreateAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            TimeProvider = clock,
+            ConfigureServices = services => UseRuntimeClock(services, clock),
             ConfigureDbContext = o => o.AddInterceptors(budget, transactions),
         });
         await PhoneHomeStrandedQueueFixture.ClaimCardAsync(h, schema.ConnectionString);
@@ -85,7 +89,7 @@ public class AgentSessionRuntimeActivityTests
         await using var h = await BridgeQueueHarness.CreateAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            TimeProvider = clock,
+            ConfigureServices = services => UseRuntimeClock(services, clock),
         });
         var unchanged = clock.GetUtcNow().UtcDateTime;
         var seeded = await SeedAttemptsAsync(h, schema.ConnectionString, unchanged);
@@ -109,6 +113,9 @@ public class AgentSessionRuntimeActivityTests
         completed.LastEventAt.ShouldBe(unchanged);
         completed.CompletedAt.ShouldBe(unchanged);
     }
+
+    private static void UseRuntimeClock(IServiceCollection services, TimeProvider clock) =>
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgentSessionRuntime>(sp, clock));
 
     private static async Task<SeededAttempts> SeedAttemptsAsync(
         BridgeQueueHarness harness, string connectionString, DateTime unchanged)
