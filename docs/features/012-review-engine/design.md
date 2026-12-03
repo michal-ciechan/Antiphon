@@ -669,8 +669,10 @@ Files are included in score order until the budget is spent.
   symbol, and the by-stage and by-model breakdowns are a list or a table (`CostLayout`). An unknown
   `ShowCost` or `CostLayout`, or an unusable symbol, stops startup. Not built: editing the summary
   in place when the run finishes (`ShowCost:UpdateOnComplete`), because `ICodeHost` has no
-  operation to edit a posted review body. The escalations slot `decisions.escalations` is reserved
-  for GitHub #104 and renders Unavailable. Exposing the same figures as data functions (#102),
+  operation to edit a posted review body. Escalated decision answers (GitHub #132) are read from
+  the GitHub #104 answer traces stored in the executions' output: the footer adds their count and
+  the models that answered (left out when none escalated), and the `decisions.escalations` section
+  slot lists them. Per-escalation cost is not stored, so their cost stays inside the totals. Exposing the same figures as data functions (#102),
   events (#106) and per-call records (#110) is not built.
 
 ### 4.10 Needs human approval

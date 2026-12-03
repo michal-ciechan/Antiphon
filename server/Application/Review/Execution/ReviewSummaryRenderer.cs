@@ -112,7 +112,7 @@ internal static class ReviewSummaryRenderer
             "selectedChecks" => SelectedChecks(inputs?.Selection),
             "composedText" => Placed(),
             "runLink" => LinkPlaced(),
-            "decisions.escalations" => "**Escalations** · Unavailable",
+            // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
             _ when ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots => Hidden(),
             _ when (usage ??= ReviewRunUsage.From(walk)).Slot(name, display) is { } value => value,
             _ => throw new InvalidOperationException("Unrecognised Publish summary slot."),

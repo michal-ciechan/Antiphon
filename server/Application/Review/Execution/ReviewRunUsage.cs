@@ -67,6 +67,17 @@ internal sealed record ReviewUsageRow(string Name, decimal Actual, decimal Estim
 }
 
 /// <summary>
+/// GitHub #132: one decision answer that a later chain entry gave (GitHub #104), read from the <c>decisionAnswers</c> trace stored
+/// in the execution's output. <paramref name="From"/> are the providers it was handed off from, in order. Per-escalation cost is
+/// not stored (an execution records one total for all its calls), so what an escalation cost is inside the run totals, not apart.
+/// </summary>
+internal sealed record ReviewEscalation(string NodeId, string Question, IReadOnlyList<string> From, string? Provider, string? Model)
+{
+    /// <summary>The model that gave the kept answer, else its provider.</summary>
+    public string AnsweredBy => Model ?? Provider ?? "unknown model";
+}
+
+/// <summary>
 /// GitHub #114: what a run has used so far, from the usage already stored on its node executions (D-20 cost basis). It reads
 /// rows only and never calls a model. A call is an execution that recorded usage and was not served from the model-call cache.
 /// Figures cover the executions recorded when it is built: at Publish that is "up to publish", since route and decide follow.
@@ -80,6 +91,9 @@ internal sealed record ReviewRunUsage(
     IReadOnlyList<ReviewUsageRow> ByStage,
     IReadOnlyList<ReviewUsageRow> ByModel)
 {
+    /// <summary>GitHub #132: the run's escalated decision answers, in execution order; empty when none escalated.</summary>
+    public IReadOnlyList<ReviewEscalation> Escalations { get; init; } = [];
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -97,15 +111,26 @@ internal sealed record ReviewRunUsage(
             Elapsed(iteration.StartedAt, now),
             used.GroupBy(n => n.NodeId, StringComparer.Ordinal).Select(g => Row(g.Key, g.ToList())).ToList(),
             used.GroupBy(n => n.Model ?? UnknownModel, StringComparer.Ordinal).Select(g => Row(g.Key, g.ToList()))
-                .OrderByDescending(r => r.Total).ThenBy(r => r.Name, StringComparer.Ordinal).ToList());
+                .OrderByDescending(r => r.Total).ThenBy(r => r.Name, StringComparer.Ordinal).ToList())
+        {
+            Escalations = EscalationsOf(run),
+        };
     }
+
+    /// <summary>The escalated answers in the GitHub #104 traces stored on the run's executions, in execution order.</summary>
+    private static IReadOnlyList<ReviewEscalation> EscalationsOf(ReviewRun run) =>
+        run.Nodes.Where(n => n.OutputJson is { Length: > 0 }).OrderBy(n => n.Sequence)
+            .SelectMany(n => (NodeDecisionFields.Read(n)?.Answers ?? []).Where(a => a.Escalated).Select(a => new ReviewEscalation(
+                n.NodeId, a.Question, (a.Escalations ?? []).Select(e => e.FromProvider).ToList(), a.Provider, a.Model)))
+            .ToList();
 
     /// <summary>The usage of the walk's run at the walk's clock.</summary>
     public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now());
 
     /// <summary>True for the slots that show cost or usage; they render only when ShowCost is summary or footer.</summary>
     public static bool IsUsageSlot(string name) =>
-        name.StartsWith("cost.", StringComparison.Ordinal) || name.StartsWith("tokens.", StringComparison.Ordinal) || name is "calls" or "models";
+        name.StartsWith("cost.", StringComparison.Ordinal) || name.StartsWith("tokens.", StringComparison.Ordinal)
+        || name is "calls" or "models" or "decisions.escalations";
 
     /// <summary>
     /// The one-line footer (ShowCost footer) for the walk's run, or null when the effective policy does not ask for it.
@@ -123,7 +148,8 @@ internal sealed record ReviewRunUsage(
     }
 
     /// <summary>
-    /// <c>Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · round 2 · 3m12s · [run](link)</c>.
+    /// <c>Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers,
+    /// answered by c · round 2 · 3m12s · [run](link)</c>. The escalation part (GitHub #132) is left out when no answer escalated.
     /// </summary>
     public string Footer(ReviewCostDisplay display, string point, int round, string? runUrl)
     {
@@ -131,8 +157,10 @@ internal sealed record ReviewRunUsage(
             .Append("Cost up to ").Append(point).Append(": ")
             .Append(Money(Run.Actual, display)).Append(" actual · ")
             .Append(Money(Run.Estimated, display)).Append(" estimated · ")
-            .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models))
-            .Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
+            .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models));
+        if (Escalations.Count > 0)
+            text.Append(" · ").Append(EscalationCount(Escalations.Count)).Append(", answered by ").Append(ModelList(EscalationModels()));
+        text.Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
             .Append(" · ").Append(Duration(RunDuration));
         if (runUrl is not null)
             text.Append(" · [run](<").Append(runUrl).Append(">)");
@@ -155,6 +183,7 @@ internal sealed record ReviewRunUsage(
         "models" => ModelList(Run.Models),
         "duration.run" => Duration(RunDuration),
         "duration.iteration" => Duration(IterationDuration),
+        "decisions.escalations" => EscalationSection(display),
         _ => null,
     };
 
@@ -214,6 +243,46 @@ internal sealed record ReviewRunUsage(
         }
         return list.ToString();
     }
+
+    /// <summary>GitHub #132: one entry per escalated answer, with the providers it left and the model that answered.</summary>
+    private string EscalationSection(ReviewCostDisplay display)
+    {
+        const string title = "**Escalated decision answers, up to publish**";
+        if (Escalations.Count == 0)
+            return title + " · None";
+        if (display.Layout == ReviewCostDisplay.Table)
+        {
+            var table = new StringBuilder(title).Append("\n\n| Stage | Question | Escalated from | Answered by |\n|---|---|---|---|");
+            foreach (var escalation in Escalations)
+            {
+                table.Append("\n| ").Append(ReviewSummaryRenderer.Literal(escalation.NodeId))
+                    .Append(" | ").Append(ReviewSummaryRenderer.Literal(escalation.Question))
+                    .Append(" | ").Append(ProviderPath(escalation))
+                    .Append(" | ").Append(ReviewSummaryRenderer.Literal(escalation.AnsweredBy)).Append(" |");
+            }
+            return table.ToString();
+        }
+
+        var list = new StringBuilder(title);
+        foreach (var escalation in Escalations)
+        {
+            list.Append("\n- ").Append(ReviewSummaryRenderer.Literal(escalation.NodeId)).Append(" · ")
+                .Append(ReviewSummaryRenderer.Literal(escalation.Question)).Append(": from ").Append(ProviderPath(escalation))
+                .Append(", answered by ").Append(ReviewSummaryRenderer.Literal(escalation.AnsweredBy));
+        }
+        return list.ToString();
+    }
+
+    private IReadOnlyList<string> EscalationModels() =>
+        Escalations.Select(e => e.AnsweredBy).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>The providers handed off from, in order; "an earlier entry" when the trace kept none (an earlier entry was skipped).</summary>
+    private static string ProviderPath(ReviewEscalation escalation) => escalation.From.Count == 0
+        ? "an earlier entry"
+        : string.Join(" → ", escalation.From.Select(ReviewSummaryRenderer.Literal));
+
+    private static string EscalationCount(int count) =>
+        count == 1 ? "1 escalated decision answer" : $"{Count(count)} escalated decision answers";
 
     private static ReviewUsageRow Row(string name, IReadOnlyList<ReviewNodeExecution> executions)
     {

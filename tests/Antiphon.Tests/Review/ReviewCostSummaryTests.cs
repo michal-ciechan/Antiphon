@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -73,7 +74,7 @@ public class ReviewCostSummaryTests
             - claude&#45;scripted: &#36;0.00 actual, &#36;0.04 estimated · 2 model calls · 4,000 input and 600 output tokens
             - jev&#45;scripted&#45;1: &#36;0.0003 actual, &#36;0.00 estimated · 1 model call · 300 input and 0 output tokens
             """.ReplaceLineEndings("\n"));
-        body.ShouldEndWith("**Escalations** · Unavailable", Case.Sensitive, "reserved for GitHub #104");
+        body.ShouldEndWith("**Escalated decision answers, up to publish** · None", Case.Sensitive, "no answer escalated (GitHub #132)");
         walk.Warnings.ShouldBeEmpty();
     }
 
@@ -158,6 +159,53 @@ public class ReviewCostSummaryTests
         footer.ShouldBe(line.Replace("up to publish", "up to approval"));
         ReviewDecideSteps.ApprovalBody(2, [], "No person needed.", footer)
             .ShouldBe($"Approved by Antiphon: round 2 is clean and no rule needs a human.\n\nNo person needed.\n\n{footer}");
+    }
+
+    /// <summary>
+    /// GitHub #132: escalated decision answers come from the GitHub #104 traces stored in the executions' output. Per-escalation
+    /// cost is not stored, so the line gives the count and the models that answered; the cost stays inside the run totals.
+    /// </summary>
+    [Test]
+    public void Escalated_decision_answers_show_in_the_footer_and_the_escalations_slot_from_the_stored_traces()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = WithEscalations(Walk(policy));
+        var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
+        var nl = Environment.NewLine;
+
+        var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models}"
+            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · 3m12s · [run](<{url}>)";
+        Render(walk, null).ShouldBe($"**Antiphon review**, round 2 (iteration 3){nl}{nl}Findings:{nl}- **F1** major · `path`: kept{nl}{nl}{line}{nl}",
+            "the trace-only executions add no cost or calls; a confident answer is not counted");
+        ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldBe(line.Replace("up to publish", "up to approval"));
+
+        Render(walk, "{{findings}}\n\n{{decisions.escalations}}\n").ShouldEndWith("""
+            **Escalated decision answers, up to publish**
+            - categorise · changeKind: from jev&#45;http → openai&#45;http, answered by claude&#45;sonnet
+            - needs&#45;human&#45;approval · humanApproval: from an earlier entry, answered by jev&#45;http
+
+            """.ReplaceLineEndings("\n"));
+        walk.Warnings.ShouldBeEmpty();
+
+        var table = WithEscalations(Walk(new() { ShowCost = "summary", CostLayout = "table" }));
+        var body = Render(table, "{{findings}}\n\n{{decisions.escalations}}\n");
+        body.ShouldContain("""
+            | Stage | Question | Escalated from | Answered by |
+            |---|---|---|---|
+            | categorise | changeKind | jev&#45;http → openai&#45;http | claude&#45;sonnet |
+            | needs&#45;human&#45;approval | humanApproval | an earlier entry | jev&#45;http |
+            """.ReplaceLineEndings("\n"));
+        Markdown.ToHtml(body, new MarkdownPipelineBuilder().UsePipeTables().Build()).ShouldContain("<table>");
+
+        var one = Walk(policy);
+        one.Run.Nodes.Add(Traces("categorise", 7, Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")));
+        ReviewRunUsage.FooterFor(one, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · round 2");
+
+        var hidden = WithEscalations(Walk(new()));
+        Render(hidden, "{{findings}}\n\n{{decisions.escalations}}\n").ShouldBe("Findings:\n- **F1** major · path: kept\n\n\n",
+            "the escalations slot is a usage slot: empty while ShowCost is off");
+        hidden.Warnings.ShouldBe(["Review:Policy:ShowCost is off, so the summary template's cost and usage slots are empty."]);
     }
 
     [Test]
@@ -249,6 +297,30 @@ public class ReviewCostSummaryTests
         Id = Guid.NewGuid(), NodeId = nodeId, Iteration = iteration, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
         Model = model, InputTokens = input, OutputTokens = output, CostUsd = cost, CostBasis = basis, CacheStatus = cache,
         ItemKey = nodeId == "reviewer" ? "correctness" : null,
+    };
+
+    /// <summary>
+    /// Adds two trace-only decision executions (no usage, so the figures are unchanged): categorise escalated changeKind twice
+    /// and kept reach from its first entry; needs-human-approval took humanApproval from a later entry after the first was skipped.
+    /// </summary>
+    private static ReviewWalk WithEscalations(ReviewWalk walk)
+    {
+        walk.Run.Nodes.Add(Traces("categorise", 7,
+            Trace("changeKind", ["jev-http", "openai-http"], "claude-cli", "claude-sonnet"),
+            new DecisionAnswerTrace("reach", "2", 0.9, null, false, "jev-http", "jev-1", 0.7, false, [])));
+        walk.Run.Nodes.Add(Traces("needs-human-approval", 8,
+            new DecisionAnswerTrace("humanApproval", "no", 0.8, null, false, "jev-http", null, 0.7, true, [])));
+        return walk;
+    }
+
+    private static DecisionAnswerTrace Trace(string question, string[] from, string provider, string model) =>
+        new(question, "feature", 0.95, null, false, provider, model, 0.7, true,
+            from.Select((p, i) => new DecisionEscalation(p, i + 1 < from.Length ? from[i + 1] : provider, 0.4, 0.7)).ToList());
+
+    private static ReviewNodeExecution Traces(string nodeId, int sequence, params DecisionAnswerTrace[] answers) => new()
+    {
+        Id = Guid.NewGuid(), NodeId = nodeId, Iteration = 3, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
+        Kind = ReviewNodeKind.Decision, OutputJson = NodeDecisionFields.Write(null, answers),
     };
 
     private static string Render(ReviewWalk walk, string? template, string? runLink = null)
