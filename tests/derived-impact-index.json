@@ -10474,14 +10474,14 @@
       "reason": "cap",
       "owed": 102,
       "first": [
+        "ReviewLoopTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingSessionQueueSwitchTests",
         "TaskSupervisionVisibilityTests",
-        "AgentTaskLandNotificationParkFollowUpTests",
-        "CapacityObsoleteQueueTests",
-        "CapacityRecoveryQueueTests"
+        "AgentTaskCheckInterpreterTests",
+        "AgentTaskLandNotificationParkFollowUpTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -10519,7 +10519,6 @@
         "CheckCompactionFactLoadTests",
         "ClaudeRealCliStubProxyCanaryTests",
         "CodexCliObservationGapTests",
-        "DelegateCheckProbeTests",
         "DelegationCostBackfillTests",
         "DelegationSequencingE2ETests",
         "DiagnosticsBundleServiceTests",
@@ -10544,6 +10543,7 @@
         "QueuedInputWatchdogTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RemoteControlRecoveryPtyIntegrationTests",
+        "ReviewLoopTests",
         "ReviewReplyDispatcherPostgresTests",
         "ReviewReplyDispatcherTests",
         "ReviewSignInApiTests",
@@ -32171,6 +32171,7 @@
     {
       "path": "server/Domain/Entities/SpecialistRequest.cs",
       "classes": [
+        "AgentTaskCheckInterpreterTests",
         "CheckCompactionReceiptTests",
         "SpecialistAttemptEvidenceTests",
         "StandingSpecialistHealthPolicyTests",
@@ -32350,11 +32351,11 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DataRetentionServiceTests",
+        "DelegateCheckProbeTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "GhostSeatReleaseTests",
         "PostLandMutationDeliveryTests",
         "ReviewEvidenceDeliveryTests",
-        "ReviewLoopTests",
         "SessionQueueReceiptPlumbingTests",
         "SessionStateCommitTests",
         "SessionTranscriptSummaryAppendTests",
