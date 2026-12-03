@@ -110,6 +110,7 @@ public static class ReviewReviewSteps
         if (groups.Count == 0)
             return NodeResult.Ok(null, "No reviewer groups: nothing to review");
 
+        var packRefs = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.Packs ?? [];
         var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
             .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
             .ToDictionaryAsync(p => p.GroupKey, ct);
@@ -144,7 +145,8 @@ public static class ReviewReviewSteps
                     var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
-                        ReviewArtifactLocation.For(walk.Run, child)), ct);
+                        ReviewArtifactLocation.For(walk.Run, child),
+                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans), ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
                     if (result.Status == ReviewAgentStatus.Retry)

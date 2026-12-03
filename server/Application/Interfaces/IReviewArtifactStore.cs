@@ -14,6 +14,7 @@ public readonly record struct ReviewArtifactPart(int Attempt, string Part);
 
 public static class ReviewArtifactParts
 {
+    public const string PromptSpans = "input-spans";
     public const string Transcript = "transcript";
     public const string NativeTranscript = "transcript-native";
     private const string RangePrefix = "transcript-range-";

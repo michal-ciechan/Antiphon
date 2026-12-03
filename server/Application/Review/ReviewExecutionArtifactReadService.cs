@@ -50,8 +50,9 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             {
                 new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
                 new(Output, attempt, null, outputs.Contains(attempt), outputs.Contains(attempt) ? null : Pending),
-            }).Concat(transcripts.Select(attempt => new ReviewExecutionArtifactDto(
-                attempt.Part, attempt.Attempt, null, true, null))).ToArray();
+            }).Concat(parts.Where(part => part.Part == ReviewArtifactParts.PromptSpans && inputs.Contains(part.Attempt))
+                .Concat(transcripts).Select(part => new ReviewExecutionArtifactDto(
+                    part.Part, part.Attempt, null, true, null))).ToArray();
             if (retained.Length > 0)
                 return new(executionId, execution.Kind, retained);
         }
@@ -172,7 +173,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
     {
         string? text = null;
-        if (artifacts.Enabled && (part is Input or Output || ReviewArtifactParts.IsTranscript(part)))
+        if (artifacts.Enabled && (part is Input or Output or ReviewArtifactParts.PromptSpans || ReviewArtifactParts.IsTranscript(part)))
         {
             var location = execution.Location;
             var selected = attempt ?? (await artifacts.ListAsync(location, ct))

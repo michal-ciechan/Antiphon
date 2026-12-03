@@ -22905,6 +22905,7 @@
     {
       "path": "server/Application/Interfaces/IReviewArtifactStore.cs",
       "classes": [
+        "ClaudeCliTransportTests",
         "ReviewCliTranscriptTests"
       ]
     },

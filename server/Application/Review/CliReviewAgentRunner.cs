@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -50,12 +52,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly string _root;
     private readonly IReviewArtifactStore? _artifacts;
     private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
+    private readonly bool _excludePullRequestText;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
         ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
-        IOptions<ReviewTracePropagationSettings>? propagation = null)
+        IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null)
     {
         _cli = cli;
         _checkout = checkout;
@@ -64,6 +67,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _logger = logger;
         _artifacts = artifacts;
         _propagation = propagation;
+        _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
     }
@@ -177,12 +181,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
             try
             {
-                var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
+                var (prompt, _, packStart) = DelegationReviewAgentRunner.FormatBrief(request, options,
+                    inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
                 // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
                 var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
                 var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
-                    profile, run, stopping);
+                    packStart!.Value, profile, run, stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
                     ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
@@ -227,7 +232,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
-    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, ReviewCliProfile profile, Run run,
+    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run,
         CancellationToken ct)
     {
         call = call with
@@ -257,7 +262,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             return await _cli.RunAsync(call, ct);
         }
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
-        await _artifacts.WriteAsync(location, attempt, "input", Redactor.Redact(call.Prompt), ct);
+        var (retainedPrompt, spans) = RetainedPrompt(request, call.Prompt, packStart, _excludePullRequestText);
+        await _artifacts.WriteAsync(location, attempt, "input", retainedPrompt, ct);
+        var spanMap = JsonSerializer.Serialize(new { offsetEncoding = "utf-16", spans });
+        if (Encoding.UTF8.GetByteCount(spanMap) <= _artifacts.MaxBytes)
+            await _artifacts.WriteAsync(location, attempt, ReviewArtifactParts.PromptSpans, spanMap, ct);
         var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);
         ReviewCliTranscript? native = null;
         using var snapshotStop = new CancellationTokenSource();
@@ -306,6 +315,51 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
             var text = $"{metadata}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
             await _artifacts.WriteAsync(location, attempt, "output", Redactor.Redact(text), CancellationToken.None);
+        }
+    }
+
+    internal static (string Text, IReadOnlyList<ReviewPromptSpan> Spans) RetainedPrompt(
+        ReviewAgentRequest request, string prompt, int packStart, bool excludePullRequestText)
+    {
+        var pack = request.Pack.TrimEnd();
+        var text = new StringBuilder();
+        var spans = new List<ReviewPromptSpan>();
+        Append("brief-template", prompt[..packStart]);
+        var offset = 0;
+        foreach (var span in request.PackSpans ?? [new("unknown-context", 0, pack.Length)])
+        {
+            if (span.Start >= pack.Length)
+                break;
+            AppendPack("pack-template", offset, span.Start);
+            offset = Math.Min(span.Start + span.Length, pack.Length);
+            AppendPack(span.Source, span.Start, offset);
+        }
+        AppendPack("pack-template", offset, pack.Length);
+        Append("brief-template", prompt[(packStart + pack.ReplaceLineEndings("\n").Length)..]);
+
+        var retained = text.ToString();
+        var redacted = Redactor.Redact(retained);
+        return retained == redacted
+            ? (retained, spans)
+            : (redacted, [new("redacted-prompt", 0, redacted.Length)]);
+
+        void AppendPack(string source, int start, int end)
+        {
+            // Whole-prompt normalization treats a CRLF across a source boundary as one newline.
+            if (start > 0 && start < end && pack[start - 1] == '\r' && pack[start] == '\n')
+                start++;
+            Append(source, pack[start..end].ReplaceLineEndings("\n"));
+        }
+
+        void Append(string source, string value)
+        {
+            if (value.Length == 0)
+                return;
+            if (excludePullRequestText && source is "pr-title" or "pr-description" or "template-context" or "unknown-context")
+                value = "[excluded from retention]";
+            value = Redactor.Redact(value);
+            spans.Add(new(source, text.Length, value.Length));
+            text.Append(value);
         }
     }
 

@@ -64,6 +64,31 @@ public sealed class S3ReviewArtifactStoreTests
         (await store.ReadAsync(retry, 2, "input", ct)).ShouldBeNull();
     }
 
+    [Test]
+    public async Task Maps_missing_keys_but_surfaces_bucket_and_permission_errors()
+    {
+        var clock = new FakeTimeProvider();
+        var client = new MemoryS3(clock);
+        var settings = new ReviewArtifactSettings { S3 = new() { Bucket = "reviews" } };
+        using var store = new S3ReviewArtifactStore(client, settings, clock, NullLogger<S3ReviewArtifactStore>.Instance);
+        var location = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 1, clock.GetUtcNow().UtcDateTime);
+        var ct = CancellationToken.None;
+
+        (await store.ReadAsync(location, 1, "input", ct)).ShouldBeNull();
+        await store.DeleteAsync(location, 1, "input", ct);
+        client.GetFailure = new AmazonS3Exception("bucket missing") { StatusCode = HttpStatusCode.NotFound, ErrorCode = "NoSuchBucket" };
+        (await Should.ThrowAsync<AmazonS3Exception>(() => store.ReadAsync(location, 1, "input", ct)))
+            .ErrorCode.ShouldBe("NoSuchBucket");
+
+        var denied = new AmazonS3Exception("denied") { StatusCode = HttpStatusCode.Forbidden, ErrorCode = "AccessDenied" };
+        client.GetFailure = denied;
+        (await Should.ThrowAsync<AmazonS3Exception>(() => store.ReadAsync(location, 1, "input", ct)))
+            .ErrorCode.ShouldBe("AccessDenied");
+        client.PutFailure = denied;
+        await store.WriteAsync(location, 1, "input", "unwritten", ct);
+        (await store.ListAsync(location, ct)).ShouldBeEmpty();
+    }
+
     private sealed record StoredObject(byte[] Body, DateTime Written, string ETag);
 
     private sealed class MemoryS3(FakeTimeProvider clock) : AmazonS3Client(
@@ -72,10 +97,14 @@ public sealed class S3ReviewArtifactStoreTests
         public Dictionary<string, StoredObject> Objects { get; } = new(StringComparer.Ordinal);
         public ServerSideEncryptionMethod? LastEncryption { get; private set; }
         public Action<string>? BeforeDelete { get; set; }
+        public AmazonS3Exception? GetFailure { get; set; }
+        public AmazonS3Exception? PutFailure { get; set; }
 
         public override async Task<PutObjectResponse> PutObjectAsync(PutObjectRequest request, CancellationToken ct)
         {
             request.BucketName.ShouldBe("reviews");
+            if (PutFailure is { } failure)
+                throw failure;
             using var buffer = new MemoryStream();
             await request.InputStream.CopyToAsync(buffer, ct);
             var bytes = buffer.ToArray();
@@ -87,6 +116,8 @@ public sealed class S3ReviewArtifactStoreTests
 
         public override Task<GetObjectResponse> GetObjectAsync(string bucketName, string key, CancellationToken ct)
         {
+            if (GetFailure is { } failure)
+                throw failure;
             if (!Objects.TryGetValue(key, out var item))
                 throw new AmazonS3Exception("missing") { StatusCode = HttpStatusCode.NotFound, ErrorCode = "NoSuchKey" };
             return Task.FromResult(new GetObjectResponse { ResponseStream = new MemoryStream(item.Body), LastModified = item.Written });

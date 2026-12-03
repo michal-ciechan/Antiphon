@@ -1665,6 +1665,18 @@ not copy existing artifacts.
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.
 
+One-shot reviewer attempts can include an `input-spans` JSON artifact beside `input`. It gives
+source labels and UTF-16 offsets into the normalized, redacted prompt before storage truncation.
+It is available in the node artifact listing and run ZIP when the map fits the store's size cap.
+
+Set `Review:Artifacts:ExcludePullRequestText` to `true` to replace the PR title and description
+in newly captured one-shot reviewer inputs. The default is `false` because artifact capture itself
+is opt-in and the exclusion is optional. Custom template context and legacy packs without source
+offsets are replaced in full when exclusion is enabled. Reviewers still receive the full prompt.
+This setting currently covers one-shot reviewer input artifacts, including their copies in the ZIP.
+Previously stored inputs, delegated tasks, verifier calls, model output and transcripts can still
+contain PR text.
+
 ### Regression evals (GitHub #94)
 
 Before you change checks, policy, the workflow, models or the Antiphon version, replay a standing set of PRs and score the

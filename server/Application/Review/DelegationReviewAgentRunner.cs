@@ -83,7 +83,7 @@ public sealed class DelegationReviewAgentRunner(
     public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options,
         ReviewTracePropagationSettings? propagation = null)
     {
-        var (brief, fetchPack) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        var (brief, fetchPack, _) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
         var launchEnv = fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null;
         if (ReviewTracePropagation.ForDelegate(propagation, request.RunId, request.NodeExecutionId,
                 claudeCode: options.Kind == AgentKind.ClaudeCode) is { } trace)
@@ -248,7 +248,7 @@ public sealed class DelegationReviewAgentRunner(
     public static string Brief(ReviewAgentRequest request, ReviewAgentSettings options, int? inlineLimit = null, bool hasCheckout = true)
         => FormatBrief(request, options, inlineLimit, hasCheckout).Text;
 
-    private static (string Text, bool FetchPack) FormatBrief(ReviewAgentRequest request, ReviewAgentSettings options,
+    internal static (string Text, bool FetchPack, int? PackStart) FormatBrief(ReviewAgentRequest request, ReviewAgentSettings options,
         int? inlineLimit, bool hasCheckout)
     {
         var subject = request.PrNumber is { } n ? $"{request.Repo} PR #{n}" : request.Repo;
@@ -282,10 +282,12 @@ public sealed class DelegationReviewAgentRunner(
 
         var limit = inlineLimit ?? Math.Min(Math.Max(0, options.InlinePackMaxChars), MaxGoalChars - text.Length - 200);
         var fetchPack = request.Pack.Length > limit;
+        int? packStart = null;
         if (!fetchPack)
         {
-            text.Append("--- context pack (hash ").Append(request.PackHash[..Math.Min(12, request.PackHash.Length)]).AppendLine(") ---")
-                .AppendLine(request.Pack.TrimEnd())
+            text.Append("--- context pack (hash ").Append(request.PackHash[..Math.Min(12, request.PackHash.Length)]).AppendLine(") ---");
+            packStart = text.ToString().ReplaceLineEndings("\n").Length;
+            text.AppendLine(request.Pack.TrimEnd())
                 .AppendLine("--- end of context pack ---");
         }
         else
@@ -303,7 +305,7 @@ public sealed class DelegationReviewAgentRunner(
                 .Append(path).Append("\" -o \"${TMPDIR:-/tmp}/").Append(file).AppendLine("\"");
         }
 
-        return (text.ToString().ReplaceLineEndings("\n"), fetchPack);
+        return (text.ToString().ReplaceLineEndings("\n"), fetchPack, packStart);
     }
 
     private static string Excerpt(string? text) =>
