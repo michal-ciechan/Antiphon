@@ -100,9 +100,12 @@ public sealed class SubscriptionUsageMonitorTests
                     primary,
                 }, PhoneHomeFraming.Json));
         };
+        var live = await host.WaitLiveAsync();
+        host.Directory.MarkRecovered(live);
 
         await fixture.Service().SweepAsync(CancellationToken.None);
 
+        peer.RequestCount(PhoneHomeOperation.ReadCodexQuota).ShouldBe(expectedRequests);
         var point = (await fixture.PointsAsync()).ShouldHaveSingleItem();
         point.Outcome.ShouldBe(expectedPercent.HasValue
             ? SubscriptionQuotaObservationOutcome.Observed
@@ -110,7 +113,6 @@ public sealed class SubscriptionUsageMonitorTests
             "only a percentage supplied by a runner advertising the quota capability can become an observation");
         point.PrimaryRemainingPercent.ShouldBe(expectedPercent);
         point.PrimaryDurationMinutes.ShouldBe(expectedPercent.HasValue ? 300 : (int?)null);
-        peer.RequestCount(PhoneHomeOperation.ReadCodexQuota).ShouldBe(expectedRequests);
     }
 
     [Test]
