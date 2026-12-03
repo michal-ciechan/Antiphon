@@ -194,6 +194,10 @@ user-secrets, and are JSON arrays in appsettings.
 | `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `ReviewerInstructionsPath` (none) | GitHub #72. An instance reviewer instructions file for rules that apply to every check: "do not flag" rules, the comment shape (location, impact, recommendation), severity wording and writing style. Every reviewer pack ends with a "Reviewer instructions" section: this file first, then the repo's `.antiphon/review/prompts/reviewer.md` at the base SHA when the code host can read files. Where they conflict, the repo layer wins. The packs step's summary and output record the section's hash and layers. |
+| `RepoReviewerInstructions:<n>` (empty) | GitHub #119. Reviewer instructions kept on the instance for some repos: `{ name, repos[], path }`, where each of `repos` is `owner/name`, `owner/*` or `*` (case-insensitive) and `path` is a file on the server. A team's guidance is one entry listing the team's repos. See "Reviewer instructions: layers and precedence" in section 9. An entry without a path or repos refuses to start. |
+| `Sources:<n>` (empty) | GitHub #67, #68, #119. Pinned external sources `{ name, host, repo, path, sha, ref, mode, outputs }`; `mode` is `checks` (the default), `instructions` or `watch`, and any other value refuses to start, naming the key (`Review:Sources:<n>:Mode`). See section 9. |
+| `SourceWatchMinutes` (0) | GitHub #68. How often to compare each watched source's pin with its ref; 0 checks only on request. |
+| `SourceDraftChain` (none) | GitHub #119. The completion chain (`Review:Completions:Chains`) that drafts the conversion when a watched source with declared `outputs` moves. None: no draft, and the gate works on the diff alone. |
 | `EvalSuitesPath` (none) | GitHub #94. The folder of regression eval suites, one subfolder per suite with one YAML case per file. See "Regression evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
@@ -1063,7 +1067,44 @@ server reads checks from four places:
    the source's effective pin moves there while its configured `sha` is unchanged, and new runs read it. Rejecting the
    commit (`.../reject`) shows it as `rejected` until a newer one arrives. `GET .../history` is the audit trail: who
    decided, when, from which commit to which, the changed paths and the note. Editing the configured `sha` starts
-   afresh. Drafting the merge with an agent and auto-applying it are not built yet.
+   afresh. Auto-applying a move is not built.
+
+   **Modes** (GitHub #119). A source's `mode` is one of these; any other value refuses to start with an error naming
+   the key, for example `Review:Sources:2:Mode 'wach' (source 'skill') is not one of checks, instructions, watch.`
+
+   | Mode | What reaches a review | Use it for |
+   |---|---|---|
+   | `checks` (default) | Every `*.md` under `path`, as check files | A repo of checks already in Antiphon's format |
+   | `instructions` | The file at `path`, as a reviewer instructions layer | A short file of rules that every reviewer should read as it is |
+   | `watch` | Nothing | An upstream prompt or skill the instance has converted into its own checks and instructions. Only the pin is tracked, and upstream moves are reported. A `watch` source needs both `sha` and `ref`, or the server refuses to start. |
+
+   **Converted outputs and provenance** (GitHub #119). A source can declare what was converted from it:
+   `outputs: { checks: [ "ACME-0001", ... ], instructions: [ "review/reviewer.md", ... ] }`. The check ids are
+   matched case-insensitively against the catalogue, in whichever layer the check lives. Instruction files are names
+   for people and the drafting agent: a path on the server is read, and any other path is shown as it is. Each declared
+   check carries its provenance: the select step's decision field `derivedFrom` (`skill@c0ffee00c0ff`, with `; upstream
+   moved to <sha12>` while the source has moved), its summary (`SEED-0001 (seed, from skill@c0ffee00c0ff)`), and the
+   Workflow tab's selected checks list. When the source moves, its status `flagged` lists exactly its declared outputs,
+   and checks from other sources are not flagged.
+
+   **The conversion gate** (GitHub #119). A `moved` source is an open gate. The person reads `diff` (the upstream
+   change since the pin under the source's path) and `flagged` in `GET /api/review-sources`. Optionally, an agent
+   drafts the matching changes to the converted checks and instructions: set `Review:SourceDraftChain` to a completion
+   chain and call `POST /api/review-sources/<name>/draft`. With `SourceWatchMinutes` above 0, the watcher also drafts
+   once per upstream commit for every moved source with declared outputs. The draft follows the conversion rules in
+   "Importing an external review prompt or skill" below. It is given the upstream diff, the instance check files of the
+   declared ids (found under `InstanceChecksPath`) and the declared instruction files the server can read. The draft
+   is text on the source's status (`draft`), kept in memory: a restart drops it, and it can be drafted again. Then the
+   person takes one of three actions:
+   - **Accept**: `POST .../accept { toSha }`. The agent's draft is recorded as `proposed`.
+   - **Edit**: `POST .../accept { toSha, draft }` with the edited text. It is recorded as `edited`, or as `manual` when
+     there was no agent draft.
+   - **Reject**: `POST .../reject { toSha }`. The pin stays, and the source shows as `rejected`.
+
+   Accepting moves the effective pin, and the history records the flagged outputs and the draft. Antiphon does not
+   write the converted files, because they live wherever the instance keeps them (a deployment repo, a ConfigMap):
+   apply the accepted draft there. The draft is off by default. Without it, the gate is the diff, the flagged
+   outputs, and accept or reject.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
@@ -1120,6 +1161,31 @@ So you tune a review through checks: what to look for (`@model` sections) and wh
 (`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
+### Reviewer instructions: layers and precedence (GitHub #72, #119)
+
+Every reviewer pack ends with one "Reviewer instructions" section. It is built from these layers, in this order. Where
+two layers conflict, the later one wins:
+
+1. **Pinned sources** in `instructions` mode (`Review:Sources`), in configuration order.
+2. **Instance-wide**: the file at `Review:ReviewerInstructionsPath`.
+3. **Instance per-repo**: the `Review:RepoReviewerInstructions` entries whose `repos` match the reviewed repo. The
+   broadest come first: `*`, then `owner/*`, then the repo by name, and entries of the same breadth keep their
+   configuration order. Each entry is its own layer, titled `Instance, for <name>`. Use one entry per team, listing
+   that team's repos, for guidance scoped to a team.
+4. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+
+```json
+"Review": {
+  "ReviewerInstructionsPath": "/etc/antiphon/review/reviewer.md",
+  "RepoReviewerInstructions": [
+    { "name": "payments team", "repos": [ "acme/payments", "acme/ledger" ], "path": "/etc/antiphon/review/payments.md" },
+    { "name": "acme", "repos": [ "acme/*" ], "path": "/etc/antiphon/review/acme.md" }
+  ]
+}
+```
+
+The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
+records the section's hash.
 
 ### Importing an external review prompt or skill (GitHub #70)
 
@@ -1155,9 +1221,14 @@ becomes one check, and the rules that apply to all of them become the reviewer i
    `sql`, `powershell`, `shell`, `yaml`, `markdown`. Any one trigger that matches makes the check a
    candidate, and then the selector question decides. With no triggers, the selector
    question alone decides.
-4. **Record where it came from.** Until pinned external sources exist (GitHub #67), add an
-   `# @maintainers: Source` section with the source repo, path and commit SHA (or URL and date), and
-   whether you changed the wording. Whoever updates it later can then diff against the source.
+4. **Record where it came from.** Add an `# @maintainers: Source` section with the source repo, path
+   and commit SHA (or URL and date), and whether you changed the wording. When the source is in a
+   repo the code host can read, also pin it as a `Review:Sources` entry with `mode: watch`, a `sha`
+   and a `ref`, and list the check ids and instruction files you made from it under `outputs`
+   (GitHub #119). Each of those checks then shows the source and pin, and an upstream move flags
+   them and opens the conversion gate (see "The conversion gate" above). The rules for every check
+   can go to the instance-wide file, to an instance per-repo entry (`Review:RepoReviewerInstructions`)
+   or to the repo's own file. See "Reviewer instructions: layers and precedence".
 5. **Start in shadow.** Give new checks `status: shadow`. Run a few PRs, or a regression eval suite
    (see "Regression evals" below), then set `status: active`.
 6. **Mind the seeds.** The seven built-in seed checks stay on as a base layer while

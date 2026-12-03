@@ -246,6 +246,8 @@ export interface DecisionCheckDto {
   title: string | null
   /** GitHub #67: where the check came from: seed, instance, repo, or "source <name>@<sha>" */
   layer?: string | null
+  /** GitHub #119: the watched source the check was converted from, "<name>@<sha>" (with "; upstream moved to <sha>" while it has moved) */
+  derivedFrom?: string | null
 }
 
 /** Categorise fills changeKind, scores and categories; select fills selectedChecks. */

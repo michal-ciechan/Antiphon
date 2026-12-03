@@ -105,6 +105,8 @@ internal static class AntiphonComposition
             // CARD-2196: an unknown HeaderViewerRequiredRepoPermission ranks 0 and would admit everyone; refuse to start instead.
             .Validate(s => s.Problem() is null, "Review:HeaderViewerRequiredRepoPermission is not read, triage, write, maintain or admin; leave it unset to skip the check (getting-started section 7.1).")
             .ValidateOnStart();
+        // GitHub #119: an unknown Review:Sources mode, or a broken RepoReviewerInstructions entry, refuses to start.
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.
         builder.Services.AddAuthentication(ReviewViewer.AuthScheme)

@@ -187,6 +187,7 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
               <li key={index}>
                 {check.title ? `${check.id} · ${check.title}` : check.id}
                 {check.layer ? ` (${check.layer})` : ''}
+                {check.derivedFrom ? ` · from ${check.derivedFrom}` : ''}
               </li>
             ))}
           </Text>

@@ -392,4 +392,16 @@ public sealed class ReviewSourcePinEvent
     public string? Note { get; set; }
     public List<string> ChangedPaths { get; set; } = [];
     public DateTime At { get; set; }
+
+    /// <summary>
+    /// GitHub #119: the converted outputs the move flagged (<c>check:ID</c>, <c>instructions:path</c>), as declared by the
+    /// source at the decision; null on rows from before #119.
+    /// </summary>
+    public List<string>? FlaggedOutputs { get; set; }
+
+    /// <summary>GitHub #119: the conversion accepted with the commit: the agent's draft as proposed, or as the person edited it.</summary>
+    public string? Draft { get; set; }
+
+    /// <summary>GitHub #119: where <see cref="Draft"/> came from: <c>proposed</c>, <c>edited</c> or <c>manual</c> (no agent draft); null without a draft.</summary>
+    public string? DraftOrigin { get; set; }
 }

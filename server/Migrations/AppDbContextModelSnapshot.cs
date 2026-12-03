@@ -8691,6 +8691,16 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("Draft")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DraftOrigin")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.PrimitiveCollection<List<string>>("FlaggedOutputs")
+                        .HasColumnType("text[]");
+
                     b.Property<string>("FromSha")
                         .IsRequired()
                         .HasMaxLength(64)

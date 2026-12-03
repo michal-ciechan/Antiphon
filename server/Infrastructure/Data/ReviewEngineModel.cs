@@ -35,6 +35,7 @@ public partial class AppDbContext
             e.Property(p => p.Action).HasMaxLength(32);
             e.Property(p => p.Actor).HasMaxLength(200);
             e.Property(p => p.Note).HasMaxLength(2000);
+            e.Property(p => p.DraftOrigin).HasMaxLength(16);
             e.HasIndex(p => new { p.SourceName, p.At });
         });
 

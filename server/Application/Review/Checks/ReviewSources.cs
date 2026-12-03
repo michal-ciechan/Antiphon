@@ -14,12 +14,16 @@ public sealed record ResolvedReviewSource(ReviewSourceSettings Source, CodeHostB
 /// commit. A <c>Sha</c> pins the source, so a run is reproducible and moving it is an explicit config change; a <c>Ref</c>
 /// alone floats and is resolved to a commit for each run, which the select summary shows. Mode <c>checks</c> reads every
 /// <c>*.md</c> under the path as a check file (a layer between the seeds and the instance checks); mode <c>instructions</c>
-/// reads one Markdown file into the reviewer instructions layer (#72), before the instance file.
+/// reads one Markdown file into the reviewer instructions layer (#72), before the instance file. Mode <c>watch</c> (#119)
+/// is read by neither: the watcher tracks its pin, and the instance keeps the checks and instructions converted from it.
 /// </summary>
 public static class ReviewSources
 {
-    public const string ChecksMode = "checks";
-    public const string InstructionsMode = "instructions";
+    public const string ChecksMode = ReviewSourceSettings.ChecksMode;
+    public const string InstructionsMode = ReviewSourceSettings.InstructionsMode;
+
+    /// <summary>GitHub #119: a watched source that feeds nothing into reviews: neither loader reads it.</summary>
+    public const string WatchMode = ReviewSourceSettings.WatchMode;
     public const string SourcePrefix = "source:";
 
     public static async Task<ResolvedReviewSource?> ResolveAsync(CodeHostRouter router, ReviewSourceSettings source, List<string> problems,
@@ -90,6 +94,30 @@ public static class ReviewSources
 
         return checks;
     }
+
+    /// <summary>
+    /// GitHub #119: where each converted check came from, by check id (case-insensitive): the source declaring it in
+    /// <c>Outputs:Checks</c> at its effective pin (<c>name@sha12</c>), with <c>; upstream moved to sha12</c> when
+    /// <paramref name="moved"/> names the source's newer upstream commit. A check claimed by two sources keeps the first.
+    /// </summary>
+    public static Dictionary<string, string> DerivedChecks(IEnumerable<ReviewSourceSettings> sources, IReadOnlyDictionary<string, string>? pins,
+        IReadOnlyDictionary<string, string>? moved = null)
+    {
+        var derived = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sources.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
+        {
+            var sha = pins?.GetValueOrDefault(source.Name) ?? source.Sha?.Trim();
+            var label = string.IsNullOrWhiteSpace(sha) ? $"{source.Name} (floating {source.Ref})" : $"{source.Name}@{Short(sha)}";
+            if (moved?.GetValueOrDefault(source.Name) is { Length: > 0 } upstream)
+                label += $"; upstream moved to {Short(upstream)}";
+            foreach (var id in source.Outputs.Checks.Where(c => !string.IsNullOrWhiteSpace(c)))
+                derived.TryAdd(id.Trim(), label);
+        }
+
+        return derived;
+    }
+
+    private static string Short(string sha) => sha.Length > 12 ? sha[..12] : sha;
 
     /// <summary>The instructions-mode sources' texts, each named by its label, for the reviewer instructions layer.</summary>
     public static async Task<List<(string Name, string Text)>> LoadInstructionsAsync(CodeHostRouter router, IEnumerable<ReviewSourceSettings> sources,
