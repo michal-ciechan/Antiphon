@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using LibGit2Sharp;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -63,13 +66,222 @@ public sealed class HostedPumpCancellationGuardTests
             .ShouldBe((path, 16, "TelegramChannelAdapter", "ReceiveAsync", "yield break"));
     }
 
+    [Test]
+    public void Accepts_owned_cancellation_and_recovery()
+    {
+        const string source = """
+            class Worker : Microsoft.Extensions.Hosting.BackgroundService
+            {
+                async Task Guarded(CancellationToken owner)
+                {
+                    var stop = owner;
+                    while (!stop.IsCancellationRequested)
+                    {
+                        try { await ReadAsync(owner); }
+                        catch (global::System.OperationCanceledException) when (stop.IsCancellationRequested && Enabled())
+                        {
+                            return;
+                        }
+
+                        try { await ReadAsync(owner); }
+                        catch (OperationCanceledException)
+                        {
+                            if (!owner.IsCancellationRequested)
+                                continue;
+                            break;
+                        }
+                    }
+                }
+
+                async Task DelayOnly(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        await ReadAsync(owner);
+                        try { await Task.Delay(TimeSpan.FromSeconds(1), owner); }
+                        catch (OperationCanceledException) { return; }
+                    }
+                }
+
+                async Task Recover(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(owner);
+                        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+                        try { await ReadAsync(deadline.Token); }
+                        catch (OperationCanceledException) when (owner.IsCancellationRequested) { throw; }
+                        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                        {
+                            Log();
+                            continue;
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            Action cleanup = () => { throw new Exception(); };
+                            void IgnoreLocalReturn() { return; }
+                            switch (GetKind()) { default: break; }
+                            Log();
+                        }
+
+                        using var childSource = CancellationTokenSource.CreateLinkedTokenSource(owner);
+                        var child = WatchAsync(childSource.Token);
+                        childSource.Cancel();
+                        try { await child; }
+                        catch (OperationCanceledException) { }
+                    }
+                }
+
+                async Task ChildOnly(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(owner);
+                        try { await ReadAsync(deadline.Token); }
+                        catch (OperationCanceledException)
+                            when (owner.IsCancellationRequested || deadline.IsCancellationRequested)
+                        {
+                            return;
+                        }
+                    }
+                }
+
+                async Task MixedWork(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            await ReadAsync(owner);
+                            await Task.Delay(100, owner);
+                        }
+                        catch (OperationCanceledException) { break; }
+                    }
+                }
+
+                async Task Rethrow(CancellationToken owner)
+                {
+                    await foreach (var value in ReadAllAsync(owner))
+                    {
+                        try { await ProcessAsync(value, owner); }
+                        catch (System.Threading.Tasks.TaskCanceledException) { throw; }
+                    }
+                }
+
+                async Task Fallthrough(CancellationToken owner)
+                {
+                    try
+                    {
+                        while (!owner.IsCancellationRequested)
+                            await ReadAsync(owner);
+                    }
+                    catch (OperationCanceledException) { Log(); }
+                }
+            }
+            """;
+        var result = Scan(source, "worker.cs");
+        result.Findings.Select(finding => (finding.Key.Method, finding.Exit)).ShouldBe(
+        [
+            ("ChildOnly", "return"),
+            ("MixedWork", "break"),
+            ("Rethrow", "throw"),
+            ("Fallthrough", "fallthrough past pump loop"),
+        ]);
+    }
+
+    [Test]
+    public void Repository_has_no_unexplained_pump_exit()
+    {
+        var root = Repository.Discover(AppContext.BaseDirectory)
+            ?? throw new DirectoryNotFoundException("Could not locate the Antiphon Git checkout from the test output.");
+        using var repository = new Repository(root);
+        var workingDirectory = repository.Info.WorkingDirectory;
+        var index = Stopwatch.StartNew();
+        var paths = repository.Index.Select(entry => entry.Path.Replace('\\', '/')).Where(IsProductionSource).ToArray();
+        index.Stop();
+
+        var read = new Stopwatch();
+        var scan = new Stopwatch();
+        var entries = new List<EntryPoint>();
+        var problems = new List<string>();
+        var remaining = KnownSafeCatches.ToDictionary(allowance => allowance.Key);
+        foreach (var path in paths)
+        {
+            read.Start();
+            var source = File.ReadAllText(Path.Combine(workingDirectory, path));
+            read.Stop();
+
+            scan.Start();
+            var result = Scan(source, path);
+            entries.AddRange(result.Entries);
+            foreach (var finding in result.Findings)
+                if (!remaining.Remove(finding.Key))
+                    problems.Add(finding.ToString());
+            scan.Stop();
+        }
+
+        Console.WriteLine($"Hosted pump inventory files={paths.Length} methods={entries.Count} "
+            + $"allowed={KnownSafeCatches.Length - remaining.Count} indexMs={index.Elapsed.TotalMilliseconds:F0} "
+            + $"readMs={read.Elapsed.TotalMilliseconds:F0} scanMs={scan.Elapsed.TotalMilliseconds:F0}");
+
+        entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
+            "TelegramChannelAdapter", "ReceiveAsync"));
+        entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Gateway/GatewayIngressService.cs",
+            "GatewayIngressService", "PumpAsync"));
+        problems.AddRange(remaining.Values.Select(allowance => $"Unused or changed cancellation allowance: "
+            + $"{allowance.Key.Path}: {allowance.Key.Type}.{allowance.Key.Method} ({allowance.Owner}). {allowance.Proof}"));
+        problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems));
+    }
+
+    private static bool IsProductionSource(string path) =>
+        (path.StartsWith("server/", StringComparison.Ordinal) || path.StartsWith("src/", StringComparison.Ordinal)
+            || path.StartsWith("Antiphon.AppHost/", StringComparison.Ordinal))
+        && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+        && !GeneratedSuffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        && !path.Split('/').Any(part => part is "Migrations" or "bin" or "obj"
+            || part.StartsWith("bin-", StringComparison.Ordinal));
+
+    private static readonly string[] GeneratedSuffixes = [".Designer.cs", ".generated.cs", ".g.cs", ".g.i.cs"];
+
+    // Fingerprint of the protected block and the handler's syntax tokens. A changed catch must be reviewed again.
+    private static readonly CatchAllowance[] KnownSafeCatches =
+    [
+        new(new("Antiphon.AppHost/Supervisor/DaemonProcessService.cs", "DaemonProcessService", "TailLogAsync",
+            "7162EDE5F6FBB0634761E62DEACC7D6E69B33FB437253A5D4673C714FC73D80F"),
+            "AppHost supervision", "Both the plain file reader and idle delay take the tailer's token; neither has a deadline."),
+        new(new("server/Application/Review/ReviewPoller.cs", "ReviewPoller", "ExecuteAsync",
+            "CA36083DD403A24623BEAA61C0AD8BED923A276BEC71BEA7908438DC9F12523B"),
+            "Review polling", "WaitForNextPassAsync only recomputes the interval and uses Task.Delay with the worker token."),
+        new(new("server/Application/Review/ReviewWorkflowExecutor.cs", "ReviewWorkflowExecutor", "ExecuteAsync",
+            "589A14928EC02B87C7A3BA866DC9A762CAB182D1DCFFE744DB4C63CAEB404EB3"),
+            "Review workflows", "ReviewExecutorSignal wraps SemaphoreSlim.WaitAsync, which returns false for its timeout."),
+        new(new("server/Infrastructure/Supervision/AgentSupervisorHostedService.cs", "AgentSupervisorHostedService", "ExecuteAsync",
+            "92F5C869611103FED6F4502055D3B98EEDAC93CD90277D031E9F0A88B1D0A236"),
+            "Agent supervision", "The tick catches live-token failures around all work; the outer timer uses the worker token."),
+        new(new("server/Infrastructure/Supervision/AlertDigestFlushHostedService.cs", "AlertDigestFlushHostedService", "ExecuteAsync",
+            "623935A6D8380F4A1F9679FED54FE1E5E42DE32604CD52EE1E40F6B5C01A3655"),
+            "Alert digests", "The tick catches live-token flush and retention failures; the outer timer uses the worker token."),
+        new(new("server/Infrastructure/Supervision/AwayDigestHostedService.cs", "AwayDigestHostedService", "ExecuteAsync",
+            "88C5817027629FD6DDA3A0A46822DB85B6DEABF47649EBF2E541D23A706F4721"),
+            "Away digests", "SweepOneAsync handles live-token failures for each notifier; the outer timer uses the worker token."),
+        new(new("server/Infrastructure/Supervision/SessionHealthHostedService.cs", "SessionHealthHostedService", "ExecuteAsync",
+            "21019098A7945337876DF99327DF0262D42EF959AF22A42C47D9F020A41C64E1"),
+            "Session health", "Each watch and queue flush handles live-token faults locally; the outer timer uses the worker token."),
+        new(new("src/Antiphon.SessionRunner/AuditCleanupService.cs", "AuditCleanupService", "ExecuteAsync",
+            "092B4F0803641A980E15D93D8D8861D87EB352800A05C808972631524D3C76AE"),
+            "Runner audit cleanup", "RunPass performs synchronous audit and pty-host cleanup; the cancellation wait is the worker timer."),
+    ];
+
+    private const string AdapterBase = "IChannelAdapter";
     private static readonly string[] HostedBases = ["BackgroundService", "IHostedService", "IHostedLifecycleService"];
 
     private sealed record EntryPoint(string Path, string Type, string Method);
-    private sealed record CatchKey(string Path, string Type, string Method, string ProtectedRegion, string Handler);
+    private sealed record CatchKey(string Path, string Type, string Method, string Fingerprint);
+    private sealed record CatchAllowance(CatchKey Key, string Owner, string Proof);
     private sealed record Finding(CatchKey Key, int Line, string Exit)
     {
-        public override string ToString() => $"{Key.Path}:{Line}: {Key.Type}.{Key.Method}: {Exit} with owning token live";
+        public override string ToString() =>
+            $"{Key.Path}:{Line}: {Key.Type}.{Key.Method}: {Exit} with owning token live ({Key.Fingerprint})";
     }
 
     private sealed record ScanResult(List<EntryPoint> Entries, List<Finding> Findings);
@@ -77,22 +289,32 @@ public sealed class HostedPumpCancellationGuardTests
     private static ScanResult Scan(string source, string path)
     {
         var result = new ScanResult([], []);
-        if (!HostedBases.Any(name => source.Contains(name, StringComparison.Ordinal)))
+        if (!source.Contains(AdapterBase, StringComparison.Ordinal)
+            && !HostedBases.Any(name => source.Contains(name, StringComparison.Ordinal)))
             return result;
 
-        var root = CSharpSyntaxTree.ParseText(source, path: path).GetRoot();
+        var root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), path).GetRoot();
         foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
-            if (type.BaseList?.Types.Any(item => HostedBases.Contains(SimpleName(item.Type))) != true)
+            if (type.BaseList is not { } bases)
+                continue;
+            var hosted = bases.Types.Any(item => HostedBases.Contains(SimpleName(item.Type)));
+            var adapter = bases.Types.Any(item => SimpleName(item.Type) == AdapterBase);
+            if (!hosted && !adapter)
                 continue;
 
-            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>().Where(method => method.Body is not null))
+            var typeName = string.Join(".", type.AncestorsAndSelf().OfType<TypeDeclarationSyntax>()
+                .Reverse().Select(declaration => declaration.Identifier.ValueText));
+            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
             {
+                if (method.Body is null || (!hosted && method.Identifier.ValueText != "ReceiveAsync"))
+                    continue;
+
                 var nodes = BodyNodes(method).ToArray();
                 if (!nodes.Any(IsLoop))
                     continue;
 
-                var entry = new EntryPoint(path, type.Identifier.ValueText, method.Identifier.ValueText);
+                var entry = new EntryPoint(path, typeName, method.Identifier.ValueText);
                 result.Entries.Add(entry);
                 foreach (var handler in nodes.OfType<CatchClauseSyntax>().Where(IsCancellationCatch))
                 {
@@ -100,8 +322,7 @@ public sealed class HostedPumpCancellationGuardTests
                     if (exit is null)
                         continue;
 
-                    var key = new CatchKey(entry.Path, entry.Type, entry.Method,
-                        TokenText(((TryStatementSyntax)handler.Parent!).Block), TokenText(handler));
+                    var key = new CatchKey(entry.Path, entry.Type, entry.Method, Fingerprint(handler));
                     var line = handler.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     result.Findings.Add(new Finding(key, line, exit));
                 }
@@ -154,7 +375,7 @@ public sealed class HostedPumpCancellationGuardTests
                     exit ??= "yield break";
                     return false;
                 case ThrowStatementSyntax thrown:
-                    if (!IsCaughtWithinLoop(thrown, handler, enclosingLoop, IsOwner))
+                    if (!IsCaughtWithinLoop(thrown, enclosingLoop, IsOwner))
                         exit ??= "throw";
                     return false;
                 case BreakStatementSyntax:
@@ -168,6 +389,13 @@ public sealed class HostedPumpCancellationGuardTests
                     foreach (var section in selection.Sections)
                         VisitStatements(section.Statements);
                     return true;
+                case TryStatementSyntax attempt:
+                    var tryFallsThrough = Visit(attempt.Block);
+                    foreach (var nestedCatch in attempt.Catches)
+                        if (nestedCatch.Filter is null
+                            || WhenOwnerIsLive(nestedCatch.Filter.FilterExpression, IsOwner) != false)
+                            tryFallsThrough |= Visit(nestedCatch.Block);
+                    return (attempt.Finally is null || Visit(attempt.Finally.Block)) && tryFallsThrough;
                 default:
                     foreach (var child in statement.ChildNodes().OfType<StatementSyntax>())
                         Visit(child);
@@ -184,15 +412,15 @@ public sealed class HostedPumpCancellationGuardTests
         }
     }
 
-    private static bool IsCaughtWithinLoop(ThrowStatementSyntax thrown, CatchClauseSyntax source,
-        SyntaxNode? loop, Func<ExpressionSyntax, bool> isOwner)
+    private static bool IsCaughtWithinLoop(ThrowStatementSyntax thrown, SyntaxNode? loop,
+        Func<ExpressionSyntax, bool> isOwner)
     {
         if (loop is null)
             return false;
 
         var thrownType = thrown.Expression switch
         {
-            null => SimpleName(source.Declaration?.Type),
+            null => SimpleName(thrown.Ancestors().OfType<CatchClauseSyntax>().FirstOrDefault()?.Declaration?.Type),
             ObjectCreationExpressionSyntax creation => SimpleName(creation.Type),
             _ => null,
         };
@@ -225,11 +453,16 @@ public sealed class HostedPumpCancellationGuardTests
             WhileStatementSyntax statement => statement.Condition,
             DoStatementSyntax statement => statement.Condition,
             ForStatementSyntax statement => statement.Condition,
+            CommonForEachStatementSyntax statement => statement.Expression,
             _ => null,
         };
-        var loopTokens = condition?.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
-            .Where(member => member.Name.Identifier.ValueText == "IsCancellationRequested")
-            .Select(member => TokenOrigin(member.Expression, method))
+        var loopTokens = condition?.DescendantNodesAndSelf().Select(node => node switch
+            {
+                MemberAccessExpressionSyntax member when member.Name.Identifier.ValueText == "IsCancellationRequested" =>
+                    TokenOrigin(member.Expression, method),
+                ArgumentSyntax argument => TokenOrigin(argument.Expression, method),
+                _ => null,
+            })
             .Where(token => parameters.Contains(token))
             .Distinct().ToArray();
         return loopTokens is { Length: 1 } ? loopTokens[0] : null;
@@ -242,17 +475,7 @@ public sealed class HostedPumpCancellationGuardTests
             return null;
 
         var name = identifier.Identifier.ValueText;
-        if (method.ParameterList.Parameters.Any(parameter => parameter.Identifier.ValueText == name))
-            return name;
-
-        // Follow a simple local copy in scope. A linked source's Token is a member access, not a copy.
-        var local = identifier.Ancestors().OfType<BlockSyntax>()
-            .SelectMany(block => block.Statements.OfType<LocalDeclarationStatementSyntax>())
-            .SelectMany(statement => statement.Declaration.Variables)
-            .FirstOrDefault(variable => variable.SpanStart < identifier.SpanStart
-                && variable.Identifier.ValueText == name);
-        if (local?.Initializer?.Value is not { } initializer
-            || BodyNodes(method).Any(node => node switch
+        if (method.DescendantNodes().Any(node => node switch
             {
                 AssignmentExpressionSyntax assignment => assignment.Left.DescendantNodesAndSelf()
                     .OfType<IdentifierNameSyntax>().Any(left => left.Identifier.ValueText == name),
@@ -262,7 +485,16 @@ public sealed class HostedPumpCancellationGuardTests
             }))
             return null;
 
-        return TokenOrigin(initializer, method);
+        if (method.ParameterList.Parameters.Any(parameter => parameter.Identifier.ValueText == name))
+            return name;
+
+        // Follow a simple local copy in scope. A linked source's Token is a member access, not a copy.
+        var local = identifier.Ancestors().OfType<BlockSyntax>()
+            .SelectMany(block => block.Statements.OfType<LocalDeclarationStatementSyntax>())
+            .Where(statement => statement.Span.End <= identifier.SpanStart)
+            .SelectMany(statement => statement.Declaration.Variables)
+            .FirstOrDefault(variable => variable.Identifier.ValueText == name);
+        return local?.Initializer?.Value is { } initializer ? TokenOrigin(initializer, method) : null;
     }
 
     private static bool? WhenOwnerIsLive(ExpressionSyntax expression, Func<ExpressionSyntax, bool> isOwner)
@@ -339,6 +571,12 @@ public sealed class HostedPumpCancellationGuardTests
         _ => null,
     };
 
-    private static string TokenText(SyntaxNode node) =>
-        string.Join(" ", node.DescendantTokens().Select(token => token.Text));
+    private static string Fingerprint(CatchClauseSyntax handler)
+    {
+        var guarded = ((TryStatementSyntax)handler.Parent!).Block;
+        var normalized = TokenText(guarded) + "\n" + TokenText(handler);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+
+        static string TokenText(SyntaxNode node) => string.Join(" ", node.DescendantTokens().Select(token => token.Text));
+    }
 }
