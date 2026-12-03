@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +16,8 @@ internal sealed class ReviewKafkaEventPublisher(
     ILogger<ReviewKafkaEventPublisher> logger) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal const string MeterName = "Antiphon.Review.Outbox";
+    private ReviewOutboxStats _stats = new(0, 0, null);
     private const string Schema = "antiphon.review.v1";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -22,6 +25,14 @@ internal sealed class ReviewKafkaEventPublisher(
         var settings = options.Value;
         if (!settings.Enabled)
             return;
+
+        using var meter = new Meter(MeterName);
+        var publishFailures = meter.CreateCounter<long>("review.outbox.publish_failures");
+        meter.CreateObservableGauge("review.outbox.pending", () => Volatile.Read(ref _stats).Pending);
+        meter.CreateObservableGauge("review.outbox.dead_letters", () => Volatile.Read(ref _stats).DeadLetters);
+        meter.CreateObservableGauge("review.outbox.oldest_unpublished_age",
+            () => Volatile.Read(ref _stats).OldestUnpublished is { } oldest
+                ? Math.Max(0, (DateTime.UtcNow - oldest).TotalSeconds) : 0d, "s");
 
         using var producer = new ProducerBuilder<string, string>(new ProducerConfig
         {
@@ -37,11 +48,28 @@ internal sealed class ReviewKafkaEventPublisher(
         }).Build();
 
         var failures = 0;
+        var nextMaintenance = DateTime.MinValue;
+        var nextMetrics = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var processed = await DispatchAsync(producer, settings, stoppingToken);
+                await using var scope = scopes.CreateAsyncScope();
+                var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
+                var now = DateTime.UtcNow;
+                if (now >= nextMaintenance)
+                {
+                    var pruned = await outbox.PruneAsync(now.AddDays(-settings.RetentionDays), stoppingToken);
+                    nextMaintenance = pruned == 0 ? now.AddMinutes(10) : now.AddSeconds(2);
+                }
+                if (now >= nextMetrics)
+                {
+                    Volatile.Write(ref _stats, await outbox.GetStatsAsync(stoppingToken));
+                    nextMetrics = now.AddSeconds(10);
+                }
+
+                var processed = await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, row, token),
+                    settings.MaxPublishAttempts, () => publishFailures.Add(1), stoppingToken);
                 failures = 0;
                 if (!processed)
                     await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
@@ -58,14 +86,6 @@ internal sealed class ReviewKafkaEventPublisher(
 
     private string? ReadSetting(string? key) => string.IsNullOrWhiteSpace(key) ? null : configuration[key];
 
-    private async Task<bool> DispatchAsync(
-        IProducer<string, string> producer, ReviewKafkaEventSettings settings, CancellationToken ct)
-    {
-        await using var scope = scopes.CreateAsyncScope();
-        var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
-        return await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, row, token), ct);
-    }
-
     private static async Task PublishAsync(
         IProducer<string, string> producer, ReviewKafkaEventSettings settings, ReviewOutboxMessage row, CancellationToken ct)
     {
@@ -76,7 +96,7 @@ internal sealed class ReviewKafkaEventPublisher(
             using var payload = JsonDocument.Parse(row.Data);
             var message = new Message<string, string>
             {
-                Key = row.RunId.ToString(),
+                Key = row.PartitionKey ?? row.RunId.ToString(),
                 Headers = new Headers
                 {
                     { "ce_type", Encoding.UTF8.GetBytes(row.Type) },
@@ -92,13 +112,20 @@ internal sealed class ReviewKafkaEventPublisher(
                     source = "/antiphon/review",
                     type = row.Type,
                     time = row.OccurredAt,
-                    subject = row.RunId,
+                    subject = row.PartitionKey ?? row.RunId.ToString(),
                     datacontenttype = "application/json",
                     dataschema = $"urn:{Schema}",
                     data = new { repo, pr = row.PrNumber, url = row.Url, change = payload.RootElement },
                 }, Json),
             };
-            await producer.ProduceAsync(settings.TopicFor(row.Type), message, ct);
+            try
+            {
+                await producer.ProduceAsync(settings.TopicFor(row.Type), message, ct);
+            }
+            catch (ProduceException<string, string> ex)
+            {
+                throw new ReviewOutboxPublishException(ex.Error.Code.ToString());
+            }
         }
     }
 }

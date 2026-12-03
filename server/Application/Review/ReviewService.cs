@@ -37,7 +37,8 @@ public sealed class ReviewService(
     IReviewRepoAccess? repoAccess = null,
     Decisions.DecisionChain? decisions = null,
     CliReviewAgentRunner? cliReviewers = null,
-    IOptions<ReviewKafkaEventSettings>? kafkaEvents = null)
+    IOptions<ReviewKafkaEventSettings>? kafkaEvents = null,
+    ReviewConfigEvents? configEvents = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -777,7 +778,7 @@ public sealed class ReviewService(
         if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review") is not { Sha: { Length: > 0 } sha } recorded)
             throw new ConflictException("The dry run recorded no review to publish.", "review_dry_run_nothing_recorded");
 
-        var binding = router.Resolve(run.Subject);
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
         if (!Same(pr.HeadSha, sha))
             throw new ConflictException(
@@ -825,6 +826,7 @@ public sealed class ReviewService(
 
         var binding = router.Resolve(run.Subject);
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
+        binding = router.AuditWrites(binding, run.Id, pr.HeadSha);
         var now = Now();
         await SyncThreadsAsync(run, now, ct);
         var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
@@ -906,7 +908,7 @@ public sealed class ReviewService(
     {
         try
         {
-            var binding = router.Resolve(run.Subject);
+            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
             if (binding.Host.Capabilities.CanPostConversation)
                 await binding.Host.PostConversationCommentAsync(binding.Target, "**Antiphon review finished**\n\n" + report.Summary(), ct);
         }
@@ -1173,7 +1175,7 @@ public sealed class ReviewService(
             return;
         try
         {
-            var binding = router.Resolve(run.Subject);
+            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
             if (!binding.Host.Capabilities.SupportsCommitStatuses)
                 return;
             // The run link Publish posts (GH-59): an absent or invalid base posts no link.
@@ -1256,18 +1258,26 @@ public sealed class ReviewService(
     public async Task<(Guid Id, string Hash)> EnsureEffectiveRevisionAsync(CancellationToken ct)
     {
         var (workflow, name, overlay) = workflows.ResolveEffective();
+        (Guid Id, string Hash) effective;
         if (overlay is null && workflow is not null)
-            return (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
-        if (workflow is not null)
+            effective = (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
+        else if (workflow is not null)
         {
             var hash = workflow.Hash();
-            return (await EnsureRevisionAsync(workflow, name, hash, ct), hash);
+            effective = (await EnsureRevisionAsync(workflow, name, hash, ct), hash);
+        }
+        else
+        {
+            var prefix = workflows.OverlayRevisionPrefix + " ";
+            var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Name.StartsWith(prefix))
+                .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Id, w.Hash }).FirstOrDefaultAsync(ct);
+            effective = lastGood is not null ? (lastGood.Id, lastGood.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
         }
 
-        var prefix = workflows.OverlayRevisionPrefix + " ";
-        var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Name.StartsWith(prefix))
-            .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Id, w.Hash }).FirstOrDefaultAsync(ct);
-        return lastGood is not null ? (lastGood.Id, lastGood.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
+        if (configEvents is { Enabled: true })
+            await configEvents.ObserveAsync("review:default-workflow", "review.workflow.revision_activated", null,
+                effective.Hash, new { id = effective.Id, hash = effective.Hash, scope = "Default" }, ct);
+        return effective;
     }
 
     /// <summary>The stored revision of the default workflow, created on first use (design 3.3).</summary>

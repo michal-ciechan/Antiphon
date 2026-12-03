@@ -72,6 +72,8 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
             .Validate(s => !s.Enabled || (!string.IsNullOrWhiteSpace(s.BootstrapServers) && !string.IsNullOrWhiteSpace(s.Topic)),
                 "Review Kafka events require BootstrapServers and Topic when enabled.")
+            .Validate(s => s.RetentionDays is >= 1 and <= 36500 && s.MaxPublishAttempts >= 1,
+                "Review Kafka events require RetentionDays (1–36500) and a positive MaxPublishAttempts.")
             .ValidateOnStart();
         builder.Services.AddDbContext<AppDbContext>((services, options) =>
         {
@@ -1284,6 +1286,7 @@ internal static class AntiphonComposition
         builder.Services.AddTransient<ICodeHost>(sp => sp.GetRequiredService<GitHubCodeHost>());
         builder.Services.AddSingleton<ICodeHost, LocalGitCodeHost>();
         builder.Services.AddScoped<CodeHostRouter>();
+        builder.Services.AddSingleton<ReviewConfigEvents>();
         builder.Services.AddScoped<ReviewIntake>();
         // The "New review" text box (POST /api/review-runs/resolve, Review:Intake): patterns first, then a cheap model.
         builder.Services.AddSingleton<IReviewIntakeGit, ReviewIntakeGit>();
@@ -1423,7 +1426,7 @@ internal static class AntiphonComposition
                 .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
                 .AddConsoleExporter())
             .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
-            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName));
+            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName));
 
         return hangfirePostgres;
     }

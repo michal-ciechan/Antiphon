@@ -10277,18 +10277,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
         "ReviewRunsListApiTests",
         "ByoaBearerAndHistoryTests",
         "ReviewPackDispatchApiTests",
         "DecisionChainTests",
+        "ReviewCodeHostAuditTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewRunCloseApiTests",
-        "ReviewFixVerifierTests",
-        "ReviewModelCacheTests"
+        "ReviewFixVerifierTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
@@ -10298,6 +10298,7 @@
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests",
         "ReviewApprovalBarTests",
+        "ReviewCodeHostAuditTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewFixVerifierTests",
         "ReviewModelCacheTests",
@@ -22686,6 +22687,7 @@
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewCheckLayersTests",
+        "ReviewCodeHostAuditTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -23421,6 +23423,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewAuditedCodeHost.cs",
+      "classes": [
+        "ReviewCodeHostAuditTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewAuthorChange.cs",
       "classes": [
         "ReviewFixVerifierTests"
@@ -23473,6 +23481,12 @@
       "path": "server/Application/Review/ReviewDiffWindow.cs",
       "classes": [
         "ReviewDiffWindowTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewDryRunCodeHost.cs",
+      "classes": [
+        "ReviewCodeHostAuditTests"
       ]
     },
     {
@@ -34058,6 +34072,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewOutboxEvent.cs",
       "classes": [
+        "ReviewOutboxSchemaTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -44715,6 +44730,12 @@
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowScopedSaveApiTests",
         "ScriptedCodeHostTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewExecutorApiTests.cs",
+      "classes": [
+        "ReviewCodeHostAuditTests"
       ]
     },
     {

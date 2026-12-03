@@ -16,7 +16,8 @@ public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string So
 /// with the same id. A file that does not parse is skipped and reported.
 /// </summary>
 public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILogger<ReviewCheckCatalogue> logger, CodeHostRouter? router = null,
-    Interfaces.IReviewSourcePinStore? pins = null, ReviewSourceWatcher? watcher = null)
+    Interfaces.IReviewSourcePinStore? pins = null, ReviewSourceWatcher? watcher = null,
+    ReviewConfigEvents? configEvents = null, IOptions<ReviewPolicySettings>? policy = null)
 {
     public const string RepoChecksDirectory = ".antiphon/review/checks";
     public const string SeedResourcePrefix = "Antiphon.Server.Review.Checks.Seed/";
@@ -50,6 +51,21 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         var includeSeeds = settings.Value.IncludeSeeds;
         var seeds = includeSeeds || instance.Count + repo.Count + external.Count == 0 ? LoadSeeds(problems) : [];
         var (checks, sources) = Layer(seeds, external, instance, repo);
+        if (configEvents is { Enabled: true })
+        {
+            var target = binding.Target;
+            var key = "repo:" + (target.Repository?.Key ?? target.Repo.ToLowerInvariant());
+            if (problems.Count == 0)
+                await configEvents.ObserveAsync(key, "review.checks.catalogue_changed", target.Repo, checks,
+                    new { checkIds = checks.Select(check => check.Id), sources, baseSha }, ct);
+
+            var review = settings.Value;
+            await configEvents.ObserveAsync("review:instance", "review.settings.changed", null,
+                new { policy = policy?.Value, review.IncludeSeeds, review.Owners, review.RunsList, review.WorkflowEditors,
+                    review.InstanceChecksPath, review.WorkflowOverlayPath, review.ReviewerInstructionsPath, review.RepoReviewerInstructions,
+                    review.Sources },
+                new { sections = new[] { "Review", "Review:Policy" } }, ct);
+        }
         return new ReviewCheckSet(WithProvenance(checks, configured, effective, watcher?.Status), sources, problems);
     }
 

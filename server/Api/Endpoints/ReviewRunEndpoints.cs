@@ -155,6 +155,24 @@ public static class ReviewRunEndpoints
             return Results.Accepted(value: new { requeued });
         }).AllowRepositoryReview();
 
+        var deadLetters = review.MapGroup("/api/review-events/dead-letters");
+        deadLetters.MapGet("/", async (long? after, int? limit, ReviewReadScope reads, ReviewViewer viewer,
+            IReviewOutboxDispatcher outbox, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review dead letters");
+            return Results.Ok(await outbox.ListDeadLettersAsync(after ?? 0, Math.Clamp(limit ?? 50, 1, 200), ct));
+        }).AllowRepositoryReview();
+        deadLetters.MapPost("/{id:guid}/retry", async (Guid id, ReviewReadScope reads, ReviewViewer viewer,
+            IOptions<ReviewKafkaEventSettings> settings, IReviewOutboxDispatcher outbox, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review dead-letter retries");
+            if (!settings.Value.Enabled)
+                throw new ConflictException("Review Kafka events are disabled.", "review_events_disabled");
+            if (!await outbox.RetryDeadLetterAsync(id, ct))
+                throw new NotFoundException("Review dead letter", id);
+            return Results.Accepted();
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/executions/{executionId:guid}/summary", async (Guid id, Guid executionId, int? offset, int? limit,
             HttpContext http, ReviewExecutionSummaryReadService summaries, CancellationToken ct) =>
         {
