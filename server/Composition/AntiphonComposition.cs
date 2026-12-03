@@ -906,6 +906,10 @@ internal static class AntiphonComposition
         // CARD-0097: GET /api/role-policy reads RolePolicy beside the stage pins.
         builder.Services.AddScoped<RolePolicyReadService>();
         builder.Services.AddScoped<StandingSpecialistRoutingService>();
+        builder.Services.AddScoped<IStandingSpecialistRoutingStore, StandingSpecialistRoutingStore>();
+        builder.Services.AddScoped<CardCompletionAcceptanceService>();
+        builder.Services.AddScoped<ICardCompletionAcceptanceStore, CardCompletionAcceptanceStore>();
+        builder.Services.AddScoped<ICardCompletionReviewEvidence, CardCompletionReviewEvidence>();
         builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
         builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();

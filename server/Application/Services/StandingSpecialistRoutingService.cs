@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,7 +14,8 @@ namespace Antiphon.Server.Application.Services;
 /// lock; no provider/global admission lock or external operation is acquired underneath it.
 /// </summary>
 public sealed class StandingSpecialistRoutingService(
-    AppDbContext db, IOptions<DelegationSettings> settings, TimeProvider time,
+    IStandingSpecialistRoutingStore store, IUnitOfWork unitOfWork, ISetBasedWriter writer,
+    IOptions<DelegationSettings> settings, TimeProvider time,
     IEventBus events, ILogger<StandingSpecialistRoutingService> logger,
     IAgentKindIntegrations? kindIntegrations = null)
 {
@@ -32,11 +31,11 @@ public sealed class StandingSpecialistRoutingService(
         Guid agentId, PutStandingSpecialistRoutingRequest request, CancellationToken ct)
     {
         StandingSpecialistRoutingDto result;
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false))
         {
             var owner = await RequireOwnerAsync(agentId, true, ct);
             var pairs = StandingSpecialistRoutingPolicy.Validate(owner, request.Candidates);
-            var existing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == agentId, ct);
+            var existing = await store.ReadRoutingAsync(agentId, ct);
             if (existing?.ConcurrencyToken != request.ConcurrencyToken)
                 throw new ConflictException("Specialist routing changed; reload it before saving.", "specialist_routing_stale");
             var now = time.GetUtcNow().UtcDateTime;
@@ -48,20 +47,23 @@ public sealed class StandingSpecialistRoutingService(
                     Id = Guid.NewGuid(), AgentId = agentId, CandidatesJson = RoutingCandidate.Serialize(pairs),
                     Enabled = request.Enabled, ConcurrencyToken = token, CreatedAt = now, UpdatedAt = now,
                 };
-                db.StandingSpecialistRoutings.Add(row);
-                await db.SaveChangesAsync(ct);
-                db.Entry(row).State = EntityState.Detached;
+                store.Add(row);
+                await unitOfWork.SaveAsync(ct);
+                store.Detach(row);
             }
             else
             {
                 var json = RoutingCandidate.Serialize(pairs);
-                await db.StandingSpecialistRoutings.Where(r => r.Id == existing.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.CandidatesJson, json)
-                        .SetProperty(r => r.Enabled, request.Enabled).SetProperty(r => r.ConcurrencyToken, token)
-                        .SetProperty(r => r.UpdatedAt, now), ct);
+                await writer.UpdateAsync<StandingSpecialistRouting>(r => r.Id == existing.Id,
+                [
+                    ColumnValue<StandingSpecialistRouting>.Of(r => r.CandidatesJson, json),
+                    ColumnValue<StandingSpecialistRouting>.Of(r => r.Enabled, request.Enabled),
+                    ColumnValue<StandingSpecialistRouting>.Of(r => r.ConcurrencyToken, token),
+                    ColumnValue<StandingSpecialistRouting>.Of(r => r.UpdatedAt, now)
+                ], ct);
             }
 
-            var states = await db.StandingSpecialistCandidateStates.AsNoTracking().Where(c => c.AgentId == agentId).ToListAsync(ct);
+            var states = await store.ReadCandidatesAsync(agentId, ct);
             // A primary identity edit can move an existing alternate pair to the head. The old
             // primary pair must not keep claiming the owner's physical process as an alternate.
             // Retain its old session/fingerprint evidence, but require a distinct new seat.
@@ -69,18 +71,23 @@ public sealed class StandingSpecialistRoutingService(
             foreach (var state in states.Where(c => c.PhysicalAgentId == owner.Id
                 && new RoutingCandidate(c.AgentKind, c.ModelLevel) != pairs[0]))
             {
-                await db.StandingSpecialistCandidateStates.Where(c => c.Id == state.Id).ExecuteUpdateAsync(s =>
-                    s.SetProperty(c => c.PhysicalAgentId, (Guid?)null)
-                        .SetProperty(c => c.QualifiedAt, (DateTime?)null), ct);
+                await writer.UpdateAsync<StandingSpecialistCandidateState>(c => c.Id == state.Id,
+                [
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.PhysicalAgentId, (Guid?)null),
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.QualifiedAt, (DateTime?)null)
+                ], ct);
                 state.PhysicalAgentId = null;
                 detachedPrimaryIds.Add(state.Id);
             }
             // Retire admission first, releasing the active-physical-seat uniqueness claim. Retain
             // all evidence and ownership; actual active work drains through the execution owner.
             foreach (var state in states.Where(c => !request.Enabled || !pairs.Contains(new(c.AgentKind, c.ModelLevel))))
-                await db.StandingSpecialistCandidateStates.Where(c => c.Id == state.Id).ExecuteUpdateAsync(s =>
-                    s.SetProperty(c => c.Enabled, false).SetProperty(c => c.Status, StandingSpecialistCandidateStatus.Disabled)
-                        .SetProperty(c => c.UpdatedAt, now), ct);
+                await writer.UpdateAsync<StandingSpecialistCandidateState>(c => c.Id == state.Id,
+                [
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.Enabled, false),
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.Status, StandingSpecialistCandidateStatus.Disabled),
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.UpdatedAt, now)
+                ], ct);
 
             for (var index = 0; index < pairs.Count; index++)
             {
@@ -110,9 +117,9 @@ public sealed class StandingSpecialistRoutingService(
                         DeclaredAt = now, UnprovisionedAt = index == 0 ? null : now,
                         QualificationAuthorization = Guid.NewGuid(), UpdatedAt = now,
                     };
-                    db.StandingSpecialistCandidateStates.Add(state);
-                    await db.SaveChangesAsync(ct);
-                    db.Entry(state).State = EntityState.Detached;
+                    store.Add(state);
+                    await unitOfWork.SaveAsync(ct);
+                    store.Detach(state);
                 }
                 else if (request.Enabled && (!state.Enabled || state.ModelAlias != alias
                     || detachedPrimaryIds.Contains(state.Id) || (index == 0 && state.PhysicalAgentId != owner.Id)))
@@ -121,12 +128,18 @@ public sealed class StandingSpecialistRoutingService(
                     var physical = index == 0 ? owner.Id : state.PhysicalAgentId;
                     if (physical is not null && status != StandingSpecialistCandidateStatus.PendingDependency)
                         status = StandingSpecialistCandidateStatus.Unqualified;
-                    await db.StandingSpecialistCandidateStates.Where(c => c.Id == state.Id).ExecuteUpdateAsync(s =>
-                        s.SetProperty(c => c.Enabled, true).SetProperty(c => c.ModelAlias, alias)
-                            .SetProperty(c => c.PhysicalAgentId, physical).SetProperty(c => c.Status, status)
-                            .SetProperty(c => c.Reason, reason).SetProperty(c => c.QualificationAuthorization, authorization)
-                            .SetProperty(c => c.UnprovisionedAt, physical == null ? state.UnprovisionedAt ?? now : null)
-                            .SetProperty(c => c.QualifiedAt, (DateTime?)null).SetProperty(c => c.UpdatedAt, now), ct);
+                    await writer.UpdateAsync<StandingSpecialistCandidateState>(c => c.Id == state.Id,
+                    [
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.Enabled, true),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.ModelAlias, alias),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.PhysicalAgentId, physical),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.Status, status),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.Reason, reason),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.QualificationAuthorization, authorization),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.UnprovisionedAt, physical == null ? state.UnprovisionedAt ?? now : null),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.QualifiedAt, (DateTime?)null),
+                        ColumnValue<StandingSpecialistCandidateState>.Of(c => c.UpdatedAt, now)
+                    ], ct);
                 }
                 // Reordering an enabled unchanged pair preserves its seat, certificate and streak.
             }
@@ -141,26 +154,30 @@ public sealed class StandingSpecialistRoutingService(
         Guid agentId, RevalidateStandingSpecialistRequest request, CancellationToken ct)
     {
         StandingSpecialistRoutingDto result;
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false))
         {
             var owner = await RequireOwnerAsync(agentId, true, ct);
-            var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == agentId, ct);
+            var routing = await store.ReadRoutingAsync(agentId, ct);
             if (routing is null || !routing.Enabled || !settings.Value.CheckInterpreterEnabled)
                 throw new ConflictException("Check interpreter routing is disabled.", "specialist_routing_disabled");
             if (routing.ConcurrencyToken != request.ConcurrencyToken)
                 throw new ConflictException("Specialist routing changed; reload it before revalidating.", "specialist_routing_stale");
             var now = time.GetUtcNow().UtcDateTime;
             var token = Guid.NewGuid();
-            await db.StandingSpecialistRoutings.Where(r => r.Id == routing.Id).ExecuteUpdateAsync(s =>
-                s.SetProperty(r => r.ConcurrencyToken, token).SetProperty(r => r.UpdatedAt, now), ct);
-            var candidates = await db.StandingSpecialistCandidateStates.AsNoTracking()
-                .Where(c => c.AgentId == agentId && c.Enabled).ToListAsync(ct);
+            await writer.UpdateAsync<StandingSpecialistRouting>(r => r.Id == routing.Id,
+            [
+                ColumnValue<StandingSpecialistRouting>.Of(r => r.ConcurrencyToken, token),
+                ColumnValue<StandingSpecialistRouting>.Of(r => r.UpdatedAt, now)
+            ], ct);
+            var candidates = await store.ReadEnabledCandidatesAsync(agentId, ct);
             foreach (var candidate in candidates)
             {
                 var authorization = Guid.NewGuid();
-                await db.StandingSpecialistCandidateStates.Where(c => c.Id == candidate.Id).ExecuteUpdateAsync(s =>
-                    s.SetProperty(c => c.QualificationAuthorization, authorization)
-                        .SetProperty(c => c.UpdatedAt, now), ct);
+                await writer.UpdateAsync<StandingSpecialistCandidateState>(c => c.Id == candidate.Id,
+                [
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.QualificationAuthorization, authorization),
+                    ColumnValue<StandingSpecialistCandidateState>.Of(c => c.UpdatedAt, now)
+                ], ct);
             }
             // Authorization neither clears a streak/quarantine nor confers qualification. The
             // reconciliation owner must still observe idle/hold/human/capability barriers.
@@ -173,10 +190,7 @@ public sealed class StandingSpecialistRoutingService(
 
     private async Task<Agent> RequireOwnerAsync(Guid agentId, bool locked, CancellationToken ct)
     {
-        var owner = locked
-            ? await db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {agentId} FOR UPDATE")
-                .AsNoTracking().SingleOrDefaultAsync(ct)
-            : await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId, ct);
+        var owner = await store.ReadOwnerAsync(agentId, locked, ct);
         if (owner is null) throw new NotFoundException("Agent", agentId);
         if (!StandingSpecialistSeatPolicy.IsCheck(owner, settings.Value) || StandingSpecialistSeatPolicy.IsAlternate(owner)
             || owner.IsPoolDelegate || !owner.AlwaysOn)
@@ -186,10 +200,9 @@ public sealed class StandingSpecialistRoutingService(
 
     private async Task<StandingSpecialistRoutingDto> DescribeAsync(Agent owner, CancellationToken ct)
     {
-        var health = await db.StandingSpecialistHealths.AsNoTracking().SingleOrDefaultAsync(h => h.AgentId == owner.Id, ct);
-        var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == owner.Id, ct);
-        var states = await db.StandingSpecialistCandidateStates.AsNoTracking().Where(c => c.AgentId == owner.Id)
-            .OrderBy(c => c.DeclaredAt).ThenBy(c => c.Id).ToListAsync(ct);
+        var health = await store.ReadHealthAsync(owner.Id, ct);
+        var routing = await store.ReadRoutingAsync(owner.Id, ct);
+        var states = await store.ReadOrderedCandidatesAsync(owner.Id, ct);
         return new(owner.Id, routing?.ConcurrencyToken, routing?.Enabled, owner.Kind, owner.ModelLevel,
             DispatchModelAlias.Resolve(owner.Kind, owner.ModelLevel, owner.ModelId),
             RoutingCandidate.Parse(routing?.CandidatesJson), states.Select(c => new StandingSpecialistCandidateDto(
