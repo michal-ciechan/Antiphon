@@ -8376,20 +8376,21 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "ReviewCheckParserTests",
         "ReviewIntakeGitTests",
         "ReviewReadScopeTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
-        "ReviewPackDispatchApiTests",
-        "ReviewReviewerInstructionsTests"
+        "ReviewPackDispatchApiTests"
       ],
       "owedClasses": [
+        "ReviewCheckParserTests",
         "ReviewIntakeGitTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
@@ -21910,6 +21911,7 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
+        "ReviewCategorisationTests",
         "ReviewCliProfileTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
@@ -22491,6 +22493,7 @@
     {
       "path": "server/Application/Review/ReviewCategorisation.cs",
       "classes": [
+        "ReviewCategorisationTests",
         "ReviewEndToEndApiTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
@@ -29485,8 +29488,8 @@
         "CompletionModelTests",
         "DataProtectionKeyRingStatusTests",
         "DecisionChainTests",
+        "ReviewCategorisationTests",
         "ReviewCheckLayersTests",
-        "ReviewCheckParserTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileTests",
         "ReviewDelegationRunnerApiTests",
@@ -33652,6 +33655,12 @@
     },
     {
       "path": "server/Infrastructure/Review/ChatCompletionModels.cs",
+      "classes": [
+        "CompletionModelTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/ChatDecisionModel.cs",
       "classes": [
         "CompletionModelTests"
       ]

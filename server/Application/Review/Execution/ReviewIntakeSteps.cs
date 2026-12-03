@@ -2,9 +2,11 @@ using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -107,12 +109,14 @@ public static class ReviewIntakeSteps
         var diff = await walk.DiffAsync(scope.Range, ct);
         var diffNote = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
         var window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
-        var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, diffNote);
+        var settings = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>()
+            .Value.Categorise;
+        var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, diffNote, settings);
         var chain = ReviewWorkflowSteps.ChainName(node);
         var decided = await walk.Services.GetRequiredService<DecisionChain>()
-            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.Questions), ct);
+            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings)), ct);
         var usage = NodeUsage.From(decided);
-        var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered);
+        var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered, settings);
         if (outcome is null)
             return NodeResult.Fail($"Chain '{chain}' gave no answer for {string.Join(", ", unanswered)} (refused by every entry).", usage);
 

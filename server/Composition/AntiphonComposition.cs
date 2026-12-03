@@ -1163,6 +1163,8 @@ internal static class AntiphonComposition
         builder.Services.AddHttpClient<JevSystemOneClient>();
         builder.Services.AddTransient<IDecisionModel>(sp => sp.GetRequiredService<JevSystemOneClient>());
         builder.Services.AddSingleton<IDecisionModel, StandingSeatDecisionModel>();
+        builder.Services.AddHttpClient<ChatDecisionModel>(c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
+        builder.Services.AddTransient<IDecisionModel>(sp => sp.GetRequiredService<ChatDecisionModel>());
         // Completion providers (design 7.2): OpenAI-compatible chat (LiteLLM), the Anthropic Messages API and a
         // delegate seat. The chain's own budget times each call, so the HTTP clients never time out first.
         builder.Services.AddHttpClient<OpenAiChatCompletionModel>(c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);

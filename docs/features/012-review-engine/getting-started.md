@@ -307,7 +307,7 @@ The engine makes three kinds of model call:
 | Call | What it is | Used by | Settings | Options |
 |---|---|---|---|---|
 | Reviewers | Agents that can read the repo at the PR's head | The review step, one reviewer per group of checks | `Review:Agents` | `cli` or `delegation` |
-| Decisions | Typed questions (yes/no, choice, score) with a probability per answer | Delta, categorise, select checks, base drift | `Review:Decisions` | Jev, `claude-cli` |
+| Decisions | Typed questions (yes/no, choice, score) with a probability per answer | Delta, categorise, select checks, base drift | `Review:Decisions` | Jev, `claude-cli`, `openai-chat`, `anthropic-messages` |
 | Completions | One structured answer per question | Verifying findings | `Review:Completions` | `anthropic`, `openai-chat` (any OpenAI-compatible endpoint), `claude-cli`, `delegation` |
 
 When nothing can answer, the default workflow carries on rather than stopping:
@@ -435,6 +435,25 @@ built-in providers are always present, and `completions-cheap` is built from whi
 | `haiku-delegate`, `luna-delegate` | A session runner is available. These are seats, so put them in a chain with `Transport: Seat`. | Claude Haiku, Codex Luna |
 
 So the shortest path to verification without the CLI is to set `Review:Secrets:AnthropicApiKey`.
+
+**HTTP decisions.** Set a provider under `Review:Decisions:Providers` to dialect `openai-chat`
+or `anthropic-messages`. Set `Model` and `ApiKeyConfigKey`, then add its ID to your decision chain
+with `Transport` set to `Http`. OpenAI-compatible endpoints require `BaseUrl`. Anthropic Messages
+defaults to the Anthropic API. These dialects use the same typed JSON answer as `claude-cli`.
+Confidence comes from the model's reported probability.
+
+**Categorise settings.** Under `Review:Decisions:Categorise`, set `Preamble` to add repository
+context for the instance or `SectionOrder` to reorder the state sections. The default order is
+`title`, `description`, `scope`, `files`, `diff`. Any omitted sections follow in default order.
+Set `Questions:<question-id>:Instructions` to replace a question's text and
+`Questions:<question-id>:LevelDescriptions:<label>` to describe a level without renaming it.
+For example, use `reversal_after_months` as the question ID and `Hard` as the label.
+
+Set `ScoreReading` to `round-mean` (default), `mode`, or `tail`. Mode takes the highest-probability
+level, breaking ties toward higher risk. Tail takes the highest level whose probability of reaching
+that level or higher meets `TailProbability` (default `0.5`). The level feeds the existing gate rules.
+Set either option on an individual question to override the instance value. Answers without a
+distribution keep the provider's selected level.
 
 **`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
 and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For
