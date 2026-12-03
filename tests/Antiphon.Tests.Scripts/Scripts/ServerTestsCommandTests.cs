@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Abstractions;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -7,6 +8,8 @@ using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Scripts;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -187,6 +190,91 @@ public sealed class ServerTestsCommandTests
     }
 
     [Test]
+    public async Task A_lost_grant_reply_stops_before_any_phase_can_use_the_old_lease()
+    {
+        using var fixture = new PhaseFixture(loseFirstGrant: true);
+        var result = await fixture.Run("normal");
+
+        fixture.GrantedLeases.ShouldBeGreaterThan(0, "the broker recorded the grant before losing its reply");
+        result.Exit.ShouldBe(1, "admission is uncertain after a lost grant reply. Requests: "
+            + string.Join(", ", fixture.Requests) + ". Phases: " + string.Join(", ", fixture.Phases));
+        fixture.Requests.ShouldBe(["POST"]);
+        fixture.Phases.ShouldBeEmpty();
+    }
+
+    [Test]
+    [NativeLinuxOnly("Linux verifies the private phase supervisor through procfs.")]
+    public async Task Linux_phase_has_an_exclusive_supervisor_separate_from_the_lease_holder()
+    {
+        using var fixture = new PhaseFixture();
+        var result = await fixture.Run("normal");
+
+        result.Exit.ShouldBe(0, result.Output + result.Error);
+        fixture.PhaseParents.Length.ShouldBe(4);
+        foreach (var parent in fixture.PhaseParents)
+            parent.ShouldNotBe(fixture.HolderPid, "a phase must have a private reaper that cannot adopt unrelated children when the CLI is PID 1");
+    }
+
+    [Test]
+    public void Legacy_blank_lease_returns_without_stopping_renewal()
+    {
+        using var renewalEntered = new ManualResetEventSlim();
+        using var leaveRenewal = new ManualResetEventSlim();
+        using var renewalExited = new ManualResetEventSlim();
+        CancellationToken renewalToken = default;
+        var requests = new List<string>();
+        var host = new BuildSlotHost
+        {
+            Out = TextWriter.Null,
+            Error = TextWriter.Null,
+            Clock = TimeProvider.System,
+            Sleep = _ => { },
+            Http = (method, _, _, _) =>
+            {
+                requests.Add(method);
+                return new NightlyReportHttpResponse(200, """{"leaseId":" ","maxCpuCount":2,"renewEverySeconds":1}""");
+            },
+            Children = new RecordingChild(() => renewalEntered.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue()),
+            Processes = new FakeProcessTable(),
+            Variables = _ => null,
+            Files = new FileSystem(),
+            Windows = OperatingSystem.IsWindows(),
+            RenewWait = (_, token) =>
+            {
+                renewalToken = token;
+                renewalEntered.Set();
+                try
+                {
+                    WaitHandle.WaitAny([leaveRenewal.WaitHandle, token.WaitHandle], TimeSpan.FromSeconds(5));
+                    return false;
+                }
+                finally { renewalExited.Set(); }
+            },
+        };
+
+        try
+        {
+            BuildSlot.Run(new BuildSlotOptions { Command = [Environment.ProcessPath!] }, host).ShouldBe(0);
+            renewalToken.IsCancellationRequested.ShouldBeFalse("the legacy blank lease ID check precedes renewal stop");
+            requests.ShouldBe(["POST"]);
+        }
+        finally
+        {
+            leaveRenewal.Set();
+            renewalExited.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue();
+        }
+    }
+
+    private sealed class RecordingChild(Action run) : IBuildSlotChildren
+    {
+        public int Run(BuildSlotChild child)
+        {
+            run();
+            return 0;
+        }
+    }
+
+    [Test]
     public async Task A_failed_host_leaves_no_live_helper_when_the_pty_phase_starts()
     {
         using var fixture = new PhaseFixture();
@@ -255,12 +343,14 @@ public sealed class ServerTestsCommandTests
         private readonly Task _broker;
         private readonly string _url;
         private readonly bool _missDelete;
+        private readonly bool _loseFirstGrant;
         private string? _holder;
         private string? _lease;
 
-        internal PhaseFixture(bool missDelete = false)
+        internal PhaseFixture(bool missDelete = false, bool loseFirstGrant = false)
         {
             _missDelete = missDelete;
+            _loseFirstGrant = loseFirstGrant;
             if (OperatingSystem.IsWindows())
             {
                 File.WriteAllText(Path.Combine(_scratch.FullName, "dotnet.ps1"), """
@@ -286,6 +376,8 @@ public sealed class ServerTestsCommandTests
                         if [ "$arg" = tests/Antiphon.Tests ]; then project=server; fi
                     done
                     echo "$project $phase" >> "$C0275_FIXTURE/phases"
+                    read -r _ _ _ phase_parent _ < "/proc/$$/stat"
+                    echo "$phase_parent" >> "$C0275_FIXTURE/phase-parents"
                     if [ "$project $phase" = "server run" ] && [ "$C0275_MODE" != normal ]; then
                         ( setsid /bin/sh -c '
                             start=$(cut -d " " -f 22 "/proc/$$/stat")
@@ -304,7 +396,12 @@ public sealed class ServerTestsCommandTests
         }
 
         internal List<string> Requests { get; } = [];
-        internal string[] Phases => File.ReadAllLines(Path.Combine(_scratch.FullName, "phases"));
+        internal int HolderPid { get; private set; }
+        internal int GrantedLeases { get; private set; }
+        internal string[] Phases => File.Exists(Path.Combine(_scratch.FullName, "phases"))
+            ? File.ReadAllLines(Path.Combine(_scratch.FullName, "phases")) : [];
+        internal int[] PhaseParents => File.ReadAllLines(Path.Combine(_scratch.FullName, "phase-parents"))
+            .Select(value => int.Parse(value, CultureInfo.InvariantCulture)).ToArray();
         internal bool HelperWasAliveAtPtyAdmission { get; private set; }
         internal bool HelperWasStarted => HelperIdentity is not null;
         private (int Pid, long Start)? HelperIdentity
@@ -363,6 +460,7 @@ public sealed class ServerTestsCommandTests
             start.Environment["C0275_FIXTURE"] = _scratch.FullName;
             start.Environment["C0275_MODE"] = mode;
             start.Environment["ANTIPHON_BUILD_SLOTS_URL"] = _url + "build-slots";
+            if (_loseFirstGrant) start.Environment["C589_SLOT_GRACE_SECONDS"] = "0";
             using var command = Process.Start(start) ?? throw new InvalidOperationException("The staged CLI did not start.");
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var output = command.StandardOutput.ReadToEndAsync(budget.Token);
@@ -400,12 +498,19 @@ public sealed class ServerTestsCommandTests
                 if (request.Request.HttpMethod == "POST" && request.Request.Url?.AbsolutePath == "/build-slots")
                 {
                     using var body = await JsonDocument.ParseAsync(request.Request.InputStream);
+                    HolderPid = body.RootElement.GetProperty("pid").GetInt32();
                     var holder = body.RootElement.GetProperty("pid").GetRawText()
                         + body.RootElement.GetProperty("processStartUtc").GetRawText();
                     if (_holder != holder || _lease is null)
                     {
                         _holder = holder;
                         _lease = Guid.NewGuid().ToString();
+                        GrantedLeases++;
+                        if (_loseFirstGrant && GrantedLeases == 1)
+                        {
+                            request.Response.Abort();
+                            continue;
+                        }
                     }
                     if (body.RootElement.GetProperty("label").GetString() == $"test-server {PtyProject} build")
                         HelperWasAliveAtPtyAdmission = HelperIsAlive;
