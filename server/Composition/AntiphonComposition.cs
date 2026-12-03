@@ -519,6 +519,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<BlockedTaskParkingService>();
         builder.Services.AddScoped<LocalTaskParkPublisher>();
         builder.Services.AddScoped<TaskParkPublicationService>();
+        builder.Services.AddScoped<IBlockedTaskSyncRecoveryStore, BlockedTaskSyncRecoveryStore>();
         builder.Services.AddScoped<BlockedTaskSyncRecoveryService>();
         builder.Services.AddScoped<SettlementSyncRecoveryService>();
         builder.Services.AddScoped<AgentTaskInputService>();
@@ -745,6 +746,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WorkspaceUseAdmission>();
         builder.Services.AddScoped<TaskWorktreeRetirementService>();
         builder.Services.AddScoped<AgentSupervisorService>();
+        builder.Services.AddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
         builder.Services.AddScoped<HerdrSupervisionStateService>();
         // The Herdr boundary (docs/herdr-sessions.md): scoped so the supervision hold shares the caller's context.
         builder.Services.AddScoped<IHerdrLane, HerdrLane>();

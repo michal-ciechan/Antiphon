@@ -4,15 +4,14 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Consumes durable attempt evidence under the agent row lock. No process operations.</summary>
 public sealed class HerdrSupervisionStateService(
-    AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
+    IHerdrSupervisionStateStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks,
+    IOptions<SupervisionSettings> settings, TimeProvider clock,
     ILaunchOwnership queue, IEventBus? eventBus = null)
 {
     public const string HeldCode = IHerdrLane.HeldCode;
@@ -20,25 +19,17 @@ public sealed class HerdrSupervisionStateService(
     public async Task<AgentSupervisionState> ObserveAsync(
         Guid agentId, bool reset, bool observeRunning, CancellationToken ct)
     {
-        await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
-        var agent = await db.Agents.FromSqlInterpolated(
-                $"""SELECT * FROM "Agents" WHERE "Id" = {agentId} FOR UPDATE""")
-            .AsNoTracking().SingleOrDefaultAsync(ct)
+        await using var transaction = await unitOfWork.BeginAsync(ct);
+        if (!await rowLocks.LockAsync<Agent>(agentId, ct))
+            throw new NotFoundException(nameof(Agent), agentId);
+        var agent = await store.FindAgentAsync(agentId, ct)
             ?? throw new NotFoundException(nameof(Agent), agentId);
-        var state = await db.AgentSupervisionStates.SingleOrDefaultAsync(s => s.AgentId == agentId, ct);
-        if (state is null)
-        {
-            state = new AgentSupervisionState { AgentId = agentId };
-            db.AgentSupervisionStates.Add(state);
-        }
-        else
-            await db.Entry(state).ReloadAsync(ct);
+        var state = await store.LoadOrAddStateAsync(agentId, ct);
 
-        // AsNoTracking is essential: both same-row resume and timestamp precision must be
+        // The detached read is essential: both same-row resume and timestamp precision must be
         // compared using the persisted generation, never a caller's cached entity.
         var session = Guid.TryParse(agent.PersistentSessionId, out var sessionId)
-            ? await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct) : null;
+            ? await store.FindSessionAsync(sessionId, ct) : null;
         var now = clock.GetUtcNow().UtcDateTime;
         var wasHeld = state.HerdrFailureHeldAt is not null;
         var eligible = agent.AlwaysOn && !agent.IsPoolDelegate && session is { CardId: null, SessionBackend: SessionBackend.Herdr };
@@ -91,8 +82,8 @@ public sealed class HerdrSupervisionStateService(
             state.HerdrHealthySince = null;
         }
         state.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null)
+        await unitOfWork.SaveAsync(ct);
+        if (transaction.Owned)
         {
             await transaction.CommitAsync(ct);
             if (wasHeld != (state.HerdrFailureHeldAt is not null) && eventBus is not null)
@@ -101,7 +92,7 @@ public sealed class HerdrSupervisionStateService(
         return state;
 
         void AddIncident(AgentIncidentKind kind, AlertSeverity severity, string message, string? reason) =>
-            db.AgentIncidents.Add(new AgentIncident
+            store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(), AgentId = agentId, SessionId = state.LastHerdrObservedSessionId,
                 Kind = kind, Severity = severity, CreatedAt = now,
