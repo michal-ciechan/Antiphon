@@ -145,7 +145,7 @@ public partial class FakeLlmApiSelfTests
     }
 
     [Test]
-    public void ForCodex_rolls_back_its_auth_seed_when_config_creation_loses_a_race()
+    public void ForCodex_retains_its_auth_seed_when_config_creation_loses_a_race()
     {
         var root = Directory.CreateTempSubdirectory("codex-guard-");
         try
@@ -169,7 +169,7 @@ public partial class FakeLlmApiSelfTests
                 }));
 
             error.Message.ShouldContain("exclusively seed");
-            File.Exists(auth).ShouldBeFalse("a failed seed must roll back the auth file it created");
+            File.Exists(auth).ShouldBeTrue("a failed config create must retain the auth seed already created");
             File.ReadAllText(config).ShouldBe(competingConfig);
         }
         finally
