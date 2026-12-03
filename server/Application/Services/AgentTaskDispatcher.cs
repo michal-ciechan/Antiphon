@@ -4605,10 +4605,7 @@ public sealed partial class AgentTaskDispatcher
         if (UtcNow() - dispatched < TimeSpan.FromMinutes(_settings.StallDetection.StallMinutes))
             return new StallWorkspaceRead(null, null);
         // Remote work is on the runner mirror. Probing the desktop checkout reads the wrong tree.
-        // Dispatch canonicalises local/desktop to null before claim; a pre-canonicalisation Working
-        // row can still carry the alias and is the desktop checkout (CARD-1118).
-        if (!string.IsNullOrWhiteSpace(task.RunnerId)
-            && !RunnerRequestIntent.IsDesktopAlias(task.RunnerId))
+        if (!RunnerRequestIntent.IsDesktopBinding(task.RunnerId))
             return new StallWorkspaceRead(null, null);
         if (task.AgentSessionId is not Guid sessionId)
             return new StallWorkspaceRead(null, null);

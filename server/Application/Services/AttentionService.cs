@@ -1358,6 +1358,7 @@ public sealed partial class AttentionService
             var stallSettings = _delegation.StallDetection;
             if (includeProgressProbe
                 && _workspaceProgress is not null
+                && RunnerRequestIntent.IsDesktopBinding(task.RunnerId)
                 && stallSettings.Enabled
                 && stallSettings.StallMinutes > 0
                 && task.DispatchedAt is DateTime dispatchedAt

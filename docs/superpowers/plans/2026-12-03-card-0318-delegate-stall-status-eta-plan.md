@@ -73,5 +73,12 @@ All checkpoint filters below use one namespace-qualified exact class. The existi
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c0318-attention/` | portable-server-attention | `/*/Antiphon.Tests.Application/AttentionServiceTests/*` | V-1 | direct class and witness, 0 failed | 132 | 13 |
-| CP-2 | S2 | `tests/Antiphon.Migrations.Tests -> bin-c0318-schema/` | portable-migrations-status | `/*/Antiphon.Migrations.Tests/DelegateStallStatusMigrationTests/*` | V-2 | direct class and witness, 0 failed | 1 | 13 |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c0318-exchange/` | portable-server-exchange | `/*/Antiphon.Tests.Application/TaskProgressStallSweepTests/*` | V-3 | direct class and witness, 0 failed | 16 | 12 |
+
+### Pending S2 checkpoint
+
+Add CP-2 to the executable checkpoint table in S2 when the migration witness exists.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-2 | S2 | `tests/Antiphon.Migrations.Tests -> bin-c0318-schema/` | portable-migrations-status | `/*/Antiphon.Migrations.Tests/DelegateStallStatusMigrationTests/*` | V-2 | direct class and witness, 0 failed | 1 | 13 |
