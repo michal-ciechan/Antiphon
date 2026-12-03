@@ -358,6 +358,8 @@ public class AgentTaskAutoTitleTests
             services.AddScoped<AgentTaskService>();
             services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<DiagnoseProvisioner>();
+            services.AddScoped<IAlertStore, AlertStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();
             if (held)

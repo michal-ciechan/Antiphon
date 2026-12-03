@@ -684,6 +684,8 @@ public class AgentAttachHerdrTests
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<AgentService>();
         services.AddScoped<AgentControlService>();
+        services.AddScoped<IAlertStore, AlertStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         services.AddGitWorkspaceService();

@@ -522,6 +522,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IVerificationWorkspaceDirectory,
             Antiphon.Server.Infrastructure.Agents.SessionRunner.VerificationWorkspaceDirectory>();
         builder.Services.AddScoped<VerificationExecutionService>();
+        builder.Services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
+        builder.Services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
         builder.Services.AddScoped<VerificationCleanupService>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         // CARD-1729 Phase 9, round (d): the transaction and locking ports over the scoped context.
@@ -748,7 +750,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<Antiphon.Server.Application.Interfaces.IRcBridgeProbe,
             Antiphon.Server.Infrastructure.Supervision.WindowsRcBridgeProbe>();
         builder.Services.AddSingleton<SessionHealthStateStore>();
-        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertService, AlertService>();
+        builder.Services.AddScoped<IAlertStore, AlertStore>();
+        builder.Services.AddScoped<IAlertStore, AlertStore>();
+        builder.Services.AddScoped<IAlertService, AlertService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertRouter, ChannelAlertRouter>();
         builder.Services.AddScoped<AlertDigestFlusher>();
         builder.Services.AddSingleton<AlertThrottle>();
@@ -874,6 +878,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ExpectationNudgeDeliveryService>();
         builder.Services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
         builder.Services.AddScoped<ExpectationResponseService>();
+        builder.Services.AddScoped<IExpectationOperatorDeliveryStore, ExpectationOperatorDeliveryStore>();
         builder.Services.AddScoped<ExpectationOperatorDeliveryService>();
         builder.Services.AddScoped<ExpectationWatchdogStatusService>();
         builder.Services.AddTransient<ExpectationWatchdogJob>();
@@ -897,6 +902,8 @@ internal static class AntiphonComposition
         // CARD-0097: GET /api/role-policy reads RolePolicy beside the stage pins.
         builder.Services.AddScoped<RolePolicyReadService>();
         builder.Services.AddScoped<StandingSpecialistRoutingService>();
+        builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
+        builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();
         builder.Services.AddScoped<StandingSpecialistHealthService>();
     builder.Services.AddScoped<ISpecialistExecutionEvidenceReader, SpecialistExecutionEvidenceReader>();
@@ -994,6 +1001,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         builder.Services.AddScoped<AgentReviewCheckpointService>();
         builder.Services.AddScoped<ReviewThreadService>();
+        builder.Services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
         builder.Services.AddSingleton<ReviewReplyDispatcher>();
         if (builder.Configuration.GetValue<bool>($"{ChannelBridgeSettings.SectionName}:Enabled"))
         {
@@ -1208,6 +1216,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<HostStatsPollService>();
         // CARD-1079: occupancy samples. Detection only; the sampler never stops or releases a session.
         builder.Services.AddSingleton<SeatOccupancyState>();
+        builder.Services.AddScoped<ISeatOccupancyStore, SeatOccupancyStore>();
         builder.Services.AddScoped<SeatOccupancySampler>();
         builder.Services.AddHostedService<SeatOccupancyHostedService>();
 

@@ -122,6 +122,9 @@ async function readStdin() {
 }
 
 async function main() {
+  // Grok runs this wrapper through Claude hook compatibility and sets its own event marker.
+  if (nonEmpty(process.env.GROK_HOOK_EVENT)) return;
+
   const started = Date.now();
   try {
     const raw = await readStdin();

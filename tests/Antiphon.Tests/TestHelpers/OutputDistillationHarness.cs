@@ -80,6 +80,8 @@ internal sealed class OutputDistillationHarness : IDisposable
         services.AddScoped<IModelAvailability, ModelAvailability>();
         services.AddSingleton<OutputDistillationQueue>();
         services.AddSingleton<SpecialistFailureQueue>();
+        services.AddScoped<IAlertStore, AlertStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         services.AddScoped<OutputDistillationService>();

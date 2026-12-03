@@ -1153,6 +1153,8 @@ public class AgentTaskCheckInterpreterTests
             // harness never launches anything.
             services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<CheckInterpreterProvisioner>();
+            services.AddScoped<IAlertStore, AlertStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();
             if (wireRequests)

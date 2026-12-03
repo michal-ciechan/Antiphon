@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,7 +14,9 @@ namespace Antiphon.Server.Application.Services;
 /// or writes a session or task.
 /// </summary>
 public sealed class SeatOccupancySampler(
-    AppDbContext db,
+    ISeatOccupancyStore store,
+    IUnitOfWork unitOfWork,
+    ISetBasedWriter writer,
     ISessionRunnerDirectory directory,
     HostBudgetService budgets,
     SeatOccupancyState state,
@@ -42,19 +42,16 @@ public sealed class SeatOccupancySampler(
         }
 
         var cutoff = now.AddDays(-settings.OccupancySampleRetentionDays);
-        await db.HostOccupancySamples.Where(row => row.SampledAt < cutoff).ExecuteDeleteAsync(ct);
+        await writer.DeleteAsync<HostOccupancySample>(row => row.SampledAt < cutoff, ct);
         foreach (var observation in hosts)
-            db.HostOccupancySamples.Add(ToRow(observation, now));
-        await db.SaveChangesAsync(ct);
+            store.AddSample(ToRow(observation, now));
+        await unitOfWork.SaveAsync(ct);
         state.Publish(new SeatOccupancySnapshot(now, hosts));
     }
 
     private async Task<HostOccupancyObservation> SampleLocalAsync(HostLimit limit, CancellationToken ct)
     {
-        var active = await db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
-            .CountAsync(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && !t.CapacityWaitRetained
-                && (t.RunnerId == null || t.RunnerId == ""), ct);
+        var active = await store.CountLocalActiveAsync(ct);
         return new HostOccupancyObservation(
             limit.HostId, "local", "local", null,
             active, active, 0, 0, 0, 0, 0, 0,
@@ -65,17 +62,9 @@ public sealed class SeatOccupancySampler(
         HostLimit limit, AttentionSettings settings, CancellationToken ct)
     {
         var hostId = limit.HostId;
-        var sessions = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.RunnerId == hostId
-                && (s.Status == SessionStatus.Created || s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping))
-            .Select(s => new DesktopSession(s.Id, s.StartedAt))
-            .ToListAsync(ct);
-        var pending = await db.AgentTasks.AsNoTracking().CountAsync(t => t.RunnerId == hostId
-            && t.Status == AgentTaskStatus.Queued && t.AgentSessionId == null
-            && t.RemoteWorktreePath != null, ct);
-        var dispatchedWorking = await db.AgentTasks.AsNoTracking().CountAsync(t => t.RunnerId == hostId
-            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
+        var sessions = await store.ListLiveSessionsAsync(hostId, ct);
+        var pending = await store.CountPendingLaunchesAsync(hostId, ct);
+        var dispatchedWorking = await store.CountDispatchedWorkingAsync(hostId, ct);
         var mirrorCount = preparer?.InFlightCount(hostId, Guid.Empty) ?? 0;
         var inventory = await ReadInventoryAsync(hostId, settings, ct);
 
@@ -98,7 +87,7 @@ public sealed class SeatOccupancySampler(
             inventoryReason = RenderInventoryReason(hostId, unavailable.Reason);
         }
 
-        var desktop = await SeatDesktopJoin.LoadAsync(db, ids.ToArray(), ct);
+        var desktop = await store.LoadDesktopAsync(ids.ToArray(), ct);
         var runnerStarted = listed.ToDictionary(s => s.SessionId, s => s.StartedAt);
         var idleSince = new List<DateTime>();
         var pooled = 0;
@@ -236,6 +225,4 @@ public sealed class SeatOccupancySampler(
         DeclaredCapacity = observation.DeclaredCapacity,
         OldestIdleSince = observation.OldestIdleSince,
     };
-
-    private readonly record struct DesktopSession(Guid Id, DateTime StartedAt);
 }

@@ -478,6 +478,9 @@ public partial class SessionRuntimeActionRoutingTests
         var hold = new ReviewRoutingGate();
         await using var f = await RoutingFixture.CreateAsync(s =>
         {
+            s.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+            s.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             s.AddSingleton<ReviewReplyDispatcher>(); s.AddScoped<ReviewThreadService>(); s.AddScoped<AgentFilesService>();
         }, o => o.AddInterceptors(hold));
         using var scope = f.H.Provider.CreateScope();
@@ -782,6 +785,9 @@ public partial class SessionRuntimeActionRoutingTests
             var fault = new ReviewEnqueueFault();
             await using var f = await RoutingFixture.CreateAsync(s =>
             {
+                s.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+                s.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 s.AddSingleton<ReviewReplyDispatcher>(); s.AddScoped<ReviewThreadService>(); s.AddScoped<AgentFilesService>();
             }, o => o.AddInterceptors(fault));
             var label = $"V-11 H{cut} {(busy ? "busy" : "eligible")}";
@@ -1101,6 +1107,9 @@ public partial class SessionRuntimeActionRoutingTests
         var fault = new ReviewCommentAckFault();
         await using var f = await RoutingFixture.CreateAsync(s =>
         {
+            s.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+            s.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             s.AddSingleton<ReviewReplyDispatcher>(); s.AddScoped<ReviewThreadService>(); s.AddScoped<AgentFilesService>();
         }, o => o.AddInterceptors(fault));
         Guid thread;
