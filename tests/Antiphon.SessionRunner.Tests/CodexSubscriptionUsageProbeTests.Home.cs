@@ -8,12 +8,30 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed partial class CodexSubscriptionUsageProbeTests
 {
     [Test]
+    public async Task Missing_auth_json_refuses_launch_and_logs_the_reason(CancellationToken ct)
+    {
+        using var fixture = new Replay("verified");
+        var auth = Path.Combine(fixture.Home, "auth.json");
+        File.Delete(auth);
+        File.Exists(auth).ShouldBeFalse();
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        fixture.Child.ShouldBeNull("a quota home without auth.json must not start a child");
+        answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        answer.Primary.ShouldBeNull();
+        fixture.Logs.Count(line => line.StartsWith("[Information]", StringComparison.Ordinal)
+            && line.Contains("auth.json is missing", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Test]
     public async Task Distinct_homes_sharing_a_credential_file_cannot_start_a_quota_child(CancellationToken ct)
     {
         using var fixture = new Replay("verified");
         var interactiveHome = Directory.CreateDirectory(fixture.Settings.CodexHome).FullName;
         var interactiveAuth = Path.Combine(interactiveHome, "auth.json");
         var quotaAuth = Path.Combine(fixture.Home, "auth.json");
+        File.Delete(quotaAuth);
         File.WriteAllText(interactiveAuth, "inert test file");
         NativeHardLink.Create(quotaAuth, interactiveAuth);
         var file = NativeHardLink.Observe(quotaAuth);

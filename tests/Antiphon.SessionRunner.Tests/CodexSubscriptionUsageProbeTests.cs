@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
 
@@ -104,6 +103,35 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     }
 
     [Test]
+    public async Task Rotation_reaps_retained_children_before_serving_the_new_home(CancellationToken ct)
+    {
+        var killAttempts = 0;
+        using var fixture = new Replay("timeout", child =>
+        {
+            if (++killAttempts % 2 == 1)
+                throw new System.ComponentModel.Win32Exception("synthetic termination failure");
+            child.Kill(entireProcessTree: true);
+        });
+        var request = fixture.Request;
+        for (var generation = 1; generation <= 2; generation++)
+        {
+            fixture.Scenario = "timeout";
+            var first = await fixture.DispatchAsync(request, ct);
+            first.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+            var retained = fixture.Child.ShouldNotBeNull();
+            retained.HasExited.ShouldBeFalse();
+
+            request = fixture.RotateBinding(request);
+            fixture.Scenario = "verified";
+            var next = await fixture.DispatchAsync(request, ct);
+
+            retained.HasExited.ShouldBeTrue("a request for the new generation must reap the previous child");
+            next.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+            killAttempts.ShouldBe(2 * generation);
+        }
+    }
+
+    [Test]
     public async Task Startup_account_update_after_first_read_preserves_the_verified_owner(CancellationToken ct)
     {
         using var fixture = new Replay("startup-update");
@@ -188,6 +216,31 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     }
 
     [Test]
+    [Arguments("startup-during-limits-unchanged", CodexQuotaReadStatus.Observed)]
+    [Arguments("startup-during-limits-crossed-workspace", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("startup-during-limits-crossed-user", CodexQuotaReadStatus.AccountUnverified)]
+    public async Task Startup_update_during_limits_requires_a_fresh_exchange_for_the_same_owner(
+        string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
+    {
+        using var fixture = new Replay(scenario);
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        answer.Status.ShouldBe(expected);
+        fixture.ChildCount.ShouldBe(1);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        if (expected == CodexQuotaReadStatus.Observed)
+        {
+            answer.Primary.ShouldBe(new CodexQuotaWindow(300, 73, DateTimeOffset.FromUnixTimeSeconds(1796304600)));
+            answer.Secondary.ShouldBe(new CodexQuotaWindow(10080, 45, null));
+        }
+        else
+        {
+            answer.Primary.ShouldBeNull();
+            answer.Secondary.ShouldBeNull();
+        }
+    }
+
+    [Test]
     [Arguments(null)]
     [Arguments("")]
     [Arguments("synthetic-system-root")]
@@ -215,6 +268,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         public string Home { get; }
         public Process? Child => _children.LastOrDefault();
         public int ChildCount => _children.Count;
+        public List<string> Logs { get; } = [];
         public string Scenario { get; set; }
         public string?[] AdditionalInteractiveHomes => [null, Path.Combine(_root, "profile", ".codex")];
 
@@ -228,6 +282,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             };
             var probeRoot = Path.Combine(_root, "quota");
             Home = Directory.CreateDirectory(Path.Combine(probeRoot, $"{Request.BindingId:N}-1")).FullName;
+            File.WriteAllText(Path.Combine(Home, "auth.json"), "{}");
             var storePath = Path.Combine(_root, "registration-store");
             File.WriteAllText(storePath, Request.RunnerStoreId.ToString("D"));
             Settings = new PhoneHomeSettings
@@ -243,16 +298,30 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             };
             var budget = TimeSpan.FromSeconds(scenario == "timeout" ? 5 : 8);
             var probe = new CodexSubscriptionUsageProbe(() => Settings, Start, budget,
-                NullLogger<CodexSubscriptionUsageProbe>.Instance, kill, AdditionalInteractiveHomes);
+                new ListLogger<CodexSubscriptionUsageProbe>(Logs), kill, AdditionalInteractiveHomes);
             _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: probe);
         }
 
         public CodexQuotaReadRequest AddBinding()
         {
             var binding = Settings.CodexQuota.Bindings.Single() with { BindingId = Guid.NewGuid() };
-            Directory.CreateDirectory(Path.Combine(Settings.CodexQuota.HomeRoot, $"{binding.BindingId:N}-{binding.Generation}"));
+            CreateHome(binding);
             Settings.CodexQuota.Bindings = [.. Settings.CodexQuota.Bindings, binding];
             return Request with { RequestId = Guid.NewGuid(), BindingId = binding.BindingId };
+        }
+
+        public CodexQuotaReadRequest RotateBinding(CodexQuotaReadRequest request)
+        {
+            var binding = Settings.CodexQuota.Bindings.Single() with { Generation = request.Generation + 1 };
+            CreateHome(binding);
+            Settings.CodexQuota.Bindings = [binding];
+            return request with { RequestId = Guid.NewGuid(), Generation = binding.Generation };
+        }
+
+        private void CreateHome(CodexQuotaProbeBinding binding)
+        {
+            var home = Directory.CreateDirectory(Path.Combine(Settings.CodexQuota.HomeRoot, $"{binding.BindingId:N}-{binding.Generation}"));
+            File.WriteAllText(Path.Combine(home.FullName, "auth.json"), "{}");
         }
 
         public async Task<CodexQuotaReadResult> DispatchAsync(CodexQuotaReadRequest request, CancellationToken ct)
@@ -374,6 +443,11 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             exit 35
         }
         if ($scenario -eq 'oversize') { [Console]::WriteLine('x' * 66000); exit 36 }
+        $startupDuringLimits = $scenario.StartsWith('startup-during-limits-')
+        if ($startupDuringLimits) {
+            # Receiving request 4 proves the startup wait has ended.
+            [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+        }
         $owner = if ($scenario -eq 'wrong-limits-owner') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
         $proof = if ($scenario -eq 'no-owner-proof') { $null } else { $false }
         $shortDuration = if ($scenario -eq 'invalid-window') { 10080 } else { 300 }
@@ -382,6 +456,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             primary = @{ usedPercent = 27; windowDurationMins = $shortDuration; resetsAt = 1796304600 }
             secondary = @{ usedPercent = 55; windowDurationMins = 10080 }
         }
+        if ($startupDuringLimits) { $bucket.primary.usedPercent = 90 }
         Reply 4 @{
             accountId = $owner
             ordinaryUsageAllowed = $proof
@@ -390,11 +465,26 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         }
         $post = Request 'account/read' 5
         if ($post.params.refreshToken -ne $false) { exit 37 }
-        $workspace = if ($scenario -eq 'changed-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
+        $workspace = if ($scenario -in 'changed-workspace', 'startup-during-limits-crossed-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
+        if ($scenario -eq 'startup-during-limits-crossed-user') { $user = 'user-synthetic-b' }
         Account 5 $user $workspace
         if ($scenario -in 'auth-update', 'startup-then-auth-update') {
             [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
         }
-        if ($null -ne [Console]::ReadLine()) { exit 38 }
+        $retry = [Console]::ReadLine()
+        if ($null -ne $retry) {
+            if ($scenario -ne 'startup-during-limits-unchanged') { exit 38 }
+            $retry = $retry | ConvertFrom-Json
+            if ($retry.method -cne 'account/read' -or $retry.id -ne 7 -or $retry.params.refreshToken -ne $false) { exit 41 }
+            Account 7 $user $workspace
+            $limits = Request 'account/rateLimits/read' 8
+            if (!$limits.params.excludeResetCreditDetails -or $limits.params.supportsLunaReserve -ne $false) { exit 42 }
+            $bucket.primary.usedPercent = 27
+            Reply 8 @{ accountId = $owner; ordinaryUsageAllowed = $proof; rateLimitsByLimitId = @{ codex = $bucket } }
+            $post = Request 'account/read' 9
+            if ($post.params.refreshToken -ne $false) { exit 43 }
+            Account 9 $user $workspace
+            if ($null -ne [Console]::ReadLine()) { exit 44 }
+        }
         """;
 }
