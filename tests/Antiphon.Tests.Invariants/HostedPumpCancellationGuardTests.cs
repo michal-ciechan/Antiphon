@@ -243,7 +243,7 @@ public sealed class HostedPumpCancellationGuardTests
                 }
             }
             """;
-        var result = Scan((host, "worker.cs"), (pump, "worker.pump.cs"));
+        var result = Scan([(host, "worker.cs"), (pump, "worker.pump.cs")]);
         result.Entries.ShouldBe([new EntryPoint("worker.pump.cs", "Worker", "PumpAsync")]);
         result.Findings.Select(finding => (finding.Key.Path, finding.Key.Method, finding.Exit))
             .ShouldBe([("worker.pump.cs", "PumpAsync", "return")]);
@@ -336,33 +336,32 @@ public sealed class HostedPumpCancellationGuardTests
         index.Stop();
 
         var read = new Stopwatch();
-        var scan = new Stopwatch();
-        var entries = new List<EntryPoint>();
-        var problems = new List<string>();
-        var remaining = KnownSafeCatches.ToDictionary(allowance => allowance.Key);
-        foreach (var path in paths)
+        var scan = Stopwatch.StartNew();
+        var result = Scan(paths.Select(path =>
         {
             read.Start();
             var source = File.ReadAllText(Path.Combine(workingDirectory, path));
             read.Stop();
+            return (source, path);
+        }));
+        scan.Stop();
 
-            scan.Start();
-            var result = Scan(source, path);
-            entries.AddRange(result.Entries);
-            foreach (var finding in result.Findings)
-                if (!remaining.Remove(finding.Key))
-                    problems.Add(finding.ToString());
-            scan.Stop();
-        }
+        var problems = new List<string>();
+        var remaining = KnownSafeCatches.ToDictionary(allowance => allowance.Key);
+        foreach (var finding in result.Findings)
+            if (!remaining.Remove(finding.Key))
+                problems.Add(finding.ToString());
 
-        Console.WriteLine($"Hosted pump inventory files={paths.Length} methods={entries.Count} "
+        Console.WriteLine($"Hosted pump inventory files={paths.Length} methods={result.Entries.Count} "
             + $"allowed={KnownSafeCatches.Length - remaining.Count} indexMs={index.Elapsed.TotalMilliseconds:F0} "
-            + $"readMs={read.Elapsed.TotalMilliseconds:F0} scanMs={scan.Elapsed.TotalMilliseconds:F0}");
+            + $"readMs={read.Elapsed.TotalMilliseconds:F0} scanMs={(scan.Elapsed - read.Elapsed).TotalMilliseconds:F0}");
 
-        entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
+        result.Entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
             "TelegramChannelAdapter", "ReceiveAsync"));
-        entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Gateway/GatewayIngressService.cs",
+        result.Entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Gateway/GatewayIngressService.cs",
             "GatewayIngressService", "PumpAsync"));
+        result.Entries.ShouldContain(new EntryPoint("server/Application/Services/ChannelBridgeService.WithheldIncident.cs",
+            "ChannelBridgeService", "RunWithheldIncidentLoopAsync"));
         problems.AddRange(remaining.Values.Select(allowance => $"Unused or changed cancellation allowance: "
             + $"{allowance.Key.Path}: {allowance.Key.Type}.{allowance.Key.Method} ({allowance.Owner}). {allowance.Proof}"));
         problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems));
@@ -421,32 +420,28 @@ public sealed class HostedPumpCancellationGuardTests
 
     private sealed record ScanResult(List<EntryPoint> Entries, List<Finding> Findings);
 
-    private static ScanResult Scan(params (string Source, string Path)[] files)
+    private static ScanResult Scan(string source, string path) => Scan([(source, path)]);
+
+    // Only direct hosted inheritance and typed cancellation catches are in scope. Loops inside
+    // local functions or lambdas, indirect inheritance and broader exception-pattern catches are skipped.
+    private static ScanResult Scan(IEnumerable<(string Source, string Path)> files)
     {
         var result = new ScanResult([], []);
-        foreach (var (source, path) in files)
-        {
-            var file = Scan(source, path);
-            result.Entries.AddRange(file.Entries);
-            result.Findings.AddRange(file.Findings);
-        }
-        return result;
-    }
+        var declarations = files
+            .Where(file => file.Source.Contains("partial", StringComparison.Ordinal)
+                || file.Source.Contains(AdapterBase, StringComparison.Ordinal)
+                || HostedBases.Any(name => file.Source.Contains(name, StringComparison.Ordinal)))
+            .SelectMany(file => CSharpSyntaxTree.ParseText(file.Source, new CSharpParseOptions(LanguageVersion.Preview),
+                file.Path).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            .ToArray();
+        var hostedPartials = declarations.Where(type => type.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && HasHostedBase(type)).Select(PartialTypeKey).ToHashSet(StringComparer.Ordinal);
 
-    private static ScanResult Scan(string source, string path)
-    {
-        var result = new ScanResult([], []);
-        if (!source.Contains(AdapterBase, StringComparison.Ordinal)
-            && !HostedBases.Any(name => source.Contains(name, StringComparison.Ordinal)))
-            return result;
-
-        var root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), path).GetRoot();
-        foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        foreach (var type in declarations)
         {
-            if (type.BaseList is not { } bases)
-                continue;
-            var hosted = bases.Types.Any(item => HostedBases.Contains(SimpleName(item.Type)));
-            var adapter = bases.Types.Any(item => SimpleName(item.Type) == AdapterBase);
+            var hosted = HasHostedBase(type) || (type.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && hostedPartials.Contains(PartialTypeKey(type)));
+            var adapter = type.BaseList?.Types.Any(item => SimpleName(item.Type) == AdapterBase) == true;
             if (!hosted && !adapter)
                 continue;
 
@@ -454,18 +449,20 @@ public sealed class HostedPumpCancellationGuardTests
                 .Reverse().Select(declaration => declaration.Identifier.ValueText));
             foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
             {
-                if (method.Body is null || (!hosted && method.Identifier.ValueText != "ReceiveAsync"))
+                var adapterEntry = adapter && method.Identifier.ValueText == "ReceiveAsync";
+                if (method.Body is null || (!hosted && !adapterEntry))
                     continue;
 
                 var nodes = BodyNodes(method).ToArray();
                 if (!nodes.Any(IsPumpLoop))
                     continue;
 
-                var entry = new EntryPoint(path, typeName, method.Identifier.ValueText);
+                var entry = new EntryPoint(type.SyntaxTree.FilePath, typeName, method.Identifier.ValueText);
+                var hostedEntry = hosted && entry.Method == "ExecuteAsync" && method.Modifiers.Any(SyntaxKind.OverrideKeyword);
                 result.Entries.Add(entry);
                 foreach (var handler in nodes.OfType<CatchClauseSyntax>().Where(IsCancellationCatch))
                 {
-                    var exit = FindExit(method, handler);
+                    var exit = FindExit(method, handler, hostedEntry || adapterEntry);
                     if (exit is null)
                         continue;
 
@@ -479,7 +476,21 @@ public sealed class HostedPumpCancellationGuardTests
         return result;
     }
 
-    private static string? FindExit(MethodDeclarationSyntax method, CatchClauseSyntax handler)
+    private static bool HasHostedBase(TypeDeclarationSyntax type) =>
+        type.BaseList?.Types.Any(item => HostedBases.Contains(SimpleName(item.Type))) == true;
+
+    private static string PartialTypeKey(TypeDeclarationSyntax type)
+    {
+        var namespaceName = string.Join(".", type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
+            .Reverse().Select(declaration => string.Concat(declaration.Name.DescendantTokens().Select(token => token.ValueText))));
+        var containers = type.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().Reverse().ToArray();
+        var typeName = string.Join(".", containers
+            .Select(declaration => $"{declaration.Identifier.ValueText}`{declaration.TypeParameterList?.Parameters.Count ?? 0}"));
+        var file = containers.Any(declaration => declaration.Modifiers.Any(SyntaxKind.FileKeyword)) ? type.SyntaxTree.FilePath : "";
+        return $"{file}:{namespaceName}:{typeName}";
+    }
+
+    private static string? FindExit(MethodDeclarationSyntax method, CatchClauseSyntax handler, bool isEntryPoint)
     {
         var guarded = (TryStatementSyntax)handler.Parent!;
         var enclosingLoop = guarded.Ancestors().TakeWhile(node => node != method).LastOrDefault(IsPumpLoop);
@@ -487,7 +498,7 @@ public sealed class HostedPumpCancellationGuardTests
         if (enclosingLoop is null && !BodyNodes(guarded.Block).Any(IsPumpLoop))
             return null;
 
-        var owner = OwningToken(method, enclosingLoop, guarded.Block);
+        var owner = OwningToken(method, enclosingLoop, guarded.Block, isEntryPoint);
         bool IsOwner(ExpressionSyntax receiver) => owner is not null
             && TokenOrigin(receiver, method) == owner;
 
@@ -500,7 +511,28 @@ public sealed class HostedPumpCancellationGuardTests
         // A false result means no path through the statement reaches the next statement in this block.
         string? exit = null;
         var fallsThrough = Visit(handler.Block);
-        return exit ?? (enclosingLoop is null && fallsThrough ? "fallthrough past pump loop" : null);
+        if (exit is not null || !fallsThrough)
+            return exit;
+        if (enclosingLoop is null)
+            return "fallthrough past pump loop";
+
+        // Only the catch that reaches the end of its handler can reach these successors.
+        // A continue in the protected block cannot establish that the handler retries.
+        for (SyntaxNode current = guarded; exit is null && current.Parent is { } parent && !IsLoop(parent); current = parent)
+        {
+            var siblings = parent switch
+            {
+                BlockSyntax block => block.Statements,
+                SwitchSectionSyntax section => section.Statements,
+                _ => default,
+            };
+            var index = current is StatementSyntax statement ? siblings.IndexOf(statement) : -1;
+            if (index >= 0 && !VisitStatements(siblings.Skip(index + 1)))
+                break;
+            if (parent is TryStatementSyntax { Finally: { } cleanup } && current != cleanup && !Visit(cleanup.Block))
+                break;
+        }
+        return exit;
 
         bool Visit(StatementSyntax statement)
         {
@@ -585,15 +617,9 @@ public sealed class HostedPumpCancellationGuardTests
                 });
     }
 
-    private static string? OwningToken(MethodDeclarationSyntax method, SyntaxNode? enclosingLoop, BlockSyntax guarded)
+    private static string? OwningToken(MethodDeclarationSyntax method, SyntaxNode? enclosingLoop, BlockSyntax guarded,
+        bool isEntryPoint)
     {
-        var parameters = method.ParameterList.Parameters
-            .Where(parameter => SimpleName(parameter.Type) == "CancellationToken")
-            .Select(parameter => parameter.Identifier.ValueText)
-            .ToArray();
-        if (parameters.Length <= 1)
-            return parameters.SingleOrDefault();
-
         var loop = enclosingLoop ?? BodyNodes(guarded).FirstOrDefault(IsPumpLoop);
         var condition = loop switch
         {
@@ -603,21 +629,30 @@ public sealed class HostedPumpCancellationGuardTests
             CommonForEachStatementSyntax statement => statement.Expression,
             _ => null,
         };
-        var loopTokens = condition?.DescendantNodesAndSelf().Select(node => node switch
-            {
-                MemberAccessExpressionSyntax member when member.Name.Identifier.ValueText == "IsCancellationRequested" =>
-                    TokenOrigin(member.Expression, method),
-                ArgumentSyntax argument => TokenOrigin(argument.Expression, method),
-                _ => null,
-            })
-            .Where(token => parameters.Contains(token))
-            .Distinct().ToArray();
-        return loopTokens is { Length: 1 } ? loopTokens[0] : null;
+        var nodes = condition?.DescendantNodesAndSelf(node => node is not AnonymousFunctionExpressionSyntax).ToArray() ?? [];
+        var checks = nodes.OfType<MemberAccessExpressionSyntax>()
+            .Where(member => member.Name.Identifier.ValueText == "IsCancellationRequested")
+            .Select(member => TokenOrigin(member.Expression, method)).Distinct().ToArray();
+        if (checks.Length > 0)
+            return checks is [var checkedToken] ? checkedToken : null;
+
+        var waitTokens = nodes.OfType<InvocationExpressionSyntax>()
+            .Where(call => loop is CommonForEachStatementSyntax || call.Expression is MemberAccessExpressionSyntax member
+                && member.Name.Identifier.ValueText is "WaitForNextTickAsync" or "WaitToReadAsync")
+            .SelectMany(call => call.ArgumentList.Arguments)
+            .Select(argument => TokenOrigin(argument.Expression, method)).OfType<string>().Distinct().ToArray();
+        if (waitTokens.Length > 0)
+            return waitTokens is [var waitToken] ? waitToken : null;
+
+        var parameters = method.ParameterList.Parameters.Where(parameter => SimpleName(parameter.Type) == "CancellationToken").ToArray();
+        return isEntryPoint && parameters is [var parameter] ? parameter.Identifier.ValueText : null;
     }
 
     private static string? TokenOrigin(ExpressionSyntax expression, MethodDeclarationSyntax method)
     {
         expression = Unwrap(expression);
+        if (expression is MemberAccessExpressionSyntax member && member.Name.Identifier.ValueText == "ApplicationStopping")
+            return string.Concat(member.DescendantTokens().Select(token => token.ValueText));
         if (expression is not IdentifierNameSyntax identifier)
             return null;
 
@@ -632,8 +667,8 @@ public sealed class HostedPumpCancellationGuardTests
             }))
             return null;
 
-        if (method.ParameterList.Parameters.Any(parameter => parameter.Identifier.ValueText == name))
-            return name;
+        if (method.ParameterList.Parameters.FirstOrDefault(parameter => parameter.Identifier.ValueText == name) is { } parameter)
+            return SimpleName(parameter.Type) == "CancellationToken" ? name : null;
 
         // Follow a simple local copy in scope. A linked source's Token is a member access, not a copy.
         var local = identifier.Ancestors().OfType<BlockSyntax>()
