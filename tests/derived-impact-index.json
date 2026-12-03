@@ -22589,6 +22589,7 @@
       "classes": [
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
+        "CompletionModelTests",
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
         "ReviewMirrorCheckoutGitTests",
@@ -34609,6 +34610,7 @@
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
+        "CompletionModelTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileTests"
       ]

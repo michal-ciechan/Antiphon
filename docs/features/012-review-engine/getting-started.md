@@ -1556,6 +1556,13 @@ numbered within the execution, including fallback and rate-limit retries. Cache 
 provider exchange to retain. Request headers are excluded, and configured HTTP credentials
 are removed if echoed in a payload. The node panel uses the same artifact reader as the ZIP.
 
+With artifact capture enabled, one-shot reviewer, decision, and completion calls using the
+Claude or Codex CLI retain redacted JSONL transcript snapshots. A snapshot is available
+after the first event and updates every two seconds while new events arrive. The final snapshot
+records the call status, capture time, event offset, and CLI session ID when emitted. Open
+**Transcript** for the corresponding attempt. Streamed decision and completion stdout is
+stored in that transcript part, with stderr and the parsed result or failure in the output part.
+
 Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
 start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults
 to 1 MiB. `Review:Artifacts:RetentionDays` defaults to 30 and controls API availability. Configure the

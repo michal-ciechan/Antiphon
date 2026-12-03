@@ -6,7 +6,7 @@ using Antiphon.Server.Application.Services;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>Publishes bounded JSONL snapshots of a one-shot reviewer's stdout events.</summary>
+/// <summary>Publishes bounded JSONL snapshots of a one-shot CLI's stdout events.</summary>
 internal sealed class ReviewCliTranscript(
     IReviewArtifactStore artifacts, ReviewArtifactLocation location, int attempt, TimeProvider time)
 {

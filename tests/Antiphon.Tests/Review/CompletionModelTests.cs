@@ -219,6 +219,55 @@ public class CompletionModelTests
     }
 
     [Test]
+    public async Task Cli_transcripts_track_partial_timeout_and_success_snapshots_by_attempt()
+    {
+        var artifacts = new MemoryArtifacts();
+        var firstSession = Guid.NewGuid();
+        var secondSession = Guid.NewGuid();
+        var settings = Settings(s =>
+        {
+            s.Providers["primary"] = new() { Dialect = ReviewCompletionDialects.ClaudeCli, Model = "primary" };
+            s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.ClaudeCli, Model = "fallback" };
+            s.Chains["completions-cheap"] =
+                [new() { Provider = "primary", Transport = "OneShot" }, new() { Provider = "fallback", Transport = "OneShot" }];
+        });
+        var cli = new StreamingCli(async request =>
+        {
+            var primary = request.Model == "primary";
+            var attempt = primary ? 1 : 2;
+            var line = JsonSerializer.Serialize(new
+            {
+                type = "system", session_id = primary ? firstSession : secondSession, token = "synthetic-credential",
+            });
+            await request.CaptureEventLineAsync!(line);
+            using var partial = Snapshot(attempt);
+            partial.RootElement.GetProperty("status").GetString().ShouldBe("partial");
+            request.CaptureOutput?.Invoke(new ClaudeCliRawOutput(primary ? 1 : 0, line, ""));
+            if (primary)
+                throw new ClaudeCliException("Timed out.", ClaudeCliFailureKind.Timeout);
+            await request.CaptureEventLineAsync!("""{"type":"result","result":"done"}""");
+            return new ClaudeCliResult(Answer, request.Model, 0, 0, 0);
+        });
+        var chain = new CompletionChain([new ClaudeCliCompletionModel(cli, settings)], settings, NullLogger<CompletionChain>.Instance);
+        using var capture = ReviewModelCallArtifacts.Enter(artifacts, default);
+
+        (await chain.CompleteAsync("completions-cheap", Request, CancellationToken.None)).Text.ShouldBe(Answer);
+
+        using var timedOut = Snapshot(1);
+        timedOut.RootElement.GetProperty("status").GetString().ShouldBe("timed_out");
+        timedOut.RootElement.GetProperty("sessionId").GetGuid().ShouldBe(firstSession);
+        using var completed = Snapshot(2);
+        completed.RootElement.GetProperty("status").GetString().ShouldBe("completed");
+        completed.RootElement.GetProperty("sessionId").GetGuid().ShouldBe(secondSession);
+        completed.RootElement.GetProperty("eventOffset").GetInt64().ShouldBe(2);
+        artifacts.Parts[(1, "transcript")].ShouldNotContain("synthetic-credential");
+        artifacts.Parts[(1, "output")].ShouldNotContain("synthetic-credential");
+        artifacts.Parts[(2, "output")].ShouldContain("See transcript artifact.");
+
+        JsonDocument Snapshot(int attempt) => JsonDocument.Parse(artifacts.Parts[(attempt, "transcript")].Split('\n')[0]);
+    }
+
+    [Test]
     public async Task A_paid_malformed_completion_is_accounted_for_before_falling_back_to_a_valid_response()
     {
         const string valid = """{"summary":"The change narrows the retry."}""";
@@ -372,7 +421,7 @@ public class CompletionModelTests
 
         public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
         {
-            Parts.Add((attempt, part), text);
+            Parts[(attempt, part)] = text;
             return Task.CompletedTask;
         }
 
@@ -381,6 +430,11 @@ public class CompletionModelTests
 
         public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
             Task.FromResult(Parts.GetValueOrDefault((attempt, part)));
+    }
+
+    private sealed class StreamingCli(Func<ClaudeCliRequest, Task<ClaudeCliResult>> run) : IClaudeCli
+    {
+        public Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct) => run(request);
     }
 
     private static CompletionChain TwoProviderChain(Func<CompletionOptions, CompletionResult> complete)

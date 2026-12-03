@@ -12,6 +12,7 @@ public sealed class ReviewModelCallCapture
     public string? HttpBody { get; set; }
     public int? HttpStatus { get; set; }
     public ClaudeCliRawOutput? CliOutput { get; set; }
+    public Func<string, Task>? CaptureCliEventLineAsync { get; init; }
     public string? CliVersion { get; set; }
     public string? Credential { get; set; }
 }

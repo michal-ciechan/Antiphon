@@ -322,7 +322,11 @@ internal static class ClaudeCliScratch
             if (capture is not null)
             {
                 capture.Input = prompt;
-                request = request with { CaptureOutput = output => capture.CliOutput = output };
+                request = request with
+                {
+                    CaptureOutput = output => capture.CliOutput = output,
+                    CaptureEventLineAsync = capture.CaptureCliEventLineAsync,
+                };
             }
             var result = await cli.RunAsync(request, ct);
             if (capture is not null)
