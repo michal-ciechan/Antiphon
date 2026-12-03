@@ -15,7 +15,7 @@ internal sealed record CodexTestHomeInputs(
     string? EnvironmentDriveHome = null,
     bool IgnorePathCase = false);
 
-internal static class CodexTestHome
+internal static partial class CodexTestHome
 {
     internal static readonly AsyncLocal<CodexTestHomeInputs?> RuntimeInputsOverride = new();
 
@@ -39,30 +39,39 @@ internal static class CodexTestHome
                 !string.IsNullOrEmpty(drive) && !string.IsNullOrEmpty(homePath) ? drive + homePath : null);
         }
 
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
             return new CodexTestHomeInputs(
                 Path.GetTempPath(),
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-                LinuxProfileHome(),
+                PosixProfileHome(),
                 Environment.GetEnvironmentVariable("HOME"),
-                ParentCodexHome: Environment.GetEnvironmentVariable("CODEX_HOME"));
+                ParentCodexHome: Environment.GetEnvironmentVariable("CODEX_HOME"),
+                IgnorePathCase: OperatingSystem.IsMacOS());
         }
 
         throw Refusal("directory identity is unavailable on this platform");
     }
 
-    internal static string ValidateDisposable(string candidate, CodexTestHomeInputs inputs)
+    internal static string ValidateDisposable(string candidate, DirectoryInfo fixtureRoot, CodexTestHomeInputs inputs)
     {
         var windows = OperatingSystem.IsWindows();
         var temp = ResolveDirectory(inputs.TempRoot, windows, requireExisting: true);
+        var fixture = ResolveDirectory(fixtureRoot.FullName, windows, requireExisting: true, rejectLeafAlias: true);
         var home = ResolveDirectory(candidate, windows);
-        if (!IsAtOrBelow(home.Identity, temp.Identity, windows)
-            || string.Equals(home.Identity, temp.Identity, windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        if (!IsStrictlyBelow(fixture.Identity, temp.Identity)
+            || !IsStrictlyBelow(home.Identity, fixture.Identity))
         {
             throw Refusal("the disposable home must be below the fixture temp root");
         }
 
+        if (!windows && (!temp.FileIdentity.SameMount(fixture.FileIdentity)
+                        || !fixture.FileIdentity.SameMount(home.FileIdentity)))
+        {
+            throw Refusal("the disposable home crosses a filesystem mount");
+        }
+
+        string? homeMountPath = null;
         var headed = Path.Combine(inputs.LocalAppData, "Antiphon", "codex-test-home");
         RejectProtected(headed);
         RejectProtected(inputs.ParentCodexHome);
@@ -79,20 +88,45 @@ internal static class CodexTestHome
 
         return home.Path;
 
+        bool IsStrictlyBelow(string path, string boundary)
+            => IsAtOrBelow(path, boundary, windows) && !IsAtOrBelow(boundary, path, windows);
+
+        bool Overlap(string first, string second)
+            => IsAtOrBelow(first, second, windows, inputs.IgnorePathCase)
+                || IsAtOrBelow(second, first, windows, inputs.IgnorePathCase);
+
         void RejectProtected(string? protectedPath)
         {
-            if (!string.IsNullOrEmpty(protectedPath)
-                && IsAtOrBelow(home.Identity, ResolveDirectory(protectedPath, windows).Identity, windows))
+            if (string.IsNullOrEmpty(protectedPath))
+                return;
+
+            var protectedHome = ResolveDirectory(protectedPath, windows);
+            if (Overlap(home.Identity, protectedHome.Identity))
+                throw Refusal("the disposable home resolves to a protected directory");
+
+            if (windows || home.FileIdentity.Device != protectedHome.FileIdentity.Device)
+                return;
+
+            if (home.FileIdentity.Inode == protectedHome.FileIdentity.Inode
+                && (home.ExistingPath == home.Path || protectedHome.ExistingPath == protectedHome.Path))
             {
                 throw Refusal("the disposable home resolves to a protected directory");
+            }
+
+            // A bind mount can expose a descendant using a path with neither protected prefix.
+            if (home.FileIdentity.Mount != protectedHome.FileIdentity.Mount)
+            {
+                homeMountPath ??= LinuxPathOnFilesystem(home);
+                if (Overlap(homeMountPath, LinuxPathOnFilesystem(protectedHome)))
+                    throw Refusal("the disposable home resolves to a protected directory");
             }
         }
     }
 
-    internal static bool IsAtOrBelow(string path, string root, bool windows)
+    internal static bool IsAtOrBelow(string path, string root, bool windows, bool ignoreCase = false)
     {
         var separator = windows ? '\\' : '/';
-        var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparison = windows || ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (windows)
         {
             path = path.Replace('/', separator);
@@ -105,9 +139,11 @@ internal static class CodexTestHome
             && (selected.Length == prefix.Length || selected[prefix.Length] == separator);
     }
 
-    private readonly record struct ResolvedDirectory(string Path, string Identity);
+    private readonly record struct ResolvedDirectory(
+        string Path, string Identity, string ExistingPath, PosixFileIdentity FileIdentity = default);
 
-    private static ResolvedDirectory ResolveDirectory(string path, bool windows, bool requireExisting = false)
+    private static ResolvedDirectory ResolveDirectory(
+        string path, bool windows, bool requireExisting = false, bool rejectLeafAlias = false)
     {
         try
         {
@@ -122,7 +158,8 @@ internal static class CodexTestHome
 
             var ancestor = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             var suffix = new Stack<string>();
-            while (GetAttributesIfPresent(ancestor) is null)
+            var attributes = GetAttributesIfPresent(ancestor);
+            while (attributes is null)
             {
                 // Some filesystems report a dangling reparse point as missing. Only an absent
                 // component may be carried forward as part of the as-yet-uncreated suffix.
@@ -134,18 +171,29 @@ internal static class CodexTestHome
 
                 suffix.Push(Path.GetFileName(ancestor));
                 ancestor = parent;
+                attributes = GetAttributesIfPresent(ancestor);
             }
+
+            if (rejectLeafAlias && (attributes.Value & FileAttributes.ReparsePoint) != 0)
+                throw Refusal("the fixture temp root must be owned directly");
 
             if (!Directory.Exists(ancestor))
                 throw Refusal("an existing directory ancestor could not be resolved");
 
-            var resolved = windows ? ResolveWindows(ancestor) : ResolveLinux(ancestor);
+            var resolved = windows ? ResolveWindows(ancestor) : ResolvePosix(ancestor);
             foreach (var component in suffix)
-                resolved = new ResolvedDirectory(Path.Combine(resolved.Path, component), Path.Combine(resolved.Identity, component));
+            {
+                resolved = resolved with
+                {
+                    Path = Path.Combine(resolved.Path, component),
+                    Identity = Path.Combine(resolved.Identity, component),
+                };
+            }
 
             return resolved;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or EntryPointNotFoundException or DllNotFoundException)
         {
             throw Refusal("a directory path could not be resolved");
         }
@@ -204,7 +252,24 @@ internal static class CodexTestHome
         var path = WindowsLocalPath(FinalWindowsPath(handle, volumeName: 0));
         if (!Directory.Exists(path))
             throw Refusal("the resolved Windows path is not a directory");
-        return new ResolvedDirectory(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(identity));
+        path = Path.TrimEndingDirectorySeparator(path);
+        return new ResolvedDirectory(path, Path.TrimEndingDirectorySeparator(identity), path);
+    }
+
+    internal static bool IsSingleLinkWindowsFile(string path)
+    {
+        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, openReparsePoint = 0x00200000;
+        const int fileStandardInfo = 1;
+        using var handle = CreateFileW(path, readAttributes, shareAll, IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
+        return !handle.IsInvalid
+            && GetFileInformationByHandleEx(handle, fileStandardInfo, out var info, 24)
+            && info.NumberOfLinks == 1;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct WindowsFileStandardInfo
+    {
+        [FieldOffset(16)] public uint NumberOfLinks;
     }
 
     private static string FinalWindowsPath(SafeFileHandle handle, uint volumeName)
@@ -216,53 +281,6 @@ internal static class CodexTestHome
         return buffer.ToString(0, (int)length);
     }
 
-    private static ResolvedDirectory ResolveLinux(string directory)
-    {
-        var pointer = RealPath(directory, IntPtr.Zero);
-        if (pointer == IntPtr.Zero)
-            throw Refusal("the directory final path could not be determined");
-        try
-        {
-            var path = Marshal.PtrToStringUTF8(pointer)
-                ?? throw Refusal("the directory final path could not be determined");
-            return new ResolvedDirectory(path, path);
-        }
-        finally
-        {
-            Free(pointer);
-        }
-    }
-
-    // Environment.SpecialFolder.UserProfile follows HOME on Linux. Protect the account's
-    // own profile as well, even when this process was launched with HOME overridden.
-    private static string? LinuxProfileHome()
-    {
-        const int bufferSize = 16384;
-        var buffer = Marshal.AllocHGlobal(bufferSize);
-        try
-        {
-            if (GetPasswordEntry(GetEffectiveUserId(), out var entry, buffer, bufferSize, out var result) != 0)
-                throw Refusal("the Linux user profile could not be determined");
-            return result == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(entry.Home);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LinuxPasswordEntry
-    {
-        public IntPtr Name;
-        public IntPtr Password;
-        public uint UserId;
-        public uint GroupId;
-        public IntPtr Gecos;
-        public IntPtr Home;
-        public IntPtr Shell;
-    }
-
     private static InvalidOperationException Refusal(string reason) => new($"Unsafe test CODEX_HOME: {reason}.");
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -272,16 +290,7 @@ internal static class CodexTestHome
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
 
-    [DllImport("libc", EntryPoint = "realpath")]
-    private static extern IntPtr RealPath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, IntPtr resolved);
-
-    [DllImport("libc", EntryPoint = "free")]
-    private static extern void Free(IntPtr pointer);
-
-    [DllImport("libc", EntryPoint = "geteuid")]
-    private static extern uint GetEffectiveUserId();
-
-    [DllImport("libc", EntryPoint = "getpwuid_r")]
-    private static extern int GetPasswordEntry(
-        uint uid, out LinuxPasswordEntry entry, IntPtr buffer, nuint length, out IntPtr result);
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle handle, int informationClass, out WindowsFileStandardInfo info, uint length);
 }

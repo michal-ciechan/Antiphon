@@ -79,19 +79,22 @@ public static class RealCliStubEnv
     /// Base URL for the provider includes <c>/v1</c> — Codex hits <c>/v1/models</c> and
     /// <c>/v1/responses</c> relative to that.
     /// </summary>
-    public static LaunchOverlay ForCodex(string baseUrl, string syntheticKey, string codexHome)
-        => ForCodex(baseUrl, syntheticKey, codexHome, inputs: null);
-
+    /// <param name="baseUrl">The stub server base URL.</param>
+    /// <param name="syntheticKey">The key the stub expects on the wire.</param>
+    /// <param name="codexHome">The candidate disposable home below the fixture root.</param>
+    /// <param name="fixtureRoot">The existing temporary directory owned by this fixture.</param>
     public static LaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot)
-        => ForCodex(baseUrl, syntheticKey, codexHome);
+        => ForCodex(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs: null);
 
     internal static LaunchOverlay ForCodex(
-        string baseUrl, string syntheticKey, string codexHome, CodexTestHomeInputs? inputs)
+        string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot,
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(codexHome);
+        ArgumentNullException.ThrowIfNull(fixtureRoot);
 
         var providerBase = TrimTrailingSlash(baseUrl);
         if (!providerBase.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
@@ -100,10 +103,10 @@ public static class RealCliStubEnv
         // Codex only refreshes a custom provider's /models endpoint when its local auth state
         // identifies a ChatGPT account. A disposable, unsigned fixture token enables that code
         // path; the provider's Authorization header still comes from OPENAI_API_KEY below.
-        var validatedHome = CodexTestHome.ValidateDisposable(codexHome, inputs ?? CodexTestHome.RuntimeInputs());
+        var validatedHome = CodexTestHome.ValidateDisposable(codexHome, fixtureRoot, inputs ?? CodexTestHome.RuntimeInputs());
         try
         {
-            SeedCodexHome(validatedHome);
+            SeedCodexHome(validatedHome, beforeSeedCreate);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -132,7 +135,7 @@ public static class RealCliStubEnv
         return new LaunchOverlay(env, args);
     }
 
-    private static void SeedCodexHome(string codexHome)
+    private static void SeedCodexHome(string codexHome, Action<string>? beforeSeedCreate)
     {
         var auth = Path.Combine(codexHome, "auth.json");
         var config = Path.Combine(codexHome, "config.toml");
@@ -142,7 +145,7 @@ public static class RealCliStubEnv
         Directory.CreateDirectory(codexHome);
         // This is intentionally synthetic and unsigned: it is only local bootstrap metadata for
         // a throwaway CODEX_HOME, never a credential or a token capable of authenticating.
-        WriteNewSeed(auth, """
+        const string authContents = """
             {
               "auth_mode": "chatgpt",
               "tokens": {
@@ -153,7 +156,7 @@ public static class RealCliStubEnv
               },
               "last_refresh": "2026-01-01T00:00:00Z"
             }
-            """);
+            """;
 
         // CARD-0133 S0 (measured 2026-08-30, codex-cli 0.151.0): an isolated CODEX_HOME carries no
         // Windows sandbox decision, so the interactive TUI shows the "Set up the Codex agent sandbox"
@@ -172,24 +175,48 @@ public static class RealCliStubEnv
         //
         // Codex edits this file in place when the trust prompt is accepted (adds [projects.*]);
         // the keys below survive that.
-        WriteNewSeed(config, """
+        const string configContents = """
             [windows]
             sandbox = "unelevated"
 
             [features]
             apps = false
-            """);
+            """;
+
+        var authCreated = false;
+        var configCreated = false;
+        try
+        {
+            WriteNewSeed(auth, authContents, ref authCreated);
+            WriteNewSeed(config, configContents, ref configCreated);
+        }
+        catch
+        {
+            try
+            {
+                if (configCreated)
+                    File.Delete(config);
+            }
+            finally
+            {
+                if (authCreated)
+                    File.Delete(auth);
+            }
+            throw;
+        }
+
+        void WriteNewSeed(string path, string content, ref bool created)
+        {
+            beforeSeedCreate?.Invoke(path);
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            created = true;
+            using var writer = new StreamWriter(stream);
+            writer.Write(content);
+        }
     }
 
     private static bool SeedDestinationExists(string path)
         => CodexTestHome.GetAttributesIfPresent(path) is not null || new FileInfo(path).LinkTarget is not null;
-
-    private static void WriteNewSeed(string path, string content)
-    {
-        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        using var writer = new StreamWriter(stream);
-        writer.Write(content);
-    }
 
     private static string TrimTrailingSlash(string url)
         => url.TrimEnd('/');

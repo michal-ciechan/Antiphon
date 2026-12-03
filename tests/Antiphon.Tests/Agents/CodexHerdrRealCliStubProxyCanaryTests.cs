@@ -54,7 +54,7 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
 
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase);
 
         var codex = HeadedCodexGate.ResolveOrThrow();
@@ -216,7 +216,7 @@ public class CodexHerdrRealCliStubProxyCanaryTests
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
         {
             ["TERM"] = "xterm-256color",

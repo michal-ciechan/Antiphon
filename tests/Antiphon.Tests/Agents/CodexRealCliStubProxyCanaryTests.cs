@@ -51,7 +51,7 @@ public class CodexRealCliStubProxyCanaryTests
             await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
 
-            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
             overlay.Args.Count.ShouldBe(10); // five (-c, value) pairs
             overlay.Env["OPENAI_API_KEY"].ShouldBe(syntheticKey);
             var launchHome = overlay.Env["CODEX_HOME"];
@@ -125,7 +125,7 @@ public class CodexRealCliStubProxyCanaryTests
             stub.Script.SetDefault(StubEndpointKeys.CodexModels, new ScriptedError(400));
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedError(400));
 
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
         var codex = HeadedCodexGate.ResolveOrThrow();
         var (app, launchArgs) = HeadedCodexGate.BuildLaunch(codex);
         var args = new List<string>(launchArgs) { "exec", "--skip-git-repo-check" };
@@ -188,7 +188,7 @@ public class CodexRealCliStubProxyCanaryTests
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
 
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome, new DirectoryInfo(tempRoot));
         var codex = HeadedCodexGate.ResolveOrThrow();
         var (app, launchArgs) = HeadedCodexGate.BuildLaunch(codex);
         var args = new List<string>(launchArgs)
@@ -270,7 +270,7 @@ public class CodexRealCliStubProxyCanaryTests
             var syntheticKey = $"stub-codex-{Guid.NewGuid():N}";
             await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("STUBREPLY"));
-            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, Path.Combine(root, "synthetic-home"));
+            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, Path.Combine(root, "synthetic-home"), new DirectoryInfo(root));
             var (app, prefix) = HeadedCodexGate.BuildLaunch(HeadedCodexGate.ResolveOrThrow());
             var settings = new AgentRegistrySettings
             {

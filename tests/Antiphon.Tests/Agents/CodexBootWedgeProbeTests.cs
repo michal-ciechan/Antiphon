@@ -58,7 +58,7 @@ public sealed class CodexBootWedgeProbeTests
         Process? child = null;
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("local stub response"));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, "stub-codex-" + Guid.NewGuid().ToString("N"), home);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, "stub-codex-" + Guid.NewGuid().ToString("N"), home, new DirectoryInfo(root));
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase) { ["TERM"] = "xterm-256color" };
         var (app, launchArgs) = BuildInteractiveLaunch(null);
         var args = new List<string>(launchArgs) { "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox" };
@@ -278,7 +278,7 @@ public sealed class CodexBootWedgeProbeTests
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("stub reply"));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}", codexHome);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}", codexHome, new DirectoryInfo(tempRoot));
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
         {
             ["RUST_LOG"] = "codex_tui=debug,codex_core=debug",
@@ -499,7 +499,7 @@ public sealed class CodexBootWedgeProbeTests
         var home = Path.Combine(root, "codex-home");
         Directory.CreateDirectory(cwd);
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}", home);
+        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}", home, new DirectoryInfo(root));
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase) { ["RUST_LOG"] = "codex_tui=debug,codex_core=debug" };
         var (app, launchArgs) = BuildInteractiveLaunch(null);
         var args = new List<string>(launchArgs) { "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox" };

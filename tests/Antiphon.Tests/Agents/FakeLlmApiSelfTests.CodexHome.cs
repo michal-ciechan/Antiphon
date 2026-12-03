@@ -15,10 +15,10 @@ public partial class FakeLlmApiSelfTests
         {
             var candidate = Path.Combine(root.FullName, "candidate");
             var protectedHome = Directory.CreateDirectory(Path.Combine(candidate, ".codex"));
-            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), candidate);
+            var inputs = new CodexTestHomeInputs(root.Parent!.FullName, Path.Combine(root.FullName, "local-app-data"), candidate);
 
             var error = RecordCodexHomeRefusal(() =>
-                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, inputs));
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, root, inputs));
 
             Directory.GetFileSystemEntries(candidate).Select(Path.GetFileName).ShouldBe([".codex"],
                 "refusal must precede creation of either fixture seed beside the protected home");
@@ -42,7 +42,7 @@ public partial class FakeLlmApiSelfTests
             var ownedFixture = root.CreateSubdirectory("owned");
             var sibling = Path.Combine(root.FullName, "writable-sibling");
             CodexTestHome.RuntimeInputsOverride.Value = new(
-                root.FullName, Path.Combine(root.FullName, "local-app-data"), Path.Combine(root.FullName, "profile"));
+                root.Parent!.FullName, Path.Combine(root.FullName, "local-app-data"), Path.Combine(root.FullName, "profile"));
 
             var error = RecordCodexHomeRefusal(() =>
                 RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", sibling, ownedFixture));
@@ -50,6 +50,14 @@ public partial class FakeLlmApiSelfTests
             Directory.Exists(sibling).ShouldBeFalse("the public entry point must respect the caller-owned fixture boundary");
             error.ShouldNotBeNull();
             error.Message.ShouldContain("below the fixture temp root");
+
+            var other = Directory.CreateDirectory(sibling);
+            using var alias = CreateCodexHomeLink(Path.Combine(root.FullName, "root-alias"), other.FullName);
+            var aliasHome = Path.Combine(alias.Path, "codex-home");
+            var aliasError = Should.Throw<InvalidOperationException>(() =>
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", aliasHome, new DirectoryInfo(alias.Path)));
+            aliasError.Message.ShouldContain("fixture temp root");
+            Directory.GetFileSystemEntries(sibling).ShouldBeEmpty();
         }
         finally
         {
@@ -67,7 +75,7 @@ public partial class FakeLlmApiSelfTests
         {
             var candidate = root.CreateSubdirectory("Protected-Home");
             var inputs = new CodexTestHomeInputs(
-                root.FullName,
+                root.Parent!.FullName,
                 Path.Combine(root.FullName, "local-app-data"),
                 Path.Combine(root.FullName, "profile"),
                 ParentCodexHome: Path.Combine(root.FullName, "protected-home"),
@@ -107,6 +115,9 @@ public partial class FakeLlmApiSelfTests
             File.SetAttributes(sentinel, FileAttributes.ReadOnly);
             var expectedAttributes = File.GetAttributes(sentinel);
             expectedAttributes.HasFlag(FileAttributes.ReadOnly).ShouldBeTrue();
+            var ownedFile = Path.Combine(fixture.FullName, "owned-file");
+            File.WriteAllText(ownedFile, "fixture-owned file");
+            File.SetAttributes(ownedFile, FileAttributes.ReadOnly);
             using var alias = CreateCodexHomeLink(Path.Combine(fixture.FullName, "alias"), external.FullName);
             File.Exists(Path.Combine(alias.Path, "external-sentinel")).ShouldBeTrue();
 
@@ -122,8 +133,47 @@ public partial class FakeLlmApiSelfTests
             if (File.Exists(sentinel))
                 File.SetAttributes(sentinel, FileAttributes.Normal);
             if (Directory.Exists(fixture.FullName))
+            {
+                var ownedFile = Path.Combine(fixture.FullName, "owned-file");
+                if (File.Exists(ownedFile))
+                    File.SetAttributes(ownedFile, FileAttributes.Normal);
                 fixture.Delete(recursive: true);
+            }
             external.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void ForCodex_rolls_back_its_auth_seed_when_config_creation_loses_a_race()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var inputs = new CodexTestHomeInputs(root.Parent!.FullName,
+                Path.Combine(root.FullName, "local-app-data"), Path.Combine(root.FullName, "profile"));
+            var home = Directory.CreateDirectory(Path.Combine(root.FullName, "disposable")).FullName;
+            var auth = Path.Combine(home, "auth.json");
+            var config = Path.Combine(home, "config.toml");
+            const string competingConfig = "# another fixture writer owns this config";
+            File.Exists(config).ShouldBeFalse();
+
+            var error = Should.Throw<InvalidOperationException>(() => RealCliStubEnv.ForCodex(
+                "http://127.0.0.1:9", "stub-codex-key", home, root, inputs, beforeSeedCreate: path =>
+                {
+                    if (Path.GetFileName(path) == "config.toml")
+                    {
+                        File.Exists(auth).ShouldBeTrue("config creation must fail after this call creates auth");
+                        File.WriteAllText(config, competingConfig);
+                    }
+                }));
+
+            error.Message.ShouldContain("exclusively seed");
+            File.Exists(auth).ShouldBeFalse("a failed seed must roll back the auth file it created");
+            File.ReadAllText(config).ShouldBe(competingConfig);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
         }
     }
 
@@ -148,13 +198,13 @@ public partial class FakeLlmApiSelfTests
         {
             var profile = Path.Combine(root.FullName, "profile");
             var codexHome = Directory.CreateDirectory(Path.Combine(profile, ".codex")).FullName;
-            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), profile);
+            var inputs = new CodexTestHomeInputs(root.Parent!.FullName, Path.Combine(root.FullName, "local-app-data"), profile);
             inputs.ParentCodexHome.ShouldBeNull();
             inputs.UserCodexHome.ShouldBeNull();
             Exception? refusal = null;
             try
             {
-                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", codexHome, inputs);
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", codexHome, root, inputs);
             }
             catch (InvalidOperationException error)
             {
@@ -167,33 +217,33 @@ public partial class FakeLlmApiSelfTests
             refusal!.Message.ShouldContain("protected directory");
 
             var inherited = Directory.CreateDirectory(Path.Combine(root.FullName, "inherited")).FullName;
-            AssertCodexHomeRefused(inherited, inputs with { ParentCodexHome = inherited }, "protected directory");
-            AssertCodexHomeRefused(inherited, inputs with { UserCodexHome = inherited }, "protected directory");
+            AssertCodexHomeRefused(root, inherited, inputs with { ParentCodexHome = inherited }, "protected directory");
+            AssertCodexHomeRefused(root, inherited, inputs with { UserCodexHome = inherited }, "protected directory");
             Directory.GetFileSystemEntries(inherited).Length.ShouldBe(0);
 
             var environmentProfile = Path.Combine(root.FullName, "override");
             var environmentCodex = Path.Combine(environmentProfile, ".codex");
-            AssertCodexHomeRefused(environmentCodex, inputs with { EnvironmentHome = environmentProfile }, "protected directory");
+            AssertCodexHomeRefused(root, environmentCodex, inputs with { EnvironmentHome = environmentProfile }, "protected directory");
             Directory.Exists(environmentProfile).ShouldBeFalse();
 
             var headed = Path.Combine(inputs.LocalAppData, "Antiphon", "codex-test-home");
-            AssertCodexHomeRefused(Path.Combine(headed, "child"), inputs, "protected directory");
+            AssertCodexHomeRefused(root, Path.Combine(headed, "child"), inputs, "protected directory");
             Directory.Exists(inputs.LocalAppData).ShouldBeFalse();
 
             var descendant = Path.Combine(codexHome, "missing", "child");
-            AssertCodexHomeRefused(descendant, inputs, "protected directory");
+            AssertCodexHomeRefused(root, descendant, inputs, "protected directory");
             Directory.Exists(Path.Combine(codexHome, "missing")).ShouldBeFalse();
 
             using var leaf = CreateCodexHomeLink(Path.Combine(root.FullName, "leaf-alias"), codexHome);
             using var ancestor = CreateCodexHomeLink(Path.Combine(root.FullName, "ancestor-alias"), profile);
-            AssertCodexHomeRefused(leaf.Path, inputs, "protected directory");
-            AssertCodexHomeRefused(Path.Combine(ancestor.Path, ".codex", "missing"), inputs, "protected directory");
+            AssertCodexHomeRefused(root, leaf.Path, inputs, "protected directory");
+            AssertCodexHomeRefused(root, Path.Combine(ancestor.Path, ".codex", "missing"), inputs, "protected directory");
 
             if (OperatingSystem.IsWindows())
             {
                 var mixedPath = ancestor.Path + "/.CoDeX\\MiSsInG";
                 Directory.Exists(ancestor.Path + "/.CoDeX").ShouldBeTrue();
-                AssertCodexHomeRefused(mixedPath, inputs, "protected directory");
+                AssertCodexHomeRefused(root, mixedPath, inputs, "protected directory");
             }
 
             var removedTarget = Directory.CreateDirectory(Path.Combine(root.FullName, "removed-target"));
@@ -202,14 +252,14 @@ public partial class FakeLlmApiSelfTests
             DirectoryLink.IsLink(dangling.Path).ShouldBeTrue();
             new DirectoryInfo(dangling.Path).LinkTarget.ShouldBe(removedTarget.FullName);
             Directory.Exists(removedTarget.FullName).ShouldBeFalse();
-            AssertCodexHomeRefused(Path.Combine(dangling.Path, "missing"), inputs, "could not be resolved");
+            AssertCodexHomeRefused(root, Path.Combine(dangling.Path, "missing"), inputs, "could not be resolved");
             Directory.Exists(removedTarget.FullName).ShouldBeFalse();
             Directory.GetFileSystemEntries(codexHome).Length.ShouldBe(0);
 
-            AssertCodexHomeRefused(root.FullName, inputs, "below the fixture temp root");
+            AssertCodexHomeRefused(root, root.FullName, inputs, "below the fixture temp root");
             var outsideFixture = Path.Combine(root.FullName, "outside-fixture");
-            var smallerTemp = Directory.CreateDirectory(Path.Combine(root.FullName, "fixture-temp")).FullName;
-            AssertCodexHomeRefused(outsideFixture, inputs with { TempRoot = smallerTemp }, "below the fixture temp root");
+            var smallerTemp = root.CreateSubdirectory("fixture-temp");
+            AssertCodexHomeRefused(smallerTemp, outsideFixture, inputs, "below the fixture temp root");
             Directory.Exists(outsideFixture).ShouldBeFalse();
 
             CodexTestHome.IsAtOrBelow(@"c:/USERS/Example/.CODEX/Sessions", @"C:\Users\example\.codex", windows: true)
@@ -234,14 +284,14 @@ public partial class FakeLlmApiSelfTests
         try
         {
             var profile = Directory.CreateDirectory(Path.Combine(root.FullName, "profile")).FullName;
-            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), profile,
+            var inputs = new CodexTestHomeInputs(root.Parent!.FullName, Path.Combine(root.FullName, "local-app-data"), profile,
                 ParentCodexHome: "", UserCodexHome: "");
             using var alias = CreateCodexHomeLink(Path.Combine(root.FullName, "fixture-alias"), profile);
             var codexHome = Path.Combine(profile, ".codex-stub");
             Directory.Exists(codexHome).ShouldBeFalse();
 
             var overlay = RealCliStubEnv.ForCodex(
-                "http://127.0.0.1:9/", "stub-codex-key", Path.Combine(alias.Path, ".codex-stub"), inputs);
+                "http://127.0.0.1:9/", "stub-codex-key", Path.Combine(alias.Path, ".codex-stub"), root, inputs);
             overlay.Env["OPENAI_API_KEY"].ShouldBe("stub-codex-key");
             var launchHome = overlay.Env["CODEX_HOME"];
             Path.GetFileName(launchHome).ShouldBe(".codex-stub");
@@ -263,14 +313,14 @@ public partial class FakeLlmApiSelfTests
             var occupiedConfigHome = Directory.CreateDirectory(Path.Combine(root.FullName, "occupied-config")).FullName;
             var config = Path.Combine(occupiedConfigHome, "config.toml");
             File.WriteAllText(config, "# existing fixture config");
-            AssertCodexHomeRefused(occupiedConfigHome, inputs, "seed destination already exists");
+            AssertCodexHomeRefused(root, occupiedConfigHome, inputs, "seed destination already exists");
             File.Exists(Path.Combine(occupiedConfigHome, "auth.json")).ShouldBeFalse();
             File.ReadAllText(config).ShouldBe("# existing fixture config");
 
             var occupiedAuthHome = Directory.CreateDirectory(Path.Combine(root.FullName, "occupied-auth")).FullName;
             var auth = Path.Combine(occupiedAuthHome, "auth.json");
             using (File.Create(auth)) { }
-            AssertCodexHomeRefused(occupiedAuthHome, inputs, "seed destination already exists");
+            AssertCodexHomeRefused(root, occupiedAuthHome, inputs, "seed destination already exists");
             new FileInfo(auth).Length.ShouldBe(0);
             File.Exists(Path.Combine(occupiedAuthHome, "config.toml")).ShouldBeFalse();
         }
@@ -280,10 +330,10 @@ public partial class FakeLlmApiSelfTests
         }
     }
 
-    private static void AssertCodexHomeRefused(string home, CodexTestHomeInputs inputs, string reason)
+    private static void AssertCodexHomeRefused(DirectoryInfo root, string home, CodexTestHomeInputs inputs, string reason)
     {
         var error = Should.Throw<InvalidOperationException>(
-            () => RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", home, inputs));
+            () => RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", home, root, inputs));
         error.Message.ShouldContain(reason);
         error.Message.ShouldNotContain(home);
     }

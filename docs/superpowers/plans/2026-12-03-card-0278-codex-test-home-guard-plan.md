@@ -40,6 +40,10 @@ Commit and push each witness before the fix. Run its single exact method red thr
 - **S3 RED** — `OrchestratorWorkspaceLayoutCanaryTests.Codex_prompt_input_launch_uses_an_isolated_home`. Extract the real Codex start-info factory with pre-fix inheritance intact. Supply a synthetic inherited home on the fixture start info, then assert the final environment points to the fresh fixture home and argv and cwd still match the oracle. The pre-fix start info retains the inherited value. Launch no CLI for this witness.
 - **S4 RED** — `CodexHerdrNonceTests.Missing_nonce_fails_after_submit`. Factor the existing miss handling unchanged before red. Feed the same receipt check a miss (including a wrong-nonce or wrong-route record) and require an assertion failure. The old handler skips. Green also proves that a matching POST with the synthetic bearer is accepted. Use fixture records, no real CLI or Herdr session.
 
+**S1 review repair (abaaba1a).** The public builder takes the caller's existing fixture root. The candidate must resolve below that root, stay on its filesystem mount, and have no ancestor or descendant overlap with protected homes. Linux uses device, inode and mount IDs, including the filesystem-relative location when protected names resolve through different mounts. macOS resolves local directory identities and compares protected paths case-insensitively. The canonical home is the path given to the child.
+
+Use synthetic fixtures for the repair witnesses in `FakeLlmApiSelfTests`. The protected ancestor and writable sibling tests assert refusal before writes. The case-variation test exercises the public entry point with macOS comparisons and a successful disposable home. The teardown test requires the external sentinel and its attributes to survive deletion of the fixture's directory alias. The seed rollback test places a competing config after preflight and verifies the exclusive-create failure removes this call's auth seed while preserving that config.
+
 ### Checkpoints
 
 Both placement GETs returned 200 on December 3. The catalogue showed eligible Windows and Linux lanes. CP-1 requires **native Windows Unit** for junctions. Select it with `--platform Windows` and omit `--runner`. CP-2 through CP-5 are **portable direct tests** with neither flag. Run rows sequentially. Exact names were checked for collisions in the tracked roster. For the method OR, each operand has its own trailing wildcard and the final TRX must match only the listed methods.
@@ -51,6 +55,11 @@ Both placement GETs returned 200 on December 3. The catalogue showed eligible Wi
 | CP-3 | S2 | `tests/Antiphon.Agents.Codex.Tests -> bin-c0278-s2b/` | headed-pty | `/*/Antiphon.Agents.Pty.Tests/CxSessionTestHomeTests/*` | D-3 | Existing positive and new refusal, 0 failed/skipped | 2 | 5 |
 | CP-4 | S3 | `tests/Antiphon.Agents.Pty.Tests -> bin-c0278-s3/` | offline-home | `/*/Antiphon.Agents.Pty.Tests/OrchestratorWorkspaceLayoutCanaryTests/Codex_prompt_input_launch_uses_an_isolated_home` | D-2–D-3 | Exact method, 0 failed/skipped | 1 | 5 |
 | CP-5 | S4 | `tests/Antiphon.Tests -> bin-c0278-s4/` | nonce | `/*/Antiphon.Tests.Agents/CodexHerdrNonceTests/*` | D-4 | Miss and match, 0 failed/skipped | 2 | 10 |
+| CP-6 | S1-repair | `tests/Antiphon.Tests -> bin-c0278-s1-repair/` | stub-home-repair | `/*/Antiphon.Tests.Agents/FakeLlmApiSelfTests/*` | P1-A, P1-B, P1-C, P2, seed rollback | Class including all five repair witnesses, 0 failed/skipped | 18 | 10 |
+| CP-7 | S1-repair | CP-6 | stub-home-repair | `/*/Antiphon.Tests.ApiKeys/ProviderEndpointProjectionTests/*` | Public builder at the portable projection call site | Class, 0 failed/skipped | 35 | 1 |
+| CP-8 | S1-repair | CP-6 | codex-real-cli-boot | `/*/Antiphon.Tests.Agents/CodexBootPointerCanaryTests/Real_Codex_consumes_and_submits_the_boot_pointer` | Canonical disposable home at the impacted boot-pointer call site | Exact local stub canary, 0 failed/skipped | 1 | 3 |
+
+CP-6 through CP-8 share one build for the repair round. Native Windows junction, casing, 8.3 and volume behavior remains owed in the Windows rc lane. Native macOS profile and filesystem calls and a Linux bind-mount crossing need native witnesses. The Linux case-comparison witness exercises the macOS comparison semantics. The other live Codex and Herdr canaries require their opt-in Windows runner setups.
 
 ## Performance budget
 

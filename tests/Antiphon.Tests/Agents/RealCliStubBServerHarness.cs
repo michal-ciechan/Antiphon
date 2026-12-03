@@ -397,11 +397,49 @@ internal static class RealCliStubBServerHarness
     {
         try
         {
-            if (!Directory.Exists(path))
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (Path.GetDirectoryName(path) is not { } parent)
                 return;
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(path, recursive: true);
+
+            var posix = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+            var mount = posix ? CodexTestHome.ReadPosixFileIdentity(parent, followLinks: true) : default;
+            DeleteOwnedEntry(path);
+
+            void DeleteOwnedEntry(string entry)
+            {
+                if (CodexTestHome.GetAttributesIfPresent(entry) is not { } attributes)
+                    return;
+
+                var isDirectory = (attributes & FileAttributes.Directory) != 0;
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    if (OperatingSystem.IsWindows() && isDirectory)
+                        Directory.Delete(entry, recursive: false);
+                    else
+                        File.Delete(entry);
+                    return;
+                }
+
+                if (posix && !mount.SameMount(CodexTestHome.ReadPosixFileIdentity(entry)))
+                    return;
+
+                if (isDirectory)
+                {
+                    foreach (var child in Directory.EnumerateFileSystemEntries(entry))
+                        DeleteOwnedEntry(child);
+                    Directory.Delete(entry, recursive: false);
+                }
+                else
+                {
+                    if (OperatingSystem.IsWindows() && (attributes & FileAttributes.ReadOnly) != 0
+                        && CodexTestHome.IsSingleLinkWindowsFile(entry))
+                    {
+                        File.SetAttributes(entry, FileAttributes.Normal);
+                    }
+
+                    File.Delete(entry);
+                }
+            }
         }
         catch
         {
