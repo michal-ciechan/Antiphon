@@ -26,7 +26,7 @@ namespace Antiphon.Server.Application.Review;
 /// reviewer group, repo row or instance (<see cref="ReviewAgentSettings.CliProfileFor"/>). A profile that cannot keep
 /// the reviewer read-only is refused at the first call, before a checkout. The usage records the profile and its version.
 /// </summary>
-public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
+public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsyncDisposable
 {
     public const string HandlePrefix = "cli:";
     public const string Provider = "claude-cli";
@@ -119,6 +119,17 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
 
     /// <summary>Stops every running reviewer (their process trees are killed). The source is not disposed: runs still read its token.</summary>
     public void Dispose() => _stopping.Cancel();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        try
+        {
+            await Task.WhenAll(_runs.Values.Select(run => run.Work ?? Task.CompletedTask))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException) { }
+    }
 
     private ReviewAgentResult Poll(ReviewAgentRequest request, string handle)
     {
@@ -248,6 +259,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
         await _artifacts.WriteAsync(location, attempt, "input", Redactor.Redact(call.Prompt), ct);
         var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);
+        ReviewCliTranscript? native = null;
         using var snapshotStop = new CancellationTokenSource();
         var snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
         var start = Stopwatch.GetTimestamp();
@@ -260,6 +272,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             answer = await _cli.RunAsync(call with
             {
                 CaptureOutput = output => raw = output,
+                CaptureNativeEventLineAsync = (id, line) =>
+                {
+                    native ??= new ReviewCliTranscript(_artifacts, location, attempt, _time,
+                        ReviewArtifactParts.NativeTranscript, nativeConversationId: id.ToString("D"), publishFirst: false);
+                    return native.CaptureAsync(line);
+                },
                 CaptureEventLineAsync = async line =>
                 {
                     await call.CaptureEventLineAsync!(line);
@@ -280,6 +298,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             await snapshots;
             var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
             await transcript.FinishAsync(status, CancellationToken.None);
+            if (native is not null)
+                await native.FinishAsync(status, CancellationToken.None);
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +

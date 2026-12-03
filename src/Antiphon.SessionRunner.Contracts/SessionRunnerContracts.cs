@@ -244,7 +244,7 @@ public static class TranscriptFormats
     public const string Codex = "codex";
 }
 
-public sealed record RunnerInputRequest(string Input);
+public sealed record RunnerInputRequest(string Input, RunnerTaskLaunch? TaskLaunch = null);
 
 public sealed record RunnerResizeRequest(int Cols, int Rows);
 
@@ -258,7 +258,15 @@ public sealed record RunnerTaskConversation(
     DateTime LaunchGeneration,
     string Format,
     string? NativeConversationId = null,
-    string? TranscriptPath = null);
+    string? TranscriptPath = null,
+    Guid? RangeId = null,
+    long? StartOffset = null,
+    long? EndOffset = null,
+    long? ShutdownOffset = null);
+
+public sealed record RunnerTranscriptRangeRequest(Guid TaskId, int Attempt, Guid RangeId, long Offset, bool Seal = false);
+public sealed record RunnerTranscriptRangePage(byte[] Data, long NextOffset, bool AtEnd, bool Final, long EndOffset = 0);
+public sealed record RunnerTaskTranscriptRangesRequest(Guid TaskId);
 
 public sealed record RunnerSessionDto(
     Guid SessionId,

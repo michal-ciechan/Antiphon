@@ -161,6 +161,8 @@ public enum PhoneHomeOperation
     DecisionPathInspect = 49,
     HostLoadHistory = 50,
     ReadCodexQuota = 51,
+    TaskTranscriptRanges = 52,
+    TaskTranscriptRange = 53,
 }
 
 /// <summary>Exactly one prepare or verify payload; unknown versions fail closed.</summary>

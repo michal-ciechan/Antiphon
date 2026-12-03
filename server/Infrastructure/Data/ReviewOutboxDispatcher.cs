@@ -83,13 +83,13 @@ internal sealed class ReviewOutboxDispatcher(AppDbContext db, IReviewArtifactSto
         }
 
         var links = new JsonArray();
-        foreach (var attempt in parts.Where(part => part.Part == ReviewArtifactParts.Transcript)
-                     .Select(part => part.Attempt).Distinct().Order())
+        foreach (var part in parts.Where(part => ReviewArtifactParts.IsTranscript(part.Part))
+                     .Distinct().OrderBy(part => part.Attempt).ThenBy(part => part.Part, StringComparer.Ordinal))
         {
             links.Add(new JsonObject
             {
-                ["attempt"] = attempt,
-                ["url"] = $"/api/review-runs/{runId}/nodes/{executionId}/artifacts/transcript?attempt={attempt}",
+                ["attempt"] = part.Attempt,
+                ["url"] = $"/api/review-runs/{runId}/nodes/{executionId}/artifacts/{part.Part}?attempt={part.Attempt}",
             });
         }
         if (links.Count == 0)

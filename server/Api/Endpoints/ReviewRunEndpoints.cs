@@ -155,6 +155,21 @@ public static class ReviewRunEndpoints
             }).AllowRepositoryReview();
         }
 
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/transcripts", async (Guid id, Guid executionId,
+            Guid? taskId, HttpContext http, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ListTranscriptsAsync(id, executionId, taskId, ct));
+        }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/transcripts/{part}", async (Guid id, Guid executionId,
+            string part, int attempt, Guid? taskId, int? offset, HttpContext http,
+            ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ReadTranscriptEventsAsync(id, executionId, part, attempt, taskId, offset ?? 0, ct));
+        }).AllowRepositoryReview();
+
         // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
         runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, HttpContext http, ReviewTraceExportService traces, CancellationToken ct) =>
         {

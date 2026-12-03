@@ -23,6 +23,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
             return null;
         }
     });
+    private readonly ReviewArtifactLocation Location = location;
+    private readonly IReviewArtifactStore Store = store;
     private int _attempt;
 
     public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location)
@@ -45,8 +47,15 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
             ? last + Interlocked.Increment(ref scope._attempt) : null);
         using var snapshotStop = new CancellationTokenSource();
         ReviewCliTranscript? transcript = null;
+        ReviewCliTranscript? native = null;
         Task? snapshots = null;
-        var capture = new ReviewModelCallCapture { CaptureCliEventLineAsync = CaptureEventAsync };
+        var capture = new ReviewModelCallCapture
+        {
+            CaptureCliEventLineAsync = CaptureEventAsync,
+            CaptureNativeCliEventLineAsync = CaptureNativeEventAsync,
+            ArtifactLocation = scope.Location,
+            ArtifactAttemptAsync = () => attempt.Value,
+        };
         ReviewModelCallCapture.Slot.Value = capture;
         var started = Stopwatch.GetTimestamp();
         T? result = default;
@@ -80,6 +89,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 await snapshots!;
                 await transcript.FinishAsync(status, CancellationToken.None);
             }
+            if (native is not null)
+                await native.FinishAsync(status, CancellationToken.None);
             if (capture.Input is { } input && await attempt.Value is { } number)
             {
                 var metadata = JsonSerializer.Serialize(new
@@ -101,6 +112,15 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 await scope.WriteAsync(number, ReviewExecutionArtifactReadService.Input, Redact(input, capture.Credential));
                 await scope.WriteAsync(number, ReviewExecutionArtifactReadService.Output, output);
             }
+        }
+
+        async Task CaptureNativeEventAsync(Guid id, string line)
+        {
+            if (native is null && await attempt.Value is { } number)
+                native = new ReviewCliTranscript(scope.Store, scope.Location, number, TimeProvider.System,
+                    ReviewArtifactParts.NativeTranscript, nativeConversationId: id.ToString("D"), publishFirst: false);
+            if (native is not null)
+                await native.CaptureAsync(line);
         }
 
         async Task CaptureEventAsync(string line)

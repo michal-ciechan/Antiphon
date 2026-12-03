@@ -949,11 +949,32 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         return new(null, null, status, responseBody, authentication, request, sentAt, _time.GetUtcNow());
     }
 
-    public async Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
+    public async Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(
+        Guid sessionId, Guid taskId, CancellationToken ct)
+    {
+        using var response = await _httpClient.GetAsync($"sessions/{sessionId:D}/task-transcripts/{taskId:D}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return [];
+        await EnsureRunnerSuccessAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<RunnerTaskConversation[]>(JsonOptions, ct) ?? [];
+    }
+
+    public async Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(
+        Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct)
+    {
+        using var response = await _httpClient.PostAsJsonAsync($"sessions/{sessionId:D}/task-transcripts/read", request, JsonOptions, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        await EnsureRunnerSuccessAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<RunnerTranscriptRangePage>(JsonOptions, ct);
+    }
+
+    public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
+        SendTaskInputAsync(sessionId, new RunnerInputRequest(input), ct);
+
+    public async Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct)
     {
         var response = await _httpClient.PostAsJsonAsync(
             $"sessions/{sessionId:D}/input",
-            new RunnerInputRequest(input),
+            request,
             JsonOptions,
             ct);
         await EnsureRunnerSuccessAsync(response, ct);

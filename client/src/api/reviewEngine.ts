@@ -231,7 +231,22 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript'
+export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript' | 'transcript-native' | `transcript-range-${string}`
+
+export interface RetainedReviewTranscriptDto {
+  part: ExecutionArtifactPart
+  attempt: number
+  taskId: string | null
+  status: string | null
+  capturedAt: string | null
+  nativeConversationId: string | null
+  truncated: boolean
+}
+
+export interface RetainedReviewTranscriptEventsDto {
+  events: string[]
+  nextOffset: number | null
+}
 
 export interface ExecutionArtifactDto {
   part: ExecutionArtifactPart
@@ -893,6 +908,10 @@ export interface ReviewApi {
   getExecutionArtifactPage(
     runId: string, executionId: string, part: ExecutionArtifactPart, attempt: number | null, offset?: number, limit?: number,
   ): Promise<ExecutionTextPageDto>
+  listExecutionTranscripts(runId: string, executionId: string): Promise<RetainedReviewTranscriptDto[]>
+  getExecutionTranscriptEvents(
+    runId: string, executionId: string, transcript: RetainedReviewTranscriptDto, offset: number,
+  ): Promise<RetainedReviewTranscriptEventsDto>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   /** Candidates collate and the verifier dropped, newest iteration first. */
   listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
@@ -976,6 +995,11 @@ export const httpReviewApi: ReviewApi = {
   getExecutionArtifactPage: (runId, executionId, part, attempt, offset, limit) =>
     apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/artifacts/${enc(part)}${
       query({ attempt: attempt?.toString(), offset: offset?.toString(), limit: limit?.toString() })}`),
+  listExecutionTranscripts: (runId, executionId) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/transcripts`),
+  getExecutionTranscriptEvents: (runId, executionId, transcript, offset) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/transcripts/${enc(transcript.part)}${
+      query({ attempt: transcript.attempt.toString(), taskId: transcript.taskId ?? undefined, offset: offset.toString() })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),

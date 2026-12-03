@@ -6,6 +6,7 @@ import type { ExecutionArtifactDto, NodeExecutionDto } from '../../../../api/rev
 import { SectionLabel } from '../../components/SectionLabel'
 import { reviewApi } from '../../reviewApi'
 import { ServerPagedText } from './ServerPagedText'
+import { ExecutionTranscriptTimeline } from './ExecutionTranscriptTimeline'
 
 const REASONS: Record<string, string> = {
   expired: 'expired: retention removed the reviewer task',
@@ -59,7 +60,7 @@ function PartList({ runId, executionId, status }: { runId: string; executionId: 
             key={partLabel(open)}
             queryKey={[...reviewEngineKeys.executionText(runId, executionId, open.part, open.attempt), status]}
             load={(offset) => reviewApi().getExecutionArtifactPage(runId, executionId, open.part, open.attempt, offset)}
-            refetchInterval={open.part === 'transcript' && status === 'Running' ? 3000 : false}
+            refetchInterval={open.part.startsWith('transcript') && status === 'Running' ? 3000 : false}
           />
         </Paper>
       )}
@@ -74,7 +75,10 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
     <Box role="group" aria-label={`Raw parts of ${label}`}>
       <Text size="xs" fw={600} mb={2}>{label}</Text>
       {shown ? (
-        <PartList runId={runId} executionId={execution.id} status={execution.status} />
+        <Stack gap={4}>
+          <PartList runId={runId} executionId={execution.id} status={execution.status} />
+          <ExecutionTranscriptTimeline runId={runId} executionId={execution.id} />
+        </Stack>
       ) : (
         <Button variant="subtle" size="compact-xs" onClick={() => setShown(true)}>Show raw input and output</Button>
       )}

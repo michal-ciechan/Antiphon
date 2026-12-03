@@ -10,9 +10,19 @@ through the server's runner client. A resumed process gets a distinct generation
 continues writing the same native file. Consumers must scope evidence by task, attempt and
 generation. A history entry identifies a file and does not copy or authorize access to its contents.
 
-An already-running warm seat can take work without a process launch. Attributing that work
-requires a task handoff and transcript boundary at input delivery. The launch binding does not
-establish that later ownership.
+At the final guarded write of a task brief, a warm-seat handoff closes the previous task's byte
+range and records a new range at the current native file length. Retries of the same task attempt
+and generation keep the original boundary. The runner range API validates task, attempt and range
+ID against the sidecar and serializes its read with handoff. A confirmed child exit or settled review
+task closes the range. On a resumed process, prior sidecar paths provide the pre-launch offset
+where available. A late discovery without a prior offset starts at the observed length, so historical
+conversation bytes cannot be attributed to a new task.
+
+The review service reconciles those ranges into bounded, redacted execution artifacts. Each resume
+has its own artifact, with partial snapshots updated in place and final snapshots sealed. A graceful
+server shutdown takes a last bounded snapshot. Detached children that survive runner or server
+shutdown remain partial. Native logs and runner sidecars stay available for reconciliation after
+restart. Review artifact retention governs the copied snapshots.
 
 ## Input uncertainty (CARD-1892)
 

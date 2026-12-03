@@ -490,6 +490,7 @@ public sealed partial class SessionRunnerRuntime
             _screen = new TerminalScreen(request.Cols > 0 ? request.Cols : 120, request.Rows > 0 ? request.Rows : 30);
             _onHerdrPaneSetChanged = onPaneSetChanged;
             _herdrPlacement = placement;
+            RememberTranscriptBeforeLaunch(request);
 
             try
             {
@@ -504,6 +505,7 @@ public sealed partial class SessionRunnerRuntime
                     {
                         if (_status == "Exited") return;
                         _status = "Exited";
+                        SealTaskTranscript();
                         _exitCode = exit.ExitCode;
                         _exitSignal = exit.ExitSignal;
                         _exitStopIntent = exit.ExitStopIntent;
@@ -585,6 +587,7 @@ public sealed partial class SessionRunnerRuntime
                     {
                         if (_status == "Exited") return;
                         _status = "Exited";
+                        SealTaskTranscript();
                         _exitCode = exit.ExitCode;
                         _exitSignal = exit.ExitSignal;
                         _exitStopIntent = exit.ExitStopIntent;
@@ -733,10 +736,26 @@ public sealed partial class SessionRunnerRuntime
             _tailer.Start();
         }
 
-        /// <summary>
-        /// CARD-0187: same tailer selection the pty lane uses, now shared with herdr so a Grok/Codex
-        /// herdr launch does not force <see cref="TranscriptFormats.Claude"/>.
-        /// </summary>
+        private TranscriptSidecar? _previousTranscript;
+        private long? _previousTranscriptLength;
+        private string? _resumeSourcePath;
+
+        private void RememberTranscriptBeforeLaunch(RunnerLaunchRequest request)
+        {
+            if (!request.TranscriptEnabled) return;
+            var previous = ReadTranscriptSidecar(_settings, _sessionId);
+            _previousTranscript = previous?.SealOpenRange();
+            if (_previousTranscript is { } closed && !ReferenceEquals(previous, closed))
+                SaveSidecar(closed);
+            var source = _previousTranscript;
+            if (source?.TranscriptPath is null && request.Herdr?.ReusePaneOfSessionId is { } previousSession)
+                source = ReadTranscriptSidecar(_settings, previousSession);
+
+            _resumeSourcePath = source?.TranscriptPath;
+            _previousTranscriptLength = NativeTranscriptRanges.Length(_resumeSourcePath);
+        }
+
+        /// <summary>Shares native tailer selection between pty and herdr launches.</summary>
         private void StartTailerFor(RunnerLaunchRequest request, DateTime childStartUtc)
         {
             if (!request.TranscriptEnabled)
@@ -833,6 +852,7 @@ public sealed partial class SessionRunnerRuntime
         {
             Directory.CreateDirectory(_settings.SessionLogPath);
             Directory.CreateDirectory(_settings.PtyHostLogDir);
+            RememberTranscriptBeforeLaunch(request);
             _ansiLogPath = Path.Combine(_settings.SessionLogPath, $"{_sessionId:N}.ansi.log");
             _screen = new TerminalScreen(request.Cols, request.Rows);
 
@@ -1172,7 +1192,7 @@ public sealed partial class SessionRunnerRuntime
                 ClearDeliveryEvidence(preserveComposer: true);
                 _submittedInput.Clear();
                 var current = _sidecar ?? new TranscriptSidecar { SessionId = _sessionId, ChildStartUtc = _startedAt };
-                SaveSidecar(current with { TranscriptPath = null, How = null });
+                SaveSidecar(current.SealOpenRange() with { TranscriptPath = null, How = null });
             }
         }
 
@@ -1180,10 +1200,39 @@ public sealed partial class SessionRunnerRuntime
         {
             lock (_gate)
             {
-                var previous = _sidecar ?? ReadTranscriptSidecar(_settings, _sessionId);
-                var launch = sidecar with { TaskConversations = previous?.TaskConversations };
+                var previous = _previousTranscript ?? _sidecar ?? ReadTranscriptSidecar(_settings, _sessionId);
+                var launch = sidecar with
+                {
+                    TaskConversations = previous?.SealOpenRange().TaskConversations,
+                    ResumePath = _resumeSourcePath ?? previous?.TranscriptPath,
+                    ResumeStartOffset = _previousTranscriptLength ?? NativeTranscriptRanges.Length(previous?.TranscriptPath),
+                    ChildExited = _status == "Exited",
+                };
                 SaveSidecar(launch.WithTaskLaunch(request, _acceptedStartedAt ?? _startedAt));
             }
+        }
+
+        internal void SealTaskRange(RunnerTranscriptRangeRequest request)
+        {
+            if (_sidecar is { TaskConversations.Count: > 0 } current
+                && current.TaskConversations[^1] is { EndOffset: null } owner
+                && owner.TaskId == request.TaskId && owner.Attempt == request.Attempt && owner.RangeId == request.RangeId)
+                SaveSidecar(current.SealOpenRange() with { TaskSettled = true });
+        }
+
+        internal void RecordTaskHandoff(RunnerTaskLaunch task)
+        {
+            var current = _sidecar;
+            if (current is null) return;
+            var next = current.Handoff(task, _acceptedStartedAt ?? _startedAt);
+            if (!ReferenceEquals(current, next))
+                SaveSidecar(next);
+        }
+
+        private void SealTaskTranscript()
+        {
+            if (_sidecar is { TaskConversations.Count: > 0 } current)
+                SaveSidecar(current.SealOpenRange() with { ChildExited = true });
         }
 
         private static TranscriptSidecar? ReadTranscriptSidecar(SessionRunnerSettings settings, Guid sessionId) =>
@@ -1264,6 +1313,7 @@ public sealed partial class SessionRunnerRuntime
                 _acceptedStartedAt = manifest.AcceptedStartedAt is { } accepted
                     ? SessionGeneration.Normalize(accepted) : null,
             };
+            session.SealTaskTranscript();
             session._clientReady.TrySetResult(false);
             session._exited.TrySetResult();
             session._launchFinished.TrySetResult();
@@ -1323,6 +1373,7 @@ public sealed partial class SessionRunnerRuntime
                 _acceptedStartedAt = sidecar.AcceptedStartedAt is { } accepted
                     ? SessionGeneration.Normalize(accepted) : null,
             };
+            session.SealTaskTranscript();
             session._clientReady.TrySetResult(false);
             session._exited.TrySetResult();
             events.Publish(
@@ -1373,6 +1424,7 @@ public sealed partial class SessionRunnerRuntime
                 if (_status == "Exited")
                     return false;
                 _status = "Exited";
+                SealTaskTranscript();
                 _exitCode = exitCode;
                 _exitReason = reason;
                 _pendingReason = null;
@@ -1469,6 +1521,7 @@ public sealed partial class SessionRunnerRuntime
                 {
                     if (_status == "Exited") return;
                     _status = "Exited";
+                    SealTaskTranscript();
                     _exitCode = exit.ExitCode;
                     _exitSignal = exit.ExitSignal;
                         _exitStopIntent = exit.ExitStopIntent;
@@ -2121,6 +2174,7 @@ public sealed partial class SessionRunnerRuntime
                 if (_status != "Running")
                     return false; // a real exit event won the race — keep its verdict
                 _status = "Exited";
+                SealTaskTranscript();
                 // No native wait status exists for a vanished process; keep the code unknown.
                 _exitReason = "ProcessVanished";
                 exitCode = _exitCode;
@@ -2196,6 +2250,18 @@ public sealed partial class SessionRunnerRuntime
             {
                 _deliveryDisposed = true;
                 ClearDeliveryEvidence();
+                if (_sidecar is { TaskConversations.Count: > 0 } current
+                    && current.TaskConversations[^1] is { EndOffset: null, TranscriptPath: { } path } owner
+                    && NativeTranscriptRanges.Length(path) is { } offset)
+                {
+                    // Detached processes can outlive the runner. Preserve their shutdown high
+                    // water mark while leaving the range available for the next runner to adopt.
+                    SaveSidecar(current with
+                    {
+                        TaskConversations = [.. current.TaskConversations.Take(current.TaskConversations.Count - 1),
+                            owner with { ShutdownOffset = offset }],
+                    });
+                }
             }
             _custodyLifetime.Cancel();
             _launchFinished.TrySetResult();
@@ -2261,6 +2327,7 @@ public sealed partial class SessionRunnerRuntime
                 if (transitioned)
                 {
                     _status = "Exited";
+                    SealTaskTranscript();
                     _exitCode = exited.ExitCode;
                     _exitSignal = exited.ExitSignal;
                     _exitStopIntent = exited.ExitStopIntent;

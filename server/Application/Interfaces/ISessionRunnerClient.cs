@@ -5,7 +5,7 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Interfaces;
 
-public interface ISessionRunnerClient : IRunnerHostPollClient
+public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTranscriptReader
 {
     Task<DecisionPathInspectionResult?> InspectDecisionPathsAsync(DecisionPathInspectionRequest request, CancellationToken ct) =>
         Task.FromResult<DecisionPathInspectionResult?>(null);
@@ -161,6 +161,8 @@ public interface ISessionRunnerClient : IRunnerHostPollClient
         Guid sessionId, DateTime acceptedStartedAt, Guid? expectedRunnerStoreId, CancellationToken ct) =>
         Task.FromResult(SessionRunnerAbsenceEvidenceResult.Unsupported("absence_evidence_unsupported"));
     Task SendInputAsync(Guid sessionId, string input, CancellationToken ct);
+    Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct) =>
+        SendInputAsync(sessionId, request.Input, ct);
 
     /// <summary>
     /// CARD-0514: generation-and-sequence-conditional maintenance write.

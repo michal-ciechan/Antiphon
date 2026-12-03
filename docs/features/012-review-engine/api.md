@@ -499,3 +499,16 @@ curl -fsS "$api/api/review-runs/$run_id/packs/1/security" -o review-pack.md
 
 Trust scores, teams/org sync, checks catalogue, pack viewer UI, stats rollups, prompt layers, the learn
 loop and seeding. Their screens stay as Storybook proposals until their APIs exist.
+
+### Retained transcript timeline
+
+- `GET /api/review-runs/{id}/executions/{executionId}/transcripts?taskId={taskId}` lists retained
+  CLI streams, native one-shot files, and task ranges for the execution. The optional task ID
+  filters the list to ranges owned by that task.
+- `GET /api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt={attempt}&offset={offset}`
+  opens a bounded page of JSONL events, using a zero-based event offset. Pass `taskId` to require
+  the same ownership check. The existing raw artifact endpoint can page large events by byte.
+
+Both operations use the repository review scope and return no-store responses. The node panel
+shows attempt, snapshot timestamp and status. `review.node.transcript_partial` Kafka notices
+contain the execution, task, attempt and scoped artifact link.

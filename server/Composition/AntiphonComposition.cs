@@ -1210,6 +1210,8 @@ internal static class AntiphonComposition
         }
         if (builder.Configuration.GetValue<bool>($"{ReviewArtifactSettings.Section}:SweepEnabled"))
             builder.Services.AddHostedService<ReviewArtifactSweeper>();
+            builder.Services.AddScoped<IReviewTaskTranscriptWorkStore, ReviewTaskTranscriptWorkStore>();
+            builder.Services.AddHostedService<ReviewTaskTranscriptService>();
         builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {

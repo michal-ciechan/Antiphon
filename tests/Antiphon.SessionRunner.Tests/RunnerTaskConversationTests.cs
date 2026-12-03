@@ -9,6 +9,42 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class RunnerTaskConversationTests
 {
     [Test]
+    public void Warm_handoff_seals_the_previous_task_and_rejects_cross_task_reads()
+    {
+        var root = Directory.CreateTempSubdirectory("task-transcript-range-");
+        try
+        {
+            var path = Path.Combine(root.FullName, $"{Guid.NewGuid():D}.jsonl");
+            File.WriteAllText(path, """{"type":"first"}""" + "\n");
+            var session = Guid.NewGuid();
+            var first = new RunnerTaskLaunch(Guid.NewGuid(), 1);
+            var second = new RunnerTaskLaunch(Guid.NewGuid(), 2);
+            var generation = DateTime.UtcNow;
+            var launch = new RunnerLaunchRequest(session, "fake", [], new Dictionary<string, string>(), root.FullName,
+                80, 24, TaskLaunch: first);
+            var sidecar = (new TranscriptSidecar { SessionId = session, TranscriptPath = path })
+                .WithTaskLaunch(launch, generation)
+                .Handoff(second, generation);
+            File.AppendAllText(path, """{"type":"second"}""" + "\n");
+            var disk = TranscriptSidecar.PathFor(root.FullName, session);
+            sidecar.SaveAtomic(disk);
+            sidecar = TranscriptSidecar.TryLoad(disk)!;
+            var old = sidecar.TaskConversations![0];
+            var current = sidecar.TaskConversations[1];
+            NativeTranscriptRanges.Read(sidecar, new(second.TaskId, second.Attempt, old.RangeId!.Value, 0)).ShouldBeNull();
+
+            var oldPage = NativeTranscriptRanges.Read(sidecar, new(first.TaskId, first.Attempt, old.RangeId.Value, 0))!;
+            var newPage = NativeTranscriptRanges.Read(sidecar, new(second.TaskId, second.Attempt, current.RangeId!.Value, 0))!;
+            System.Text.Encoding.UTF8.GetString(oldPage.Data).ShouldBe("""{"type":"first"}""" + "\n");
+            System.Text.Encoding.UTF8.GetString(newPage.Data).ShouldBe("""{"type":"second"}""" + "\n");
+            oldPage.Final.ShouldBeTrue();
+            newPage.Final.ShouldBeFalse();
+            sidecar.Handoff(second, generation).ShouldBeSameAs(sidecar);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     [Arguments(TranscriptFormats.Claude)]
     [Arguments(TranscriptFormats.Codex)]
     [Arguments(TranscriptFormats.Grok)]
@@ -60,7 +96,9 @@ public sealed class RunnerTaskConversationTests
                     PaneId = "pane",
                     AcceptedStartedAt = resumedAt,
                 }, settings, events, NullLogger.Instance, "test exit");
-            recovered.ToDto().TaskConversations!.ShouldBe(new[]
+            var conversations = recovered.ToDto().TaskConversations!;
+            conversations.Select(row => row.RangeId).Distinct().Count().ShouldBe(2);
+            conversations.Select(row => row with { RangeId = null, StartOffset = null, EndOffset = null, ShutdownOffset = null }).ShouldBe(new[]
             {
                 new RunnerTaskConversation(taskId, 1, startedAt, format, nativeId, path),
                 new RunnerTaskConversation(taskId, 2, resumedAt, format, nativeId, path),

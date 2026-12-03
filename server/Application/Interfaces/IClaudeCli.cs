@@ -49,6 +49,7 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
     /// <c>TRACEPARENT</c>. The profile's own changes win on a clash. Null or empty: the profile's environment alone, as before.
     /// </summary>
     public IReadOnlyDictionary<string, string?>? LaunchEnvironment { get; init; }
+    public Func<Guid, string, Task>? CaptureNativeEventLineAsync { get; init; }
 }
 
 public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);

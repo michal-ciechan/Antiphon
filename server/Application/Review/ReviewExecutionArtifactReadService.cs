@@ -12,6 +12,11 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>One raw part of an execution: <c>pack</c>, or a reviewer attempt's <c>input</c> (brief) or <c>output</c> (answer).</summary>
 public sealed record ReviewExecutionArtifactDto(string Part, int? Attempt, Guid? TaskId, bool Available, string? Reason);
 
+public sealed record RetainedReviewTranscriptDto(string Part, int Attempt, Guid? TaskId, string? Status,
+    DateTimeOffset? CapturedAt, string? NativeConversationId, bool Truncated);
+
+public sealed record RetainedReviewTranscriptEventsDto(IReadOnlyList<string> Events, int? NextOffset);
+
 public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKind Kind, IReadOnlyList<ReviewExecutionArtifactDto> Items);
 
 /// <summary>
@@ -40,13 +45,13 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             var parts = await artifacts.ListAsync(location, ct);
             var inputs = parts.Where(part => part.Part == Input).Select(part => part.Attempt).ToHashSet();
             var outputs = parts.Where(part => part.Part == Output).Select(part => part.Attempt).ToHashSet();
-            var transcripts = parts.Where(part => part.Part == ReviewCliTranscript.Part).Select(part => part.Attempt).Order();
+            var transcripts = parts.Where(part => ReviewArtifactParts.IsTranscript(part.Part)).OrderBy(part => part.Attempt);
             var retained = inputs.Union(outputs).Order().SelectMany(attempt => new ReviewExecutionArtifactDto[]
             {
                 new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
                 new(Output, attempt, null, outputs.Contains(attempt), outputs.Contains(attempt) ? null : Pending),
             }).Concat(transcripts.Select(attempt => new ReviewExecutionArtifactDto(
-                ReviewCliTranscript.Part, attempt, null, true, null))).ToArray();
+                attempt.Part, attempt.Attempt, null, true, null))).ToArray();
             if (retained.Length > 0)
                 return new(executionId, execution.Kind, retained);
         }
@@ -68,6 +73,50 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             items.Add(new(Output, attempt, taskId, kept && hasAnswer, !kept ? Expired : hasAnswer ? null : Pending));
         }
         return new(executionId, execution.Kind, items);
+    }
+
+    public async Task<IReadOnlyList<RetainedReviewTranscriptDto>> ListTranscriptsAsync(
+        Guid runId, Guid executionId, Guid? taskId, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        if (!artifacts.Enabled) return [];
+        var parts = await artifacts.ListAsync(execution.Location, ct);
+        var result = new List<RetainedReviewTranscriptDto>();
+        foreach (var part in parts.Where(part => ReviewArtifactParts.IsTranscript(part.Part)).OrderBy(part => part.Attempt))
+        {
+            var text = await artifacts.ReadAsync(execution.Location, part.Attempt, part.Part, ct);
+            if (text is null) continue;
+            var header = RetainedTranscriptHeader.Parse(text);
+            if (taskId is not null && taskId != header?.TaskId) continue;
+            result.Add(new(part.Part, part.Attempt, header?.TaskId, header?.Status, header?.CapturedAt,
+                header?.NativeConversationId, header?.Truncated == true));
+        }
+        return result.OrderBy(item => item.Attempt).ThenBy(item => item.CapturedAt).ToArray();
+    }
+
+    public async Task<RetainedReviewTranscriptEventsDto> ReadTranscriptEventsAsync(Guid runId, Guid executionId,
+        string part, int attempt, Guid? taskId, int offset, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        if (!ReviewArtifactParts.IsTranscript(part) || attempt < 1 || offset < 0 || !artifacts.Enabled)
+            throw reads.NotFound("Review transcript", executionId.ToString());
+        var text = await artifacts.ReadAsync(execution.Location, attempt, part, ct);
+        if (text is null || taskId is not null && RetainedTranscriptHeader.Parse(text)?.TaskId != taskId)
+            throw reads.NotFound("Review transcript", executionId.ToString());
+
+        using var reader = new StringReader(text);
+        for (var index = 0; index < offset && reader.ReadLine() is not null; index++) { }
+        var events = new List<string>();
+        var bytes = 0;
+        while (events.Count < 50 && bytes < 64 * 1024 && reader.ReadLine() is { } line)
+        {
+            // Oversized events remain available through the raw, byte-paged artifact endpoint.
+            if (Encoding.UTF8.GetByteCount(line) > 16 * 1024)
+                line = """{"type":"antiphon_large_event","description":"Open the raw artifact to read this event."}""";
+            events.Add(line);
+            bytes += Encoding.UTF8.GetByteCount(line);
+        }
+        return new(events, reader.Peek() < 0 ? null : offset + events.Count);
     }
 
     public async Task<ReviewExecutionSummaryPageDto> ReadPageAsync(Guid runId, Guid executionId, string part, int? attempt,
@@ -123,7 +172,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
     {
         string? text = null;
-        if (artifacts.Enabled && part is Input or Output or ReviewCliTranscript.Part)
+        if (artifacts.Enabled && (part is Input or Output || ReviewArtifactParts.IsTranscript(part)))
         {
             var location = execution.Location;
             var selected = attempt ?? (await artifacts.ListAsync(location, ct))

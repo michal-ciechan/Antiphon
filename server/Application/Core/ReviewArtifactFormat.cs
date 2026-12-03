@@ -32,7 +32,7 @@ public static class ReviewArtifactFormat
     private static string Slug(string value) =>
         "_" + new string(value.Take(48).Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
 
-    public static bool ValidPart(string part) => part is "input" or "output" or "transcript";
+    public static bool ValidPart(string part) => part is "input" or "output" || ReviewArtifactParts.IsTranscript(part);
 
     public static string FileName(int attempt, string part) =>
         $"{attempt.ToString(CultureInfo.InvariantCulture)}-{part}.txt.gz";

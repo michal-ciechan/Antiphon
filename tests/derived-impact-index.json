@@ -14062,18 +14062,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 456,
+      "classes": 457,
       "reason": "cap",
-      "owed": 431,
+      "owed": 432,
       "first": [
+        "HerdrRunnerSessionTests",
         "C0824WorkspaceSlotCustodyTests",
         "HerdrPlacementCheckRouteTests",
         "HerdrStatusPushTests",
         "PermissionWaitTests",
         "PhoneHomeConnectionTests",
         "C1677TempSweepDispatchTests",
-        "Card1619RunnerExitTests",
-        "NativeResumeGuardTests"
+        "Card1619RunnerExitTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -14310,6 +14310,7 @@
         "HerdrPaneSidecarTests",
         "HerdrPlacementCheckRouteTests",
         "HerdrPlacementPreflightTests",
+        "HerdrRunnerSessionTests",
         "HerdrSnapshotBoundedReadTests",
         "HerdrStatusPushTests",
         "HostStatsCacheTests",
@@ -14381,6 +14382,7 @@
         "RemoteControlRecoveryTests",
         "RemoteWorkspacePreparerTests",
         "RepairSourceSettlementTests",
+        "ReviewCliTranscriptTests",
         "ReviewEvidenceDeliveryTests",
         "ReviewLoopTests",
         "ReviewPackDispatchApiTests",
@@ -14411,7 +14413,6 @@
         "RunnerSlotEndpointTests",
         "RunnerStartupDiagnosticsTests",
         "RunnerStartupReadinessTests",
-        "RunnerTaskConversationTests",
         "RunnerTaskSettlementTests",
         "RunnerWorkspaceBindingTests",
         "ScheduleSweepTests",
@@ -22902,6 +22903,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewArtifactStore.cs",
+      "classes": [
+        "ReviewCliTranscriptTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewExtensionRegistry.cs",
       "classes": [
         "McpReviewExtensionBackendTests",
@@ -23061,7 +23068,8 @@
     {
       "path": "server/Application/Interfaces/ReviewCliProfiles.cs",
       "classes": [
-        "ReviewCliProfileTests"
+        "ReviewCliProfileTests",
+        "ReviewCliTranscriptTests"
       ]
     },
     {
@@ -23551,6 +23559,12 @@
       "path": "server/Application/Review/ReviewKafkaTriggerConsumer.cs",
       "classes": [
         "ReviewKafkaTriggerTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewNativeTranscriptCapture.cs",
+      "classes": [
+        "ReviewCliTranscriptTests"
       ]
     },
     {
@@ -35076,6 +35090,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Review/ReviewOneShotNativeTranscript.cs",
+      "classes": [
+        "ReviewCliTranscriptTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs",
       "classes": [
         "AgentTuiSecretProtectorTests"
@@ -38010,7 +38030,6 @@
         "HerdrAttachTests",
         "HerdrLaunchShapeTests",
         "HerdrNamedTabPlacementTests",
-        "HerdrRunnerSessionTests",
         "PhoneHomeBackpressureTests",
         "PhoneHomeCommandDispatcherTests",
         "PhoneHomeConnectionServiceTests",
@@ -38021,6 +38040,7 @@
         "RunnerContractMapperTranscriptEventTests",
         "RunnerReadJsonTests",
         "RunnerSessionGenerationTests",
+        "RunnerTaskConversationTests",
         "SessionRunnerHttpClientHerdrWireTests",
         "SessionRunnerStreamReadinessTests",
         "StandingResumeReceiptReadinessTests",
@@ -38783,6 +38803,12 @@
         "C1514HostLoadSampleTests",
         "HostStatsProbeLiveTests",
         "HostStatsProbeParseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/NativeTranscriptRanges.cs",
+      "classes": [
+        "RunnerTaskConversationTests"
       ]
     },
     {
