@@ -80,7 +80,12 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             cost, first?.CostBasis ?? "actual");
     }
 
-    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd);
+    public IReadOnlyList<DecisionAnswerTrace> AnswerTraces { get; init; } = [];
+
+    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
+    {
+        AnswerTraces = result.AnswerTraces,
+    };
 
     public static NodeUsage? Add(NodeUsage? a, NodeUsage? b) => (a, b) switch
     {
@@ -94,6 +99,7 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             InputTokens = a.InputTokens + b.InputTokens,
             OutputTokens = a.OutputTokens + b.OutputTokens,
             CostUsd = a.CostUsd + b.CostUsd,
+            AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
         },
     };
 }

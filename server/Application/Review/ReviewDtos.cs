@@ -186,7 +186,8 @@ public sealed record NodeDecisionDto(
     string? ChangeKind,
     DecisionScoresDto? Scores,
     IReadOnlyList<string>? Categories,
-    IReadOnlyList<DecisionCheckDto>? SelectedChecks);
+    IReadOnlyList<DecisionCheckDto>? SelectedChecks,
+    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
