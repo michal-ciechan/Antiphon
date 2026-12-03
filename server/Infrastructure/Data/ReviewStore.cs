@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -222,6 +223,52 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
         else if (idPrefix is { } prefix)
             tasks = tasks.Where(task => task.Id.ToString().StartsWith(prefix));
         return tasks.Select(task => task.Id).Take(take).ToListAsync(ct);
+    }
+
+    public async Task<List<ReviewerSessionTranscript>> ReviewerSessionsAsync(ReviewRunScope scope, Guid runId, int maxTasks,
+        int maxRowsPerSession, CancellationToken ct)
+    {
+        // The same grant as the run read: the run must pass the scope filter inside the statement.
+        var runIds = RunIds(scope);
+        var tasks = await (
+                from task in db.AgentTasks.AsNoTracking()
+                join session in db.AgentSessions.AsNoTracking() on task.AgentSessionId equals (Guid?)session.Id
+                where task.ReviewerRunId == runId && task.ReviewerNodeId != null && runIds.Contains(runId)
+                orderby task.ReviewerNodeId, task.ReviewerAttempt, task.Id
+                select new
+                {
+                    task.Id, NodeId = task.ReviewerNodeId!.Value, task.ReviewerAttempt, SessionId = session.Id, session.AgentKind,
+                    task.CreatedAt, task.DispatchedAt, task.CompletedAt,
+                })
+            .Take(Math.Max(0, maxTasks)).ToListAsync(ct);
+
+        var result = new List<ReviewerSessionTranscript>(tasks.Count);
+        var rowCap = Math.Max(0, maxRowsPerSession);
+        foreach (var task in tasks)
+        {
+            // Windowed to the task, so a pooled session's earlier or later tasks never appear.
+            var windowStart = task.DispatchedAt ?? task.CreatedAt;
+            var entries = db.TranscriptEntries.AsNoTracking()
+                .Where(t => t.AgentSessionId == task.SessionId && (t.Timestamp ?? t.CreatedAt) >= windowStart);
+            if (task.CompletedAt is { } to)
+                entries = entries.Where(t => (t.Timestamp ?? t.CreatedAt) <= to);
+            var rows = await entries.OrderBy(t => t.Sequence).Take(rowCap + 1)
+                .Select(t => new ReviewerTranscriptRow(
+                    t.Sequence, t.Kind, t.Timestamp ?? t.CreatedAt, t.Uuid, t.ApiCallId, t.Model, t.StopReason,
+                    t.ToolName, t.ToolUseId, t.ToolIsError,
+                    t.Kind == TranscriptKinds.ToolCall ? t.ToolInput : null,
+                    t.Text == null ? 0 : t.Text.Length,
+                    t.Kind == TranscriptKinds.CompactBoundary ? t.Text : null,
+                    t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
+                    t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus))
+                .ToListAsync(ct);
+            var truncated = rows.Count > rowCap;
+            if (truncated)
+                rows.RemoveRange(rowCap, rows.Count - rowCap);
+            result.Add(new ReviewerSessionTranscript(task.NodeId, task.Id, task.ReviewerAttempt ?? 1, task.SessionId, task.AgentKind,
+                task.CompletedAt is not null, task.CompletedAt, rows, truncated));
+        }
+        return result;
     }
 
     public Task<string?> ContextPackAsync(ReviewRunScope scope, Guid runId, int iteration, string group, CancellationToken ct)

@@ -273,10 +273,12 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
 
         // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
-        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, HttpContext http, ReviewTraceExportService traces, CancellationToken ct) =>
+        // GitHub #127: ?sessions=true adds each delegated reviewer's session transcript as chat and execute_tool spans.
+        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, bool? sessions, HttpContext http, ReviewTraceExportService traces,
+            CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var document = await traces.ExportAsync(id, format, ct);
+            var document = await traces.ExportAsync(id, format, sessions ?? false, ct);
             http.Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
             return Results.Text(document.Content, $"{document.ContentType}; charset=utf-8");
         }).AllowRepositoryReview();

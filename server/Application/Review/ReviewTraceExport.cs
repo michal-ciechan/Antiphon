@@ -50,16 +50,32 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
     public const string Otlp = "otlp";
     public const string Jsonl = "jsonl";
 
-    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct)
+    /// <summary>GitHub #127: at most this many reviewer tasks' sessions are read for one export.</summary>
+    public const int MaxSessionTasks = 200;
+
+    /// <summary>GitHub #127: at most this many transcript rows are read per reviewer task session.</summary>
+    public const int MaxSessionRows = 20_000;
+
+    public Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct) =>
+        ExportAsync(runId, format, sessions: false, ct);
+
+    /// <param name="sessions">
+    /// GitHub #127: also map each delegated reviewer task's session transcript under its <c>invoke_agent</c> span. The
+    /// sessions are read through the same scope as the run, after the run itself, so a viewer who cannot read the run
+    /// reads none of them.
+    /// </param>
+    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, bool sessions, CancellationToken ct)
     {
         var chosen = string.IsNullOrWhiteSpace(format) ? Otlp : format.Trim().ToLowerInvariant();
         if (chosen is not (Otlp or Jsonl))
             throw new ValidationException("format", "format must be otlp or jsonl.");
 
-        var run = await store.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Detail, tracked: false, ct)
+        var scope = reads.ScopeFor(viewer);
+        var run = await store.FindRunAsync(scope, runId, ReviewRunGraph.Detail, tracked: false, ct)
             ?? throw reads.RunNotFound(runId);
+        var transcripts = sessions ? await store.ReviewerSessionsAsync(scope, runId, MaxSessionTasks, MaxSessionRows, ct) : null;
         var providers = ReviewTraceProviderCatalog.From(decisions.Value, completions.Value);
-        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime, providers);
+        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime, providers, transcripts);
         return chosen == Otlp
             ? new ReviewTraceDocument(ReviewTraceWriter.ToOtlpJson(trace), "application/json", $"review-run-{runId:N}.otlp.json")
             : new ReviewTraceDocument(ReviewTraceWriter.ToJsonLines(trace), "application/x-ndjson", $"review-run-{runId:N}.jsonl");
@@ -73,7 +89,7 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
 /// one client span per completion-chain call, as for a Decision or Completion node that stored its chain calls (GitHub #128). Token and cost attributes sit only on model-call spans
 /// (leaves), so a backend that sums usage up the tree does not count it twice.
 /// </summary>
-public static class ReviewTraceMapper
+public static partial class ReviewTraceMapper
 {
     public const string Schema = "antiphon.review-trace.v1";
     public const int KindInternal = 1;
@@ -86,7 +102,12 @@ public static class ReviewTraceMapper
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="providers">GitHub #131: resolves provider aliases to <c>gen_ai.provider.name</c>; null uses only the built-in names.</param>
-    public static ReviewTrace Map(ReviewRun run, DateTime now, ReviewTraceProviderCatalog? providers = null)
+    /// <param name="sessions">
+    /// GitHub #127: reviewer task session transcripts to map under their executions' <c>invoke_agent</c> spans; null or
+    /// empty leaves the trace exactly as without them.
+    /// </param>
+    public static ReviewTrace Map(ReviewRun run, DateTime now, ReviewTraceProviderCatalog? providers = null,
+        IReadOnlyList<ReviewerSessionTranscript>? sessions = null)
     {
         providers ??= ReviewTraceProviderCatalog.Empty;
         now = Utc(now);
@@ -124,11 +145,22 @@ public static class ReviewTraceMapper
                 ], []));
         }
 
+        var transcripts = (sessions ?? []).GroupBy(s => s.ExecutionId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<ReviewerSessionTranscript>)g.ToList());
         foreach (var node in nodes)
         {
             var parent = ParentOf(run.Id, node, nodes, iterationSpans, rootId);
             var fallbackStart = iterationSpans.TryGetValue(node.Iteration, out var it) ? it.Start : runStart;
-            spans.AddRange(NodeSpans(run.Id, node, parent, fallbackStart, now, providers));
+            var produced = NodeSpans(run.Id, node, parent, fallbackStart, now, providers).ToList();
+            // GitHub #127: a delegated reviewer's session transcript, under its invoke_agent span (the execution's first span).
+            if (node is { Kind: ReviewNodeKind.Agent, ItemKey: not null } && node.Transport != ReviewTransport.OneShot
+                && transcripts.TryGetValue(node.Id, out var reviewerSessions))
+            {
+                var (agentSpan, sessionSpans) = SessionSpans(run.Id, node, produced[0], reviewerSessions, now, providers);
+                produced[0] = agentSpan;
+                produced.AddRange(sessionSpans);
+            }
+            spans.AddRange(produced);
         }
 
         spans.Insert(0, RootSpan(run, rootId, runStart, runEnd, finished, nodes));
@@ -478,6 +510,19 @@ public static class ReviewTraceIds
 
     /// <summary>A Prompt execution's completion-chain call.</summary>
     public static string Call(Guid runId, Guid executionId, int index) => SpanId(runId, $"call:{executionId:D}:{index}");
+
+    /// <summary>
+    /// GitHub #127: a span mapped from a reviewer's session transcript, under the execution's <c>invoke_agent</c> span.
+    /// <paramref name="kind"/> is <c>chat</c> (keyed by the API call id) or <c>tool</c> (keyed by the tool use id).
+    /// </summary>
+    public static string Session(Guid runId, Guid executionId, string kind, string key) =>
+        SpanId(runId, $"session:{executionId:D}:{kind}:{key}");
+
+    /// <summary>GitHub #127: the <c>chat</c> span of one API call (<c>TranscriptEntry.ApiCallId</c>) in a reviewer's session.</summary>
+    public static string SessionChat(Guid runId, Guid executionId, string apiCallId) => Session(runId, executionId, "chat", apiCallId);
+
+    /// <summary>GitHub #127: the <c>execute_tool</c> span of one tool call (<c>TranscriptEntry.ToolUseId</c>) in a reviewer's session.</summary>
+    public static string SessionTool(Guid runId, Guid executionId, string toolUseId) => Session(runId, executionId, "tool", toolUseId);
 
     /// <summary>
     /// GitHub #129: the W3C trace context value for a reviewer started by the node execution <paramref name="executionId"/>,

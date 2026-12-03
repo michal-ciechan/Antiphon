@@ -202,7 +202,7 @@ review {repo}#{pr}                               root, INTERNAL, CHAIN; gate eve
    └─ review                                     FanOut: CHAIN
       └─ invoke_agent {group}                    Agent: gen_ai.operation.name=invoke_agent, AGENT
          ├─ event antiphon.agent_task            per attempt: task id and /api/agent-tasks/{id}
-         └─ (follow-up) session transcript spans: chat {model}, execute_tool {tool}
+         └─ (?sessions=true, GitHub #127) session transcript spans: chat {model}, execute_tool {tool}
 iteration 0 audit executions (review-run-close, reconcile) hang off the root.
 ```
 
@@ -349,7 +349,12 @@ Not created; these are drafts.
    - Run `claude -p` with `--output-format stream-json --verbose`, and tee the stream to an artifact as it arrives.
    - Snapshot delegated sessions' native JSONL, partial and final, under the #110 store, with the `index.json` above.
    - Serve them with `GET /api/review-runs/{id}/executions/{executionId}/transcript?format=native|otlp`, redacted, capped and read-scoped.
-4. **Session transcripts as GenAI spans: `chat` and `execute_tool` under the reviewer span.**
+4. **Session transcripts as GenAI spans: `chat` and `execute_tool` under the reviewer span.** Done in GitHub #127 for the trace export, behind `GET /api/review-runs/{id}/trace?sessions=true` (default off). Code: `server/Application/Review/ReviewTraceSessions.cs`; the reads are `IReviewStore.ReviewerSessionsAsync`, through the run's scope and windowed to each task. Not done:
+   - Content stays off: no prompt, response, thinking or tool result text, only character counts and the tool arguments redacted and cut to 256 characters. `gen_ai.input.messages` and `gen_ai.output.messages` are not written.
+   - Tool spans are siblings of the chat spans under `invoke_agent`; Task sidechains are not nested as sub-agents.
+   - One-shot (`cli`) reviewers get none: the #111 snapshot keeps raw stream events without per-event times, and drops the middle of a long stream.
+   - Codex transcripts record no tool calls (one `chat` span per turn only), and Grok's record results only for question tools.
+   - The exporter (#125) does not include them yet.
    - Map `TranscriptEntry` rows to child spans as specified above: one chat span per `ApiCallId`, tool spans paired by `ToolUseId`, and compaction, thinking and turn-end events.
    - Include them in the trace export and the exporter when the session belongs to a reviewer or delegate task of the run.
    - Codex and Grok rows follow the same mapping where their transcript kinds allow.
