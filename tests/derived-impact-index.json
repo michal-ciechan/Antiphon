@@ -33683,6 +33683,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewOutboxDispatcher.cs",
       "classes": [
+        "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests"
       ]
     },

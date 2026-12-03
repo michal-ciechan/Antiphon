@@ -31,6 +31,44 @@ public sealed class ReviewOutboxNodeEffectsTests
     }
 
     [Test]
+    [Arguments("review.node.completed")]
+    [Arguments("review.node.failed")]
+    public async Task Terminal_node_events_link_only_retained_transcript_attempts(string type)
+    {
+        var runId = Guid.NewGuid();
+        var executionId = Guid.NewGuid();
+        var location = new ReviewArtifactLocation(runId, executionId, 2, DateTime.UtcNow);
+        var data = JsonSerializer.Serialize(new { id = executionId, artifactsUrl = "/scoped", outcome = "finished" });
+        var store = new TranscriptListing(location, [new(3, "transcript"), new(2, "output"), new(1, "transcript")]);
+
+        var enriched = await ReviewOutboxDispatcher.AttachTranscriptLinksAsync(runId, type, data, store, Find, CancellationToken.None);
+
+        using var payload = JsonDocument.Parse(enriched);
+        payload.RootElement.GetProperty("outcome").GetString().ShouldBe("finished");
+        var links = payload.RootElement.GetProperty("transcripts").EnumerateArray().ToArray();
+        links.Select(link => link.GetProperty("attempt").GetInt32()).ShouldBe([1, 3]);
+        links[1].GetProperty("url").GetString().ShouldBe(
+            $"/api/review-runs/{runId}/nodes/{executionId}/artifacts/transcript?attempt=3");
+
+        store.Parts = [new(2, "output")];
+        (await ReviewOutboxDispatcher.AttachTranscriptLinksAsync(runId, type, data, store, Find, CancellationToken.None))
+            .ShouldBe(data);
+        store.Parts = null;
+        (await ReviewOutboxDispatcher.AttachTranscriptLinksAsync(runId, type, data, store, Find, CancellationToken.None))
+            .ShouldBe(data);
+        (await ReviewOutboxDispatcher.AttachTranscriptLinksAsync(runId, "review.node.started", data, store,
+            (_, _, _) => throw new InvalidOperationException("Started events should skip the lookup."), CancellationToken.None))
+            .ShouldBe(data);
+
+        Task<ReviewArtifactLocation?> Find(Guid run, Guid execution, CancellationToken ct)
+        {
+            run.ShouldBe(runId);
+            execution.ShouldBe(executionId);
+            return Task.FromResult<ReviewArtifactLocation?>(location);
+        }
+    }
+
+    [Test]
     [Arguments(ReviewNodeKind.Agent, true)]
     [Arguments(ReviewNodeKind.Decision, true)]
     [Arguments(ReviewNodeKind.Code, false)]
@@ -146,4 +184,25 @@ public sealed class ReviewOutboxNodeEffectsTests
 
     private static AppDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql().Options);
+
+    private sealed class TranscriptListing(ReviewArtifactLocation expected, IReadOnlyList<ReviewArtifactPart> parts)
+        : IReviewArtifactStore
+    {
+        public IReadOnlyList<ReviewArtifactPart>? Parts { get; set; } = parts;
+        public bool Enabled => true;
+        public int MaxBytes => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct)
+        {
+            location.ShouldBe(expected);
+            return Task.FromResult(Parts ?? throw new IOException());
+        }
+        public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
 }

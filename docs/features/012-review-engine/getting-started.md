@@ -1594,6 +1594,11 @@ The same download is available at `GET /api/review-runs/{id}/artifacts.zip`. Ent
 iteration and execution ID, with the attempt number in the filename when applicable. Kafka node
 events for agent, decision, completion and prompt steps include the relative `artifactsUrl` for
 the scoped listing. The listing reports which parts are available at the time of the request.
+Completed and failed node events also include `transcripts` when the artifact store lists
+retained transcript attempts at publish time. Each entry supplies an `attempt` and a relative
+`url` for the same scoped API. Replay checks current availability, so expired transcripts can
+disappear from replayed events. An unavailable store leaves the listing link usable when the
+store recovers and lets Kafka publication continue.
 
 While a workflow node runs, its decision and completion chains retain each submitted HTTP body
 or CLI prompt, the HTTP response body or CLI streams when available, and the parsed result or
