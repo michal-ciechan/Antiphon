@@ -6121,14 +6121,14 @@
       "reason": "cap",
       "owed": 128,
       "first": [
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
         "WorktreeRetirementRaceTests",
         "AgentSessionServiceIntegrationTests",
-        "AgentTaskCheckInterpreterTests",
-        "AgentTaskSettlementRaceTests"
+        "AgentTaskCheckInterpreterTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -6269,12 +6269,12 @@
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
-        "StandingSessionSwitchConcurrencyTests",
-        "WorktreeRetirementRaceTests"
+        "StandingSessionSwitchConcurrencyTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -6414,12 +6414,12 @@
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
-        "StandingSessionSwitchConcurrencyTests",
-        "WorktreeRetirementRaceTests"
+        "StandingSessionSwitchConcurrencyTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -6560,12 +6560,12 @@
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
-        "StandingSessionSwitchConcurrencyTests",
-        "WorktreeRetirementRaceTests"
+        "StandingSessionSwitchConcurrencyTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -6704,13 +6704,13 @@
       "owed": 128,
       "first": [
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
         "StandingSessionSwitchConcurrencyTests",
-        "WorktreeRetirementRaceTests",
-        "AgentSessionServiceIntegrationTests"
+        "WorktreeRetirementRaceTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -6851,12 +6851,12 @@
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
-        "StandingSessionSwitchConcurrencyTests",
-        "WorktreeRetirementRaceTests"
+        "StandingSessionSwitchConcurrencyTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -6998,12 +6998,12 @@
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PendingNoteWithholdTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
-        "SessionStateWarmupTests",
-        "StandingSessionSwitchConcurrencyTests"
+        "SessionStateWarmupTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -7144,12 +7144,12 @@
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
-        "StandingSessionSwitchConcurrencyTests",
-        "WorktreeRetirementRaceTests"
+        "StandingSessionSwitchConcurrencyTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -7287,14 +7287,14 @@
       "reason": "cap",
       "owed": 130,
       "first": [
+        "CheckNoteDeliveryHandoffTests",
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
         "SessionStateWarmupTests",
         "WorktreeRetirementRaceTests",
         "AgentSessionServiceIntegrationTests",
-        "AgentTaskCheckInterpreterTests",
-        "AgentTaskSettlementRaceTests"
+        "AgentTaskCheckInterpreterTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -45497,6 +45497,7 @@
         "AgentTaskPoolTests",
         "AgentTuiLaunchResolverTests",
         "C1964RecoveryPumpStallTests",
+        "CheckNoteDeliveryHandoffTests",
         "LandRequestWriteDiagnosticTests",
         "SessionRuntimeActionLogVolumeTests",
         "StaleWorkingTranscriptWatchdogTests"
