@@ -44,6 +44,7 @@ public sealed class ReviewWorkflowService
 
     public WorkflowDefinition Default => _default.Value;
     public string DefaultHash => _defaultHash.Value;
+    private Func<string, string?>? ResolveExtensionKind => _extensions is null ? null : _extensions.ResolveKind;
 
     public WorkflowGraphDto GetDefault() => ToDto(Default, revisionId: null);
 
@@ -87,7 +88,8 @@ public sealed class ReviewWorkflowService
         var result = ReviewWorkflowOverlay.Apply(Default, text);
         var conflicts = result.Conflicts.ToList();
         if (result.Effective is { } effective)
-            conflicts.AddRange(ReviewWorkflowValidator.Validate(effective).Diagnostics
+            conflicts.AddRange(ReviewWorkflowValidator.Validate(effective, name => ReviewWorkflowSteps.Find(name)?.Contract,
+                    resolveExtensionKind: ResolveExtensionKind).Diagnostics
                 .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message));
         var name = $"{OverlayRevisionPrefix} {result.OverlayHash[..12]} on {result.BaseHash[..12]}";
         if (conflicts.Count > 0)
@@ -230,10 +232,9 @@ public sealed class ReviewWorkflowService
         // VerifyFindings can skip when its built-in completion chain has no provider.
         completionNames.Add(ReviewCompletionSettings.DefaultChain);
         var chains = new ReviewWorkflowChainNames(decisions.Keys.ToHashSet(decisions.Comparer), completionNames);
-        Func<string, string?>? resolveExtensionKind = _extensions is null ? null : _extensions.ResolveKind;
         var validation = ReviewWorkflowValidator.Validate(definition,
             name => ReviewWorkflowSteps.Find(name)?.Contract, chains,
-            node => ReviewWorkflowPolicy.OnFailure(_policy.Value, node).Value == "continue", resolveExtensionKind);
+            node => ReviewWorkflowPolicy.OnFailure(_policy.Value, node).Value == "continue", ResolveExtensionKind);
 
         var edgeIndices = new Dictionary<WorkflowEdge, int>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < definition.Edges.Count; index++)

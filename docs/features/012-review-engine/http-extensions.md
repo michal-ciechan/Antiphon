@@ -1,4 +1,4 @@
-# HTTP extensions in review workflows
+# Registered extensions in review workflows
 
 Instance administrators can register read-only HTTPS sources for specific pull request repositories. Set these keys in the server configuration.
 
@@ -88,6 +88,14 @@ Use `run: ext.owners` and declare upstream `inputs` as for HTTP. Workflow valida
 
 The backend admits up to 16 KiB of named arguments and 16 KiB of output, with a 32 KiB cap per MCP wire response. It returns structured content when available and otherwise returns the JSON content-block array. The registry applies the optional `Schema` and the workflow records the same extension name, arguments hash, latency, and status as for HTTP. Tool errors record `tool-error` and can use the existing failure routes. MCP calls currently have no response caching or bearer configuration.
 
-Direct template and policy calls, resolver integration, findings and decision outputs, script backends, and registry discovery and testing are follow-up work.
+## Script extensions
+
+Enable the script backend at startup with `Review:ScriptExtensionsEnabled`. It defaults to false. Set `Kind` to `script` and configure `Executable` as an absolute path that also appears in `Review:ScriptAllowedExecutables`. Use `Arguments` for an explicit argument array, such as the absolute path to an administrator-owned program passed to its runtime. Paths in Windows configuration use backslashes. Use `Repositories`, `TimeoutSeconds`, and optional `Schema` as for other extensions.
+
+The child starts without shell interpretation in a fresh temporary working directory. It inherits only the environment variables named in `Review:ScriptEnvironmentAllowlist`. Allowlist only non-secret runtime variables. The node sends `arguments` and review `context` as one JSON value on stdin and expects a single JSON value on stdout. The request, stdout, and stderr each have a 16 KiB limit. Stderr is discarded. A timeout or oversized stream requests termination of the running process tree. A nonzero exit records `process-error`, and an empty temporary directory is removed after the call.
+
+This is process isolation, not a security sandbox. The program runs with the server account's OS permissions and can access its files and network. Enable this backend only for trusted administrator-managed programs that are safe to invoke during dry runs. Programs that write to the temporary directory are responsible for cleaning up their own files.
+
+Direct template and policy calls, resolver integration, findings and decision outputs, and registry discovery and testing are follow-up work.
 
 Agents authoring an extension can use the [Antiphon review extensions skill](../../../.claude/skills/antiphon-review-extensions/SKILL.md).

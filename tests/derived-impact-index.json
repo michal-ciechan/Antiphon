@@ -22828,7 +22828,9 @@
     {
       "path": "server/Application/Interfaces/IReviewExtensionRegistry.cs",
       "classes": [
-        "ReviewExtensionTests"
+        "McpReviewExtensionBackendTests",
+        "ReviewExtensionTests",
+        "ScriptReviewExtensionBackendTests"
       ]
     },
     {
@@ -36867,6 +36869,30 @@
       "path": "src/Antiphon.Resilience/ResilienceTelemetry.cs",
       "classes": [
         "ResilienceOptionsAndTelemetryTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Extensions.Mcp/McpReviewExtensionBackend.cs",
+      "classes": [
+        "McpReviewExtensionBackendTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Extensions.Mcp/McpReviewExtensionSettings.cs",
+      "classes": [
+        "McpReviewExtensionBackendTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Extensions.Scripts/ScriptReviewExtensionBackend.cs",
+      "classes": [
+        "ScriptReviewExtensionBackendTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Extensions.Scripts/ScriptReviewExtensionSettings.cs",
+      "classes": [
+        "ScriptReviewExtensionBackendTests"
       ]
     },
     {

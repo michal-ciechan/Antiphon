@@ -108,6 +108,7 @@
     <ProjectReference Include="..\src\Antiphon.Server.Herdr\Antiphon.Server.Herdr.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="..\src\Antiphon.Review.Extensions.Mcp\Antiphon.Review.Extensions.Mcp.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Extensions.Scripts\Antiphon.Review.Extensions.Scripts.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Integrations\Antiphon.Server.Integrations.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Runners\Antiphon.Server.Runners.csproj" />

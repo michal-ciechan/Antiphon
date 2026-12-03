@@ -1152,6 +1152,12 @@ internal static class AntiphonComposition
                 builder.Configuration.GetSection("Review"));
             builder.Services.AddSingleton<IReviewExtensionBackend, Antiphon.Review.Extensions.Mcp.McpReviewExtensionBackend>();
         }
+        if (builder.Configuration.GetValue<bool>("Review:ScriptExtensionsEnabled"))
+        {
+            builder.Services.Configure<Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionSettings>(
+                builder.Configuration.GetSection("Review"));
+            builder.Services.AddSingleton<IReviewExtensionBackend, Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionBackend>();
+        }
         builder.Services.AddHttpClient(HttpReviewExtensionRegistry.ClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {
