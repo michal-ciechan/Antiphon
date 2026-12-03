@@ -588,6 +588,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ILandingVerifier, LandingVerifier>();
         // CARD-1470/1467: the verifier's live memory-floor wait, read by the land status.
         builder.Services.AddSingleton<LandVerificationWaits>();
+        builder.Services.AddScoped<IStageOutcomeStore, StageOutcomeStore>();
         builder.Services.AddScoped<StageOutcomeService>();
         // CARD-0140 S3: AgentTuiLaunchResolver is already AddScoped below; the dispatcher's optional
         // constructor parameter picks it up so a pinned standing agent launches from its own profile.
@@ -876,6 +877,7 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ExpectationTimingSettings>(),
             sp.GetRequiredService<SessionDeliveryProfile>(),
             sp.GetRequiredService<IOptions<RetentionSettings>>().Value));
+        builder.Services.AddScoped<IExpectationNudgeDeliveryStore, ExpectationNudgeDeliveryStore>();
         builder.Services.AddScoped<ExpectationNudgeDeliveryService>();
         builder.Services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
         builder.Services.AddScoped<ExpectationResponseService>();

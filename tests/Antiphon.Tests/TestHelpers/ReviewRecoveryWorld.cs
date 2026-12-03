@@ -101,7 +101,7 @@ internal sealed class ReviewRecoveryWorld : IAsyncDisposable
     public async Task FindingAsync(Guid target, LandDeliveryBoundary? boundary = null, params IInterceptor[] interceptors)
     {
         await using var db = Db(interceptors);
-        await new StageOutcomeService(db, boundary).RecordFindingAsync(target, new("Review", true, "manual Found"), CancellationToken.None);
+        await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db), boundary).RecordFindingAsync(target, new("Review", true, "manual Found"), CancellationToken.None);
     }
     public async Task UnchangedAsync(string label)
     {

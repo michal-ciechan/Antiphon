@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -488,7 +489,7 @@ public sealed class ReviewEvidenceRecoveryTests
         await using var w = await ReviewRecoveryWorld.CreateAsync();
         var rebound = await w.RecoverAsync();
         await using var db = w.Db();
-        var manual = await new StageOutcomeService(db).RecordFindingAsync(w.ReviewId,
+        var manual = await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RecordFindingAsync(w.ReviewId,
             new("Review", false, "explicit manual", ReviewedSourceSha: w.World.Git.Baseline, ReviewedSourceClean: true), CancellationToken.None);
         manual.SupersedesId.ShouldBe(rebound.ReviewEvidenceId);
         manual.VerificationProfileVersion.ShouldBeNull("G103"); manual.CommissionedRound.ShouldBeNull("G103");

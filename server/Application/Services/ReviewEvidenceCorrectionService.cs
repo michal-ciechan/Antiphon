@@ -65,7 +65,7 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
             await transaction.CommitAsync(ct);
             return new("already-corrected", existing.Id, next, []);
         }
-        var active = await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+        var active = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
             .Where(o => o.StageTaskId == reviewId && o.Stage == OrchestrationStage.Review)
             .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct);
         if (active?.Id != old.Id) throw Refuse("predecessor_superseded");

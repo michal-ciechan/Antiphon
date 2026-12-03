@@ -3,8 +3,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,13 +13,13 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="AgentTaskLandService"/>; live delegate rows live on
 /// <see cref="AgentTaskReplyService"/>.
 /// </summary>
-public sealed class StageOutcomeService
+public sealed class StageOutcomeService(
+    IStageOutcomeStore store,
+    IUnitOfWork work,
+    IRowLocks locks,
+    LandDeliveryBoundary? boundary = null)
 {
-    private readonly AppDbContext _db;
-    private readonly LandDeliveryBoundary _boundary;
-
-    public StageOutcomeService(AppDbContext db, LandDeliveryBoundary? boundary = null)
-    { _db = db; _boundary = boundary ?? new LandDeliveryBoundary(); }
+    private readonly LandDeliveryBoundary _boundary = boundary ?? new LandDeliveryBoundary();
 
     public async Task<StageOutcomeListDto> ListAsync(
         DateTime? since,
@@ -31,19 +30,7 @@ public sealed class StageOutcomeService
         CancellationToken ct)
     {
         var parsedStage = ParseStage(stage);
-        var query = _db.StageOutcomes.AsNoTracking().AsQueryable();
-        if (since is not null)
-            query = query.Where(o => o.RecordedAt >= since);
-        if (until is not null)
-            query = query.Where(o => o.RecordedAt <= until);
-        if (parsedStage is not null)
-            query = query.Where(o => o.Stage == parsedStage);
-        if (cardId is not null)
-            query = query.Where(o => o.CardId == cardId);
-        if (latestOnly)
-            query = ActiveQuery(query, _db);
-
-        var rows = await query.OrderBy(o => o.RecordedAt).ThenBy(o => o.Id).ToListAsync(ct);
+        var rows = await store.ListAsync(since, until, parsedStage, cardId, latestOnly, ct);
         if (latestOnly)
             rows = LatestPerTaskStage(rows).ToList();
 
@@ -92,10 +79,6 @@ public sealed class StageOutcomeService
             .ThenBy(o => o.Id)
             .ToList();
 
-    /// <summary>Successors are checked against the full relation, even outside a caller's filters.</summary>
-    public static IQueryable<StageOutcome> ActiveQuery(IQueryable<StageOutcome> query, AppDbContext db) =>
-        query.Where(o => !db.StageOutcomes.Any(successor => successor.SupersedesId == o.Id));
-
     /// <summary>Remove predecessors before grouping: a replacement may name a different subject.</summary>
     public static IReadOnlyList<StageOutcome> ActiveLeaves(IReadOnlyList<StageOutcome> rows)
     {
@@ -107,32 +90,22 @@ public sealed class StageOutcomeService
         ActiveLeaves(rows).Where(o => o.StageTaskId == reviewId && o.Stage == OrchestrationStage.Review)
             .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefault();
 
-    /// <summary>
-    /// A Merge delegate finishing is the cost of the Rebase finding it resolved. No row → nothing
-    /// to attach (a hand-dispatched Merge with no parent finding is an ordinary delegate row, S2).
-    /// Must run on the same <see cref="AppDbContext"/> as the settlement SaveChanges.
-    /// </summary>
-    public Task AttachMergeResolutionAsync(AgentTask merge, CancellationToken ct) =>
-        AttachMergeResolutionAsync(_db, merge, ct);
-
-    public static async Task AttachMergeResolutionAsync(AppDbContext db, AgentTask merge, CancellationToken ct)
+    /// <summary>Stages the Merge cost on the Rebase finding for the caller's settlement save.</summary>
+    public static async Task AttachMergeResolutionAsync(IStageOutcomeStore store, AgentTask merge, CancellationToken ct)
     {
         if (merge.ParentTaskId is not Guid parentId)
             return;
 
-        var finding = await db.StageOutcomes
-            .Where(o => o.SubjectTaskId == parentId
-                && o.Stage == OrchestrationStage.Rebase
-                && o.Outcome == StageOutcomeKind.Found)
-            .OrderByDescending(o => o.RecordedAt)
-            .ThenByDescending(o => o.Id)
-            .FirstOrDefaultAsync(ct);
+        var finding = await store.FindMergeFindingAsync(parentId, ct);
         if (finding is null)
             return;
 
         finding.ResolutionTaskId = merge.Id;
         finding.ResolutionCostUsd = merge.CostUsd;
     }
+
+    public Task AttachMergeResolutionAsync(AgentTask merge, CancellationToken ct) =>
+        AttachMergeResolutionAsync(store, merge, ct);
 
     public static StageOutcomeDto ToDto(StageOutcome o) => new(
         o.Id, o.Stage, o.Outcome, o.Source, o.SubjectTaskId, o.StageTaskId, o.CardId,
@@ -154,7 +127,7 @@ public sealed class StageOutcomeService
         CancellationToken ct)
     {
         var stage = ParseRequiredStage(request.Stage);
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct)
+        var task = await store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId);
 
         string? reviewedSha = null;
@@ -176,16 +149,16 @@ public sealed class StageOutcomeService
         // identity change, so we never write under the wrong Review lock.
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var existing = await FindingPredecessorAsync(taskId, stage, ct);
+            var existing = await store.FindPredecessorAsync(taskId, stage, ct);
             var lockId = existing?.StageTaskId ?? taskId;
             await _boundary.ReachedAsync("review-finding-prepared", taskId, lockId, ct);
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-            await ReviewEvidenceRecoveryService.LockTasksAsync(_db, [taskId, lockId], ct);
+            await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+            await ReviewEvidenceRecoveryService.LockTasksAsync(locks, [taskId, lockId], ct);
             await _boundary.ReachedAsync("review-finding-locked", taskId, lockId, ct);
-            var current = await FindingPredecessorAsync(taskId, stage, ct);
+            var current = await store.FindPredecessorAsync(taskId, stage, ct);
             if ((current?.StageTaskId ?? taskId) != lockId) continue;
             existing = current;
-            await _db.Entry(task).ReloadAsync(ct);
+            await store.ReloadTaskAsync(task, ct);
             var now = DateTime.UtcNow;
 
             var detail = (request.Detail ?? string.Empty).Trim();
@@ -202,7 +175,7 @@ public sealed class StageOutcomeService
             if (reviewedSha is not null)
             {
                 var subject = subjectId is Guid sid
-                    ? await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == sid, ct)
+                    ? await store.ReadTaskAsync(sid, ct)
                     : task;
                 if (subject is null || subject.Workspace != WorkspaceMode.Worktree
                     || !CallerMayBindSubject(task, subject))
@@ -234,11 +207,10 @@ public sealed class StageOutcomeService
                 ReviewedSourceRef = reviewedRef,
                 ReviewedRepositoryPath = reviewedRepo,
             };
-            _db.StageOutcomes.Add(row);
 
             var eventDetail = $"{stage} {(request.Found ? "Found" : "Clean")}"
                 + (detail.Length > 0 ? $": {detail}" : string.Empty);
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddFinding(row, new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = task.Id,
@@ -246,17 +218,12 @@ public sealed class StageOutcomeService
                 Detail = eventDetail.Length <= 4000 ? eventDetail : eventDetail[..4000],
                 At = now,
             });
-            await _db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             return ToDto(row);
         }
         throw new ConflictException("Review predecessor changed during finding preparation.", "review_evidence_predecessor_changed");
     }
-
-    private Task<StageOutcome?> FindingPredecessorAsync(Guid taskId, OrchestrationStage stage, CancellationToken ct) =>
-        ActiveQuery(_db.StageOutcomes.AsNoTracking(), _db)
-            .Where(o => o.Stage == stage && (o.StageTaskId == taskId || o.SubjectTaskId == taskId))
-            .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct);
 
     public static OrchestrationStage ParseRequiredStage(string? value)
     {

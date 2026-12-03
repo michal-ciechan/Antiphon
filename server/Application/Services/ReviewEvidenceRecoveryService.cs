@@ -161,7 +161,7 @@ public sealed class ReviewEvidenceRecoveryService(
         var successors = await db.StageOutcomes.AsNoTracking().Where(o => o.SupersedesId == old.Id).ToListAsync(ct);
         if (successors.Count == 0)
         {
-            var active = await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+            var active = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
                 .Where(o => o.StageTaskId == old.StageTaskId && o.Stage == OrchestrationStage.Review)
                 .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct);
             if (active?.Id != old.Id) throw Refuse("predecessor_superseded");
