@@ -326,7 +326,7 @@ is compared with origin's default branch as last fetched.
 
 Every changed file is one of six classes: `Production`, `Test`, `Config`, `Docs`, `Snapshot` (snapshots and
 fixtures) or `Generated` (generated code and lockfiles). The diff window that categorise and select see
-(`DiffWindowChars`, section 8) ranks and summarises by class, and the PR size exclusions of GitHub #137 are meant to
+(`DiffWindowChars`, section 8) ranks and summarises by class, and the PR size exclusions of GitHub #137 (`Review:Policy:SizeExclude`, section 8)
 read the same classes. Globs match the repo-relative path with `/` separators, case-sensitively, with `*` and `**`.
 The first class that matches wins, in this order: `Production` (no globs by default, so it works as an override),
 `Generated`, `Snapshot`, `Docs`, `Test`, `Config`. A path no glob matches is production.
@@ -991,7 +991,8 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and are posted every round |
 | `HumanRequiredCategories` | migration, auth, security, public-api, infra, session-runtime | A change in one of these needs a person to approve |
 | `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person |
-| `LargeSizes` | L, XL | Change sizes that need a person |
+| `LargeSizes` | L, XL | Change sizes that need a person. The gate reads the counted size (`SizeExclude`, next row), not the total. `["none"]`, alone, turns the size gate off; this is how a repo entry says "no size gate", because .NET configuration binds `[]` as unset. `none` listed with a bucket stops startup. |
+| `SizeExclude` | `Classes`: Snapshot, Generated; `Globs`: none | GitHub #137. Files that do not count toward the PR size. `Classes` names file classes of `Review:Files` (section 4.3: `Test`, `Config`, `Docs`, `Snapshot`, `Generated`); the defaults leave out approval-test snapshots, fixtures, lockfiles, migration designers and other generated files. `["none"]` excludes no class. `Globs` adds repo-relative globs (`/` separators, case-sensitive) whose files do not count whatever their class. Example: `{ "Classes": ["Snapshot", "Generated", "Docs"], "Globs": ["src/Api/openapi.json"] }`. Size buckets are XS under 10 changed lines, S under 50, M under 250, L under 1000, else XL. Intake records both the counted size and the total, in its summary and its output (`size`), for example `222 files, +1007 -471, size M (170 counted lines; 1478 total, XL, incl. 218 snapshot/fixture files)`; delta's summary shows its scope the same way. `Production`, an unknown class, `none` with other classes, or a bad glob stops startup. A repo entry's `SizeExclude` replaces the members it sets and keeps the instance value of the others. Categorise and select still see the total in their file list. |
 | `HumanRequiredConcededDisputesAtLeast` | 2 | Conceded disputes that need a person |
 | `HumanRequiredWhenUnverifiedHighSeverity` | true | A selected major or blocker check whose findings could not be verified needs a person |
 | `SelectThreshold` | 0.5 | The probability needed to select a check |
@@ -1043,7 +1044,7 @@ values:
 }
 ```
 
-- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
+- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`, `SizeExclude` (GitHub #137),
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
   `SimpleChange` (next section), `Facts` and `NoHuman` (approval rationale, GitHub #117), and
@@ -1052,6 +1053,9 @@ values:
   Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
   configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
   a repo, give it a value that never matches, such as `"HumanRequiredCategories": ["none"]`.
+  `"LargeSizes": ["none"]` is the documented way to turn off the size gate for a repo (GitHub #137);
+  prefer it to a bucket that never occurs. With size exclusions, a repo whose PRs are large only
+  because of regenerated snapshots usually needs neither.
 - The key is `owner/name`, matched without regard to case, or a glob with `*` and `?`. An exact
   key wins over a glob. Among globs, the one with the most literal characters wins.
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or

@@ -47,7 +47,9 @@ public static class ReviewIntakeSteps
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending,
             $"Picked up by Antiphon (round {walk.Run.Round}, iteration {walk.Iteration.Iteration})", ct);
         var scope = await walk.ScopeAsync(ct);
-        var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note));
+        // GitHub #137: the scope's size is counted as intake's is, without the SizeExclude files, with the total beside it.
+        var size = ReviewSize.Measure(scope.Files, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Services.GetService<ReviewFileClassifier>());
+        var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note, size));
         NodeUsage? usage = null;
         var output = new Dictionary<string, object?> { ["range"] = scope.Range, ["description"] = scope.Description };
 

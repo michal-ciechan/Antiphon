@@ -11,7 +11,15 @@ public sealed record IntakeSnapshot(CodeHostPullRequest PullRequest, IReadOnlyLi
 {
     public int Additions => Files.Sum(f => f.Additions);
     public int Deletions => Files.Sum(f => f.Deletions);
-    public string SizeBucket => ReviewIntake.SizeBucket(Additions + Deletions);
+
+    /// <summary>
+    /// GitHub #137: the counted and total size. <see cref="ReviewIntake"/> measures it under the repo's <c>SizeExclude</c>;
+    /// a snapshot made elsewhere gets the default exclusions.
+    /// </summary>
+    public ReviewSize Size { get; init; } = ReviewSize.Measure(Files);
+
+    /// <summary>The counted size's bucket (GitHub #137): what the large-PR gate reads.</summary>
+    public string SizeBucket => Size.Bucket;
 }
 
 /// <summary>
@@ -20,10 +28,14 @@ public sealed record IntakeSnapshot(CodeHostPullRequest PullRequest, IReadOnlyLi
 /// the base SHA, areas and languages come later. The intake node's summary carries the size bucket, the
 /// owners with their source, and the file list.
 /// </summary>
-public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewSettings>? settings = null)
+public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewSettings>? settings = null,
+    Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewPolicySettings>? policy = null, ReviewFileClassifier? classifier = null)
 {
-    /// <summary>The intake node's output: where the subject's owners came from.</summary>
-    public sealed record IntakeOutput(string OwnersSource);
+    /// <summary>
+    /// The intake node's output: where the subject's owners came from (null when owners were not resolved), and the PR's
+    /// counted and total size (GitHub #137).
+    /// </summary>
+    public sealed record IntakeOutput(string? OwnersSource, ReviewSize? Size = null);
 
     public const string NodeId = "intake";
 
@@ -52,7 +64,10 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
         var owners = await ReviewCodeOwners.ResolveAsync(binding, binding.Target.Repo, pr.BaseSha, files,
             settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), ct);
-        return new IntakeSnapshot(pr, files, owners);
+        return new IntakeSnapshot(pr, files, owners)
+        {
+            Size = ReviewSize.Measure(files, policy?.Value.ForRepo(binding.Target.Repo).Policy, classifier),
+        };
     }
 
     /// <summary>
@@ -81,13 +96,20 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         {
             subject.OwnerTeams = owners.Teams.ToList();
             subject.OwnerUsers = owners.Users.ToList();
-            node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners.Source), OutputJson);
             var line = owners.Any ? $"Owners: {string.Join(", ", owners.Teams.Concat(owners.Users))} ({owners.Source})" : $"Owners: none ({owners.Source})";
             note = string.IsNullOrWhiteSpace(note) ? line : note + "\n" + line;
         }
 
-        node.Summary = Summary(snapshot.Files, $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}", note);
+        node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners?.Source, snapshot.Size), OutputJson);
+        node.Summary = Summary(snapshot.Files, $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}", note, snapshot.Size);
     }
+
+    /// <summary>GitHub #137: the PR's counted and total size from the latest intake output; null before an intake recorded one.</summary>
+    public static ReviewSize? Size(IEnumerable<ReviewNodeExecution> nodes) =>
+        nodes.Where(n => n.NodeId == NodeId && n.ItemKey == null && n.OutputJson is { Length: > 0 })
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .Select(n => TryOutput(n.OutputJson!)?.Size)
+            .FirstOrDefault(s => s is not null);
 
     internal static ReviewRunStatus? EndedStatus(CodeHostPullRequest pr) => pr.State switch
     {
@@ -102,14 +124,14 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
     public static string? OwnersSource(IEnumerable<ReviewNodeExecution> nodes) =>
         nodes.Where(n => n.NodeId == NodeId && n.ItemKey == null && n.OutputJson is { Length: > 0 })
             .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
-            .Select(n => TryOwnersSource(n.OutputJson!))
+            .Select(n => TryOutput(n.OutputJson!)?.OwnersSource)
             .FirstOrDefault(s => s is not null);
 
-    private static string? TryOwnersSource(string json)
+    private static IntakeOutput? TryOutput(string json)
     {
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<IntakeOutput>(json, OutputJson)?.OwnersSource;
+            return System.Text.Json.JsonSerializer.Deserialize<IntakeOutput>(json, OutputJson);
         }
         catch (System.Text.Json.JsonException)
         {
@@ -119,16 +141,18 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
 
     /// <summary>
     /// <c>12 files, +340 -20, size M</c>, the detail, the note, then one line per file (status, path,
-    /// stats) up to <see cref="SummaryFileLimit"/>.
+    /// stats) up to <see cref="SummaryFileLimit"/>. With <paramref name="size"/> (GitHub #137) the size is the counted one,
+    /// with the total beside it when files were left out: <c>size M (151 counted lines; 1478 total, XL, incl. 218
+    /// snapshot/fixture files)</c>; without it, every changed line counts.
     /// </summary>
-    public static string Summary(IReadOnlyList<CodeHostChangedFile> files, string? detail = null, string? note = null)
+    public static string Summary(IReadOnlyList<CodeHostChangedFile> files, string? detail = null, string? note = null, ReviewSize? size = null)
     {
         var additions = files.Sum(f => f.Additions);
         var deletions = files.Sum(f => f.Deletions);
         var text = new StringBuilder()
             .Append(files.Count).Append(files.Count == 1 ? " file" : " files")
             .Append(", +").Append(additions).Append(" -").Append(deletions)
-            .Append(", size ").Append(SizeBucket(additions + deletions));
+            .Append(", ").Append(size?.Describe() ?? "size " + SizeBucket(additions + deletions));
         if (!string.IsNullOrWhiteSpace(detail))
             text.Append(", ").Append(detail);
         if (!string.IsNullOrWhiteSpace(note))

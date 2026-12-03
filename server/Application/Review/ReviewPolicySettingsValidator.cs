@@ -27,13 +27,27 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
+        Size(problems, root, options.LargeSizes, options.SizeExclude);
         foreach (var (repo, entry) in options.Repos)
         {
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+            Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
         }
         return problems;
+    }
+
+    /// <summary>
+    /// GitHub #137: <c>LargeSizes</c> may hold <c>none</c> (no size gate) only alone, and <c>SizeExclude</c> may name only
+    /// non-production file classes (or <c>none</c> alone) and usable globs. Other bucket names are not refused, so a
+    /// never-matching bucket set before <c>none</c> existed keeps working.
+    /// </summary>
+    private static void Size(List<string> problems, string prefix, List<string>? largeSizes, ReviewSizeExcludeSettings? sizeExclude)
+    {
+        if (largeSizes is { Count: > 1 } && largeSizes.Any(ReviewSize.IsNone))
+            problems.Add($"{prefix}:LargeSizes lists 'none' with size buckets; 'none' must be alone (it turns the size gate off).");
+        problems.AddRange(ReviewSize.Problems($"{prefix}:SizeExclude", sizeExclude));
     }
 
     private static void VerifyThresholds(List<string> problems, string prefix, double? facts, double? worth)
