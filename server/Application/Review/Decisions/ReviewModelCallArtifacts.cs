@@ -11,10 +11,18 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     private static readonly AsyncLocal<ReviewModelCallArtifacts?> Scope = new();
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
     private readonly ReviewModelCallArtifacts? _previous = Scope.Value;
-    private readonly Lazy<int> _lastStoredAttempt = new(() =>
-        store.Attempts(location, ReviewExecutionArtifactReadService.Input)
-            .Concat(store.Attempts(location, ReviewExecutionArtifactReadService.Output))
-            .Concat(store.Attempts(location, ReviewCliTranscript.Part)).DefaultIfEmpty().Max());
+    private readonly Lazy<Task<int?>> _lastStoredAttempt = new(async () =>
+    {
+        try
+        {
+            return (await store.ListAsync(location, CancellationToken.None)).Select(part => part.Attempt).DefaultIfEmpty().Max();
+        }
+        catch (Exception)
+        {
+            // A failed lookup leaves the existing attempt numbers unknown.
+            return null;
+        }
+    });
     private int _attempt;
 
     public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location)
@@ -33,7 +41,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
             return await run();
 
         var previous = ReviewModelCallCapture.Current;
-        var attempt = new Lazy<int>(() => scope._lastStoredAttempt.Value + Interlocked.Increment(ref scope._attempt));
+        var attempt = new Lazy<Task<int?>>(async () => await scope._lastStoredAttempt.Value is { } last
+            ? last + Interlocked.Increment(ref scope._attempt) : null);
         using var snapshotStop = new CancellationTokenSource();
         ReviewCliTranscript? transcript = null;
         Task? snapshots = null;
@@ -71,7 +80,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 await snapshots!;
                 await transcript.FinishAsync(status, CancellationToken.None);
             }
-            if (capture.Input is { } input)
+            if (capture.Input is { } input && await attempt.Value is { } number)
             {
                 var metadata = JsonSerializer.Serialize(new
                 {
@@ -89,19 +98,20 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 if (error is not null)
                     output += "\n\nError\n" + Redact(error, capture.Credential);
                 // Preserve calls even when the provider or workflow cancellation token has fired.
-                await scope.WriteAsync(attempt.Value, ReviewExecutionArtifactReadService.Input, Redact(input, capture.Credential));
-                await scope.WriteAsync(attempt.Value, ReviewExecutionArtifactReadService.Output, output);
+                await scope.WriteAsync(number, ReviewExecutionArtifactReadService.Input, Redact(input, capture.Credential));
+                await scope.WriteAsync(number, ReviewExecutionArtifactReadService.Output, output);
             }
         }
 
-        Task CaptureEventAsync(string line)
+        async Task CaptureEventAsync(string line)
         {
-            if (transcript is null)
+            if (transcript is null && await attempt.Value is { } number)
             {
-                transcript = scope.CreateTranscript(attempt.Value);
+                transcript = scope.CreateTranscript(number);
                 snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
             }
-            return transcript.CaptureAsync(line);
+            if (transcript is not null)
+                await transcript.CaptureAsync(line);
         }
     }
 

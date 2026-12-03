@@ -1,3 +1,4 @@
+using Antiphon.Review.Artifacts.S3;
 using Microsoft.Extensions.Logging;
 using Antiphon.Observability;
 using Antiphon.Postgres;
@@ -1177,7 +1178,22 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         builder.Services.Configure<ReviewArtifactSettings>(builder.Configuration.GetSection(ReviewArtifactSettings.Section));
-        builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+        var artifactStore = builder.Configuration[$"{ReviewArtifactSettings.Section}:Store"]?.Trim();
+        switch (artifactStore?.ToUpperInvariant())
+        {
+            case null or "FILE":
+                builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+                break;
+            case "S3":
+                builder.Services.AddSingleton<IReviewArtifactStore>(services => S3ReviewArtifactStore.Create(
+                    services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
+                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<S3ReviewArtifactStore>>()));
+                break;
+            default:
+                throw new InvalidOperationException("Review:Artifacts:Store must be File or S3.");
+        }
+        if (builder.Configuration.GetValue<bool>($"{ReviewArtifactSettings.Section}:SweepEnabled"))
+            builder.Services.AddHostedService<ReviewArtifactSweeper>();
         builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {

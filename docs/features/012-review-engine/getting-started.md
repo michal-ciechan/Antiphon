@@ -1583,7 +1583,8 @@ The agent skill `.claude/skills/antiphon-review-checks` walks an agent through t
 
 ### Model call artifacts (GitHub #110)
 
-Set `Review:Artifacts:Path` to a directory writable by the server, on local disk or a mounted share.
+The default `Review:Artifacts:Store` is `File`. Set `Review:Artifacts:Path` to a directory writable
+by the server, on local disk or a mounted share, to enable file capture.
 The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answer, and call
 metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
 The scoped API lists the same parts at
@@ -1613,8 +1614,22 @@ The date is the run's UTC start date, so a retry after midnight can still find i
 Repository, node and item labels are shortened and made filesystem-safe. Local runs use `local`
 in the PR segment. The server also reads legacy files at the execution's recorded start date.
 `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults to 1 MiB.
-`Review:Artifacts:RetentionDays` defaults to 30 and controls API availability from each file's last
-write. Configure the share's lifecycle policy to remove expired files from disk.
+`Review:Artifacts:RetentionDays` defaults to 30 and controls availability from each part's last
+write. Set `Review:Artifacts:SweepEnabled` to `true` for physical expiry at startup and hourly
+afterward. Leave it off when the share or bucket has its own lifecycle policy. When sharing a
+filesystem root, use the same sweep setting across writers so file replacement and deletion
+coordinate through the directory lock.
+
+To use an S3-compatible bucket, set `Review:Artifacts:Store` to `S3`. Under
+`Review:Artifacts:S3`, set `Bucket` and optionally `Prefix` (default `review-artifacts`) and
+`Region` (default `us-east-1`). For a compatible endpoint set `ServiceUrl` and enable
+`ForcePathStyle` if required by the endpoint. The AWS credential chain is used by default.
+For explicit credentials, supply `AccessKeyId` and `SecretAccessKey` through the application's
+secret configuration, with `SessionToken` for temporary credentials. Set `ServerSideEncryption`
+to `AES256` or `aws:kms` to request encryption on upload. Objects use the same dated gzip
+layout beneath the configured prefix. Use a prefix dedicated to Antiphon review artifacts.
+The S3 sweeper requires conditional delete support on the endpoint. On a versioned bucket,
+configure lifecycle rules for noncurrent object versions.
 
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.

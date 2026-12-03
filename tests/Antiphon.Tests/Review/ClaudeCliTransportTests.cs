@@ -244,8 +244,8 @@ public class ClaudeCliTransportTests
         cli.DirectoryExisted.ShouldBe([true]);
         Directory.Exists(sent.WorkingDirectory).ShouldBeFalse();
         checkout.Calls.ShouldBeEmpty();
-        artifacts.Attempts(location, "input").ShouldBe([request.Attempt]);
-        artifacts.Attempts(location, "output").ShouldBe([request.Attempt]);
+        (await artifacts.ListAsync(location, CancellationToken.None)).Where(part => part.Part == "input").Select(part => part.Attempt).ShouldBe([request.Attempt]);
+        (await artifacts.ListAsync(location, CancellationToken.None)).Where(part => part.Part == "output").Select(part => part.Attempt).ShouldBe([request.Attempt]);
         (await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None))
             .ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
         var retained = await artifacts.ReadAsync(location, request.Attempt, "output", CancellationToken.None);

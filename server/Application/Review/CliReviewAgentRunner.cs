@@ -226,9 +226,17 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         if (_artifacts is not { Enabled: true } || artifactLocation is not { } location)
             return await _cli.RunAsync(call, ct);
 
-        var lastRetained = _artifacts.Attempts(location, "input")
-            .Concat(_artifacts.Attempts(location, "output"))
-            .Concat(_artifacts.Attempts(location, ReviewCliTranscript.Part)).DefaultIfEmpty().Max();
+        int lastRetained;
+        try
+        {
+            lastRetained = (await _artifacts.ListAsync(location, ct)).Select(part => part.Attempt).DefaultIfEmpty().Max();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Could not list artifacts for review execution {ExecutionId}: {ErrorType}",
+                location.ExecutionId, ex.GetType().Name);
+            return await _cli.RunAsync(call, ct);
+        }
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
         await _artifacts.WriteAsync(location, attempt, "input", Redactor.Redact(call.Prompt), ct);
         var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);

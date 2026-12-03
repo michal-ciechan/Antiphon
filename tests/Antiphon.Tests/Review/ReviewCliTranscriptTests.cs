@@ -66,7 +66,12 @@ public sealed class ReviewCliTranscriptTests
             return Task.CompletedTask;
         }
 
-        public IReadOnlyList<int> Attempts(ReviewArtifactLocation location, string part) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct) =>
+            throw new NotSupportedException();
         public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
             throw new NotSupportedException();
     }

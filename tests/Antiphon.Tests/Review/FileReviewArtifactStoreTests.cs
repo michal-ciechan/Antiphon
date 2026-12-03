@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,19 +20,19 @@ public sealed class FileReviewArtifactStoreTests
         try
         {
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 23, 59, 0, TimeSpan.Zero));
-            var settings = Options.Create(new ReviewArtifactSettings { Path = root.FullName, RetentionDays = 1 });
+            var settings = Options.Create(new ReviewArtifactSettings { Path = root.FullName, RetentionDays = 1, SweepEnabled = true });
             var store = new FileReviewArtifactStore(settings, clock, NullLogger<FileReviewArtifactStore>.Instance);
             var first = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 2, clock.GetUtcNow().UtcDateTime,
                 clock.GetUtcNow().UtcDateTime, "owner/repo", 110, "review", "security");
             var ct = CancellationToken.None;
             await store.WriteAsync(first with { RunStartedAt = null }, 1, "input", "legacy", ct);
             await store.WriteAsync(first, 2, "input", "first", ct);
-            store.Attempts(first, "input").ShouldBe([1, 2]);
+            (await store.ListAsync(first, ct)).Select(part => part.Attempt).ShouldBe([1, 2]);
 
             clock.Advance(TimeSpan.FromMinutes(2));
             var retry = first with { StartedAt = clock.GetUtcNow().UtcDateTime };
             await store.WriteAsync(retry, 3, "input", "retry", ct);
-            store.Attempts(retry, "input").ShouldBe([2, 3]);
+            (await store.ListAsync(retry, ct)).Select(part => part.Attempt).ShouldBe([2, 3]);
             var expectedPath = Path.Combine(root.FullName, "2026", "12", "03", "_owner_repo", "110",
                 first.RunId.ToString("N"), "2", $"_review-_security-{first.ExecutionId:N}", "3-input.txt.gz");
             File.Exists(expectedPath).ShouldBeTrue();
@@ -39,13 +40,58 @@ public sealed class FileReviewArtifactStoreTests
             (await store.ReadAsync(first, 1, "input", ct)).ShouldBe("legacy");
 
             clock.Advance(TimeSpan.FromMinutes(1439));
-            store.Attempts(retry, "input").ShouldBe([3]);
+            (await store.ListAsync(retry, ct)).Select(part => part.Attempt).ShouldBe([3]);
             (await store.ReadAsync(retry, 2, "input", ct)).ShouldBeNull();
             (await store.ReadAsync(retry, 3, "input", ct)).ShouldBe("retry");
+            var unmanaged = Path.Combine(root.FullName, "1-input.txt.gz");
+            await File.WriteAllTextAsync(unmanaged, "unmanaged", ct);
+            File.SetLastWriteTimeUtc(unmanaged, first.StartedAt!.Value);
+            (await store.DeleteOlderThanAsync(clock.GetUtcNow().AddDays(-1), ct)).ShouldBe(2);
+            Directory.EnumerateFiles(root.FullName, "2-input.txt.gz", SearchOption.AllDirectories).ShouldBeEmpty();
+            File.Exists(expectedPath).ShouldBeTrue();
+            File.Exists(unmanaged).ShouldBeTrue();
+            await store.DeleteAsync(retry, 3, "input", ct);
+            File.Exists(expectedPath).ShouldBeFalse();
         }
         finally
         {
             root.Delete(recursive: true);
         }
+    }
+
+    [Test]
+    public async Task Hosted_sweeper_runs_with_the_configured_cutoff()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 23, 59, 0, TimeSpan.Zero));
+        var store = new ObservedStore();
+        using var sweeper = new ReviewArtifactSweeper(store,
+            Options.Create(new ReviewArtifactSettings { RetentionDays = 2, SweepEnabled = true }),
+            clock, NullLogger<ReviewArtifactSweeper>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await sweeper.StartAsync(timeout.Token);
+        (await store.Cutoff.Task.WaitAsync(timeout.Token)).ShouldBe(clock.GetUtcNow().AddDays(-2));
+        await sweeper.StopAsync(timeout.Token);
+    }
+
+    private sealed class ObservedStore : IReviewArtifactStore
+    {
+        public bool Enabled => true;
+        public int MaxBytes => 1024;
+        public TaskCompletionSource<DateTimeOffset> Cutoff { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct)
+        {
+            Cutoff.TrySetResult(cutoff);
+            return Task.FromResult(0);
+        }
+
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

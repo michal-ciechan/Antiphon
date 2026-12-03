@@ -1,6 +1,4 @@
-using System.Globalization;
-using System.IO.Compression;
-using System.Text;
+using static Antiphon.Server.Application.Core.ReviewArtifactFormat;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging;
@@ -12,8 +10,8 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
     : IReviewArtifactStore
 {
     private readonly string? _root = settings.Value.Path;
-    private readonly int _maxBytes = Math.Clamp(settings.Value.MaxBytes, 1024, 16 * 1024 * 1024);
-    private readonly int _retentionDays = Math.Clamp(settings.Value.RetentionDays, 1, 3650);
+    private readonly int _maxBytes = settings.Value.EffectiveMaxBytes;
+    private readonly int _retentionDays = settings.Value.EffectiveRetentionDays;
 
     public bool Enabled => !string.IsNullOrWhiteSpace(_root);
     public int MaxBytes => _maxBytes;
@@ -28,22 +26,8 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         {
             Directory.CreateDirectory(directory);
             await using (var file = File.Create(temporary))
-            await using (var gzip = new GZipStream(file, CompressionLevel.Fastest))
-            {
-                var bytes = Encoding.UTF8.GetBytes(text);
-                var length = bytes.Length;
-                if (length > _maxBytes)
-                {
-                    ReadOnlyMemory<byte> marker = "\n[artifact truncated]"u8.ToArray();
-                    length = _maxBytes - marker.Length;
-                    while ((bytes[length] & 0xC0) == 0x80)
-                        length--;
-                    await gzip.WriteAsync(bytes.AsMemory(0, length), ct);
-                    await gzip.WriteAsync(marker, ct);
-                }
-                else
-                    await gzip.WriteAsync(bytes, ct);
-            }
+                await WriteGzipAsync(file, text, _maxBytes, ct);
+            using var lease = settings.Value.SweepEnabled ? await LockDirectoryAsync(directory, ct) : null;
             File.SetLastWriteTimeUtc(temporary, time.GetUtcNow().UtcDateTime);
             File.Move(temporary, path, overwrite: true);
         }
@@ -58,13 +42,13 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         }
     }
 
-    public IReadOnlyList<int> Attempts(ReviewArtifactLocation location, string part)
+    public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct)
     {
-        if (!ValidPart(part))
-            return [];
+        ct.ThrowIfCancellationRequested();
         var cutoff = Cutoff;
-        return ReadDirectories(location).SelectMany(directory => List(directory, part, cutoff))
-            .Distinct().Order().ToArray();
+        IReadOnlyList<ReviewArtifactPart> parts = ReadDirectories(location).SelectMany(directory => List(directory, cutoff))
+            .Distinct().OrderBy(part => part.Attempt).ToArray();
+        return Task.FromResult(parts);
     }
 
     public async Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
@@ -80,9 +64,7 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
                 if (File.GetLastWriteTimeUtc(path) < cutoff)
                     continue;
                 await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                await using var gzip = new GZipStream(file, CompressionMode.Decompress);
-                using var reader = new StreamReader(gzip);
-                return await reader.ReadToEndAsync(ct);
+                return await ReadGzipAsync(file, ct);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
         }
@@ -91,16 +73,16 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
 
     private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-_retentionDays);
 
-    private static IReadOnlyList<int> List(string directory, string part, DateTime cutoff)
+    private static IReadOnlyList<ReviewArtifactPart> List(string directory, DateTime cutoff)
     {
         if (!Directory.Exists(directory))
             return [];
         try
         {
-            return new DirectoryInfo(directory).EnumerateFiles($"*-{part}.txt.gz")
+            return new DirectoryInfo(directory).EnumerateFiles("*.txt.gz")
                 .Where(file => file.LastWriteTimeUtc >= cutoff)
-                .Select(file => AttemptNumber(file.Name))
-                .Where(attempt => attempt > 0)
+                .Select(file => ParseFileName(file.Name))
+                .OfType<ReviewArtifactPart>()
                 .ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -108,10 +90,6 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
             return [];
         }
     }
-
-    private static int AttemptNumber(string name) =>
-        int.TryParse(name.AsSpan(0, name.IndexOf('-')), NumberStyles.None, CultureInfo.InvariantCulture, out var attempt)
-            ? attempt : 0;
 
     private IEnumerable<string> ReadDirectories(ReviewArtifactLocation location)
     {
@@ -121,31 +99,59 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
             yield return legacy;
     }
 
-    private string? DirectoryFor(ReviewArtifactLocation location)
-    {
-        if (string.IsNullOrWhiteSpace(_root) || (location.RunStartedAt ?? location.StartedAt) is not { } date)
-            return null;
-        var day = Path.Combine(_root, date.ToString("yyyy", CultureInfo.InvariantCulture),
-            date.ToString("MM", CultureInfo.InvariantCulture), date.ToString("dd", CultureInfo.InvariantCulture));
-        var run = location.RunId.ToString("N");
-        var iteration = location.Iteration.ToString(CultureInfo.InvariantCulture);
-        var execution = location.ExecutionId.ToString("N");
-        if (location.RunStartedAt is null)
-            return Path.Combine(day, run, iteration, execution);
+    private string? DirectoryFor(ReviewArtifactLocation location) =>
+        Enabled && DirectoryKey(location) is { } key ? Path.Combine(_root!, key.Replace('/', Path.DirectorySeparatorChar)) : null;
 
-        var repo = Slug(location.Repo ?? "unknown");
-        var pr = location.PrNumber?.ToString(CultureInfo.InvariantCulture) ?? "local";
-        var node = Slug(location.NodeId ?? "node");
-        var item = location.ItemKey is { Length: > 0 } key ? "-" + Slug(key) : "";
-        return Path.Combine(day, repo, pr, run, iteration, $"{node}{item}-{execution}");
+    public async Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
+    {
+        if (!ValidPart(part) || attempt < 1)
+            return;
+        foreach (var directory in ReadDirectories(location).Where(Directory.Exists))
+        {
+            using var lease = await LockDirectoryAsync(directory, ct);
+            File.Delete(Path.Combine(directory, FileName(attempt, part)));
+        }
     }
 
-    // A fixed prefix and a bounded alphabet make these safe path segments on Windows and Linux.
-    private static string Slug(string value) =>
-        "_" + new string(value.Take(48).Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+    public async Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct)
+    {
+        if (!Enabled || !Directory.Exists(_root) || File.GetAttributes(_root!).HasFlag(FileAttributes.ReparsePoint))
+            return 0;
+        var options = new EnumerationOptions
+        {
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            RecurseSubdirectories = true,
+            MaxRecursionDepth = 8,
+        };
+        var removed = 0;
+        foreach (var path in Directory.EnumerateFiles(_root!, "*.txt.gz", options))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsArtifactKey(Path.GetRelativePath(_root!, path).Replace(Path.DirectorySeparatorChar, '/'))
+                || File.GetLastWriteTimeUtc(path) >= cutoff.UtcDateTime)
+                continue;
+            using var lease = await LockDirectoryAsync(Path.GetDirectoryName(path)!, ct);
+            var file = new FileInfo(path);
+            if (file.Exists && file.LastWriteTimeUtc < cutoff.UtcDateTime && !file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                file.Delete();
+                removed++;
+            }
+        }
+        return removed;
+    }
 
-    private static bool ValidPart(string part) => part is "input" or "output" or "transcript";
-
-    private static string FileName(int attempt, string part) =>
-        $"{attempt.ToString(CultureInfo.InvariantCulture)}-{part}.txt.gz";
+    private static async Task<FileStream> LockDirectoryAsync(string directory, CancellationToken ct)
+    {
+        var path = Path.Combine(directory, ".artifact.lock");
+        for (var retry = 0; ; retry++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33 && retry < 20)
+            {
+                await Task.Delay(50, ct);
+            }
+        }
+    }
 }

@@ -37,9 +37,10 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         if (artifacts.Enabled)
         {
             var location = execution.Location;
-            var inputs = artifacts.Attempts(location, Input);
-            var outputs = artifacts.Attempts(location, Output);
-            var transcripts = artifacts.Attempts(location, ReviewCliTranscript.Part);
+            var parts = await artifacts.ListAsync(location, ct);
+            var inputs = parts.Where(part => part.Part == Input).Select(part => part.Attempt).ToHashSet();
+            var outputs = parts.Where(part => part.Part == Output).Select(part => part.Attempt).ToHashSet();
+            var transcripts = parts.Where(part => part.Part == ReviewCliTranscript.Part).Select(part => part.Attempt).Order();
             var retained = inputs.Union(outputs).Order().SelectMany(attempt => new ReviewExecutionArtifactDto[]
             {
                 new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
@@ -125,7 +126,8 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         if (artifacts.Enabled && part is Input or Output or ReviewCliTranscript.Part)
         {
             var location = execution.Location;
-            var selected = attempt ?? artifacts.Attempts(location, part).LastOrDefault();
+            var selected = attempt ?? (await artifacts.ListAsync(location, ct))
+                .Where(entry => entry.Part == part).Select(entry => entry.Attempt).DefaultIfEmpty().Max();
             if (selected > 0)
                 text = await artifacts.ReadAsync(location, selected, part, ct);
         }

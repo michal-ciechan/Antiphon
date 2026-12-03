@@ -425,9 +425,12 @@ public class CompletionModelTests
             return Task.CompletedTask;
         }
 
-        public IReadOnlyList<int> Attempts(ReviewArtifactLocation location, string part) =>
-            Parts.Keys.Where(key => key.Part == part).Select(key => key.Attempt).ToArray();
-
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewArtifactPart>>(Parts.Keys.Select(key => new ReviewArtifactPart(key.Attempt, key.Part)).ToArray());
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct) =>
+            throw new NotSupportedException();
         public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
             Task.FromResult(Parts.GetValueOrDefault((attempt, part)));
     }

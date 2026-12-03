@@ -10,11 +10,15 @@ public readonly record struct ReviewArtifactLocation(Guid RunId, Guid ExecutionI
             run.Subject.PrNumber, execution.NodeId, execution.ItemKey);
 }
 
+public readonly record struct ReviewArtifactPart(int Attempt, string Part);
+
 public interface IReviewArtifactStore
 {
     bool Enabled { get; }
     int MaxBytes { get; }
     Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct);
-    IReadOnlyList<int> Attempts(ReviewArtifactLocation location, string part);
+    Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct);
     Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct);
+    Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct);
+    Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct);
 }
