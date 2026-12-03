@@ -42,6 +42,7 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
     string? Profile = null)
 {
     public Action<ClaudeCliRawOutput>? CaptureOutput { get; init; }
+    public Func<string, Task>? CaptureEventLineAsync { get; init; }
 }
 
 public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);

@@ -16,6 +16,7 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
     private readonly int _retentionDays = Math.Clamp(settings.Value.RetentionDays, 1, 3650);
 
     public bool Enabled => !string.IsNullOrWhiteSpace(_root);
+    public int MaxBytes => _maxBytes;
 
     public async Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
     {
@@ -80,7 +81,8 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
             return null;
         try
         {
-            await using var file = File.OpenRead(Path.Combine(directory, FileName(attempt, part)));
+            await using var file = new FileStream(Path.Combine(directory, FileName(attempt, part)),
+                FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             await using var gzip = new GZipStream(file, CompressionMode.Decompress);
             using var reader = new StreamReader(gzip);
             return await reader.ReadToEndAsync(ct);

@@ -34,11 +34,13 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         {
             var inputs = artifacts.Attempts(location, Input);
             var outputs = artifacts.Attempts(location, Output);
+            var transcripts = artifacts.Attempts(location, ReviewCliTranscript.Part);
             var retained = inputs.Union(outputs).Order().SelectMany(attempt => new ReviewExecutionArtifactDto[]
             {
                 new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
                 new(Output, attempt, null, outputs.Contains(attempt), outputs.Contains(attempt) ? null : Pending),
-            }).ToArray();
+            }).Concat(transcripts.Select(attempt => new ReviewExecutionArtifactDto(
+                ReviewCliTranscript.Part, attempt, null, true, null))).ToArray();
             if (retained.Length > 0)
                 return new(executionId, execution.Kind, retained);
         }
@@ -68,7 +70,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         var pageBytes = ReviewExecutionSummaryReadService.PageBytes(offset, limit);
         var execution = await FindAsync(runId, executionId, ct);
         string? text = null;
-        if (Location(execution) is { } location && part is Input or Output)
+        if (Location(execution) is { } location && part is Input or Output or ReviewCliTranscript.Part)
         {
             var selected = attempt ?? artifacts.Attempts(location, part).LastOrDefault();
             if (selected > 0)

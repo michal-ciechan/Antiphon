@@ -166,6 +166,11 @@ public class ClaudeCliTransportTests
         ClaudeCliProcess.Arguments(new ClaudeCliRequest("p", "opus", CliReviewAgentRunner.ReviewerTools, ".", TimeSpan.FromMinutes(1)))
             .ShouldBe(["-p", "--model", "opus", "--output-format", "json", "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
                 "--setting-sources", "", "--no-session-persistence", "--strict-mcp-config"]);
+        ClaudeCliProcess.Arguments(new ClaudeCliRequest("p", "haiku", [], ".", TimeSpan.FromMinutes(1))
+        {
+            CaptureEventLineAsync = _ => Task.CompletedTask,
+        }).ShouldContain("--verbose");
+        ClaudeCliProcess.Parse(0, "{\"type\":\"system\"}\n" + ok.ReplaceLineEndings(" "), "").Text.ShouldBe("pong");
     }
 
     [Test]
@@ -173,9 +178,15 @@ public class ClaudeCliTransportTests
     {
         var root = NewRoot();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cli = new FakeClaudeCli(async call =>
         {
+            await call.CaptureEventLineAsync!("""
+                {"type":"system","session_id":"a21a6466-7681-47ce-aca0-b7bb7c4330bd","token":"fixture-secret"}
+                """);
+            captured.SetResult();
             await release.Task;
+            await call.CaptureEventLineAsync("""{"type":"result","result":"raw answer"}""");
             call.CaptureOutput?.Invoke(new(0, """{"result":"raw answer"}""", "diagnostic"));
             return new ClaudeCliResult(Findings, "claude-opus-5-5", 12_000, 300, 0.42m);
         });
@@ -191,13 +202,27 @@ public class ClaudeCliTransportTests
         var token = "ghp_" + new string('a', 36);
         var pack = "## Diff\n" + new string('x', 25_000) + token;
         var request = Request(pack, tier: "deep") with { NodeExecutionId = Guid.NewGuid(), NodeStartedAt = DateTime.UtcNow };
+        var location = new ReviewArtifactLocation(request.RunId, request.NodeExecutionId.Value, request.Iteration, request.NodeStartedAt.Value);
 
         var started = await runner.RunAsync(request, CancellationToken.None);
         started.Status.ShouldBe(ReviewAgentStatus.Pending);
         started.Handle.ShouldStartWith(CliReviewAgentRunner.HandlePrefix);
         (await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None)).Status.ShouldBe(ReviewAgentStatus.Pending);
 
-        release.SetResult();
+        try
+        {
+            await captured.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var partial = await artifacts.ReadAsync(location, request.Attempt, "transcript", CancellationToken.None);
+            partial.ShouldNotBeNull();
+            partial.ShouldContain("\"status\":\"partial\"");
+            partial.ShouldContain("\"sessionId\":\"a21a6466-7681-47ce-aca0-b7bb7c4330bd\"");
+            partial.ShouldContain("\"token\":\"***\"");
+            partial.ShouldNotContain("fixture-secret");
+        }
+        finally
+        {
+            release.SetResult();
+        }
         await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
         var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
 
@@ -219,16 +244,19 @@ public class ClaudeCliTransportTests
         cli.DirectoryExisted.ShouldBe([true]);
         Directory.Exists(sent.WorkingDirectory).ShouldBeFalse();
         checkout.Calls.ShouldBeEmpty();
-        var location = new ReviewArtifactLocation(request.RunId, request.NodeExecutionId.Value, request.Iteration, request.NodeStartedAt.Value);
         artifacts.Attempts(location, "input").ShouldBe([request.Attempt]);
         artifacts.Attempts(location, "output").ShouldBe([request.Attempt]);
         (await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None))
             .ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
         var retained = await artifacts.ReadAsync(location, request.Attempt, "output", CancellationToken.None);
         retained!.ShouldContain(Findings);
-        retained.ShouldContain("""{"result":"raw answer"}""");
         retained.ShouldContain("diagnostic");
         retained.ShouldContain("Tokens: 12000 in, 300 out");
+        var transcript = await artifacts.ReadAsync(location, request.Attempt, "transcript", CancellationToken.None);
+        transcript.ShouldNotBeNull();
+        transcript.ShouldContain("\"status\":\"completed\"");
+        transcript.ShouldContain("\"eventOffset\":2");
+        transcript.ShouldContain("""{"type":"result","result":"raw answer"}""");
         Directory.Delete(root, recursive: true);
     }
 

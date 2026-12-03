@@ -230,7 +230,7 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output'
+export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript'
 
 export interface ExecutionArtifactDto {
   part: ExecutionArtifactPart

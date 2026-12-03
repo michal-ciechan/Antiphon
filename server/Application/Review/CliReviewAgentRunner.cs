@@ -198,27 +198,40 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
 
         var location = new ReviewArtifactLocation(request.RunId, id, request.Iteration, date);
         await _artifacts.WriteAsync(location, request.Attempt, "input", Redactor.Redact(call.Prompt), ct);
+        var transcript = new ReviewCliTranscript(_artifacts, location, request.Attempt, _time);
+        using var snapshotStop = new CancellationTokenSource();
+        var snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
         var start = Stopwatch.GetTimestamp();
         ClaudeCliRawOutput? raw = null;
         ClaudeCliResult? answer = null;
         string? error = null;
+        var timedOut = false;
         try
         {
-            answer = await _cli.RunAsync(call with { CaptureOutput = output => raw = output }, ct);
+            answer = await _cli.RunAsync(call with
+            {
+                CaptureOutput = output => raw = output,
+                CaptureEventLineAsync = transcript.CaptureAsync,
+            }, ct);
             return answer;
         }
         catch (ClaudeCliException ex)
         {
             error = ex.Message;
+            timedOut = ex.TimedOut;
             throw;
         }
         finally
         {
+            await snapshotStop.CancelAsync();
+            await snapshots;
+            var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
+            await transcript.FinishAsync(status, CancellationToken.None);
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
                 $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
-            var text = $"{metadata}\n\nStdout:\n{raw?.Stdout}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
+            var text = $"{metadata}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
             await _artifacts.WriteAsync(location, request.Attempt, "output", Redactor.Redact(text), ct);
         }
     }
