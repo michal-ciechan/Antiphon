@@ -29420,6 +29420,12 @@
       ]
     },
     {
+      "path": "server/Application/Settings/ReviewArtifactSettings.cs",
+      "classes": [
+        "ClaudeCliTransportTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ReviewAuthSettings.cs",
       "classes": [
         "DataProtectionKeyRingStatusTests",
@@ -33677,6 +33683,12 @@
       "path": "server/Infrastructure/Review/CliProfileAdapters.cs",
       "classes": [
         "ReviewCliProfileTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/FileReviewArtifactStore.cs",
+      "classes": [
+        "ClaudeCliTransportTests"
       ]
     },
     {

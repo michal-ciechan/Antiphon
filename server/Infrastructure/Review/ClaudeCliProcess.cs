@@ -81,6 +81,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
                 ClaudeCliFailureKind.Start);
         }
 
+        request.CaptureOutput?.Invoke(new(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError));
         if (outcome.TimedOut)
             throw new ClaudeCliException($"{profile.Label} did not finish within {Describe(request.Timeout)}. Its process tree was killed.",
                 ClaudeCliFailureKind.Timeout);

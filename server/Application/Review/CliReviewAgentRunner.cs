@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Logging;
@@ -46,15 +48,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
     private readonly string _root;
+    private readonly IReviewArtifactStore? _artifacts;
+    private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
-        ILogger<CliReviewAgentRunner> logger, string? workRoot = null)
+        ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null)
     {
         _cli = cli;
         _checkout = checkout;
         _settings = settings;
         _time = time;
         _logger = logger;
+        _artifacts = artifacts;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
     }
@@ -140,7 +145,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             try
             {
                 var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
-                var answer = await _cli.RunAsync(new ClaudeCliRequest(prompt, model, ReviewerTools, directory, timeout, requested), stopping);
+                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested), profile, stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
                     ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
@@ -182,6 +187,39 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         {
             if (acquired)
                 _slots.Release();
+        }
+    }
+
+    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, ReviewCliProfile profile,
+        CancellationToken ct)
+    {
+        if (_artifacts is not { Enabled: true } || request.NodeExecutionId is not { } id || request.NodeStartedAt is not { } date)
+            return await _cli.RunAsync(call, ct);
+
+        var location = new ReviewArtifactLocation(request.RunId, id, request.Iteration, date);
+        await _artifacts.WriteAsync(location, request.Attempt, "input", Redactor.Redact(call.Prompt), ct);
+        var start = Stopwatch.GetTimestamp();
+        ClaudeCliRawOutput? raw = null;
+        ClaudeCliResult? answer = null;
+        string? error = null;
+        try
+        {
+            answer = await _cli.RunAsync(call with { CaptureOutput = output => raw = output }, ct);
+            return answer;
+        }
+        catch (ClaudeCliException ex)
+        {
+            error = ex.Message;
+            throw;
+        }
+        finally
+        {
+            var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
+                $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
+                $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
+                $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
+            var text = $"{metadata}\n\nStdout:\n{raw?.Stdout}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
+            await _artifacts.WriteAsync(location, request.Attempt, "output", Redactor.Redact(text), ct);
         }
     }
 

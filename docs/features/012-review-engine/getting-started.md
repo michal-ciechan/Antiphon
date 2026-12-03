@@ -1396,6 +1396,22 @@ Keep each finding short: what is wrong, why it matters, how to fix it.
 The agent skill `.claude/skills/antiphon-review-checks` walks an agent through these steps.
 
 
+### One-shot reviewer artifacts (GitHub #110)
+
+Set `Review:Artifacts:Path` to a directory writable by the server, on local disk or a mounted share.
+The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answer, and call
+metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
+The scoped API lists the same parts at
+`GET /api/review-runs/{id}/nodes/{executionId}/artifacts`.
+
+Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
+start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults
+to 1 MiB. `Review:Artifacts:RetentionDays` defaults to 30 and controls API availability. Configure the
+share's lifecycle policy to remove expired files from disk.
+
+Artifacts are opt-in because prompts can include PR text and repository content. The server applies
+best-effort token redaction before writing. Restrict access to the storage directory.
+
 ### Regression evals (GitHub #94)
 
 Before you change checks, policy, the workflow, models or the Antiphon version, replay a standing set of PRs and score the

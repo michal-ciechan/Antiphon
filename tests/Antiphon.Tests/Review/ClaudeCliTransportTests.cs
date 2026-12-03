@@ -173,17 +173,24 @@ public class ClaudeCliTransportTests
     {
         var root = NewRoot();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cli = new FakeClaudeCli(async _ =>
+        var cli = new FakeClaudeCli(async call =>
         {
             await release.Task;
+            call.CaptureOutput?.Invoke(new(0, """{"result":"raw answer"}""", "diagnostic"));
             return new ClaudeCliResult(Findings, "claude-opus-5-5", 12_000, 300, 0.42m);
         });
         var checkout = new FakeCheckout();
+        var artifactSettings = Options.Create(new ReviewArtifactSettings
+        {
+            Path = Path.Combine(root, "artifacts"),
+        });
+        var artifacts = new FileReviewArtifactStore(artifactSettings, TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
         using var runner = new CliReviewAgentRunner(cli, checkout,
             Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual", PriceMultiplier = 0.5 } }), TimeProvider.System,
-            NullLogger<CliReviewAgentRunner>.Instance, root);
-        var pack = "## Diff\n" + new string('x', 25_000);
-        var request = Request(pack, tier: "deep");
+            NullLogger<CliReviewAgentRunner>.Instance, root, artifacts);
+        var token = "ghp_" + new string('a', 36);
+        var pack = "## Diff\n" + new string('x', 25_000) + token;
+        var request = Request(pack, tier: "deep") with { NodeExecutionId = Guid.NewGuid(), NodeStartedAt = DateTime.UtcNow };
 
         var started = await runner.RunAsync(request, CancellationToken.None);
         started.Status.ShouldBe(ReviewAgentStatus.Pending);
@@ -212,6 +219,16 @@ public class ClaudeCliTransportTests
         cli.DirectoryExisted.ShouldBe([true]);
         Directory.Exists(sent.WorkingDirectory).ShouldBeFalse();
         checkout.Calls.ShouldBeEmpty();
+        var location = new ReviewArtifactLocation(request.RunId, request.NodeExecutionId.Value, request.Iteration, request.NodeStartedAt.Value);
+        artifacts.Attempts(location, "input").ShouldBe([request.Attempt]);
+        artifacts.Attempts(location, "output").ShouldBe([request.Attempt]);
+        (await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None))
+            .ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
+        var retained = await artifacts.ReadAsync(location, request.Attempt, "output", CancellationToken.None);
+        retained!.ShouldContain(Findings);
+        retained.ShouldContain("""{"result":"raw answer"}""");
+        retained.ShouldContain("diagnostic");
+        retained.ShouldContain("Tokens: 12000 in, 300 out");
         Directory.Delete(root, recursive: true);
     }
 

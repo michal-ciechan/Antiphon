@@ -39,7 +39,12 @@ public sealed class NoClaudeCliVersionProbe : IClaudeCliVersionProbe
 /// empty <see cref="Model"/> sends no model flag (the CLI's own default) for a profile other than <c>claude-code</c>.
 /// </summary>
 public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList<string> Tools, string WorkingDirectory, TimeSpan Timeout,
-    string? Profile = null);
+    string? Profile = null)
+{
+    public Action<ClaudeCliRawOutput>? CaptureOutput { get; init; }
+}
+
+public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);
 
 /// <summary>
 /// The answer: the final message text, the model that served it (the main <c>modelUsage</c> key), input
