@@ -214,12 +214,18 @@ iteration 0 audit executions (review-run-close, reconcile) hang off the root.
 | Iteration | | `CHAIN` | `antiphon.iteration`, `antiphon.round`, `antiphon.iteration.{trigger,base_sha,head_sha}` |
 | Every execution | | | `antiphon.node.{id,execution_id,kind,status,sequence,item,outcome,inputs_hash}`, `antiphon.iteration`, `antiphon.summary` (first 1,024 characters, redacted), `antiphon.in_progress`, `antiphon.transport`, `antiphon.cli.{name,version}`, `antiphon.cache.{status,key,saved_usd}`, `antiphon.decision.{change_kind,categories,selected_checks}` |
 | Agent execution | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name` = group, `gen_ai.agent.id` = execution id | `AGENT` | usage below |
-| Model call (Decision/Completion leaf, Prompt call, Agent) | `gen_ai.provider.name` (and the deprecated `gen_ai.system`), `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cost` (non-standard), `error.type` | `LLM`, `llm.provider`, `llm.model_name`, `llm.token_count.{prompt,completion,total}` | `antiphon.cost_usd`, `antiphon.cost_basis` (`actual` or `api-equivalent`), `antiphon.call.{index,outcome,latency_ms}`, `antiphon.timing=derived` |
+| Model call (Decision/Completion leaf, Prompt call, Agent) | `gen_ai.provider.name` (and the deprecated `gen_ai.system`), `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cost` (non-standard), `error.type` | `LLM`, `llm.provider`, `llm.model_name`, `llm.token_count.{prompt,completion,total}` | `antiphon.provider.alias` (GitHub #131), `antiphon.cost_usd`, `antiphon.cost_basis` (`actual` or `api-equivalent`), `antiphon.call.{index,outcome,latency_ms}`, `antiphon.timing=derived` |
 
 Rules:
 
 - **Usage only on leaves.** Tokens and cost sit only on model-call spans. Backends (Langfuse in particular) sum usage up the tree, so roll-ups use `antiphon.*` names.
-- **Provider names.** `gen_ai.provider.name` carries Antiphon's provider alias as is (for example a chain entry alias). Normalising aliases to the semconv well-known values (`anthropic`, `openai`) is a follow-up.
+- **Provider names (GitHub #131).** `gen_ai.provider.name` (and `gen_ai.system`) carries the semconv well-known value where Antiphon knows the vendor, and the stored alias otherwise; `antiphon.provider.alias` always carries the alias. `ReviewTraceProviders` (`server/Application/Review/ReviewTraceProviders.cs`) decides, from what Antiphon knows rather than from the alias text:
+  1. A configured decision or completion provider with that id (`Review:Decisions:Providers`, `Review:Completions:Providers`, today's configuration, since a run keeps only the alias): `claude-cli` dialect by its `CliProfile` (none or `claude-code` is `anthropic`, `codex` is `openai`), `delegation` by its `AgentKind` (none is Claude Code), `anthropic-messages` by its base URL host or else `anthropic`, and every other dialect (`openai-chat`, the Jev dialects, seats) by its base URL host only. When both sections configure the id and name different vendors, this step gives nothing.
+  2. The names the engine writes itself: `claude-cli`, `codex-cli`, `grok-cli` (the CLI profiles' reviewer providers) and `delegate-claudecode`, `delegate-codex`, `delegate-grok` (delegated reviewers) map to `anthropic`, `openai`, `x_ai`. `delegate-opencode` and `delegate-raw` run any model and stay as the alias.
+  3. An alias that already is a well-known value (any case) is that value.
+  4. Anything else, a proxy (LiteLLM, OpenRouter, a private gateway) or a seat, stays the alias.
+
+  Base URL hosts: `api.anthropic.com` `anthropic`, `api.openai.com` `openai`, `api.x.ai` `x_ai`, `generativelanguage.googleapis.com` `gcp.gemini`, `*aiplatform.googleapis.com` `gcp.vertex_ai`, `bedrock*.amazonaws.com` `aws.bedrock`, `*.openai.azure.com` `azure.ai.openai`, `*.services.ai.azure.com`, `*.models.ai.azure.com` and `*.inference.ai.azure.com` `azure.ai.inference`, and the Mistral, DeepSeek, Groq, Cohere and Perplexity API hosts. `llm.provider` carries OpenInference's own name for the same vendor (`x_ai` is `xai`, `mistral_ai` is `mistralai`, `gcp.*` is `google`, `aws.bedrock` is `aws`, `azure.*` is `azure`); an alias passes through.
 - **Status.** Failed or FailedContinued executions are `ERROR` with the redacted first summary line. Succeeded is `OK`; everything else is `UNSET`. A Prompt call whose outcome is not `ok` is `ERROR` with `error.type` set to the outcome.
 - **Open work.** An open run, or a Running, Waiting or Pending execution, ends at export time and carries `antiphon.in_progress` or `antiphon.run.open`.
 
@@ -358,7 +364,7 @@ Not created; these are drafts.
 7. **Trace diff for eval replays (#94).**
    - Add `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=` that aligns two runs' spans by (iteration, node id, item key) and reports changes in outcome, model, tokens, cost and latency per node, plus nodes only in one run.
    - Render it next to the eval score. In an external backend, use its experiment comparison on the exported traces.
-8. **Normalise provider aliases to GenAI `gen_ai.provider.name` values.**
+8. **Normalise provider aliases to GenAI `gen_ai.provider.name` values.** Done in GitHub #131; see "Provider names" above.
    - Map Antiphon provider and chain-entry aliases to well-known semconv values (`anthropic`, `openai`, `x_ai`, …) in the trace export, and keep the alias as `antiphon.provider.alias`.
    - Then cost and model dashboards in Phoenix and Langfuse group correctly.
 

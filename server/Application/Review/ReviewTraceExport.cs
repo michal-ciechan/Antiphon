@@ -6,8 +6,10 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -41,7 +43,9 @@ public sealed record ReviewTrace(Guid RunId, string TraceId, DateTime ExportedAt
 /// (<c>ExportTraceServiceRequest</c>) or JSONL. It reads only what the run already keeps (run, subject,
 /// iterations, node executions, gates) through the viewer's read scope, so it needs no new storage.
 /// </summary>
-public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time)
+/// <remarks>GitHub #131: provider aliases resolve against today's decision and completion provider settings.</remarks>
+public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time,
+    IOptions<ReviewDecisionSettings> decisions, IOptions<ReviewCompletionSettings> completions)
 {
     public const string Otlp = "otlp";
     public const string Jsonl = "jsonl";
@@ -54,7 +58,8 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
 
         var run = await store.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Detail, tracked: false, ct)
             ?? throw reads.RunNotFound(runId);
-        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime);
+        var providers = ReviewTraceProviderCatalog.From(decisions.Value, completions.Value);
+        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime, providers);
         return chosen == Otlp
             ? new ReviewTraceDocument(ReviewTraceWriter.ToOtlpJson(trace), "application/json", $"review-run-{runId:N}.otlp.json")
             : new ReviewTraceDocument(ReviewTraceWriter.ToJsonLines(trace), "application/x-ndjson", $"review-run-{runId:N}.jsonl");
@@ -80,8 +85,10 @@ public static class ReviewTraceMapper
 
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
-    public static ReviewTrace Map(ReviewRun run, DateTime now)
+    /// <param name="providers">GitHub #131: resolves provider aliases to <c>gen_ai.provider.name</c>; null uses only the built-in names.</param>
+    public static ReviewTrace Map(ReviewRun run, DateTime now, ReviewTraceProviderCatalog? providers = null)
     {
+        providers ??= ReviewTraceProviderCatalog.Empty;
         now = Utc(now);
         var spans = new List<ReviewTraceSpan>();
         var nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence).ToList();
@@ -121,7 +128,7 @@ public static class ReviewTraceMapper
         {
             var parent = ParentOf(run.Id, node, nodes, iterationSpans, rootId);
             var fallbackStart = iterationSpans.TryGetValue(node.Iteration, out var it) ? it.Start : runStart;
-            spans.AddRange(NodeSpans(run.Id, node, parent, fallbackStart, now));
+            spans.AddRange(NodeSpans(run.Id, node, parent, fallbackStart, now, providers));
         }
 
         spans.Insert(0, RootSpan(run, rootId, runStart, runEnd, finished, nodes));
@@ -203,7 +210,8 @@ public static class ReviewTraceMapper
         return iterations.TryGetValue(node.Iteration, out var iteration) ? iteration.Id : rootId;
     }
 
-    private static IEnumerable<ReviewTraceSpan> NodeSpans(Guid runId, ReviewNodeExecution node, string parentId, DateTime fallbackStart, DateTime now)
+    private static IEnumerable<ReviewTraceSpan> NodeSpans(Guid runId, ReviewNodeExecution node, string parentId, DateTime fallbackStart, DateTime now,
+        ReviewTraceProviderCatalog providers)
     {
         var start = node.StartedAt is { } started ? Utc(started) : fallbackStart;
         var end = NodeEnd(node, start, now);
@@ -250,7 +258,7 @@ public static class ReviewTraceMapper
         }
 
         if (modelLeaf || node.Kind == ReviewNodeKind.Agent)
-            attributes.AddRange(Usage(node.Provider, node.Model, node.InputTokens, node.OutputTokens, node.CostUsd, node.CostBasis));
+            attributes.AddRange(Usage(providers, node.Provider, node.Model, node.InputTokens, node.OutputTokens, node.CostUsd, node.CostBasis));
         attributes.AddRange(Optional("antiphon.transport", node.Transport?.ToString()));
         attributes.AddRange(Optional("antiphon.cli.name", node.CliName));
         attributes.AddRange(Optional("antiphon.cli.version", node.CliVersion));
@@ -300,7 +308,7 @@ public static class ReviewTraceMapper
                     new("antiphon.call.latency_ms", call.LatencyMs),
                     new("antiphon.timing", "derived"),
                     .. Optional("error.type", ok ? null : call.Outcome),
-                    .. Usage(call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis),
+                    .. Usage(providers, call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis),
                 ], []);
             cursor = callEnd;
         }
@@ -330,15 +338,18 @@ public static class ReviewTraceMapper
             yield return (attempt, ReviewPackTaskIdentity.ForAttempt(node.RunId, node.Iteration, group, node.Id, attempt));
     }
 
-    private static IEnumerable<KeyValuePair<string, object>> Usage(string? provider, string? model, long input, long output, decimal cost,
-        string? costBasis)
+    private static IEnumerable<KeyValuePair<string, object>> Usage(ReviewTraceProviderCatalog providers, string? provider, string? model,
+        long input, long output, decimal cost, string? costBasis)
     {
         if (provider is not null)
         {
-            // gen_ai.system is the pre-1.37 name; older backends still key on it.
-            yield return new("gen_ai.provider.name", provider);
-            yield return new("gen_ai.system", provider);
-            yield return new("llm.provider", provider);
+            // GitHub #131: the well-known GenAI value (anthropic, openai, x_ai, ...) where Antiphon knows the vendor, else the
+            // alias; the alias always rides along. gen_ai.system is the pre-1.37 name; older backends still key on it.
+            var name = providers.Resolve(provider);
+            yield return new("gen_ai.provider.name", name);
+            yield return new("gen_ai.system", name);
+            yield return new("llm.provider", ReviewTraceProviders.ToOpenInference(name));
+            yield return new("antiphon.provider.alias", provider);
         }
         if (model is not null)
         {
