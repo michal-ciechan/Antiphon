@@ -3,7 +3,10 @@ import { useDebouncedValue } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
 import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbX } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
+import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, ReviewRunSummaryDto } from '../../api/reviewEngine'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { reviewRunsContribution } from '../byoa/pageContexts'
 import { CostText } from './components/CostText'
 import { FakeApiBanner, FakeDataSwitch } from './components/FakeApiBanner'
 import { QueryErrorAlert } from './components/ReviewProblem'
@@ -171,6 +174,25 @@ export function ReviewRunsPage() {
     void searched.refetch()
     void kpis.refetch()
   }
+  // GitHub #113: the filters and the visible runs, for the header's BYOA drawer.
+  useByoaPageContext(
+    reviewRunsContribution({
+      filters: {
+        statuses: filters.statuses,
+        waitingOnHumans: filters.humans,
+        deepRounds: filters.deepRounds,
+        models: filters.models,
+        repo: filters.repo,
+        q: filters.q || null,
+        gate,
+      },
+      rows,
+      total: allRuns.length,
+      showFinished,
+      view,
+      errors: error ? [getApiErrorMessage(error, 'The runs could not be loaded.')] : [],
+    }),
+  )
 
   return (
     <Stack gap="sm" p="md">

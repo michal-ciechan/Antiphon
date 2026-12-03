@@ -19,6 +19,16 @@ In the default `Review:Auth:Mode=None`, the review sign-in gate lets requests th
 401 `{ error: "sign_in_required", title, signInUrl }` with `signInUrl` set to
 `/api/review-auth/login`. [GitHub sign-in setup](features/012-review-engine/getting-started.md#71-signing-in-and-who-is-acting)
 
+**BYOA keys (GitHub #113).** A request may instead carry a personal BYOA key in `X-Antiphon-Api-Key`.
+It then runs as the key's owner, in every sign-in mode, limited to the key's scopes. A missing,
+malformed, unknown, revoked or expired key is 401 (`byoa_key_*`) and never falls back to the default
+viewer. A route the key's scopes do not open, or one never open to keys (keys, secrets, settings,
+sign-in, `/hubs`), is 403 (`byoa_scope_required`, `byoa_route_not_allowed`). A key over its
+per-minute limit is 429 `byoa_rate_limited` with `Retry-After`. Every request made with a key is
+recorded against the key. The guide index `GET /api/byoa` and `GET /api/byoa/guides/{area}` stay
+open in `GitHub` mode, like `/api/version`. See [BYOA](#byoa-bring-your-own-agent) below and the
+[BYOA reference](features/014-byoa/reference.md).
+
 Some endpoints are correspondingly powerful: `GET /api/filesystem/browse` enumerates arbitrary
 directories on the host, and its own source comment says so — *"intended for the single-user
 localhost dev tool only. If Antiphon ever becomes multi-user, gate this behind auth."*
@@ -1343,6 +1353,28 @@ engine table above.
 
 The [review engine API contract](features/012-review-engine/api.md) defines validation diagnostics
 and policy fields.
+
+### BYOA (bring your own agent)
+
+`ByoaEndpoints.cs` (GitHub #113). Personal keys, the scope catalogue, how an agent authenticates here,
+the caller's own key, a review run's BYOA activity, and the per-area guides. DTOs are in
+`server/Application/Dtos/ByoaDtos.cs`; the full contract is the
+[BYOA API](features/014-byoa/api.md). The `/api/byoa/keys` routes act for the signed-in viewer only and
+refuse a key-authenticated caller (403 `byoa_route_not_allowed`).
+
+| Method | Route | Request | Response |
+|---|---|---|---|
+| GET | `/api/byoa` | — | `ByoaIndexDto`: the key header, the environment variable, and one entry per guide |
+| GET | `/api/byoa/guides/{area}` | `?baseUrl=` (optional, absolute http(s)) | `text/markdown`: the guide with `{{BASE_URL}}` filled |
+| GET | `/api/byoa/scopes` | — | `ByoaScopeDto[]`: each scope, its area and the routes it opens |
+| GET | `/api/byoa/auth` | — | `ByoaAuthModeDto`: `direct`, `sign-in` or `header-identity`, whether keys reach the app, the device-flow command |
+| GET | `/api/byoa/me` | — | `ByoaWhoAmIDto`: the viewer, and the key's id, name, scopes, expiry and limit when the caller used one |
+| GET | `/api/byoa/activity` | `?reviewRunId=` (required), `?limit=` | `ByoaKeyRequestDto[]`: requests made with keys against that run, newest first; the run must be readable |
+| GET | `/api/byoa/keys` | — | `ByoaKeyDto[]`: the viewer's keys (never the key or its hash) |
+| POST | `/api/byoa/keys` | `CreateByoaKeyRequest` | 201 `ByoaKeyCreatedDto`: the key, shown this once (`Cache-Control: no-store`) |
+| POST | `/api/byoa/keys/{id}/revoke` | — | `ByoaKeyDto` |
+| GET | `/api/byoa/keys/{id}/requests` | `?limit=` (1-500, default 100) | `ByoaKeyRequestDto[]`: that key's requests, newest first |
+| GET | `/byoa/{area}.md` | — | `text/markdown`: the same guide outside `/api`, for agents (`index`, `reviews`, `cards-and-agents`, `experiments`) |
 
 ### Issue-tracker sync
 

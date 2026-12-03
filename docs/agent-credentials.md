@@ -354,6 +354,17 @@ Runner defaults (`/api/runner-defaults`) store a runner id, a reason, and a revi
 store provider secrets, executable paths, or phone-home shared secrets. `Delegation:DefaultRunnerId`
 is an import input only: after revision 1 exists, placement does not read it again.
 
+### BYOA keys (GitHub #113)
+
+Personal BYOA keys let an agent on a person's own machine call Antiphon as that person
+(`X-Antiphon-Api-Key`). They are inbound credentials, not launch environment: no Antiphon-launched agent
+receives one. The server stores only each key's SHA-256 and an eight-character prefix (`ByoaKeys`), returns
+the key once from `POST /api/byoa/keys`, compares hashes in constant time, and never logs the key or its
+hash (logs carry the key id, name and owner). The person keeps the key in `ANTIPHON_API_KEY` on their own
+machine; the copied prompt names that variable and contains no key unless a short-lived one is asked for.
+A key can never reach the routes that make keys or hold secrets. Owner:
+[docs/features/014-byoa/reference.md](features/014-byoa/reference.md).
+
 ### Runner absence-evidence key (CARD-1153)
 
 Direct HTTP absence evidence requires its dedicated key-file configuration and signed request/response; missing authentication disables only absence certification. Phone-home uses its authenticated owning connection.

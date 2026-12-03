@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest'
+import type { ByoaAuthModeDto } from '../../api/byoa'
+import { BYOA_CONTEXT_SCHEMA, mergeByoaContext, type ByoaPageContribution } from './byoaContext'
+import { buildByoaJson, buildByoaPrompt, formatByoaSize, type ByoaPromptOptions } from './byoaPrompt'
+
+/** GitHub #113: the copied prompt and JSON: toggles, size, the instruction block, and no key unless one was made. */
+
+const KEY_SHAPE = /byoa_[A-Za-z0-9_-]{43}/
+
+const page: ByoaPageContribution = {
+  area: 'reviews',
+  title: 'Review run: octo/repo #42',
+  route: '/reviews/:runId',
+  guide: 'reviews',
+  tab: 'findings',
+  filters: { repo: 'octo/repo', q: null },
+  ids: { runId: 'run-1', headSha: 'abc123' },
+  visible: { status: 'AtGate', stage: 'HumanGate', round: 2, openGate: 'Merge gate (MergeGate, gate g-1)' },
+  errors: ['Could not refresh the run'],
+  items: [
+    { kind: 'finding', id: 'f-2', label: 'F2 Minor: unused import', fields: { severity: 'Minor' }, body: 'VISIBLE-BODY', diff: '@@ -1 +1 @@\n-a\n+b' },
+  ],
+  links: [{ label: 'This run', href: '/reviews/run-1' }],
+  apiRoutes: [{ method: 'GET', path: '/api/review-runs/run-1', description: 'the run', scope: 'reviews.read' }],
+}
+
+const selection = {
+  items: [
+    { kind: 'finding', id: 'f-1', label: 'F1 Blocker: SQL injection', fields: { severity: 'Blocker', location: 'src/db.ts:10' }, body: 'SELECTED-BODY', diff: '@@ -10 +10 @@\n-x\n+y' },
+  ],
+  apiRoutes: [{ method: 'POST' as const, path: '/api/review-findings/f-1/responses', description: 'respond', scope: 'reviews.write' }],
+}
+
+const context = mergeByoaContext(page, [selection], { pathname: '/reviews/run-1', search: '?tab=findings' }, 'https://antiphon.example')
+
+function options(overrides: Partial<ByoaPromptOptions> = {}): ByoaPromptOptions {
+  return { includeBodies: true, includeDiffs: false, selectedOnly: false, baseUrl: 'https://antiphon.example', login: 'alice', ...overrides }
+}
+
+describe('byoa prompt', () => {
+  it('merges the page and the selection into one schema with an absolute address', () => {
+    expect(context.schema).toBe(BYOA_CONTEXT_SCHEMA)
+    expect(context.page.url).toBe('https://antiphon.example/reviews/run-1?tab=findings')
+    expect(context.selection.map((i) => i.id)).toEqual(['f-1'])
+    expect(context.apiRoutes.map((r) => r.path)).toEqual(['/api/review-runs/run-1', '/api/review-findings/f-1/responses'])
+  })
+
+  it('has the instruction block, the state, the selection, ids, links and routes, and no key', () => {
+    const text = buildByoaPrompt(context, options())
+    expect(text).toContain('## About Antiphon')
+    expect(text).toContain('X-Antiphon-Api-Key: $ANTIPHON_API_KEY')
+    expect(text).toContain('Do not approve, decide a gate')
+    expect(text).toContain('https://antiphon.example/byoa/reviews.md')
+    expect(text).toContain('- tab: findings')
+    expect(text).toContain('- filters: repo=octo/repo')
+    expect(text).toContain('runId=run-1')
+    expect(text).toContain('- openGate: Merge gate (MergeGate, gate g-1)')
+    expect(text).toContain('- Could not refresh the run')
+    expect(text).toContain('finding: F1 Blocker: SQL injection (id f-1)')
+    expect(text).toContain('- This run: https://antiphon.example/reviews/run-1')
+    expect(text).toContain('- GET https://antiphon.example/api/review-runs/run-1: the run (scope reviews.read)')
+    expect(text).not.toMatch(KEY_SHAPE)
+    expect(buildByoaJson(context, options())).not.toMatch(KEY_SHAPE)
+  })
+
+  it('bodies, diffs and selected-only toggles change exactly what is included', () => {
+    const plain = buildByoaPrompt(context, options({ includeBodies: false }))
+    expect(plain).not.toContain('SELECTED-BODY')
+    expect(plain).not.toContain('VISIBLE-BODY')
+    expect(plain).not.toContain('```diff')
+    expect(plain).toContain('Bodies (finding bodies, summaries, descriptions) are left out')
+
+    const withDiffs = buildByoaPrompt(context, options({ includeDiffs: true }))
+    expect(withDiffs).toContain('```diff')
+    expect(withDiffs).toContain('SELECTED-BODY')
+
+    const selectedOnly = buildByoaPrompt(context, options({ selectedOnly: true }))
+    expect(selectedOnly).toContain('SELECTED-BODY')
+    expect(selectedOnly).not.toContain('F2 Minor: unused import')
+    expect(selectedOnly).toContain('1 visible item(s) are left out')
+
+    const json = JSON.parse(buildByoaJson(context, options({ selectedOnly: true, includeBodies: false })))
+    expect(json.schema).toBe(BYOA_CONTEXT_SCHEMA)
+    expect(json.items).toEqual([])
+    expect(json.selection[0].body).toBeUndefined()
+    expect(json.auth.environmentVariable).toBe('ANTIPHON_API_KEY')
+    expect(json.auth.oneOffKey).toBeUndefined()
+  })
+
+  it('includes a short-lived key only when one was made, and says to keep it in the environment', () => {
+    const secret = 'byoa_' + 'A'.repeat(43)
+    const text = buildByoaPrompt(context, options({ oneOffKey: { secret, scopes: ['reviews.read'], expiresAt: '2026-12-03T12:00:00Z' } }))
+    expect(text).toContain(`export ANTIPHON_API_KEY='${secret}'`)
+    expect(text).toContain('never write it to a file')
+    const json = JSON.parse(buildByoaJson(context, options({ oneOffKey: { secret, scopes: ['reviews.read'], expiresAt: null } })))
+    expect(json.auth.oneOffKey.value).toBe(secret)
+  })
+
+  it('behind a gateway that does not pass keys, shows the device-flow command and never a key', () => {
+    const auth: ByoaAuthModeDto = {
+      mode: 'header-identity',
+      keyHeader: 'X-Antiphon-Api-Key',
+      keyEnvironmentVariable: 'ANTIPHON_API_KEY',
+      keysReachApp: false,
+      deviceFlowCommand: 'antiphon-token --device',
+      tokenHeader: 'Authorization',
+      tokenEnvironmentVariable: 'ANTIPHON_TOKEN',
+      baseUrl: null,
+      viewerLogin: 'alice',
+      keyAuthenticated: false,
+    }
+    const secret = 'byoa_' + 'B'.repeat(43)
+    const text = buildByoaPrompt(context, options({ auth, oneOffKey: { secret, scopes: ['reviews.read'], expiresAt: null } }))
+    expect(text).toContain('antiphon-token --device')
+    expect(text).toContain('Authorization: Bearer $ANTIPHON_TOKEN')
+    expect(text).not.toContain(secret)
+    const json = JSON.parse(buildByoaJson(context, options({ auth })))
+    expect(json.auth.header).toBe('Authorization')
+    expect(json.auth.deviceFlowCommand).toBe('antiphon-token --device')
+  })
+
+  it('reports the size in bytes and approximate tokens', () => {
+    expect(formatByoaSize('abcd')).toBe('4 B · ~1 tokens')
+    expect(formatByoaSize('x'.repeat(4096))).toBe('4.0 KB · ~1.0k tokens')
+    const small = formatByoaSize(buildByoaPrompt(context, options({ includeBodies: false })))
+    const large = formatByoaSize(buildByoaPrompt(context, options({ includeBodies: true, includeDiffs: true })))
+    expect(small).not.toBe(large)
+  })
+
+  it('a page that contributed nothing still gives its address and says so', () => {
+    const bare = mergeByoaContext(null, [], { pathname: '/hosts', search: '' }, 'https://antiphon.example')
+    const text = buildByoaPrompt(bare, options())
+    expect(text).toContain('- address: https://antiphon.example/hosts')
+    expect(text).toContain('This page contributes no BYOA context yet')
+  })
+})

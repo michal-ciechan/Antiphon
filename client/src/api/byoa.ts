@@ -1,0 +1,147 @@
+import { apiGet, apiPost } from './client'
+
+/**
+ * GitHub #113: BYOA (bring your own agent). Personal keys, the scope catalogue, the auth mode, a run's BYOA activity
+ * and the per-area guides (docs/features/014-byoa/reference.md).
+ */
+
+/** The request header an agent sends its key in. */
+export const BYOA_KEY_HEADER = 'X-Antiphon-Api-Key'
+/** The environment variable the copied prompt tells an agent to read the key from. */
+export const BYOA_KEY_ENV = 'ANTIPHON_API_KEY'
+/** The environment variable an agent keeps a gateway bearer token in (device flow). */
+export const BYOA_TOKEN_ENV = 'ANTIPHON_TOKEN'
+
+export type ByoaKeyStatus = 'active' | 'expired' | 'revoked'
+
+export interface ByoaKeyDto {
+  id: string
+  name: string
+  /** the first random characters, shown so keys can be told apart; never the key */
+  prefix: string
+  scopes: string[]
+  ownerLogin: string
+  ownerDisplayName: string | null
+  rateLimitPerMinute: number
+  oneOff: boolean
+  createdAt: string
+  expiresAt: string | null
+  revokedAt: string | null
+  lastUsedAt: string | null
+  requestCount: number
+  status: ByoaKeyStatus
+}
+
+/** `POST /api/byoa/keys` answer: the key itself, shown this once. */
+export interface ByoaKeyCreatedDto {
+  key: ByoaKeyDto
+  secret: string
+  environmentVariable: string
+  header: string
+}
+
+export interface CreateByoaKeyRequest {
+  name?: string
+  scopes: string[]
+  /** null: the instance default (Byoa:Keys:DefaultLifetime) */
+  expiresInMinutes?: number | null
+  neverExpires?: boolean
+  rateLimitPerMinute?: number | null
+  /** a short-lived key for one copied prompt */
+  oneOff?: boolean
+}
+
+export interface ByoaKeyRequestDto {
+  id: string
+  keyId: string
+  keyName: string
+  keyPrefix: string
+  ownerLogin: string
+  method: string
+  path: string
+  statusCode: number
+  scope: string | null
+  outcome: 'allowed' | 'scope_denied' | 'rate_limited' | (string & {})
+  reviewRunId: string | null
+  at: string
+  durationMs: number
+}
+
+export interface ByoaScopeDto {
+  name: string
+  area: string
+  description: string
+  routes: string[]
+}
+
+export type ByoaAuthMode = 'direct' | 'sign-in' | 'header-identity'
+
+/** `GET /api/byoa/auth`: how an agent authenticates to this instance. */
+export interface ByoaAuthModeDto {
+  mode: ByoaAuthMode
+  keyHeader: string
+  keyEnvironmentVariable: string
+  /** false behind a header-identity gateway that does not pass the key header through */
+  keysReachApp: boolean
+  /** shown instead of a key when keys do not reach the app */
+  deviceFlowCommand: string | null
+  tokenHeader: string
+  tokenEnvironmentVariable: string
+  /** `Review:PublicBaseUrl`, when set */
+  baseUrl: string | null
+  viewerLogin: string | null
+  keyAuthenticated: boolean
+}
+
+export interface ByoaGuideSummaryDto {
+  area: string
+  title: string
+  summary: string
+  scopes: string[]
+  markdownUrl: string
+  pageUrl: string
+}
+
+export const byoaKeys = {
+  keys: ['byoa', 'keys'] as const,
+  keyRequests: (id: string) => ['byoa', 'keys', id, 'requests'] as const,
+  scopes: ['byoa', 'scopes'] as const,
+  auth: ['byoa', 'auth'] as const,
+  runActivity: (runId: string) => ['byoa', 'activity', runId] as const,
+  guide: (area: string) => ['byoa', 'guide', area] as const,
+}
+
+export function listByoaKeys(): Promise<ByoaKeyDto[]> {
+  return apiGet<ByoaKeyDto[]>('/byoa/keys')
+}
+
+export function createByoaKey(request: CreateByoaKeyRequest): Promise<ByoaKeyCreatedDto> {
+  return apiPost<ByoaKeyCreatedDto>('/byoa/keys', request)
+}
+
+export function revokeByoaKey(id: string): Promise<ByoaKeyDto> {
+  return apiPost<ByoaKeyDto>(`/byoa/keys/${encodeURIComponent(id)}/revoke`, {})
+}
+
+export function listByoaKeyRequests(id: string, limit = 50): Promise<ByoaKeyRequestDto[]> {
+  return apiGet<ByoaKeyRequestDto[]>(`/byoa/keys/${encodeURIComponent(id)}/requests?limit=${limit}`)
+}
+
+export function listByoaScopes(): Promise<ByoaScopeDto[]> {
+  return apiGet<ByoaScopeDto[]>('/byoa/scopes')
+}
+
+export function getByoaAuthMode(): Promise<ByoaAuthModeDto> {
+  return apiGet<ByoaAuthModeDto>('/byoa/auth')
+}
+
+export function listByoaRunActivity(runId: string, limit = 50): Promise<ByoaKeyRequestDto[]> {
+  return apiGet<ByoaKeyRequestDto[]>(`/byoa/activity?reviewRunId=${encodeURIComponent(runId)}&limit=${limit}`)
+}
+
+/** A guide as Markdown, with `{{BASE_URL}}` filled with this page's origin. */
+export async function getByoaGuide(area: string, baseUrl: string): Promise<string> {
+  const response = await fetch(`/api/byoa/guides/${encodeURIComponent(area)}?baseUrl=${encodeURIComponent(baseUrl)}`)
+  if (!response.ok) throw new Error(`The ${area} guide could not be loaded (${response.status}).`)
+  return response.text()
+}

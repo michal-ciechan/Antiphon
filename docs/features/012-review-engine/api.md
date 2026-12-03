@@ -19,6 +19,12 @@ first when the contract changes. Owner design: [design.md](design.md).
   code of `review_code_host_rejected`, `review_code_host_rate_limited`,
   `review_code_host_unavailable` or `review_code_host_too_large`.
 - Lists return `{ items: T[], total: number }`.
+- GitHub #113: a request may carry a BYOA key (`X-Antiphon-Api-Key`) instead of a session. It runs as
+  the key's owner and needs the scope its route names: `reviews.read` for reads, `reviews.dryrun` for
+  `POST /api/review-runs` with `dryRun: true`, `resolve`, `publish-dry-run` and workflow `validate`,
+  `reviews.write` for other writes (including a run that is not a dry run), and `reviews.approve` for
+  `POST /api/review-gates/{id}/decision`. Otherwise 403 `byoa_scope_required`. The BYOA requests made
+  against a run are `GET /api/byoa/activity?reviewRunId=`. Contract: [BYOA API](../014-byoa/api.md).
 
 ## Enums
 

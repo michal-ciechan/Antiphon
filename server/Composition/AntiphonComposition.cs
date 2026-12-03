@@ -141,7 +141,18 @@ internal static class AntiphonComposition
                     c.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return Task.CompletedTask;
                 };
-            });
+            })
+            // GitHub #113: X-Antiphon-Api-Key. Not a default scheme: ByoaKeyMiddleware runs it only when the header is present.
+            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, Antiphon.Server.Api.Byoa.ByoaKeyAuthenticationHandler>(
+                Antiphon.Server.Application.Core.ByoaAuth.Scheme, null);
+        // GitHub #113: BYOA keys, their rate limit and the gateway mode (docs/features/014-byoa/reference.md).
+        builder.Services.AddOptions<ByoaSettings>()
+            .Bind(builder.Configuration.GetSection(ByoaSettings.SectionName))
+            .Validate(s => s.Problems().Count == 0, "Byoa settings are not valid; see docs/features/014-byoa/reference.md (Settings).")
+            .ValidateOnStart();
+        builder.Services.AddScoped<ByoaKeyService>();
+        builder.Services.AddSingleton<ByoaKeyRateLimiter>();
+        builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ByoaKeyRateLimiter>());
         builder.Services.AddSingleton<ReviewSignInProtection>();
         builder.Services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(ReviewViewer.AuthScheme)
             .Configure<IOptions<ReviewSettings>, ReviewSignInProtection>((o, review, protection) =>

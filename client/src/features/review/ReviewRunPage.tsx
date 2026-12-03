@@ -3,7 +3,9 @@ import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { ApiError } from '../../api/client'
+import { ApiError, getApiErrorMessage } from '../../api/client'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { reviewRunContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GateKindBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
@@ -87,6 +89,16 @@ export function ReviewRunPage() {
       },
       { replace: true },
     )
+
+  // GitHub #113: what this page shows, for the header's BYOA drawer. The findings and workflow tabs add their selection.
+  const byoaErrors = [run.error, findings.error, me.error].filter((e) => !!e).map((e) => getApiErrorMessage(e, 'An error is shown on the page.'))
+  useByoaPageContext(
+    run.data
+      ? reviewRunContribution(run.data, findings.data?.items ?? [], tab, byoaErrors)
+      : runId
+        ? { area: 'reviews', title: 'Review run', route: '/reviews/:runId', guide: 'reviews', tab, ids: { runId }, errors: byoaErrors, apiRoutes: [{ method: 'GET', path: `/api/review-runs/${runId}`, description: 'the run', scope: 'reviews.read' }] }
+        : null,
+  )
 
   if (run.isLoading || me.isLoading) return <RunSkeleton />
   if (!run.data) {

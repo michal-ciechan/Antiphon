@@ -1,4 +1,6 @@
 import { StandingSessionRecovery } from './StandingSessionRecovery'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { agentsContribution } from '../byoa/pageContexts'
 import {
   ActionIcon,
   Alert,
@@ -97,6 +99,10 @@ export function AgentsPage() {
   const stopAgent = useStopAgent(selectedAgentId ?? '')
   const attachHerdr = useAttachHerdrPane(selectedAgentId ?? '')
   const incidents = useAgentIncidents(selectedAgentId, incidentsOpen)
+  // GitHub #113: the agent list and the selected agent, for the header's BYOA drawer.
+  useByoaPageContext(
+    agentsContribution(agents.data ?? [], (agents.data ?? []).find((agent) => agent.id === effectiveSelectedAgentId) ?? null),
+  )
 
   // Default to the first agent once the list arrives — adjusted during render, not in an effect,
   // so the page never paints a frame with nothing selected.

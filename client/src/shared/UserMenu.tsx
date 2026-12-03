@@ -2,21 +2,45 @@ import { Avatar, Menu, Text, UnstyledButton } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { TbBrandGithub, TbLogout } from 'react-icons/tb'
+import { Link } from 'react-router'
 import { getReviewAuthStatus, reviewAuthKeys, signOut } from '../api/reviewAuth'
+import { ByoaIcon } from '../features/byoa/ByoaIcon'
 
 function initials(name: string): string {
   const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
   return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?'
 }
 
+/** GitHub #113: the user menu's BYOA keys entry, in either mode. */
+function ByoaKeysItem() {
+  return (
+    <Menu.Item component={Link} to="/byoa/keys" leftSection={<ByoaIcon size={14} />} data-testid="user-menu-byoa-keys">
+      BYOA keys
+    </Menu.Item>
+  )
+}
+
 /**
  * The header's user slot. With sign-in on (`Review:Auth:Mode` GitHub) it shows the signed-in GitHub
- * login and a Sign out item; otherwise it renders `fallback` (the single-operator avatar).
+ * login, BYOA keys and a Sign out item; otherwise `fallback` (the single-operator avatar) opens a menu
+ * with BYOA keys.
  */
 export function UserMenu({ fallback }: { fallback: ReactNode }) {
   const status = useQuery({ queryKey: reviewAuthKeys.status, queryFn: getReviewAuthStatus, staleTime: 5 * 60_000, retry: false })
   const data = status.data
-  if (!data || data.mode !== 'GitHub' || !data.signedIn || !data.login) return <>{fallback}</>
+  if (!data || data.mode !== 'GitHub' || !data.signedIn || !data.login)
+    return (
+      <Menu position="bottom-end" withArrow>
+        <Menu.Target>
+          <UnstyledButton aria-label="User menu" data-testid="user-menu">
+            {fallback}
+          </UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <ByoaKeysItem />
+        </Menu.Dropdown>
+      </Menu>
+    )
   const name = data.displayName ?? data.login
   return (
     <Menu position="bottom-end" withArrow>
@@ -40,6 +64,7 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
           )}
         </Menu.Item>
         <Menu.Divider />
+        <ByoaKeysItem />
         <Menu.Item leftSection={<TbLogout size={14} />} onClick={signOut} data-testid="user-menu-sign-out">
           Sign out
         </Menu.Item>

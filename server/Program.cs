@@ -207,6 +207,8 @@ try
     app.UseMiddleware<ExceptionMiddleware>();
     // Sign-in (Review:Auth): read the session cookie, then require it on /api and /hubs when Mode is GitHub.
     app.UseAuthentication();
+    // GitHub #113: a request carrying X-Antiphon-Api-Key runs as the key's owner, within its scopes and rate limit, and is audited.
+    app.UseMiddleware<ByoaKeyMiddleware>();
     app.UseMiddleware<ReviewSignInGateMiddleware>();
     app.UseMiddleware<AuditMiddleware>();
     // SignalR includes long-lived streaming transports. Exclude the whole hub route, including
@@ -461,6 +463,7 @@ try
     app.MapReviewRunEndpoints();
     app.MapReviewWorkflowEditorEndpoints();
     app.MapReviewAuthEndpoints();
+    app.MapByoaEndpoints();
 
     // SignalR hub
     app.MapHub<AntiphonHub>("/hubs/antiphon").WithMetadata(new RepositoryReviewEndpoint());

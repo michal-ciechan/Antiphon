@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Antiphon.Server.Api.Byoa;
 using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -74,8 +76,10 @@ public static class ReviewRunEndpoints
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
             .AllowRepositoryReview();
 
-        runs.MapPost("/", async (CreateReviewRunRequest request, ReviewService service, CancellationToken ct) =>
+        runs.MapPost("/", async (CreateReviewRunRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
         {
+            // GitHub #113: a BYOA key reaches this route with reviews.dryrun; a run that writes to the code host needs reviews.write.
+            ByoaRequest.RequireScope(http, request.DryRun ? ByoaScopes.ReviewsDryRun : ByoaScopes.ReviewsWrite);
             // The PR's open run comes back as 200 with existing: true (GH-56); a new run is 201.
             var run = await service.CreateRunAsync(request, ct);
             return run.Existing ? Results.Ok(run) : Results.Created($"/api/review-runs/{run.Id}", run);

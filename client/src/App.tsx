@@ -64,6 +64,13 @@ const ReviewQueuePage = lazy(() =>
   import('./features/review/ReviewQueuePage').then((m) => ({ default: m.ReviewQueuePage })),
 )
 
+const ByoaKeysPage = lazy(() =>
+  import('./features/byoa/ByoaKeysPage').then((m) => ({ default: m.ByoaKeysPage })),
+)
+const ByoaGuidePage = lazy(() =>
+  import('./features/byoa/ByoaGuidePage').then((m) => ({ default: m.ByoaGuidePage })),
+)
+
 const queryClient = new QueryClient()
 
 function SignalRProvider({ children }: { children: React.ReactNode }) {
@@ -241,6 +248,27 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Attention error">
                       <SuspenseBoundary variant="page">
                         <AttentionPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                {/* GitHub #113: BYOA keys (user menu) and the per-area guides (also served as /byoa/{area}.md). */}
+                <Route
+                  path="byoa/keys"
+                  element={
+                    <ErrorBoundary fallbackTitle="BYOA keys error">
+                      <SuspenseBoundary variant="page">
+                        <ByoaKeysPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="byoa/:area"
+                  element={
+                    <ErrorBoundary fallbackTitle="BYOA guide error">
+                      <SuspenseBoundary variant="page">
+                        <ByoaGuidePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }
