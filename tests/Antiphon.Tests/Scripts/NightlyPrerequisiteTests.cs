@@ -1,8 +1,9 @@
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
+using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
@@ -17,6 +18,116 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class NightlyPrerequisiteTests
 {
+    private const string AntiphonProject = @"tests\Antiphon.Tests\Antiphon.Tests.csproj";
+    private const string RunnerProject = @"tests\Antiphon.SessionRunner.Tests\Antiphon.SessionRunner.Tests.csproj";
+
+    [Test]
+    public void Selected_build_uses_preparation_roots()
+    {
+        CheckImpactBuild("selected", missingRoot: false);
+        CheckImpactBuild(null, missingRoot: false);
+        CheckImpactBuild("selected", missingRoot: true);
+    }
+
+    private static void CheckImpactBuild(string? mode, bool missingRoot)
+    {
+        using var world = NightlyTestsRunTests.NpmWorld(out _, out _);
+        world.Variable("ANTIPHON_RC_BUILD_MODE", mode);
+        world.Probe.PlatformName = "linux";
+        world.Git.Reply("status", new NightlyGitResult(0, ""));
+        var solution = File.ReadAllText(Path.Combine(NightlyPlanCases.Repo, "Antiphon.sln"));
+        if (missingRoot) solution = solution.Replace(RunnerProject, @"tests\other\other.csproj", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(world.Clone, "Antiphon.sln"), solution);
+        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact");
+        var impact = world.Fixture.PathOf("impact.json");
+        File.WriteAllText(impact, """
+            {"ok":true,"mode":"release-uncapped","schema":1,"complete":true,"incompleteReasons":[],
+             "classes":[{"class":"SampleClass","project":"tests/Antiphon.Tests","assembly":"Antiphon.Tests","lanes":["portable"],
+               "scope":"class","methods":null,"owedOnly":false,"reasons":[{"why":"declared","path":"tests/Antiphon.Tests/SampleClass.cs","kind":null}]}],
+             "owed":[],"filters":[{"project":"tests/Antiphon.Tests","treenodeFilter":"/*/*/(SampleClass*)/*"}],"windowsFilters":[]}
+            """);
+
+        var order = new List<string>();
+        var antiphon = NativePass("uid-antiphon", "SampleClass");
+        var runner = NativePass("uid-runner", "CarriedClass");
+        world.Behaviour = launch =>
+        {
+            var argv = launch.Arguments;
+            if (argv[0] == "build")
+            {
+                order.Add("dotnet build");
+                foreach (var project in argv[1].EndsWith(".slnf", StringComparison.Ordinal) ? FilterProjects(argv[1]) : [AntiphonProject, RunnerProject])
+                {
+                    var assembly = project.Split('\\')[1];
+                    var output = Path.Combine(world.Clone, "tests", assembly, "bin", "Debug", "net9.0");
+                    Directory.CreateDirectory(output);
+                    File.WriteAllText(Path.Combine(output, assembly + ".dll"), assembly);
+                }
+                return NightlyTestsWorld.Result(0);
+            }
+            if (argv[0] == "exec")
+            {
+                var assembly = Path.GetFileNameWithoutExtension(argv[1]);
+                order.Add((argv.Contains("--list-tests") ? "discover " : "run ") + assembly);
+                return (assembly == "Antiphon.Tests" ? antiphon : runner)(launch);
+            }
+            var command = string.Join(" ", argv);
+            foreach (var step in new[] { "ci", "run build", "run lint" })
+                if (Regex.IsMatch(command, "(^| )" + step + "($| )")) order.Add(step);
+            return NightlyTestsWorld.Result(0);
+        };
+
+        var logs = world.Fixture.PathOf("run logs");
+        var result = world.Run(o =>
+        {
+            o.Suites = ["antiphon", "session-runner", "client"];
+            o.LogRoot = logs;
+            o.ReleaseRoot = request.ReleaseRoot!;
+            o.CandidateId = request.CandidateId!;
+            o.RunId = request.RunId!;
+            o.Profile = request.Profile!;
+            o.GitRef = request.CandidateRef!;
+            o.TimingRoot = request.TimingRoot!;
+            o.SelectionMode = request.SelectionMode!;
+            o.SelectionAttemptPath = request.SelectionAttemptPath!;
+            o.SelectionAttemptDigest = request.SelectionAttemptDigest!;
+            o.SelectionPath = request.SelectionPath!;
+            o.SelectionDigest = request.SelectionDigest!;
+            o.ImpactSelectionPath = impact;
+        });
+        var build = world.Launcher.Launches.Where(l => l.Arguments.FirstOrDefault() == "build").ShouldHaveSingleItem();
+        var filtered = mode == "selected" && !missingRoot;
+        Path.GetExtension(build.Arguments[1]).ShouldBe(filtered ? ".slnf" : ".sln",
+            "selected Impact must build the preparation roots even when carry excludes a suite from execution");
+        if (filtered)
+        {
+            FilterProjects(build.Arguments[1]).ShouldBe([AntiphonProject, RunnerProject]);
+        }
+        if (mode == "selected")
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "rc-build-prerequisite.json")));
+            var receipt = document.RootElement;
+            receipt.GetProperty("argv").EnumerateArray().Select(a => a.GetString()).ShouldBe(build.Arguments);
+            receipt.GetProperty("effectiveMode").GetString().ShouldBe(filtered ? "selected" : "clean");
+            receipt.GetProperty("exitCode").GetInt32().ShouldBe(0);
+        }
+        else File.Exists(Path.Combine(logs, "rc-build-prerequisite.json")).ShouldBeFalse();
+        result.TestsPassed.ShouldBeTrue(string.Join(", ", result.Reasons) + "\n" + world.Fixture.Error);
+        order.ShouldBe(["ci", "run build", "run lint", "dotnet build", "discover Antiphon.Tests", "discover Antiphon.SessionRunner.Tests", "run Antiphon.Tests"]);
+        using var schedule = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "dispatch-schedule.json")));
+        schedule.RootElement.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("suite").GetString()).ShouldBe(["antiphon"]);
+        File.Exists(Path.Combine(logs, "session-runner-profile.discovery.json")).ShouldBeTrue();
+    }
+
+    private static string[] FilterProjects(string path)
+    {
+        using var filter = JsonDocument.Parse(File.ReadAllText(path));
+        return filter.RootElement.GetProperty("solution").GetProperty("projects").EnumerateArray().Select(p => p.GetString()!).ToArray();
+    }
+
+    private static Func<NightlyLaunch, NightlyLaunchResult> NativePass(string uid, string className) =>
+        NightlyTestsWorld.C487NativePass([new NightlyTrxRow(uid, "Ns." + className, "Runs")], [new NightlyTestNode(uid, className, "Runs", "Ns")]);
+
     /// <summary>A failed npm build is a prerequisite. Later steps must not run, and the summary must not claim the tests passed.</summary>
     [Test]
     public void C487_PrerequisiteGate()
