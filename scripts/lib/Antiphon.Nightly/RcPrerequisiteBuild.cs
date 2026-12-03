@@ -6,8 +6,10 @@ using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.SourceProof;
 
 namespace Antiphon.Nightly
 {
@@ -42,6 +44,13 @@ namespace Antiphon.Nightly
             var status = Git("--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal");
             if (status.TimedOut || status.ExitCode != 0 || !string.IsNullOrWhiteSpace(status.LogText))
                 throw new NightlyRefusal("rc-build-source-not-clean");
+
+            // The watched launcher captures lines. Git quotes path names with embedded line breaks in this form.
+            var index = Git("-c", "core.quotePath=true", "ls-files", "-v");
+            if (index.TimedOut || index.ExitCode != 0 || !string.IsNullOrEmpty(index.StandardErrorText) || index.StandardOutputText == null)
+                throw new NightlyRefusal("rc-build-source-index:unreadable");
+            if (GitIndexFlags.Error(Encoding.UTF8.GetBytes(index.StandardOutputText), (byte)'\n') is { } error)
+                throw new NightlyRefusal("rc-build-source-index:" + error);
         }
 
         internal static RcPrerequisiteBuild Plan(string repoRoot, string logRoot, PolicyFile policy, string[] selectedSuites,
@@ -68,36 +77,47 @@ namespace Antiphon.Nightly
 
             RcPrerequisiteBuild Fallback(string reason) => new RcPrerequisiteBuild(SolutionName, roots.ToArray(), reason);
             if (!rcImpact) return Fallback("selected-build-requires-rc-impact");
-            if (uncertainSuite.Length > 0) return Fallback("unresolved-preparation-suite:" + uncertainSuite);
             if (roots.Count == 0) return Fallback("no-native-preparation-roots");
+
+            // The whole solution also honors the Debug build mappings. Establish that it can build
+            // every required root before admitting either command.
+            var solution = Path.Combine(repoRoot, SolutionName);
+            if (NightlyPaths.HasReparseAncestor(solution))
+                throw new NightlyRefusal("unresolved-solution-path");
+            SolutionProject[] enabledProjects;
+            try { enabledProjects = SolutionImpact.DebugBuildProjects(File.ReadAllText(solution)); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                throw new NightlyRefusal("unreadable-solution-configuration");
+            }
+            if (enabledProjects == null) throw new NightlyRefusal("unresolved-solution-configuration");
+            var projects = enabledProjects.ToLookup(project => project.Path.Replace('\\', '/'), StringComparer.OrdinalIgnoreCase);
+            var filterProjects = new List<string>();
+            foreach (var root in roots)
+            {
+                var projectPath = root.Project?.Replace('\\', '/');
+                if (string.IsNullOrWhiteSpace(root.Assembly) || root.Assembly.IndexOfAny(new[] { '/', '\\' }) >= 0
+                    || !string.Equals(projectPath, "tests/" + root.Assembly + "/" + root.Assembly + ".csproj", StringComparison.Ordinal))
+                    throw new NightlyRefusal("unresolved-suite-host:" + root.Suite);
+                var path = Path.Combine(repoRoot, projectPath.Replace('/', Path.DirectorySeparatorChar));
+                var entries = projects[projectPath].ToArray();
+                if (entries.Length != 1 || !File.Exists(path) || NightlyPaths.HasReparseAncestor(path))
+                    throw new NightlyRefusal("unresolved-solution-root:" + root.Suite + ":" + projectPath);
+                filterProjects.Add(entries[0].Path);
+            }
+
+            if (uncertainSuite.Length > 0) return Fallback("unresolved-preparation-suite:" + uncertainSuite);
             // Relative to the checkout even when the run log directory is elsewhere.
             if (!string.Equals(Path.GetRelativePath(repoRoot, policy.Path), "tests" + Path.DirectorySeparatorChar + "test-execution-policy.json",
                 StringComparison.Ordinal) || NightlyPaths.HasReparseAncestor(policy.Path))
                 return Fallback("unresolved-checkout-policy");
 
-            var solution = Path.Combine(repoRoot, SolutionName);
             var relativeSolution = Path.GetRelativePath(logRoot, solution);
-            if (Path.IsPathRooted(relativeSolution) || NightlyPaths.HasReparseAncestor(solution) || NightlyPaths.HasReparseAncestor(logRoot))
+            if (Path.IsPathRooted(relativeSolution) || NightlyPaths.HasReparseAncestor(logRoot))
                 return Fallback("unresolved-solution-path");
             var filter = Path.Combine(logRoot, "rc-preparation.slnf");
             try
             {
-                var enabledProjects = SolutionImpact.DebugBuildProjects(File.ReadAllText(solution));
-                if (enabledProjects == null) return Fallback("unresolved-solution-configuration");
-                var projects = enabledProjects.ToLookup(project => project.Path.Replace('\\', '/'), StringComparer.OrdinalIgnoreCase);
-                var filterProjects = new List<string>();
-                foreach (var root in roots)
-                {
-                    var projectPath = root.Project.Replace('\\', '/');
-                    if (!string.Equals(projectPath, "tests/" + root.Assembly + "/" + root.Assembly + ".csproj", StringComparison.Ordinal)
-                        || root.Assembly.IndexOfAny(new[] { '/', '\\' }) >= 0 || string.IsNullOrWhiteSpace(root.Assembly))
-                        return Fallback("unresolved-suite-host:" + root.Suite);
-                    var path = Path.Combine(repoRoot, projectPath.Replace('/', Path.DirectorySeparatorChar));
-                    var entries = projects[projectPath].ToArray();
-                    if (entries.Length != 1 || !File.Exists(path) || NightlyPaths.HasReparseAncestor(path))
-                        return Fallback("unresolved-solution-root:" + root.Suite);
-                    filterProjects.Add(entries[0].Path);
-                }
                 using (var stream = new FileStream(filter, FileMode.CreateNew, FileAccess.Write))
                 {
                     JsonSerializer.Serialize(stream, new
@@ -113,19 +133,27 @@ namespace Antiphon.Nightly
             }
         }
 
-        internal void AssertOutputs(string repoRoot)
+        internal IReadOnlyDictionary<string, NightlyTestHost> BindHosts(string repoRoot)
         {
+            var hosts = new Dictionary<string, NightlyTestHost>(StringComparer.OrdinalIgnoreCase);
             foreach (var root in Roots)
             {
-                var assembly = NightlyTestsPlan.TestHost(repoRoot, root.Assembly).AssemblyPath;
-                var prefix = Path.Combine(Path.GetDirectoryName(assembly), root.Assembly);
-                foreach (var output in new[] { prefix + ".dll", prefix + ".deps.json", prefix + ".runtimeconfig.json" })
+                var host = NightlyTestsPlan.TestHost(repoRoot, root.Assembly, requireDll: true);
+                var outputs = new[]
+                {
+                    host.AssemblyPath,
+                    Path.ChangeExtension(host.AssemblyPath, ".deps.json"),
+                    Path.ChangeExtension(host.AssemblyPath, ".runtimeconfig.json"),
+                };
+                foreach (var output in outputs)
                 {
                     var file = new FileInfo(output);
                     if (!file.Exists || file.Length == 0 || NightlyPaths.HasReparseAncestor(output))
                         throw new NightlyRefusal("rc-build-output-missing:" + root.Suite + ":" + file.Name);
                 }
+                hosts.Add(root.Suite, host);
             }
+            return hosts;
         }
 
         internal void WriteReceipt(string logRoot, string runId, int attempt, string sha, string policyHash, string[] suites,

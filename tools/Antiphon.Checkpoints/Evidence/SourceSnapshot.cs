@@ -187,7 +187,8 @@ public sealed class SourceSnapshot
             throw new SourceReadException("root_invalid");
         var status = RunGit(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all",
             "--ignore-submodules=none", "--no-renames"]);
-        CheckIndexFlags(RunGit(root, ["ls-files", "-v", "-z"]));
+        if (Antiphon.SourceProof.GitIndexFlags.Error(RunGit(root, ["ls-files", "-v", "-z"]), 0) is { } indexError)
+            throw new SourceReadException(indexError);
         string? commit = null;
         var entries = new List<SourceReadEntry>();
         var index = 0;
@@ -222,23 +223,6 @@ public sealed class SourceSnapshot
         }
         if (commit is null || !FullOid.IsMatch(commit)) throw new SourceReadException("head_invalid");
         return new SourceRead(root, commit, entries);
-    }
-
-    private static void CheckIndexFlags(byte[] bytes)
-    {
-        var index = 0;
-        while (index < bytes.Length)
-        {
-            var end = Array.IndexOf(bytes, (byte)0, index);
-            if (end < index + 3 || bytes[index + 1] != (byte)' ')
-                throw new SourceReadException("index_flags_invalid");
-            var flag = bytes[index];
-            if (flag == (byte)'S' || flag is >= (byte)'a' and <= (byte)'z')
-                throw new SourceReadException("indexed_path_hidden");
-            if (flag is < (byte)'A' or > (byte)'Z')
-                throw new SourceReadException("index_flags_invalid");
-            index = end + 1;
-        }
     }
 
     private static byte[] RunGit(string repository, IReadOnlyList<string> args)

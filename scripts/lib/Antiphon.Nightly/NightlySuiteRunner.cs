@@ -70,6 +70,7 @@ namespace Antiphon.Nightly
 
         public bool ProfileAware { get; set; }
         internal int ChunkReceiptVersion { get; set; }
+        internal IReadOnlyDictionary<string, NightlyTestHost> ValidatedHosts { get; set; }
 
         internal bool RequiresInvariantPrefix => Profile == "rc" && Platform == "windows";
 
@@ -296,7 +297,12 @@ namespace Antiphon.Nightly
             chunks = exact.ToArray();
             var discoverySeconds = 0.0;
             NightlyTestHost suiteHost = null;
-            if (isNative)
+            if (isNative && s.ValidatedHosts != null)
+            {
+                if (!s.ValidatedHosts.TryGetValue(suiteId, out suiteHost))
+                    throw new NightlyRefusal("rc-build-host-unverified:" + suiteId);
+            }
+            else if (isNative)
             {
                 var assemblyName = PsValue.Str(PsValue.Prop(suite, "assembly"));
                 if (string.IsNullOrWhiteSpace(assemblyName)) assemblyName = label;

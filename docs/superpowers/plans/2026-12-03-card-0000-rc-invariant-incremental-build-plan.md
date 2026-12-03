@@ -54,7 +54,7 @@ For S2, use MSBuild's **actual** compiler inputs for each supported project vari
 
 Publish each successful compiler result atomically to an immutable, versioned, owner-local cache. Its producer manifest binds project variant, input digest, originating SHA, compiler/toolchain identity and SHA-256 of every reusable product (DLL, PDB, reference assembly and any required companion). Capture the product record at compilation, then publish only after the run's build and pin checks. A hit compares the newly computed input digest to that producer record, verifies bytes from a regular-file snapshot, and copies only products with proven relocation semantics. Leave package assets, absolute file-write ledgers, generated source, runtime assets, apphosts and custom staging to the new build. Reconcile the actual cache hits or compiler executions with the post-build manifest and seal the real assembled suite outputs, including helpers, before discovery. An assembly can originate at an earlier SHA only when its entire effective input key equals the key computed at the new pin. Candidate build evidence records both identities. A new manifest issued over unknown old bytes supplies no proof.
 
-A cache miss compiles in the same planned build. Unprovable root selection discovered before starting selects the clean solution build. If final clean-source or output verification fails after a build, retain the failed attempt and block discovery. For an optimization-only failure, start one fresh clean attempt at the same pin after releasing native ownership and acquiring a new slot. A genuine compile error remains a failure. Retain both logs and avoid touching donor or foreign trees. Corrupt, partial, locked or reparse-backed cache entries are misses. One native owner writes the cache and the reader treats an incomplete generation as absent.
+A cache miss compiles in the same planned build. When the filter is unavailable, the whole solution can serve as the fallback for roots with confirmed Debug build mappings. A missing or disabled required root blocks selected preparation. If final clean-source or output verification fails after a build, retain the failed attempt and block discovery. For an optimization-only failure, start one fresh clean attempt at the same pin after releasing native ownership and acquiring a new slot. A genuine compile error remains a failure. Retain both logs and avoid touching donor or foreign trees. Corrupt, partial, locked or reparse-backed cache entries are misses. One native owner writes the cache and the reader treats an incomplete generation as absent.
 
 ## Slices
 
@@ -86,7 +86,7 @@ Use policy v2. Commit and push one red witness against the pre-fix path, then fi
 
 | Witness | Failing-before behavior and green result |
 | --- | --- |
-| V-1 `NightlyPrerequisiteTests.Selected_build_uses_preparation_roots` | Drive the prerequisite through `NightlyTests.Run` with a restricted Impact fixture whose restart carry would skip one selected suite. The existing launch still builds the whole solution. Assert one filtered build owning all discovery roots, no unrelated root, and real argv in the receipt. In the same witness cover opt-out, uncertain root fallback, and unchanged npm/lint and discovery order. |
+| V-1 `NightlyPrerequisiteTests.Selected_build_uses_preparation_roots` | Drive the prerequisite through `NightlyTests.Run` with a restricted Impact fixture whose restart carry would skip one selected suite. The existing launch still builds the whole solution. Assert one filtered build owning all discovery roots, no unrelated root, and real argv in the receipt. In the same witness cover opt-out, a full-solution fallback with admitted roots, refusal of a missing root, and unchanged npm/lint and discovery order. |
 | V-2 `QualificationCheckoutSourceTests.New_checkout_reuses_only_verified_compiler_outputs` | In two owned Windows roots, run the prerequisite boundary against a sealed fixture with a changed producer, unchanged independent variant and downstream reference. Existing code has no verified hit and recompiles the independent variant. Assert exactly that hit, changed/dependent compile, real copied byte equality and no alteration of the donor. Corrupt output or an unresolved input must compile cold, and a failed final proof must withhold discovery. Drive the actual Windows filesystem via the launch/build binding with a recording compiler process seam for the fixture. |
 
 Before enabling the optimized mode for Full, the next owned native Windows qualification is the real MSBuild/supervisor witness. Require the detached environment handoff, actual filtered closure, native staged helper files, and repeat against two real checkout roots under the existing build-slot gate. Verify an input change is compiled at the new pin, an unchanged variant is reused only with sealed proof, and same-pin cold/warm discovery UIDs match. Compare deterministic outputs for eligible variants, including reference assemblies and PDBs. Keep the native obligation pending until these receipts exist. Schedule it with a regular rc restart after the active owner releases its lock. No AppHost activation, rc push, tag or publication is part of Code. Re-read `GET /api/runner-defaults` and `GET /api/session-runners` at dispatch. Both returned 200 for Plan, defaults revision 2, with Windows and Linux eligible. Use Codex, omit `--runner`, omit `--platform` for CP-1 and use `--platform Windows` for CP-2 and the native qualification. Apply the high-trust rule to observations and keep pin/receipt integrity, availability, data custody and secrets strict.
@@ -95,5 +95,38 @@ Before enabling the optimized mode for Full, the next owned native Windows quali
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-rc-prereq/` | portable-scripts-integration | `/*/Antiphon.Tests.Scripts/NightlyPrerequisiteTests/*` | V-1 | NightlyPrerequisiteTests, 0 failed | 4 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-rc-prereq/` | portable-scripts-integration | `/*/Antiphon.Tests.Scripts/NightlyPrerequisiteTests/*` | V-1, V-1a–V-1c | NightlyPrerequisiteTests, 0 failed | 7 | 10 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-rc-provenance/` | native-windows-checkout-unit | `/*/Antiphon.Tests.Scripts/QualificationCheckoutSourceTests/*` | V-2 | QualificationCheckoutSourceTests, 0 failed | 4 | 11 |
+| CP-3 | S1 | `tests/Antiphon.Tests.Checkpoints -> bin-rc-repair-source/` | source-proof | `/*/Antiphon.Tests.Checkpoints/CheckpointSourceStateTests/*` | V-1b | CheckpointSourceStateTests, 0 failed | 13 | 2 |
+| CP-4 | S1 | CP-1 | host-selection | `/*/Antiphon.Tests.Scripts.Nightly/NightlyTestsPlanTests/*` | V-1c | NightlyTestsPlanTests, 0 failed | 12 | 2 |
+| CP-5 | S1 | CP-1 | discovery-evidence | `/*/Antiphon.Tests.Scripts/NightlyDiscoveryParserTests/*` | V-1c | NightlyDiscoveryParserTests, 0 failed | 9 | 2 |
+| CP-6 | S1 | CP-1 | plan-class-bindings | `/*/Antiphon.Tests.Invariants/PlanCheckpointClassSelectionGuardTests/*` | Plan class selection | PlanCheckpointClassSelectionGuardTests, 0 failed | 6 | 3 |
+| CP-7 | S1 | CP-1 | test-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | Lane classification | TestLaneCategoryGuardTests, 0 failed | 2 | 2 |
+| CP-8 | S1 | `tests/Antiphon.Tests.Invariants -> bin-rc-repair-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | Fixture ownership | TestFixtureCleanupGuardTests, 0 failed | 1 | 5 |
+| CP-9 | S1 | CP-1 | live-lane-catalog | `/*/Antiphon.Tests.Invariants/LiveLaneGateScanInvariantTests/*` | Catalog parity | LiveLaneGateScanInvariantTests, 0 failed | 2 | 3 |
+| CP-10 | S1 | CP-1 | live-lane-inventory | `/*/Antiphon.Tests.Invariants/LiveLaneInventoryInvariantTests/*` | Gate dispositions | LiveLaneInventoryInvariantTests, 0 failed | 4 | 3 |
+| CP-11 | S1 | CP-1 | nightly-live-lane | `/*/Antiphon.Tests.Scripts/LiveLaneRunnerTests/*` | Live-lane proof | LiveLaneRunnerTests, 0 failed | 7 | 2 |
+| CP-12 | S1 | CP-1 | nightly-core | `/*/Antiphon.Tests.Scripts/NightlyCoreGoldenTests/*` | Nightly output parity | NightlyCoreGoldenTests, 0 failed | 30 | 3 |
+| CP-13 | S1 | CP-3 | checkpoint-receipt-safety | `/*/Antiphon.Tests.Checkpoints/CheckpointReceiptSafetyTests/*` | Receipt safety | CheckpointReceiptSafetyTests, 0 failed | 10 | 3 |
+| CP-14 | S1 | CP-3 | checkpoint-terminal-receipt | `/*/Antiphon.Tests.Checkpoints/CheckpointTerminalReceiptTests/*` | Terminal receipt | CheckpointTerminalReceiptTests, 0 failed | 10 | 3 |
+| CP-15 | S1 | CP-1 | checkpoint-host-cleanup | `/*/Antiphon.Tests.Infrastructure/HostCleanupCheckpointReceiptTests/*` | Receipt custody | HostCleanupCheckpointReceiptTests, 0 failed | 8 | 3 |
+| CP-16 | S1 | CP-8 | checkpoint-project-contract | `/*/Antiphon.Tests.Invariants/CheckpointToolProjectContractTests/*` | Tool project contract | CheckpointToolProjectContractTests, 0 failed | 7 | 2 |
+
+### S1 repair verification
+
+Final Review `f260ee1d` recorded 4 passing cases for CP-1 at `f50e290dd292f64b845bdd0b646bb1371525725f`.
+The repair keeps those cases and extends CP-1 with three witnesses. CP-3 through
+CP-16 cover named classes and the impacted-class rows for nightly, checkpoint,
+and test ownership. The rows use three project builds and class-scoped filters. S2 retains
+its separate CP-2 and V-2 obligations.
+
+| Witness | Observable result |
+| --- | --- |
+| V-1a `Selected_build_refuses_disabled_root_with_old_host` | Removing the runner's Debug mapping with an old runner host present stops preparation before the build or discovery. |
+| V-1b `Selected_source_proof_refuses_hidden_test_edits` | A real pinned Git checkout with an edit hidden by either index flag refuses source proof. Clearing the flag and restoring the source allows proof again. |
+| V-1c `Selected_discovery_and_execution_use_validated_dll_with_stale_apphost` | With an existing stale apphost and a valid DLL, discovery and execution both launch the DLL through `dotnet exec`. |
+
+The next eligible native Windows Impact run still owes a same-pin clean and
+selected comparison. Check the detached flag, exact argv, solution-filter
+resolution through paths with spaces and long paths, the evaluated graph,
+staged helpers, actual host launches, discovery UIDs and dispatch entries.

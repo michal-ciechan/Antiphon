@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
@@ -29,6 +30,7 @@ public sealed class NightlyPrerequisiteTests
         CheckImpactBuild("", missingRoot: false);
         CheckImpactBuild("clean", missingRoot: false);
         CheckImpactBuild("selected", missingRoot: true);
+        CheckImpactBuild("selected", missingRoot: false, filterUnavailable: true);
         CheckImpactBuild("selected", missingRoot: false, omitRunnerOutput: true);
 
         using var invalid = new NightlyTestsWorld("rc-build-mode", copyProjects: false);
@@ -70,7 +72,7 @@ public sealed class NightlyPrerequisiteTests
         => CheckImpactBuild("selected", missingRoot: false, staleApphost: true);
 
     private static void CheckImpactBuild(string? mode, bool missingRoot, bool omitRunnerOutput = false,
-        bool disabledRunnerRoot = false, bool staleApphost = false)
+        bool disabledRunnerRoot = false, bool staleApphost = false, bool filterUnavailable = false)
     {
         using var world = NightlyTestsRunTests.NpmWorld(out _, out _);
         world.Variable("ANTIPHON_RC_BUILD_MODE", mode);
@@ -145,6 +147,7 @@ public sealed class NightlyPrerequisiteTests
         };
 
         var logs = world.Fixture.PathOf("run logs");
+        if (filterUnavailable) Directory.CreateDirectory(Path.Combine(logs, "rc-preparation.slnf"));
         var options = world.Options(o =>
         {
             o.Suites = ["antiphon", "session-runner", "client"];
@@ -166,26 +169,29 @@ public sealed class NightlyPrerequisiteTests
         var host = world.Host();
         host.Variables("ANTIPHON_RC_BUILD_MODE").ShouldBe(mode);
         var result = NightlyTests.Run(options, host, NightlyTestsWorld.SeamedBindings());
-        if (disabledRunnerRoot)
+        if (missingRoot || disabledRunnerRoot)
         {
             result.Reasons.ShouldContain("unresolved-solution-root:session-runner:tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-                "a disabled Debug build mapping must refuse even when the old runner host already exists");
+                "a missing or disabled Debug build mapping cannot be satisfied by an existing host");
             result.TestsPassed.ShouldBeFalse();
             order.ShouldBe(["ci", "run build", "run lint"]);
             File.Exists(Path.Combine(logs, "dispatch-schedule.json")).ShouldBeFalse();
             return;
         }
         var build = world.Launcher.Launches.Where(l => l.Arguments.FirstOrDefault() == "build").ShouldHaveSingleItem();
-        var filtered = mode == "selected" && !missingRoot;
+        var filtered = mode == "selected" && !filterUnavailable;
         Path.GetExtension(build.Arguments[1]).ShouldBe(filtered ? ".slnf" : ".sln",
             "selected Impact must build the preparation roots even when carry excludes a suite from execution");
         if (filtered)
         {
+            build.Arguments.ShouldContain("-p:Platform=Any CPU");
             FilterProjects(build.Arguments[1]).ShouldBe([AntiphonProject, RunnerProject]);
             using var document = JsonDocument.Parse(File.ReadAllText(build.Arguments[1]));
             var path = document.RootElement.GetProperty("solution").GetProperty("path").GetString()!;
             Path.GetFullPath(path, logs).ShouldBe(Path.Combine(world.Clone, "Antiphon.sln"));
         }
+        else if (filterUnavailable)
+            build.Arguments.ShouldBe(["build", "Antiphon.sln", "-c", "Debug", "--nologo", "-p:Platform=Any CPU"]);
         else build.Arguments.ShouldBe(["build", "Antiphon.sln", "-c", "Debug", "--nologo"]);
         if (mode == "selected")
         {
@@ -193,7 +199,7 @@ public sealed class NightlyPrerequisiteTests
             var receipt = document.RootElement;
             receipt.GetProperty("argv").EnumerateArray().Select(a => a.GetString()).ShouldBe(build.Arguments);
             receipt.GetProperty("effectiveMode").GetString().ShouldBe(filtered ? "selected" : "clean");
-            receipt.GetProperty("fallbackReason").GetString().ShouldBe(filtered ? "" : "unresolved-solution-root:session-runner");
+            receipt.GetProperty("fallbackReason").GetString().ShouldBe(filtered ? "" : "solution-filter-unavailable");
             receipt.GetProperty("exitCode").GetInt32().ShouldBe(0);
             receipt.GetProperty("verifiedPreparation").GetBoolean().ShouldBe(filtered && !omitRunnerOutput);
         }
@@ -216,8 +222,12 @@ public sealed class NightlyPrerequisiteTests
                 "discovery and execution must both bypass the stale apphost beside the validated DLL");
             var launches = world.Launcher.Launches.Where(l => l.Arguments.Take(2).SequenceEqual(["exec", dll])).ToArray();
             launches.Length.ShouldBe(2);
+            foreach (var launch in launches) Path.GetFileNameWithoutExtension(launch.FileName).ShouldBe("dotnet");
             launches[0].Arguments.ShouldContain("--list-tests");
             launches[1].Arguments.ShouldContain("--report-trx");
+            using var discovery = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "antiphon-profile.discovery.json")));
+            discovery.RootElement.GetProperty("assemblyHash").GetString()
+                .ShouldBe(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(dll))));
         }
         using var schedule = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "dispatch-schedule.json")));
         schedule.RootElement.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("suite").GetString()).ShouldBe(["antiphon"]);

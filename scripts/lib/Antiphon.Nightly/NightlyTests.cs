@@ -366,6 +366,7 @@ namespace Antiphon.Nightly
                         object npmCiStarted = null, npmCiSeconds = null, npmBuildStarted = null, npmBuildSeconds = null;
                         object lintStarted = null, lintSeconds = null, dotnetStarted = null, dotnetSeconds = null;
                         RcPrerequisiteBuild buildPlan = null;
+                        IReadOnlyDictionary<string, NightlyTestHost> validatedHosts = null;
                         var dotnetBuildCommand = DotnetBuildCommand;
                         void AssertBuildSource() => RcPrerequisiteBuild.AssertSource(host, repoRoot, sha);
                         var clientDir = Path.Combine(repoRoot, "client");
@@ -439,16 +440,29 @@ namespace Antiphon.Nightly
                                 environment = NightlyPolicy.SafeChildEnvironment(policy.Object, "antiphon", null);
                                 TestPhaseEnvironment.Remove(environment);
                             }
-                            if (rcImpactBuild) AssertBuildSource();
                             if (rcBuildMode == RcPrerequisiteBuild.Selected)
                             {
                                 var planStarted = host.UtcNow;
                                 var planWatch = host.Clock.GetTimestamp();
-                                buildPlan = RcPrerequisiteBuild.Plan(repoRoot, logRoot, policy, selectedSuites, requiredSuites, rcImpactBuild);
-                                NightlyChunkRunner.WriteMeasuredPhase(logRoot, phaseTimingDirectory, "rc-build-plan", planStarted, Seconds(host, planWatch));
+                                try
+                                {
+                                    if (rcImpactBuild) AssertBuildSource();
+                                    buildPlan = RcPrerequisiteBuild.Plan(repoRoot, logRoot, policy, selectedSuites, requiredSuites, rcImpactBuild);
+                                }
+                                catch (NightlyRefusal)
+                                {
+                                    dotnetOk = false;
+                                    outcome = NightlyTestsPlan.Outcome(outcome, "BUILD");
+                                    throw;
+                                }
+                                finally
+                                {
+                                    NightlyChunkRunner.WriteMeasuredPhase(logRoot, phaseTimingDirectory, "rc-build-plan", planStarted, Seconds(host, planWatch));
+                                }
                                 if (!buildPlan.UsesFilter) RunLine(host, "rc-build: clean fallback " + buildPlan.FallbackReason);
                             }
                             var buildArguments = new List<string> { "build", buildPlan?.Target ?? RcPrerequisiteBuild.SolutionName, "-c", "Debug", "--nologo" };
+                            if (rcImpactBuild) buildArguments.Add("-p:Platform=" + SolutionImpact.DebugBuildPlatform);
                             if (buildPlan?.UsesFilter == true)
                             {
                                 // A filter in the log root need not load the solution's auto-response file.
@@ -457,7 +471,7 @@ namespace Antiphon.Nightly
                                     buildArguments.Add("-maxcpucount:" + nodes.ToString(CultureInfo.InvariantCulture));
                             }
                             var buildLaunch = NightlyChunkRunner.OwnedLaunch("dotnet", buildArguments, repoRoot, 1200000, environment, Path.Combine(logRoot, "dotnet-build.log"));
-                            if (buildPlan?.UsesFilter == true)
+                            if (rcImpactBuild)
                                 dotnetBuildCommand = QualificationDetach.CommandLine(new[] { buildLaunch.FileName }.Concat(buildLaunch.Arguments));
                             var buildStart = host.UtcNow;
                             dotnetStarted = buildStart;
@@ -470,18 +484,18 @@ namespace Antiphon.Nightly
                                 dotnetBuild = host.Launch(buildLaunch);
                                 buildFinish = host.UtcNow;
                                 dotnetSeconds = Seconds(host, watch);
-                                if (buildPlan?.UsesFilter == true)
+                                if (rcImpactBuild)
                                 {
                                     if (!host.Launcher.WaitCleanup(dotnetBuild)) throw new NightlyRefusal("rc-build-child-still-running");
                                     AssertBuildSource();
                                     if (dotnetBuild.ExitCode == 0 && !dotnetBuild.TimedOut)
                                     {
-                                        buildPlan.AssertOutputs(repoRoot);
+                                        validatedHosts = buildPlan.BindHosts(repoRoot);
                                         verification = "";
                                     }
                                 }
                             }
-                            catch (NightlyRefusal ex) when (buildPlan?.UsesFilter == true && dotnetBuild != null)
+                            catch (NightlyRefusal ex) when (rcImpactBuild && dotnetBuild != null)
                             {
                                 verification = ex.Message;
                             }
@@ -491,7 +505,7 @@ namespace Antiphon.Nightly
                                     startedAt, buildStart, dotnetBuild == null ? host.UtcNow : buildFinish, buildLaunch, dotnetBuild, verification);
                             }
                             buildResults.Add(BuildRow(buildPlan?.UsesFilter == true ? "dotnet build rc-preparation.slnf" : "dotnet build Antiphon.sln", dotnetBuild));
-                            if (dotnetBuild.ExitCode != 0 || (buildPlan?.UsesFilter == true && dotnetBuild.TimedOut) || !string.IsNullOrEmpty(verification))
+                            if (dotnetBuild.ExitCode != 0 || (rcImpactBuild && dotnetBuild.TimedOut) || !string.IsNullOrEmpty(verification))
                             {
                                 dotnetOk = false; overallFailed = true; testsPassed = false; outcome = NightlyTestsPlan.Outcome(outcome, "BUILD"); coverageComplete = false;
                                 reasons.Add(string.IsNullOrEmpty(verification) ? "prerequisite-failed:dotnet build" : verification);
@@ -546,6 +560,7 @@ namespace Antiphon.Nightly
                             BuildSeconds = qualificationBuildSeconds,
                             ProfileAware = profileAware,
                             ChunkReceiptVersion = incremental == null ? 0 : RcChunkReceipt.Version,
+                            ValidatedHosts = validatedHosts,
                             RequiredSuites = requiredSuites.Cast<object>().ToArray(),
                             ChunksBySuite = chunksBySuite,
                             Preflight = preflight,
@@ -569,7 +584,7 @@ namespace Antiphon.Nightly
                             ExpectedSkipWarnings = new List<object>(expectedSkipWarnings),
                             ProduceDiscovery = request =>
                             {
-                                if (buildPlan?.UsesFilter == true) AssertBuildSource();
+                                if (rcImpactBuild) AssertBuildSource();
                                 return NightlyDiscoveryProducer.Produce(host, request);
                             },
                             E2EPrerequisites = bindings.E2EPrerequisites,
@@ -588,7 +603,7 @@ namespace Antiphon.Nightly
                             {
                                 dispatchFailure = null;
                                 var steps = runner.Steps();
-                                if (buildPlan?.UsesFilter == true)
+                                if (rcImpactBuild)
                                 {
                                     var runChunk = steps.RunChunk;
                                     steps.RunChunk = (suite, chunk) =>

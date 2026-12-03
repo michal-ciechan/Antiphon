@@ -130,9 +130,17 @@ The selected build writes `rc-preparation.slnf` under the run log directory.
 Its roots come from every native suite the pinned policy and effective suite
 selection can prepare, including suites later omitted by Impact carry.
 MSBuild resolves the project references and the existing build-only helper
-targets. The client and script preparation paths still apply. When root
-resolution is uncertain, the run records the reason and builds the whole
-solution. Suite discovery and dispatch use their existing order and filters.
+targets. The client and script preparation paths still apply. Selected Impact
+requires every native root to have an enabled Debug build mapping before it
+can build either the filter or the full solution under Debug Any CPU. A
+missing or disabled root stops preparation even when its old host is still
+on disk. When the mappings are valid but the filter is unavailable, the run
+records the reason and builds the whole solution.
+
+Selected Impact checks the pinned source for Git index flags that can hide
+tracked edits. After the build, it validates each required DLL and its runtime
+files, then uses that DLL with `dotnet exec` for discovery and execution.
+Suite discovery and dispatch keep their existing order and filters.
 
 Use `rc-build-prerequisite.json` to inspect the requested and effective modes,
 pin, policy hash, planned roots, executable, exact argv and result. Join that
