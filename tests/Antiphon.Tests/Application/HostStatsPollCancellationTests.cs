@@ -40,10 +40,12 @@ public sealed class HostStatsPollCancellationTests
         var (poll, cache, bus, logger) = CreatePoll(directory);
         using var service = poll;
 
-        await Should.NotThrowAsync(() => service.TickOnceAsync(owner.Token).WaitAsync(Watchdog));
+        var tick = service.TickOnceAsync(owner.Token);
+        await Task.WhenAny(tick).WaitAsync(Watchdog);
 
         calls.ShouldBe(1);
         var publication = bus.Events.ShouldHaveSingleItem();
+        tick.IsCompletedSuccessfully.ShouldBeTrue();
         publication.Group.ShouldBe("hosts");
         publication.EventName.ShouldBe("HostStatsUpdated");
         var fallback = publication.Payload.ShouldBeAssignableTo<IReadOnlyList<HostStatsDto>>().ShouldHaveSingleItem();
@@ -72,6 +74,7 @@ public sealed class HostStatsPollCancellationTests
         using var owner = new CancellationTokenSource();
         var directory = new PollDirectory(ct =>
         {
+            ct.ShouldBe(owner.Token);
             owner.Cancel();
             return Task.FromCanceled<RunnerDescriptor?>(ct);
         });
@@ -79,10 +82,9 @@ public sealed class HostStatsPollCancellationTests
         using var service = poll;
 
         var tick = service.TickOnceAsync(owner.Token);
-        var cancellation = await Should.ThrowAsync<OperationCanceledException>(() => tick.WaitAsync(Watchdog));
+        await Task.WhenAny(tick).WaitAsync(Watchdog);
 
         tick.IsCanceled.ShouldBeTrue();
-        cancellation.CancellationToken.ShouldBe(owner.Token);
         cache.Project().ShouldBeEmpty();
         bus.Events.ShouldBeEmpty();
         logger.Entries.ShouldBeEmpty();
