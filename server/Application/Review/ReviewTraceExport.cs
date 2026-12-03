@@ -1,0 +1,625 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>One exported trace document: its body, media type and a download file name.</summary>
+public sealed record ReviewTraceDocument(string Content, string ContentType, string FileName);
+
+/// <summary>A span event. Attribute values (here and on spans) are a string, long, double, bool or string array.</summary>
+public sealed record ReviewTraceEvent(string Name, DateTime Time, IReadOnlyList<KeyValuePair<string, object>> Attributes);
+
+/// <summary>
+/// One span of a review run trace (GitHub #112). <see cref="Kind"/> is the OTLP span kind number
+/// (1 internal, 3 client); <see cref="StatusCode"/> the OTLP status code (0 unset, 1 ok, 2 error).
+/// </summary>
+public sealed record ReviewTraceSpan(
+    string SpanId,
+    string? ParentSpanId,
+    string Name,
+    int Kind,
+    DateTime Start,
+    DateTime End,
+    int StatusCode,
+    string? StatusMessage,
+    IReadOnlyList<KeyValuePair<string, object>> Attributes,
+    IReadOnlyList<ReviewTraceEvent> Events);
+
+/// <summary>A review run as one trace: the trace id is the run id without hyphens.</summary>
+public sealed record ReviewTrace(Guid RunId, string TraceId, DateTime ExportedAt, IReadOnlyList<ReviewTraceSpan> Spans);
+
+/// <summary>
+/// GitHub #112: a read-only export of a stored review run as a trace, in OTLP/JSON
+/// (<c>ExportTraceServiceRequest</c>) or JSONL. It reads only what the run already keeps (run, subject,
+/// iterations, node executions, gates) through the viewer's read scope, so it needs no new storage.
+/// </summary>
+public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time)
+{
+    public const string Otlp = "otlp";
+    public const string Jsonl = "jsonl";
+
+    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct)
+    {
+        var chosen = string.IsNullOrWhiteSpace(format) ? Otlp : format.Trim().ToLowerInvariant();
+        if (chosen is not (Otlp or Jsonl))
+            throw new ValidationException("format", "format must be otlp or jsonl.");
+
+        var run = await store.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Detail, tracked: false, ct)
+            ?? throw reads.RunNotFound(runId);
+        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime);
+        return chosen == Otlp
+            ? new ReviewTraceDocument(ReviewTraceWriter.ToOtlpJson(trace), "application/json", $"review-run-{runId:N}.otlp.json")
+            : new ReviewTraceDocument(ReviewTraceWriter.ToJsonLines(trace), "application/x-ndjson", $"review-run-{runId:N}.jsonl");
+    }
+}
+
+/// <summary>
+/// Maps a stored review run onto OpenTelemetry GenAI semantic conventions (development status) with the
+/// OpenInference equivalents beside them, so Langfuse, Phoenix and Opik each read the same spans. Hierarchy:
+/// run, iteration, node execution (a fan-out item under the fan-out that started it), and for a Prompt node
+/// one client span per completion-chain call. Token and cost attributes sit only on model-call spans
+/// (leaves), so a backend that sums usage up the tree does not count it twice.
+/// </summary>
+public static class ReviewTraceMapper
+{
+    public const string Schema = "antiphon.review-trace.v1";
+    public const int KindInternal = 1;
+    public const int KindClient = 3;
+    public const int StatusUnset = 0;
+    public const int StatusOk = 1;
+    public const int StatusError = 2;
+    public const int SummaryLimit = 1024;
+
+    private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
+
+    public static ReviewTrace Map(ReviewRun run, DateTime now)
+    {
+        now = Utc(now);
+        var spans = new List<ReviewTraceSpan>();
+        var nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence).ToList();
+        var iterations = run.Iterations.OrderBy(i => i.Iteration).ToList();
+
+        var finished = run.Status is ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.Failed;
+        var runStart = Utc(run.StartedAt);
+        var lastNodeEnd = nodes.Select(n => n.CompletedAt).Where(t => t is not null).Select(t => Utc(t!.Value)).DefaultIfEmpty(runStart).Max();
+        var runEnd = finished ? Max(Max(Utc(run.UpdatedAt), lastNodeEnd), runStart) : Max(now, runStart);
+        var rootId = SpanId(run.Id, "run");
+
+        // Iterations: each ends where its last node ends, else where the next one starts, else with the run.
+        var iterationSpans = new Dictionary<int, (string Id, DateTime Start)>();
+        for (var index = 0; index < iterations.Count; index++)
+        {
+            var iteration = iterations[index];
+            var start = Utc(iteration.StartedAt);
+            var own = nodes.Where(n => n.Iteration == iteration.Iteration).ToList();
+            var end = own.Count > 0
+                ? own.Select(n => NodeEnd(n, start, now)).Max()
+                : index + 1 < iterations.Count ? Utc(iterations[index + 1].StartedAt) : runEnd;
+            var id = SpanId(run.Id, $"iteration:{iteration.Iteration}");
+            iterationSpans[iteration.Iteration] = (id, start);
+            spans.Add(new ReviewTraceSpan(id, rootId, $"iteration {iteration.Iteration} ({iteration.Trigger})", KindInternal, start,
+                Max(end, start), StatusUnset, null,
+                [
+                    new("openinference.span.kind", "CHAIN"),
+                    new("antiphon.iteration", (long)iteration.Iteration),
+                    new("antiphon.round", (long)iteration.Round),
+                    new("antiphon.iteration.trigger", iteration.Trigger),
+                    .. Optional("antiphon.iteration.base_sha", iteration.BaseSha),
+                    .. Optional("antiphon.iteration.head_sha", iteration.HeadSha),
+                ], []));
+        }
+
+        foreach (var node in nodes)
+        {
+            var parent = ParentOf(run.Id, node, nodes, iterationSpans, rootId);
+            var fallbackStart = iterationSpans.TryGetValue(node.Iteration, out var it) ? it.Start : runStart;
+            spans.AddRange(NodeSpans(run.Id, node, parent, fallbackStart, now));
+        }
+
+        spans.Insert(0, RootSpan(run, rootId, runStart, runEnd, finished, nodes));
+        return new ReviewTrace(run.Id, run.Id.ToString("N"), now, spans);
+    }
+
+    private static ReviewTraceSpan RootSpan(ReviewRun run, string rootId, DateTime start, DateTime end, bool finished,
+        IReadOnlyList<ReviewNodeExecution> nodes)
+    {
+        var subject = run.Subject;
+        var name = subject is null ? "review run" : subject.PrNumber is { } pr ? $"review {subject.Repo}#{pr}" : $"review {subject.Repo}";
+        var attributes = new List<KeyValuePair<string, object>>
+        {
+            new("openinference.span.kind", "CHAIN"),
+            new("gen_ai.conversation.id", run.Id.ToString()),
+            new("session.id", run.Id.ToString()),
+            new("antiphon.run.id", run.Id.ToString()),
+            new("antiphon.run.status", run.Status.ToString()),
+            new("antiphon.run.stage", run.Stage.ToString()),
+            new("antiphon.run.round", (long)run.Round),
+            new("antiphon.run.dry_run", run.DryRun),
+            new("antiphon.run.open", !finished),
+            new("antiphon.workflow.name", run.WorkflowName),
+            // Roll-ups for the run row; never gen_ai.usage.* here, or a backend that sums the tree counts twice.
+            new("antiphon.cost_usd", (double)run.CostUsd),
+            new("antiphon.usage.input_tokens", nodes.Sum(n => n.InputTokens)),
+            new("antiphon.usage.output_tokens", nodes.Sum(n => n.OutputTokens)),
+        };
+        attributes.AddRange(Optional("antiphon.workflow.revision_id", run.WorkflowRevisionId?.ToString()));
+        attributes.AddRange(Optional("antiphon.workflow.hash", run.WorkflowHash));
+        attributes.AddRange(Optional("antiphon.run.cli_profile", run.CliProfile));
+        attributes.AddRange(Optional("antiphon.run.model_cache", run.ModelCache));
+        if (subject is not null)
+        {
+            attributes.Add(new("antiphon.subject.host", subject.Host.ToString()));
+            attributes.Add(new("antiphon.subject.repo", subject.Repo));
+            if (subject.PrNumber is { } number)
+                attributes.Add(new("antiphon.subject.pr", (long)number));
+            attributes.AddRange(Optional("antiphon.subject.base_sha", Blank(subject.BaseSha)));
+            attributes.AddRange(Optional("antiphon.subject.head_sha", Blank(subject.HeadSha)));
+        }
+
+        var events = new List<ReviewTraceEvent>();
+        foreach (var gate in run.Gates.OrderBy(g => g.OpenedAt))
+        {
+            events.Add(new ReviewTraceEvent("antiphon.gate.opened", Utc(gate.OpenedAt),
+            [
+                new("antiphon.gate.id", gate.Id.ToString()),
+                new("antiphon.gate.kind", gate.Kind.ToString()),
+                new("antiphon.iteration", (long)gate.Iteration),
+                .. Optional("antiphon.node.id", gate.NodeId),
+            ]));
+            if (gate.DecidedAt is { } decided)
+                events.Add(new ReviewTraceEvent("antiphon.gate.decided", Utc(decided),
+                [
+                    new("antiphon.gate.id", gate.Id.ToString()),
+                    .. Optional("antiphon.gate.decision", gate.Decision?.ToString()),
+                    .. Optional("antiphon.gate.decided_by", gate.DecidedBy),
+                ]));
+        }
+
+        var status = run.Status == ReviewRunStatus.Failed ? StatusError : finished ? StatusOk : StatusUnset;
+        return new ReviewTraceSpan(rootId, null, name, KindInternal, start, end, status, null, attributes, events);
+    }
+
+    /// <summary>
+    /// A fan-out item (an execution with an item key) belongs to the latest fan-out execution created before it in the
+    /// same iteration; other executions belong to their iteration, and iteration 0 (audit nodes) to the run.
+    /// </summary>
+    private static string ParentOf(Guid runId, ReviewNodeExecution node, IReadOnlyList<ReviewNodeExecution> nodes,
+        IReadOnlyDictionary<int, (string Id, DateTime Start)> iterations, string rootId)
+    {
+        if (node.ItemKey is not null && node.Kind != ReviewNodeKind.FanOut)
+        {
+            var fanOut = nodes.LastOrDefault(n => n.Iteration == node.Iteration && n.Kind == ReviewNodeKind.FanOut && n.Sequence < node.Sequence);
+            if (fanOut is not null)
+                return SpanId(runId, $"node:{fanOut.Id:D}");
+        }
+        return iterations.TryGetValue(node.Iteration, out var iteration) ? iteration.Id : rootId;
+    }
+
+    private static IEnumerable<ReviewTraceSpan> NodeSpans(Guid runId, ReviewNodeExecution node, string parentId, DateTime fallbackStart, DateTime now)
+    {
+        var start = node.StartedAt is { } started ? Utc(started) : fallbackStart;
+        var end = NodeEnd(node, start, now);
+        var id = SpanId(runId, $"node:{node.Id:D}");
+        var name = node.ItemKey is null ? node.NodeId : $"{node.NodeId} {node.ItemKey}";
+        var prompt = NodePromptFields.Read(node);
+        var calls = prompt?.Attempts ?? [];
+        var modelLeaf = calls.Count == 0 && IsModelCall(node);
+
+        var attributes = new List<KeyValuePair<string, object>>
+        {
+            new("antiphon.node.id", node.NodeId),
+            new("antiphon.node.execution_id", node.Id.ToString()),
+            new("antiphon.node.kind", node.Kind.ToString()),
+            new("antiphon.node.status", node.Status.ToString()),
+            new("antiphon.node.sequence", (long)node.Sequence),
+            new("antiphon.iteration", (long)node.Iteration),
+        };
+        attributes.AddRange(Optional("antiphon.node.item", node.ItemKey));
+        attributes.AddRange(Optional("antiphon.node.outcome", node.Outcome));
+        attributes.AddRange(Optional("antiphon.node.inputs_hash", node.InputsHash));
+        if (node.CompletedAt is null && node.Status is ReviewNodeStatus.Running or ReviewNodeStatus.Waiting or ReviewNodeStatus.Pending)
+            attributes.Add(new("antiphon.in_progress", true));
+        if (node.Summary is { Length: > 0 } summary)
+            attributes.Add(new("antiphon.summary", Redactor.Redact(summary.Length > SummaryLimit ? summary[..SummaryLimit] : summary)));
+
+        if (node.Kind == ReviewNodeKind.Agent)
+        {
+            var agent = node.ItemKey ?? node.NodeId;
+            attributes.Add(new("gen_ai.operation.name", "invoke_agent"));
+            attributes.Add(new("gen_ai.agent.name", agent));
+            attributes.Add(new("gen_ai.agent.id", node.Id.ToString()));
+            attributes.Add(new("openinference.span.kind", "AGENT"));
+            name = $"invoke_agent {agent}";
+        }
+        else if (modelLeaf)
+        {
+            attributes.Add(new("gen_ai.operation.name", "chat"));
+            attributes.Add(new("openinference.span.kind", "LLM"));
+        }
+        else
+        {
+            attributes.Add(new("openinference.span.kind", "CHAIN"));
+        }
+
+        if (modelLeaf || node.Kind == ReviewNodeKind.Agent)
+            attributes.AddRange(Usage(node.Provider, node.Model, node.InputTokens, node.OutputTokens, node.CostUsd, node.CostBasis));
+        attributes.AddRange(Optional("antiphon.transport", node.Transport?.ToString()));
+        attributes.AddRange(Optional("antiphon.cli.name", node.CliName));
+        attributes.AddRange(Optional("antiphon.cli.version", node.CliVersion));
+        if (node.CacheStatus is { } cache)
+        {
+            attributes.Add(new("antiphon.cache.status", cache));
+            attributes.AddRange(Optional("antiphon.cache.key", node.CacheKey));
+            attributes.Add(new("antiphon.cache.saved_usd", (double)node.CacheSavedUsd));
+        }
+        if (NodeDecisionFields.Read(node) is { } decision)
+        {
+            attributes.AddRange(Optional("antiphon.decision.change_kind", decision.ChangeKind));
+            if (decision.Categories is { Count: > 0 } categories)
+                attributes.Add(new("antiphon.decision.categories", categories.ToArray()));
+            if (decision.SelectedChecks is { Count: > 0 } checks)
+                attributes.Add(new("antiphon.decision.selected_checks", checks.Select(c => c.Id).ToArray()));
+        }
+
+        var events = new List<ReviewTraceEvent>();
+        foreach (var warning in node.Warnings ?? [])
+            events.Add(new ReviewTraceEvent("antiphon.warning", end, [new("message", Redactor.Redact(warning))]));
+        foreach (var (attempt, taskId) in ReviewerTasks(node))
+            events.Add(new ReviewTraceEvent("antiphon.agent_task", start,
+            [
+                new("antiphon.agent_task.attempt", (long)attempt),
+                new("antiphon.agent_task.id", taskId.ToString()),
+                new("antiphon.agent_task.url", $"/api/agent-tasks/{taskId:D}"),
+            ]));
+
+        var (status, message) = Status(node);
+        yield return new ReviewTraceSpan(id, parentId, name, KindInternal, start, end, status, message, attributes, events);
+
+        // A Prompt node keeps each chain call's metadata (GH-63); latency is real, start offsets are reconstructed.
+        var cursor = start;
+        for (var index = 0; index < calls.Count; index++)
+        {
+            var call = calls[index];
+            var callEnd = cursor.AddMilliseconds(Math.Max(0, call.LatencyMs));
+            var ok = call.Outcome == "ok";
+            yield return new ReviewTraceSpan(SpanId(runId, $"call:{node.Id:D}:{index}"), id, $"chat {call.Model ?? call.Provider}", KindClient,
+                cursor, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome,
+                [
+                    new("gen_ai.operation.name", "chat"),
+                    new("openinference.span.kind", "LLM"),
+                    new("antiphon.call.index", (long)index),
+                    new("antiphon.call.outcome", call.Outcome),
+                    new("antiphon.call.latency_ms", call.LatencyMs),
+                    new("antiphon.timing", "derived"),
+                    .. Optional("error.type", ok ? null : call.Outcome),
+                    .. Usage(call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis),
+                ], []);
+            cursor = callEnd;
+        }
+    }
+
+    private static bool IsModelCall(ReviewNodeExecution node) =>
+        node.Kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt
+        && (node.Model is not null || node.Provider is not null || node.InputTokens > 0 || node.OutputTokens > 0);
+
+    /// <summary>The delegated reviewer task of each attempt; a one-shot CLI reviewer has none (GH-61 S-RAW's rule).</summary>
+    private static IEnumerable<(int Attempt, Guid TaskId)> ReviewerTasks(ReviewNodeExecution node)
+    {
+        if (node is not { Kind: ReviewNodeKind.Agent, ItemKey: { } group } || node.Transport == ReviewTransport.OneShot)
+            yield break;
+        var attempts = 1;
+        if (node.OutputJson is { Length: > 0 } json)
+        {
+            try
+            {
+                attempts = JsonSerializer.Deserialize<ReviewerOutput>(json, ReviewWalk.Json)?.Attempts ?? 1;
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        for (var attempt = 1; attempt <= Math.Clamp(attempts, 1, ReviewReviewSteps.MaxReviewerAttempts); attempt++)
+            yield return (attempt, ReviewPackTaskIdentity.ForAttempt(node.RunId, node.Iteration, group, node.Id, attempt));
+    }
+
+    private static IEnumerable<KeyValuePair<string, object>> Usage(string? provider, string? model, long input, long output, decimal cost,
+        string? costBasis)
+    {
+        if (provider is not null)
+        {
+            // gen_ai.system is the pre-1.37 name; older backends still key on it.
+            yield return new("gen_ai.provider.name", provider);
+            yield return new("gen_ai.system", provider);
+            yield return new("llm.provider", provider);
+        }
+        if (model is not null)
+        {
+            yield return new("gen_ai.request.model", model);
+            yield return new("gen_ai.response.model", model);
+            yield return new("llm.model_name", model);
+        }
+        yield return new("gen_ai.usage.input_tokens", input);
+        yield return new("gen_ai.usage.output_tokens", output);
+        yield return new("llm.token_count.prompt", input);
+        yield return new("llm.token_count.completion", output);
+        yield return new("llm.token_count.total", input + output);
+        yield return new("gen_ai.usage.cost", (double)cost);
+        yield return new("antiphon.cost_usd", (double)cost);
+        if (costBasis is not null)
+            yield return new("antiphon.cost_basis", costBasis);
+    }
+
+    private static (int Code, string? Message) Status(ReviewNodeExecution node) => node.Status switch
+    {
+        ReviewNodeStatus.Failed or ReviewNodeStatus.FailedContinued => (StatusError, FirstLine(node.Summary)),
+        ReviewNodeStatus.Succeeded => (StatusOk, null),
+        _ => (StatusUnset, null),
+    };
+
+    private static DateTime NodeEnd(ReviewNodeExecution node, DateTime start, DateTime now)
+    {
+        if (node.CompletedAt is { } completed)
+            return Max(Utc(completed), start);
+        return node.Status is ReviewNodeStatus.Running or ReviewNodeStatus.Waiting or ReviewNodeStatus.Pending ? Max(now, start) : start;
+    }
+
+    private static string? FirstLine(string? text)
+    {
+        if (text is null)
+            return null;
+        var line = Redactor.Redact(text.Split('\n', 2)[0].TrimEnd('\r'));
+        return line.Length > SummaryLimit ? line[..SummaryLimit] : line.Length > 0 ? line : null;
+    }
+
+    /// <summary>A stable, non-zero 8-byte span id from the run id and a key, as 16 lower-case hex characters.</summary>
+    internal static string SpanId(Guid runId, string key)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"antiphon:review-trace:v1:{runId:D}:{key}"));
+        if (hash.AsSpan(0, 8).IndexOfAnyExcept((byte)0) < 0)
+            hash[7] = 1;
+        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
+
+    private static IEnumerable<KeyValuePair<string, object>> Optional(string key, string? value)
+    {
+        if (!string.IsNullOrEmpty(value))
+            yield return new(key, value);
+    }
+
+    private static string? Blank(string value) => value.Length == 0 ? null : value;
+
+    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
+
+    internal static DateTime Utc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
+}
+
+/// <summary>Writes a <see cref="ReviewTrace"/> as OTLP/JSON or as JSONL (one header line, then one line per span).</summary>
+public static class ReviewTraceWriter
+{
+    public const string ServiceName = "antiphon-review";
+    public const string ScopeName = "Antiphon.Review.TraceExport";
+
+    /// <summary>
+    /// The OTLP/HTTP JSON encoding of <c>ExportTraceServiceRequest</c>: hex trace and span ids, 64-bit integers and
+    /// nanosecond times as decimal strings, enum fields as numbers. It can be POSTed as is to an OTLP/HTTP JSON receiver.
+    /// </summary>
+    public static string ToOtlpJson(ReviewTrace trace)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteStartArray("resourceSpans");
+            json.WriteStartObject();
+            json.WriteStartObject("resource");
+            WriteOtlpAttributes(json, [new("service.name", ServiceName), new("antiphon.trace.schema", ReviewTraceMapper.Schema)]);
+            json.WriteEndObject();
+            json.WriteStartArray("scopeSpans");
+            json.WriteStartObject();
+            json.WriteStartObject("scope");
+            json.WriteString("name", ScopeName);
+            json.WriteString("version", "1");
+            json.WriteEndObject();
+            json.WriteStartArray("spans");
+            foreach (var span in trace.Spans)
+            {
+                json.WriteStartObject();
+                json.WriteString("traceId", trace.TraceId);
+                json.WriteString("spanId", span.SpanId);
+                if (span.ParentSpanId is { } parent)
+                    json.WriteString("parentSpanId", parent);
+                json.WriteString("name", span.Name);
+                json.WriteNumber("kind", span.Kind);
+                json.WriteString("startTimeUnixNano", UnixNanos(span.Start));
+                json.WriteString("endTimeUnixNano", UnixNanos(span.End));
+                WriteOtlpAttributes(json, span.Attributes);
+                json.WriteStartArray("events");
+                foreach (var item in span.Events)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("timeUnixNano", UnixNanos(item.Time));
+                    json.WriteString("name", item.Name);
+                    WriteOtlpAttributes(json, item.Attributes);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+                json.WriteStartObject("status");
+                json.WriteNumber("code", span.StatusCode);
+                if (span.StatusMessage is { } message)
+                    json.WriteString("message", message);
+                json.WriteEndObject();
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+            json.WriteEndArray();
+            json.WriteEndObject();
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>One header line (<c>type: trace</c>), then one <c>type: span</c> line per span, each with flat attributes.</summary>
+    public static string ToJsonLines(ReviewTrace trace)
+    {
+        var lines = new StringBuilder();
+        lines.Append(Line(json =>
+        {
+            json.WriteString("type", "trace");
+            json.WriteString("schema", ReviewTraceMapper.Schema);
+            json.WriteString("traceId", trace.TraceId);
+            json.WriteString("runId", trace.RunId);
+            json.WriteString("exportedAt", trace.ExportedAt);
+            json.WriteNumber("spanCount", trace.Spans.Count);
+        })).Append('\n');
+        foreach (var span in trace.Spans)
+        {
+            lines.Append(Line(json =>
+            {
+                json.WriteString("type", "span");
+                json.WriteString("traceId", trace.TraceId);
+                json.WriteString("spanId", span.SpanId);
+                if (span.ParentSpanId is { } parent)
+                    json.WriteString("parentSpanId", parent);
+                else
+                    json.WriteNull("parentSpanId");
+                json.WriteString("name", span.Name);
+                json.WriteString("kind", span.Kind == ReviewTraceMapper.KindClient ? "client" : "internal");
+                json.WriteString("startTime", span.Start);
+                json.WriteString("endTime", span.End);
+                json.WriteNumber("durationMs", (long)(span.End - span.Start).TotalMilliseconds);
+                json.WriteStartObject("status");
+                json.WriteString("code", span.StatusCode switch
+                {
+                    ReviewTraceMapper.StatusOk => "ok",
+                    ReviewTraceMapper.StatusError => "error",
+                    _ => "unset",
+                });
+                if (span.StatusMessage is { } message)
+                    json.WriteString("message", message);
+                json.WriteEndObject();
+                WriteFlatAttributes(json, span.Attributes);
+                json.WriteStartArray("events");
+                foreach (var item in span.Events)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("name", item.Name);
+                    json.WriteString("time", item.Time);
+                    WriteFlatAttributes(json, item.Attributes);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            })).Append('\n');
+        }
+        return lines.ToString();
+    }
+
+    private static string Line(Action<Utf8JsonWriter> body)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            body(json);
+            json.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static void WriteOtlpAttributes(Utf8JsonWriter json, IReadOnlyList<KeyValuePair<string, object>> attributes)
+    {
+        json.WriteStartArray("attributes");
+        foreach (var (key, value) in attributes)
+        {
+            json.WriteStartObject();
+            json.WriteString("key", key);
+            json.WriteStartObject("value");
+            WriteOtlpValue(json, value);
+            json.WriteEndObject();
+            json.WriteEndObject();
+        }
+        json.WriteEndArray();
+    }
+
+    private static void WriteOtlpValue(Utf8JsonWriter json, object value)
+    {
+        switch (value)
+        {
+            case string text:
+                json.WriteString("stringValue", text);
+                break;
+            case bool flag:
+                json.WriteBoolean("boolValue", flag);
+                break;
+            case long number:
+                json.WriteString("intValue", number.ToString(CultureInfo.InvariantCulture));
+                break;
+            case double real:
+                json.WriteNumber("doubleValue", real);
+                break;
+            case string[] items:
+                json.WriteStartObject("arrayValue");
+                json.WriteStartArray("values");
+                foreach (var item in items)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("stringValue", item);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+                json.WriteEndObject();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(value), value.GetType().Name, "Unsupported trace attribute type.");
+        }
+    }
+
+    private static void WriteFlatAttributes(Utf8JsonWriter json, IReadOnlyList<KeyValuePair<string, object>> attributes)
+    {
+        json.WriteStartObject("attributes");
+        foreach (var (key, value) in attributes)
+        {
+            switch (value)
+            {
+                case string text:
+                    json.WriteString(key, text);
+                    break;
+                case bool flag:
+                    json.WriteBoolean(key, flag);
+                    break;
+                case long number:
+                    json.WriteNumber(key, number);
+                    break;
+                case double real:
+                    json.WriteNumber(key, real);
+                    break;
+                case string[] items:
+                    json.WriteStartArray(key);
+                    foreach (var item in items)
+                        json.WriteStringValue(item);
+                    json.WriteEndArray();
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(value), value.GetType().Name, "Unsupported trace attribute type.");
+            }
+        }
+        json.WriteEndObject();
+    }
+
+    private static string UnixNanos(DateTime time) =>
+        ((ReviewTraceMapper.Utc(time) - DateTime.UnixEpoch).Ticks * 100).ToString(CultureInfo.InvariantCulture);
+}

@@ -136,6 +136,15 @@ public static class ReviewRunEndpoints
             }).AllowRepositoryReview();
         }
 
+        // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
+        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, HttpContext http, ReviewTraceExportService traces, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var document = await traces.ExportAsync(id, format, ct);
+            http.Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
+            return Results.Text(document.Content, $"{document.ContentType}; charset=utf-8");
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
             .AllowRepositoryReview();

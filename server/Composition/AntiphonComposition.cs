@@ -1162,6 +1162,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         builder.Services.Configure<ReviewArtifactSettings>(builder.Configuration.GetSection(ReviewArtifactSettings.Section));
         builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+        builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
