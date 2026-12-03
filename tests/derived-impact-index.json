@@ -1064,9 +1064,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 368,
+      "classes": 369,
       "reason": "cap",
-      "owed": 343,
+      "owed": 344,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1417,6 +1417,7 @@
         "UnixDeliveryCeilingTests",
         "UnmarkedWaitingContractTests",
         "VerificationRoundBriefTests",
+        "WindowsPathSettingsValidationTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorktreeDefaultCallerTests",
         "WorktreeHealthServiceTests",
@@ -7806,9 +7807,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 367,
+      "classes": 368,
       "reason": "cap",
-      "owed": 342,
+      "owed": 343,
       "first": [
         "UnixDeliveryCeilingTests",
         "DispatchHoldVisibilityTests",
@@ -8158,6 +8159,7 @@
         "UnixDeliveryCeilingTests",
         "UnmarkedWaitingContractTests",
         "VerificationRoundBriefTests",
+        "WindowsPathSettingsValidationTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorktreeDefaultCallerTests",
         "WorktreeHealthServiceTests",
@@ -29485,6 +29487,7 @@
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
         "PhoneHomeReconciliationTests",
+        "WindowsPathSettingsValidationTests",
         "ZombieCensusPlatformTests",
         "ZombieCensusServiceTests"
       ]
