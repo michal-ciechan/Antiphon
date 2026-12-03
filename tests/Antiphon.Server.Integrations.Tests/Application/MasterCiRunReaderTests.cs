@@ -148,6 +148,7 @@ public sealed class MasterCiRunReaderTests
             "[", "{}", "[null]",
             "[" + valid + ",{\"unexpected\":true}]",
             "[" + Run(id: 0) + "]",
+            "[" + valid + "," + Run(id: 0, branch: "feat/other") + "]",
             "[" + Run(number: 0) + "]",
             "[" + Run(attempt: 0) + "]",
             "[" + Run(sha: "invalid") + "]",
@@ -385,6 +386,40 @@ public sealed class MasterCiRunReaderTests
                     await child.WaitForExitAsync();
                 }
             }
+        }
+    }
+
+    [Test]
+    public async Task Cancellation_returns_while_a_blocked_launch_stays_owned()
+    {
+        using var fixture = new CredentialFile();
+        using var caller = new CancellationTokenSource();
+        var launchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLaunch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launches = 0;
+        var reader = new GhMasterCiRunReader("gh", Repo, WorkflowId, fixture.Path,
+            NullLogger<GhMasterCiRunReader>.Instance, run: null, startProcess: _ =>
+            {
+                if (Interlocked.Increment(ref launches) == 1)
+                {
+                    launchEntered.SetResult();
+                    releaseLaunch.Task.GetAwaiter().GetResult();
+                }
+                return false;
+            });
+
+        var read = Task.Run(() => reader.ReadAsync(caller.Token));
+        try
+        {
+            await launchEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await caller.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(5)));
+            (await reader.ReadAsync(CancellationToken.None)).ShouldBe(new(MasterCiReadOutcome.ProcessUnavailable));
+            Volatile.Read(ref launches).ShouldBe(1);
+        }
+        finally
+        {
+            releaseLaunch.TrySetResult();
         }
     }
 
