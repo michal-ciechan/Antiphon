@@ -22,14 +22,9 @@ first when the contract changes. Owner design: [design.md](design.md).
 - GitHub #113: a request may carry a BYOA key (`X-Antiphon-Api-Key`) instead of a session. It runs as
   the key's owner and needs the scope its route names: `reviews.read` for reads, `reviews.dryrun` for
   `POST /api/review-runs` with `dryRun: true`, `resolve`, `publish-dry-run` and workflow `validate`,
-  `reviews.write` for other writes (including a run that is not a dry run), and `reviews.approve` for
+  `reviews.write` for other BYOA-enabled writes (including a run that is not a dry run), and `reviews.approve` for
   `POST /api/review-gates/{id}/decision`. Otherwise 403 `byoa_scope_required`. The BYOA requests made
   against a run are `GET /api/byoa/activity?reviewRunId=`. Contract: [BYOA API](../014-byoa/api.md).
-
-`POST /api/review-runs/{id}/events/replay` requires instance-wide review access.
-With Kafka events enabled it returns 202 with `{ requeued: number }` for an existing
-run. Previously acknowledged events become pending again. Already pending events
-stay queued. The route returns 404 for an unknown run and 409 when capture is disabled.
 
 ## Enums
 
@@ -320,6 +315,7 @@ on the `kind` field. See the
 | GET | `/api/review-runs/{id}/executions/{executionId}/artifacts/{part}` | Optional `attempt` for `input`, `output` and `transcript` (defaults to the latest available attempt), plus `offset` and `limit` as for `summary`. | `{ text: string, nextOffset: number \| null }`, paged as for `summary`. 404 for an unavailable part or attempt, or an execution outside the run. |
 | GET | `/api/review-runs/{id}/nodes/{executionId}/artifacts` | | Alias of `/executions/{executionId}/artifacts` (GitHub #110). |
 | GET | `/api/review-runs/{id}/nodes/{executionId}/artifacts/{part}` | As for the `/executions/` form | Alias of `/executions/{executionId}/artifacts/{part}` (GitHub #110). |
+| POST | `/api/review-runs/{id}/events/replay` | Run GUID. No body or query. | 202 `{ requeued: number }` counts acknowledged Kafka outbox events returned to the pending queue. Already pending events stay queued. A later replay can resend events once they are acknowledged again, using the same event IDs. Requires instance-wide review access. In GitHub sign-in mode, unsigned requests get 401 and repository-scoped sessions get 403 `review_instance_scope_required`. BYOA keys get 403 `byoa_scope_required`. Returns 404 for an unknown run and 409 `review_events_disabled` when `Review:Events:Kafka:Enabled` is false. |
 | GET | `/api/review-runs/{id}/artifacts.zip` | | `application/zip` of every available execution artifact for the run, grouped by iteration and execution id, with the attempt number in the file name when there is one (GitHub #110). `Cache-Control: no-store`. |
 | GET | `/api/review-runs/{id}/trace` | Optional `?format=`: `otlp` (default) or `jsonl` (GitHub #112). | The run as one trace, read through the viewer's scope from what the run already keeps: run, subject, iterations, node executions and gates. No new storage. `otlp` is `application/json`, an OTLP/HTTP JSON `ExportTraceServiceRequest` (resource `service.name` `antiphon-review`, scope `Antiphon.Review.TraceExport`). `jsonl` is `application/x-ndjson`: a header line `{ type: "trace", schema: "antiphon.review-trace.v1", traceId, runId, exportedAt, spanCount }`, then one `{ type: "span", traceId, spanId, parentSpanId, name, kind, startTime, endTime, durationMs, status, attributes, events }` line per span. The trace id is the run id without hyphens, and span ids are stable across exports. Spans are the run (root, with gate events), each iteration, each node execution (a fan-out item under the fan-out that started it) and, for a Prompt execution, one `chat {model}` client span per completion-chain call (start offsets derived from latency). An Agent execution is `invoke_agent {group}` with an `antiphon.agent_task` event per delegated attempt. Attributes use the OTel GenAI names (`gen_ai.operation.name`, `gen_ai.provider.name` and the older `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`/`output_tokens`), the OpenInference names (`openinference.span.kind`, `llm.model_name`, `llm.token_count.*`) and `antiphon.*` (cost, cost basis, transport, CLI, cache, outcome, decision fields, redacted summary). Tokens and cost are on model-call spans only. An open run or running node ends at export time with `antiphon.in_progress: true`. `Cache-Control: no-store`. 404 when out of scope or missing; 422 for another format. Mapping and viewer loading: [the trace investigation](../../investigations/2026-12-03-agent-trace-viewer.md). |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }` |
