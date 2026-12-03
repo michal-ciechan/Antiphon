@@ -8342,10 +8342,11 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewWorkflowSaveGuardApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
         "ReviewPackDispatchApiTests",
@@ -8355,6 +8356,7 @@
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -15562,9 +15564,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 614,
+      "classes": 616,
       "reason": "cap",
-      "owed": 589,
+      "owed": 591,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -16022,6 +16024,8 @@
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCliProfileProcessTests",
+        "ReviewCliProfileTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
@@ -21626,6 +21630,8 @@
       "classes": [
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
+        "ReviewCliProfileProcessTests",
+        "ReviewCliProfileTests",
         "ReviewMirrorCheckoutGitTests",
         "ReviewMirrorCheckoutTests"
       ]
@@ -21673,6 +21679,7 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
+        "ReviewCliProfileTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
         "ReviewIntakeResolverTests",
@@ -21818,6 +21825,7 @@
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
       "classes": [
         "ClaudeCliTransportTests",
+        "ReviewCliProfileTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewMirrorCheckoutTests",
         "ReviewPackDispatchApiTests",
@@ -21968,6 +21976,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/ReviewCliProfiles.cs",
+      "classes": [
+        "ReviewCliProfileTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/RunnerCapabilitiesProbe.cs",
       "classes": [
         "DesktopCapabilitiesSnapshotTests"
@@ -22044,6 +22058,7 @@
       "path": "server/Application/Review/CliReviewAgentRunner.cs",
       "classes": [
         "ClaudeCliTransportTests",
+        "ReviewCliProfileTests",
         "ReviewMirrorCheckoutGitTests",
         "ReviewMirrorCheckoutTests"
       ]
@@ -22229,6 +22244,7 @@
     {
       "path": "server/Application/Review/ReviewEvals.cs",
       "classes": [
+        "ReviewCliProfileTests",
         "ReviewEvalImportTests",
         "ReviewEvalsTests"
       ]
@@ -29036,6 +29052,8 @@
         "ClaudeCliTransportTests",
         "ProductionRunnerIsolationTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCliProfileProcessTests",
+        "ReviewCliProfileTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewMirrorCheckoutTests",
@@ -29052,6 +29070,12 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewTrustedProxyViewerTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewCliProfileValidation.cs",
+      "classes": [
+        "ReviewCliProfileTests"
       ]
     },
     {
@@ -29092,6 +29116,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCliProfileTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewIdentityMapperTests",
@@ -29105,8 +29130,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSourceWatcherTests",
         "ReviewTrustedProxyViewerTests",
-        "ReviewWorkflowOverlayTests",
-        "ReviewWorkflowSaveGuardApiTests"
+        "ReviewWorkflowOverlayTests"
       ]
     },
     {
@@ -33053,7 +33077,8 @@
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewCliProfileTests"
       ]
     },
     {
@@ -33063,8 +33088,16 @@
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCliProfileProcessTests",
+        "ReviewCliProfileTests",
         "ReviewMirrorCheckoutGitTests",
         "ReviewMirrorCheckoutTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/CliProfileAdapters.cs",
+      "classes": [
+        "ReviewCliProfileTests"
       ]
     },
     {
@@ -41616,6 +41649,7 @@
         "ExpectationLedgerTests",
         "InboundUnconsumedMonitorTests",
         "OwnedGitProcessContractTests",
+        "ReviewCliProfileProcessTests",
         "RunSchedulerTests",
         "SessionRunnerEventPumpTests",
         "UnixPtyArgvTests",
