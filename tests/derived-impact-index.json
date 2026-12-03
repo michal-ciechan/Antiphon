@@ -17606,6 +17606,12 @@
       ]
     },
     {
+      "path": "Antiphon.AppHost/Supervisor/DaemonProcessService.cs",
+      "classes": [
+        "HostedPumpCancellationGuardTests"
+      ]
+    },
+    {
       "path": "Antiphon.AppHost/appsettings.json",
       "classes": [
         "PostgresPoolConfigurationTests"
@@ -22318,6 +22324,7 @@
     {
       "path": "server/Application/Review/ReviewPoller.cs",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
@@ -22445,6 +22452,7 @@
     {
       "path": "server/Application/Review/ReviewWorkflowExecutor.cs",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewWorkflowApiTests"
@@ -24429,7 +24437,8 @@
         "ChannelOutboundUnifiedTransportTests",
         "ChannelPromptCorrelationTests",
         "DataRetentionServiceTests",
-        "HerdrAlwaysOnChannelParityTests"
+        "HerdrAlwaysOnChannelParityTests",
+        "HostedPumpCancellationGuardTests"
       ]
     },
     {
@@ -33192,9 +33201,22 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Supervision/AgentSupervisorHostedService.cs",
+      "classes": [
+        "HostedPumpCancellationGuardTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Supervision/AlertDigestFlushHostedService.cs",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "LogRetentionTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Supervision/AwayDigestHostedService.cs",
+      "classes": [
+        "HostedPumpCancellationGuardTests"
       ]
     },
     {
@@ -33227,6 +33249,7 @@
     {
       "path": "server/Infrastructure/Supervision/SessionHealthHostedService.cs",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "ReviewPackDispatchApiTests"
       ]
     },
@@ -34711,7 +34734,8 @@
     {
       "path": "src/Antiphon.Messaging.Gateway/GatewayIngressService.cs",
       "classes": [
-        "GatewayTests"
+        "GatewayTests",
+        "HostedPumpCancellationGuardTests"
       ]
     },
     {
@@ -34856,6 +34880,7 @@
     {
       "path": "src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "TelegramChannelAdapterTests",
         "TelegramResilienceTests"
       ]
@@ -36425,6 +36450,12 @@
       "classes": [
         "DaemonBuildCheckTests",
         "HerdrRunnerBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/AuditCleanupService.cs",
+      "classes": [
+        "HostedPumpCancellationGuardTests"
       ]
     },
     {
