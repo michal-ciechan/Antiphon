@@ -27,13 +27,17 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         var output = entry["Output"] ?? "json";
         var method = entry["Method"] ?? "GET";
         var post = string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase);
+        var schemaJson = entry["Schema"];
         if (!string.Equals(entry["Kind"], "http", StringComparison.OrdinalIgnoreCase)
             || (!post && !string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
             || output is not ("json" or "text")
-            || entry.GetSection("Schema").Exists()
+            || entry.GetSection("Schema").GetChildren().Any()
             || !Uri.TryCreate(entry["Url"], UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0
             || !Contains(configuration.GetSection("Review:ExtensionAllowedHosts"), uri.IdnHost))
+            return new("invalid-configuration");
+
+        if (!ReviewExtensionOutputSchema.TryParse(schemaJson, out var schema))
             return new("invalid-configuration");
 
         if (!int.TryParse(entry["TimeoutSeconds"] ?? "10", out var seconds) || seconds is < 1 or > 30)
@@ -69,7 +73,7 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         {
             var cacheIdentity = new
             {
-                name, uri, post, output, seconds, cacheSeconds,
+                name, uri, post, output, schemaJson, seconds, cacheSeconds,
                 credential = request.Headers.Authorization?.Parameter,
                 input = input with { Arguments = input.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) },
@@ -99,6 +103,9 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             var value = output == "text"
                 ? JsonSerializer.SerializeToElement(Utf8.GetString(buffer, 0, length))
                 : JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan(0, length), new JsonSerializerOptions { MaxDepth = 32 });
+            if (!ReviewExtensionOutputSchema.Matches(schema, value))
+                return new("schema-mismatch");
+
             var result = new ReviewExtensionResult("ok", value);
             if (cacheKey is not null)
                 _cache.Set(cacheKey, result, new MemoryCacheEntryOptions

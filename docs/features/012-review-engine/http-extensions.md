@@ -53,6 +53,14 @@ HTTP calls use the configured URL and an exact host allowlist. The client uses H
 
 Set `CacheSeconds` from 1 to 3600 to reuse successful responses during and across runs in the same server process. Omit it or use zero to disable caching. The cache holds up to 256 responses and keys them by extension configuration, named arguments and the full review context, including the repository and head SHA. Admission and credential checks precede cache lookup, and hits set `cacheHit` in the node audit. Concurrent misses can each call the endpoint.
 
-JSON Schema checks, direct template and policy calls, resolver integration, findings and decision outputs, MCP and script backends, and registry discovery and testing are follow-up work.
+Set `Schema` to a JSON-encoded string in instance configuration. For example, a catalog response can use this setting.
+
+```json
+"Schema": "{\"type\":\"object\",\"properties\":{\"team\":{\"type\":\"string\"}},\"required\":[\"team\"]}"
+```
+
+The local [JSON Schema](https://json-schema.org/draft/2020-12/json-schema-validation) subset supports boolean schemas, single primitive `type` values (`object`, `array`, `string`, `number`, `boolean`, `null`), `properties`, `required`, `additionalProperties`, and `items`. Invalid schemas and unsupported keywords fail configuration before dispatch. Text output is evaluated as a JSON string. A schema mismatch records `schema-mismatch`, discards the response, and follows the node's failure policy. The workflow's authored `defaultValue` remains an independent fallback. Only accepted responses are cached, and changing the configured schema invalidates reuse.
+
+Direct template and policy calls, resolver integration, findings and decision outputs, MCP and script backends, and registry discovery and testing are follow-up work.
 
 Agents authoring an extension can use the [Antiphon review extensions skill](../../../.claude/skills/antiphon-review-extensions/SKILL.md).
