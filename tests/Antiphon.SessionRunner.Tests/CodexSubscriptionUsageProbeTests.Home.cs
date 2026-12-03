@@ -10,7 +10,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Test]
     public async Task Missing_auth_json_refuses_launch_and_logs_the_reason(CancellationToken ct)
     {
-        using var fixture = new Replay("verified");
+        await using var fixture = new Replay("verified");
         var auth = Path.Combine(fixture.Home, "auth.json");
         File.Delete(auth);
         File.Exists(auth).ShouldBeFalse();
@@ -27,7 +27,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Test]
     public async Task Distinct_homes_sharing_a_credential_file_cannot_start_a_quota_child(CancellationToken ct)
     {
-        using var fixture = new Replay("verified");
+        await using var fixture = new Replay("verified");
         var interactiveHome = Directory.CreateDirectory(fixture.Settings.CodexHome).FullName;
         var interactiveAuth = Path.Combine(interactiveHome, "auth.json");
         var quotaAuth = Path.Combine(fixture.Home, "auth.json");
@@ -52,7 +52,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Arguments(true)]
     public async Task Interactive_home_alias_cannot_start_a_quota_child(bool linkIsAncestor, CancellationToken ct)
     {
-        using var fixture = new Replay("verified");
+        await using var fixture = new Replay("verified");
         var configuredHome = fixture.Settings.CodexHome;
         var target = linkIsAncestor ? Path.GetDirectoryName(fixture.Home)! : fixture.Home;
         using var link = DirectoryLink.TryCreate(configuredHome, target)

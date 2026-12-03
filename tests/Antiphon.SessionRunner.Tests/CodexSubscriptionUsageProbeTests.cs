@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -30,7 +31,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
     {
         using var replay = TestTrace.ChunkSpan("standing Codex stdio exchange");
-        using var fixture = new Replay(scenario);
+        await using var fixture = new Replay(scenario);
         var answer = await fixture.DispatchAsync(fixture.Request, ct);
 
         answer.Request.ShouldBe(fixture.Request);
@@ -55,7 +56,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Test]
     public async Task Dispatcher_refuses_a_foreign_runner_store_before_starting_a_child(CancellationToken ct)
     {
-        using var fixture = new Replay("verified");
+        await using var fixture = new Replay("verified");
         var foreign = fixture.Request with { RunnerStoreId = Guid.NewGuid() };
         var answer = await fixture.DispatchAsync(foreign, ct);
 
@@ -67,7 +68,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Test]
     public async Task Dedicated_home_cannot_overlap_the_interactive_home(CancellationToken ct)
     {
-        using var fixture = new Replay("verified");
+        await using var fixture = new Replay("verified");
         fixture.Settings.CodexHome = fixture.Home;
 
         var answer = await fixture.DispatchAsync(fixture.Request, ct);
@@ -81,7 +82,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     public async Task Next_probe_reaps_child_retained_after_failed_termination(CancellationToken ct)
     {
         var killAttempts = 0;
-        using var fixture = new Replay("timeout", child =>
+        await using var fixture = new Replay("timeout", child =>
         {
             if (++killAttempts == 1)
                 throw new System.ComponentModel.Win32Exception("synthetic termination failure");
@@ -106,7 +107,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     public async Task Rotation_reaps_retained_children_before_serving_the_new_home(CancellationToken ct)
     {
         var killAttempts = 0;
-        using var fixture = new Replay("timeout", child =>
+        await using var fixture = new Replay("timeout", child =>
         {
             if (++killAttempts % 2 == 1)
                 throw new System.ComponentModel.Win32Exception("synthetic termination failure");
@@ -132,9 +133,41 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Opted_out_probe_reaps_a_retained_child_without_another_request(bool dispose, CancellationToken ct)
+    {
+        var terminated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var killAttempts = 0;
+        await using var fixture = new Replay("timeout", child =>
+        {
+            if (++killAttempts == 1)
+                throw new System.ComponentModel.Win32Exception("synthetic termination failure");
+            child.Kill(entireProcessTree: true);
+            terminated.SetResult();
+        });
+        var unavailable = await fixture.DispatchAsync(fixture.Request, ct);
+        unavailable.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        var retained = fixture.Child.ShouldNotBeNull();
+        retained.HasExited.ShouldBeFalse();
+
+        fixture.Settings.CodexQuota.Enabled = false;
+        if (dispose)
+            await fixture.Probe.DisposeAsync();
+        else
+            fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        await terminated.Task.WaitAsync(ct);
+        await retained.WaitForExitAsync(ct);
+        retained.HasExited.ShouldBeTrue();
+        fixture.ChildCount.ShouldBe(1);
+        killAttempts.ShouldBe(2);
+    }
+
+    [Test]
     public async Task Startup_account_update_after_first_read_preserves_the_verified_owner(CancellationToken ct)
     {
-        using var fixture = new Replay("startup-update");
+        await using var fixture = new Replay("startup-update");
         var answer = await fixture.DispatchAsync(fixture.Request, ct);
 
         answer.Status.ShouldBe(CodexQuotaReadStatus.Observed);
@@ -145,7 +178,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Test]
     public async Task Overlapping_requests_for_one_home_start_only_one_child(CancellationToken ct)
     {
-        using var fixture = new Replay("timeout");
+        await using var fixture = new Replay("timeout");
         using var firstCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var first = fixture.DispatchAsync(fixture.Request, firstCancellation.Token);
         try
@@ -173,7 +206,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     public async Task Independent_home_is_served_while_another_home_retains_a_child(CancellationToken ct)
     {
         var killAttempts = 0;
-        using var fixture = new Replay("timeout", _ =>
+        await using var fixture = new Replay("timeout", _ =>
         {
             ++killAttempts;
             throw new System.ComponentModel.Win32Exception("synthetic termination failure");
@@ -192,7 +225,9 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         fixture.Child.ShouldNotBeSameAs(retained);
         fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
         retained.HasExited.ShouldBeFalse();
-        killAttempts.ShouldBe(1, "an independent request does not need to attempt cleanup of the retained child");
+        killAttempts.ShouldBe(2, "a cleanup attempt must leave another home available even when termination fails");
+        fixture.Logs.Count(line => line.StartsWith("[Warning]", StringComparison.Ordinal)
+            && line.Contains("child exit could not be confirmed", StringComparison.Ordinal)).ShouldBe(2);
     }
 
     [Test]
@@ -202,7 +237,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     public async Task Startup_update_after_second_read_requires_confirmation_of_both_ids(
         string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
     {
-        using var fixture = new Replay(scenario);
+        await using var fixture = new Replay(scenario);
         var answer = await fixture.DispatchAsync(fixture.Request, ct);
 
         answer.Status.ShouldBe(expected);
@@ -222,7 +257,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     public async Task Startup_update_during_limits_requires_a_fresh_exchange_for_the_same_owner(
         string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
     {
-        using var fixture = new Replay(scenario);
+        await using var fixture = new Replay(scenario);
         var answer = await fixture.DispatchAsync(fixture.Request, ct);
 
         answer.Status.ShouldBe(expected);
@@ -244,9 +279,9 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     [Arguments(null)]
     [Arguments("")]
     [Arguments("synthetic-system-root")]
-    public void Process_environment_handles_absent_empty_and_populated_system_root(string? systemRoot)
+    public async Task Process_environment_handles_absent_empty_and_populated_system_root(string? systemRoot)
     {
-        using var fixture = new Replay("verified");
+        await using var fixture = new Replay("verified");
         var start = CodexSubscriptionUsageProbe.CreateStartInfo(
             fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), systemRoot, out _, fixture.AdditionalInteractiveHomes);
 
@@ -257,7 +292,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             start.Environment["SystemRoot"].ShouldBe(systemRoot);
     }
 
-    private sealed class Replay : IDisposable
+    private sealed class Replay : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"c0290-probe-{Guid.NewGuid():N}");
         private readonly PhoneHomeCommandDispatcher _dispatcher;
@@ -269,6 +304,8 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         public Process? Child => _children.LastOrDefault();
         public int ChildCount => _children.Count;
         public List<string> Logs { get; } = [];
+        public FakeTimeProvider Clock { get; } = new();
+        public CodexSubscriptionUsageProbe Probe { get; }
         public string Scenario { get; set; }
         public string?[] AdditionalInteractiveHomes => [null, Path.Combine(_root, "profile", ".codex")];
 
@@ -297,9 +334,9 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                 },
             };
             var budget = TimeSpan.FromSeconds(scenario == "timeout" ? 5 : 8);
-            var probe = new CodexSubscriptionUsageProbe(() => Settings, Start, budget,
-                new ListLogger<CodexSubscriptionUsageProbe>(Logs), kill, AdditionalInteractiveHomes);
-            _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: probe);
+            Probe = new CodexSubscriptionUsageProbe(() => Settings, Start, budget,
+                new ListLogger<CodexSubscriptionUsageProbe>(Logs), kill, AdditionalInteractiveHomes, Clock);
+            _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: Probe);
         }
 
         public CodexQuotaReadRequest AddBinding()
@@ -365,8 +402,9 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             return child;
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
+            await Probe.DisposeAsync();
             foreach (var child in _children)
             {
                 using (child)
