@@ -536,7 +536,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
     private static DispatchGraph CreateDispatcher(
         IsolatedTestSchema schema, PhoneHomeTestHost host, RecordingLaunchSink sink,
         PushGit? git = null, bool allowDelegatedTasks = true,
-        bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null)
+        bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null,
+        TimeProvider? clock = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -546,7 +547,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             n.SetPostgresVersion(16, 0);
         }));
         services.AddSingleton<IEventBus, MockEventBus>();
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(clock ?? TimeProvider.System);
         services.AddSingleton(Options.Create(new SupervisionSettings()));
         services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
         services.AddSingleton(Options.Create(new DelegationSettings
