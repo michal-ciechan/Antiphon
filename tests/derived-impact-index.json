@@ -487,9 +487,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 237,
+      "classes": 239,
       "reason": "cap",
-      "owed": 212,
+      "owed": 214,
       "first": [
         "StandingSessionSelectionTests",
         "BlockedTaskParkProjectionTests",
@@ -656,8 +656,10 @@
         "ReleaseBranchModelDocumentationTests",
         "RemoteWorkspaceReadinessTests",
         "RepositoryMutationLeaseOwnerTests",
+        "ReviewCategorisationTests",
         "ReviewPackDispatchApiTests",
         "ReviewRoundsPolicyTests",
+        "ReviewVerifyUnitsTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests",
@@ -722,9 +724,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 209,
+      "classes": 211,
       "reason": "cap",
-      "owed": 184,
+      "owed": 186,
       "first": [
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
@@ -867,7 +869,9 @@
         "ReceiptFailureDeliveryTests",
         "RemoteWorkspaceReadinessTests",
         "RepositoryMutationLeaseOwnerTests",
+        "ReviewCategorisationTests",
         "ReviewPackDispatchApiTests",
+        "ReviewVerifyUnitsTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests",
@@ -934,9 +938,9 @@
     },
     {
       "path": "README.md",
-      "classes": 138,
+      "classes": 140,
       "reason": "cap",
-      "owed": 113,
+      "owed": 115,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -944,8 +948,8 @@
         "ChannelE2ETests",
         "InterimVerificationPolicyTests",
         "PostLandEarlyWarningTests",
-        "RunnerWorkspaceBindingTests",
-        "RunnerWorkspaceServiceTests"
+        "ReviewVerifyUnitsTests",
+        "RunnerWorkspaceBindingTests"
       ],
       "owedClasses": [
         "AgentSessionServiceIntegrationTests",
@@ -1026,6 +1030,7 @@
         "RepairSourceRecoveryLandingTests",
         "RepairSourceSettlementTests",
         "ReviewApprovalRationaleTests",
+        "ReviewCategorisationTests",
         "ReviewCodeOwnersTests",
         "ReviewEngineE2ETests",
         "ReviewEvidenceConsistencyTests",
@@ -1035,6 +1040,7 @@
         "ReviewPollingPathMatchTests",
         "ReviewShippedChangesTests",
         "ReviewSourceWatcherTests",
+        "ReviewVerifyUnitsTests",
         "RunnerCompletionProgressTests",
         "RunnerInProcessGitTests",
         "RunnerSyncLeaseFairnessTests",
@@ -8381,23 +8387,23 @@
       "reason": "cap",
       "owed": 10,
       "first": [
+        "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewIntakeGitTests",
         "ReviewReadScopeTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
         "ReviewPackDispatchApiTests"
       ],
       "owedClasses": [
+        "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewIntakeGitTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
         "ReviewReviewerInstructionsTests",
         "ReviewSignInApiTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
@@ -17870,6 +17876,13 @@
       ]
     },
     {
+      "path": "CONTRIBUTING.md",
+      "classes": [
+        "ReviewCategorisationTests",
+        "ReviewVerifyUnitsTests"
+      ]
+    },
+    {
       "path": "Directory.Build.rsp",
       "classes": [
         "CheckpointManifestDocumentationTests",
@@ -22483,7 +22496,8 @@
     {
       "path": "server/Application/Review/Execution/ReviewStateTemplate.cs",
       "classes": [
-        "ReviewCategorisationTests"
+        "ReviewCategorisationTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -29526,7 +29540,6 @@
         "DataProtectionKeyRingStatusTests",
         "DecisionChainTests",
         "ReviewCategorisationTests",
-        "ReviewCheckLayersTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileTests",
         "ReviewDelegationRunnerApiTests",
@@ -29542,6 +29555,7 @@
         "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewTrustedProxyViewerTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWorkflowOverlayTests"
       ]
     },

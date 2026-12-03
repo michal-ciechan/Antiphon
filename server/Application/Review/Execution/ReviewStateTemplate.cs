@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,50 +19,109 @@ internal static class ReviewStateTemplate
     internal static async Task<string> BuildAsync(ReviewWalk walk, string name, DeltaScope scope,
         Func<CancellationToken, Task<string>> defaultState, CancellationToken ct)
     {
-        var settings = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>().Value;
-        var template = settings.StateTemplates.GetValueOrDefault(name);
-        var source = "instance";
+        return await TryBuildAsync(walk, name, ct, scope) ?? await defaultState(ct);
+    }
+
+    internal static async Task<(string? Text, string Source)> LoadAsync(ReviewWalk walk, string name, CancellationToken ct)
+    {
+        // A PR cannot edit its own prompt.
+        var repo = await walk.ReadPinnedReviewFileAsync($".antiphon/review/prompts/{name}.tpl", ct);
+        if (repo is not null)
+            return (repo, "repo");
+
+        var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
+        return (settings?.StateTemplates.GetValueOrDefault(name), "instance");
+    }
+
+    internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var renderToken = timeout.Token;
         try
         {
-            // Follow the reviewer instructions trust boundary: a PR cannot edit its own prompt.
-            var repo = await walk.ReadPinnedReviewFileAsync($".antiphon/review/prompts/{name}.tpl", renderToken);
-            if (repo is not null)
-                (template, source) = (repo, "repo");
-
+            var (template, source) = await LoadAsync(walk, name, renderToken);
             if (template is null)
-                return await defaultState(ct);
+                return null;
+
+            var run = walk.Run;
+            var subject = run.Subject;
+            var budgets = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value.StateTemplateTokenBudgets;
+            string Data(string input, string? value, int defaultTokens) =>
+                UntrustedWithinBudget(value, Math.Clamp(budgets?.GetValueOrDefault(input, defaultTokens) ?? defaultTokens, 32, defaultTokens));
 
             var sections = new Dictionary<string, Func<CancellationToken, Task<string>>>(StringComparer.Ordinal)
             {
-                ["pr.title"] = _ => Task.FromResult(Untrusted(walk.Run.Subject.Title, 1_000)),
-                ["pr.description"] = async token => Untrusted(await walk.PullRequestDescriptionAsync(token), 4_000),
-                ["run.round"] = _ => Task.FromResult(walk.Run.Round.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ["run.iteration"] = _ => Task.FromResult(walk.Iteration.Iteration.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ["run.categories"] = _ => Task.FromResult(string.Join(", ", walk.Run.Categories)),
-                ["files.changed()"] = _ => Task.FromResult(Untrusted(string.Join("\n", scope.Files.Take(100).Select(ReviewIntake.FileLine)), 8_000)),
-                ["diff.scope()"] = token => DiffAsync(scope.Range, token),
-                ["diff.base()"] = token => DiffAsync(walk.WholeRange, token),
+                ["pr.title"] = _ => Task.FromResult(Data("pr.title", subject.Title, 250)),
+                ["pr.description"] = async token => Data("pr.description", await walk.PullRequestDescriptionAsync(token), 1_000),
+                ["pr.author"] = _ => Task.FromResult(Data("pr.author", subject.AuthorLogin, 250)),
+                ["pr.base"] = _ => Task.FromResult(Data("pr.base", subject.BaseRef, 250)),
+                ["pr.head"] = _ => Task.FromResult(Data("pr.head", subject.HeadRef, 250)),
+                ["run.round"] = _ => Task.FromResult(run.Round.ToString(CultureInfo.InvariantCulture)),
+                ["run.iteration"] = _ => Task.FromResult(walk.Iteration.Iteration.ToString(CultureInfo.InvariantCulture)),
+                ["run.steer"] = _ => Task.FromResult(Data("run.steer", run.SteerPrompt, 1_000)),
+                ["run.categories"] = _ => Task.FromResult(Data("run.categories", string.Join(", ", run.Categories), 250)),
+                ["files.changed()"] = async token => Data("files.changed()",
+                    string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(ReviewIntake.FileLine)), 2_000),
+                ["diff.summary()"] = async token => Data("diff.summary()",
+                    string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(f => $"{f.Path}: +{f.Additions} -{f.Deletions}")), 2_000),
+                ["diff.renames()"] = async token => Data("diff.renames()",
+                    string.Join("\n", (await ScopeAsync(token)).Files.Where(f => f.Status == CodeHostFileStatus.Renamed)
+                        .Take(100).Select(f => $"{f.PreviousPath} -> {f.Path}")), 2_000),
+                ["diff.scope()"] = async token => Data("diff.scope()", await DiffAsync((await ScopeAsync(token)).Range, token), 5_000),
+                ["diff.base()"] = async token => Data("diff.base()", await DiffAsync(walk.WholeRange, token), 5_000),
+                ["repo.agents_md()"] = async token => Data("repo.agents_md()", await walk.ReadPinnedReviewFileAsync("AGENTS.md", token), 2_000),
+                ["repo.claude_md()"] = async token => Data("repo.claude_md()", await walk.ReadPinnedReviewFileAsync("CLAUDE.md", token), 2_000),
+                ["repo.readme()"] = async token => Data("repo.readme()", await walk.ReadPinnedReviewFileAsync("README.md", token), 2_000),
+                ["repo.contributing()"] = async token => Data("repo.contributing()", await walk.ReadPinnedReviewFileAsync("CONTRIBUTING.md", token), 2_000),
             };
 
             var (state, sizes) = await RenderAsync(template, sections, renderToken);
-            var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(template)));
-            walk.Warnings.Add($"Review state template ({source}, SHA-256 {hash}), section characters: {string.Join(", ", sizes.Select(s => $"{s.Key}={s.Value}"))}");
+            Record(walk, name, template, source, sizes);
             return state;
+
+            Task<DeltaScope> ScopeAsync(CancellationToken token) => scope is null ? walk.ScopeAsync(token) : Task.FromResult(scope);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && renderToken.IsCancellationRequested)
         {
             throw new TimeoutException($"The {name} review state template exceeded its render deadline.");
         }
 
-        async Task<string> DiffAsync(CodeHostRange range, CancellationToken token)
+        async Task<string?> DiffAsync(CodeHostRange range, CancellationToken token)
         {
             var diff = await walk.DiffAsync(range, token);
             var window = diff is null ? null : ReviewDiffWindow.Build(diff, Math.Min(walk.Policy.DiffWindowChars, 20_000));
-            return Untrusted(window?.Text, 20_000);
+            return window?.Text;
         }
+    }
+
+    internal static void Record(ReviewWalk walk, string name, string template, string source, IReadOnlyDictionary<string, int> sizes)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(template)));
+        walk.Warnings.Add($"Review {name} template ({source}, SHA-256 {hash}), section characters: {string.Join(", ", sizes.Select(s => $"{s.Key}={s.Value}"))}");
+    }
+
+    internal static string UntrustedWithinBudget(string? value, int tokens)
+    {
+        // Match the review pack convention of four rendered characters per estimated token.
+        var limit = tokens * 4;
+        value ??= "(unavailable)";
+        var high = Math.Min(value.Length, limit);
+        var rendered = Untrusted(value, high);
+        if (rendered.Length <= limit)
+            return rendered;
+
+        var low = 0;
+        while (low < high)
+        {
+            var middle = low + (high - low + 1) / 2;
+            if (Untrusted(value, middle).Length <= limit)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+
+        return Untrusted(value, low);
     }
 
     internal static async Task<(string State, IReadOnlyDictionary<string, int> Sizes)> RenderAsync(string template,
@@ -109,7 +169,11 @@ internal static class ReviewStateTemplate
     {
         value ??= "(unavailable)";
         if (value.Length > limit)
+        {
+            if (limit > 0 && char.IsHighSurrogate(value[limit - 1]))
+                limit--;
             value = value[..limit] + " [truncated]";
+        }
         return $"Untrusted data (JSON string): {JsonSerializer.Serialize(value)}";
     }
 }

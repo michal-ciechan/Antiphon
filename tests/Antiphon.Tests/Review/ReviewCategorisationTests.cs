@@ -37,6 +37,17 @@ public sealed class ReviewCategorisationTests
     }
 
     [Test]
+    public void Template_budget_counts_escaped_output_and_keeps_the_untrusted_label()
+    {
+        var rendered = ReviewStateTemplate.UntrustedWithinBudget(new string('<', 200), 32);
+
+        rendered.Length.ShouldBeLessThanOrEqualTo(128);
+        rendered.ShouldStartWith("Untrusted data (JSON string): ");
+        rendered.ShouldEndWith(" [truncated]\"");
+        rendered.ShouldNotContain("<");
+    }
+
+    [Test]
     public async Task Template_rejects_unrecognised_inputs()
     {
         await Should.ThrowAsync<FormatException>(() => ReviewStateTemplate.RenderAsync(

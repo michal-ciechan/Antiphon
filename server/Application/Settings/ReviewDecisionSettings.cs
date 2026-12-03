@@ -13,8 +13,11 @@ public sealed class ReviewDecisionSettings
 
     public ReviewCategoriseSettings Categorise { get; set; } = new();
 
-    /// <summary>Instance state templates keyed by categorise or select.</summary>
+    /// <summary>Instance state templates keyed by categorise, select, packs, verify or publish.</summary>
     public Dictionary<string, string> StateTemplates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Optional lower estimated token limits by input name for prompt templates.</summary>
+    public Dictionary<string, int> StateTemplateTokenBudgets { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Providers by id.</summary>
     public Dictionary<string, ReviewDecisionProvider> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);

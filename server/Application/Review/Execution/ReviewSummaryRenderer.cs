@@ -18,9 +18,15 @@ internal static class ReviewSummaryRenderer
 
     public static RenderedSummary Render(ReviewWalk walk, WorkflowNode node, ReviewPublishConfiguration? configuration, ReviewPublishInputs? inputs,
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
-        string? runLink = null)
+        string? runLink = null, (string? Text, string Source) templateOverride = default)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
+        if (templateOverride.Text is { } overrideText)
+        {
+            raw = overrideText;
+            authored = true;
+        }
+
         var newline = authored ? "\n" : Environment.NewLine;
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
@@ -41,16 +47,29 @@ internal static class ReviewSummaryRenderer
         }
         else
         {
+            var sections = new Dictionary<string, string>(StringComparer.Ordinal);
             if (ReviewSummaryTemplate.TryParse(raw, configuration, out var template)
-                && template!.TryRender(Section, MaxCustomBodyBytes, out var rendered))
+                && template!.TryRender(Resolve, MaxCustomBodyBytes, out var rendered))
             {
                 if (overview is not null && !overviewPlaced)
                     rendered = $"{rendered.TrimEnd()}{newline}{newline}{overview}{newline}";
                 var final = runLink is null ? rendered : WithRunLink(rendered, runLink, newline);
                 if (Encoding.UTF8.GetByteCount(final) <= MaxCustomBodyBytes)
+                {
+                    if (templateOverride.Text is { } text)
+                        ReviewStateTemplate.Record(walk, "publish", text, templateOverride.Source,
+                            sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal));
                     return new(final, summaryOnly.Count);
+                }
             }
             walk.Warnings.Add("Invalid or oversized Publish summary template; used the default summary.");
+
+            string Resolve(string name)
+            {
+                if (!sections.TryGetValue(name, out var value))
+                    sections[name] = value = Section(name);
+                return value;
+            }
         }
 
         // Reserve whole Markdown blocks before accepting any finding records.

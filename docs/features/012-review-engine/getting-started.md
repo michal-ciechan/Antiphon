@@ -1318,15 +1318,26 @@ two layers conflict, the later one wins:
 The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
 records the section's hash.
 
-### Categorise and select state templates (GitHub #102)
+### Review prompt templates (GitHub #102)
 
-Set `Review:Decisions:StateTemplates:categorise` or `Review:Decisions:StateTemplates:select`
-on the instance, or commit `.antiphon/review/prompts/categorise.tpl` or
-`.antiphon/review/prompts/select.tpl` to the repository's base branch. The file at the run's
-recorded base revision takes precedence. With neither override, the existing state builder
-supplies the state. Decision questions and check triggers keep their existing configuration.
+Set `Review:Decisions:StateTemplates:<name>` on the instance or commit
+`.antiphon/review/prompts/<name>.tpl` to the repository's base branch. The file at the
+iteration's recorded base revision takes precedence. The supported names are `categorise`,
+`select`, `packs`, `verify`, and `publish`. With neither override, the existing builder
+supplies the content.
 
-Templates are plain text with named placeholders.
+- `categorise` and `select` replace the decision state. Decision questions and check triggers
+  keep their existing configuration.
+- `packs` replaces the shared context prefix. Shipped changes, analyzer findings, group checks,
+  and reviewer instructions are still appended. The default prefix's file inclusion ledger
+  applies only when the default prefix is used.
+- `verify` replaces the evidence context supplied alongside the candidate findings. The
+  findings and ABF response contract are still supplied by the verifier.
+- `publish` overrides the workflow's `summaryTemplate`. It uses the same Markdown slots and
+  requires a visible `{{findings}}` or `{{defaultBody}}` section. Invalid or oversized summaries
+  use the bounded default.
+
+The first four templates use plain text with named placeholders.
 
 ```text
 Assess the change using the following inputs.
@@ -1335,13 +1346,20 @@ Changed files: {{ files.changed() }}
 Patch for the current review scope: {{ diff.scope() }}
 ```
 
-The available inputs are `pr.title`, `pr.description`, `run.round`, `run.iteration`,
-`run.categories`, `files.changed()`, `diff.scope()` (the current full or incremental scope), and
-`diff.base()` (the whole PR diff). Referenced inputs are resolved once per render. Diffs also
-use the walk's diff cache. PR text, file lists and patch data are labeled and JSON-quoted.
-The input limits are measured in characters. Diff windows retain the existing file priority.
-Invalid or oversized templates fail the node under its existing failure policy. An override
-records its source, SHA-256 and input sizes in the node summary.
+- PR and run metadata: `pr.title`, `pr.description`, `pr.author`, `pr.base`, `pr.head`,
+  `run.round`, `run.iteration`, `run.categories`, `run.steer`.
+- Current review scope: `files.changed()`, `diff.scope()`, `diff.summary()` (per-file counts),
+  and `diff.renames()`. Use `diff.base()` for the whole PR patch.
+- Files at the recorded base revision: `repo.readme()`, `repo.agents_md()`,
+  `repo.claude_md()`, and `repo.contributing()`.
+
+Referenced inputs are resolved once per render. Diffs and PR descriptions also use the
+walk's caches. Text inputs are labeled and JSON-quoted. For these inputs, set
+`Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap. The estimate
+uses four rendered characters per token and includes JSON escaping and the truncation marker.
+Text retains its beginning and diff windows retain the existing file priority. Invalid or
+oversized model templates fail the node under its existing failure policy. A successful
+override records its source, SHA-256 and input sizes in the node summary.
 
 ### Importing an external review prompt or skill (GitHub #70)
 

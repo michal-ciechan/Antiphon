@@ -352,10 +352,12 @@ public static class ReviewReviewSteps
             new AbfQuestion(FactsName(c.Cid), "noul", $"Are the behaviour and trigger of {c.Cid} real at head?", []),
             new AbfQuestion(WorthName(c.Cid), "noul", $"Assuming the facts hold, is {c.Cid} worth raising?", []),
         }).ToList();
-        var prDescription = walk.Run.Subject.PrNumber is null ? null : await walk.PullRequestDescriptionAsync(ct);
+        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct);
+        var prDescription = templateContext is not null || walk.Run.Subject.PrNumber is null
+            ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
         IReadOnlyList<ReviewUnitContext> units = [];
-        if (settings?.Verify.Mode == ReviewVerifyContextMode.Units)
+        if (templateContext is null && settings?.Verify.Mode == ReviewVerifyContextMode.Units)
         {
             units = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
                 walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>(), ct);
@@ -363,13 +365,15 @@ public static class ReviewReviewSteps
 
         var covered = units.Select(context => context.Selection.CandidateId).ToHashSet(StringComparer.Ordinal);
         var fallback = candidates.Where(candidate => !covered.Contains(candidate.Cid)).ToList();
-        var diff = fallback.Count == 0 ? null
+        var diff = templateContext is not null || fallback.Count == 0 ? null
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
         var selections = units.Count == 0 ? null : units.Select(context => context.Selection).ToList();
-        var description = units.Count == 0 ? diff!.Describe() + " of the findings' files"
+        var description = templateContext is not null ? "the configured verify template"
+            : units.Count == 0 ? diff!.Describe() + " of the findings' files"
             : $"{units.Sum(context => context.Selection.Units.Count)} heuristic-ranked units for {units.Count} findings"
                 + (diff is null ? "" : $"; diff fallback for {fallback.Count} findings ({diff.Describe()})");
-        var evidence = units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
+        var evidence = templateContext is not null ? "the supplied review context"
+            : units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
         var request = new CompletionRequest(
             $"""
             Score each finding on two independent questions using {evidence}.
@@ -385,6 +389,7 @@ public static class ReviewReviewSteps
                 new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
                     $"{c.Cid} [{c.Severity}, check {c.Check}] {c.File}:{c.Line}\nanchor: {c.Anchor}\n{c.Title}\n{c.Body}"
                     + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))),
+                .. (templateContext is null ? [] : new[] { new CompletionInput("review-context", templateContext) }),
                 .. (string.IsNullOrWhiteSpace(prDescription) ? [] : new[] { new CompletionInput("pr-description", prDescription) }),
                 .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text)),
                 .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) }),
@@ -612,8 +617,20 @@ public static class ReviewReviewSteps
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0))
         {
             var runLink = walk.PublicRunLink;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            (string? Text, string Source) summaryTemplate;
+            try
+            {
+                summaryTemplate = await ReviewStateTemplate.LoadAsync(walk, "publish", timeout.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
+            {
+                throw new TimeoutException("The publish review template exceeded its load deadline.");
+            }
+
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
-                summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink);
+                summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);

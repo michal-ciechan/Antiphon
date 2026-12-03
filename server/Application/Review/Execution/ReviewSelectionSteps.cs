@@ -168,14 +168,23 @@ public static class ReviewSelectionSteps
     public static async Task<NodeResult> BuildPacksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var groups = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [];
-        var scope = await walk.ScopeAsync(ct);
-        var diff = await walk.DiffAsync(scope.Range, ct);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
-        // GitHub #71: the PR description, and optionally whole changed files, so a reviewer without a checkout can judge intent.
-        var description = await walk.PullRequestDescriptionAsync(ct);
-        var wholeFiles = await WholeFilesAsync(walk, scope, ct);
-        var (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+        var prefix = await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
+        List<ReviewPackLedgerEntry> ledger = [];
+        if (prefix is null)
+        {
+            var scope = await walk.ScopeAsync(ct);
+            var diff = await walk.DiffAsync(scope.Range, ct);
+            var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
+            // GitHub #71: the description and optional whole files help reviewers without a checkout.
+            var description = await walk.PullRequestDescriptionAsync(ct);
+            var wholeFiles = await WholeFilesAsync(walk, scope, ct);
+            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+        }
+        else
+        {
+            prefix = prefix.TrimEnd() + "\n\n";
+        }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
