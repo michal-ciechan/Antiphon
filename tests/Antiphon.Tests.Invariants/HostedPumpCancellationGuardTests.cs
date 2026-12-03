@@ -554,6 +554,7 @@ public sealed class HostedPumpCancellationGuardTests
     private sealed record EntryPoint(string Path, string Type, string Method);
     private sealed record CatchKey(string Path, string Type, string Method, string Fingerprint);
     private sealed record CatchAllowance(CatchKey Key, string Owner, string Proof);
+    private readonly record struct CatchPath(bool StopsAtCondition = false, SyntaxNode? Target = null, bool IsContinue = false);
     private sealed record Finding(CatchKey Key, int Line, string Exit)
     {
         public override string ToString() =>
@@ -564,8 +565,11 @@ public sealed class HostedPumpCancellationGuardTests
 
     private static ScanResult Scan(string source, string path) => Scan([(source, path)]);
 
-    // Only direct hosted inheritance and typed cancellation catches are in scope. Loops inside
-    // local functions or lambdas, indirect inheritance and broader exception-pattern catches are skipped.
+    // This syntax scan sees direct hosted inheritance (including partial declarations) and typed
+    // cancellation catches. It skips loops in local functions and lambdas, indirect inheritance,
+    // and broader catches that recognize cancellation by pattern. It does not resolve aliases or
+    // follow helper calls, goto, or repeated nested iterations. Back-edge flag tracking covers
+    // literal assignments to a simple while/do condition identifier.
     private static ScanResult Scan(IEnumerable<(string Source, string Path)> files)
     {
         var result = new ScanResult([], []);
@@ -637,31 +641,48 @@ public sealed class HostedPumpCancellationGuardTests
         var guarded = (TryStatementSyntax)handler.Parent!;
         var enclosingLoop = guarded.Ancestors().TakeWhile(node => node != method).LastOrDefault(IsPumpLoop);
         // A catch outside the only pump loop also ends it if the handler falls through.
-        if (enclosingLoop is null && !BodyNodes(guarded.Block).Any(IsPumpLoop))
+        var loop = enclosingLoop ?? BodyNodes(guarded.Block).FirstOrDefault(IsPumpLoop);
+        if (loop is null)
             return null;
 
-        var owner = OwningToken(method, enclosingLoop, guarded.Block, isEntryPoint);
-        bool IsOwner(ExpressionSyntax receiver) => owner is not null
-            && TokenOrigin(receiver, method) == owner;
+        var owner = OwningToken(method, loop);
+        var entryToken = isEntryPoint ? EntryToken(method) : null;
+        bool IsOwner(ExpressionSyntax receiver) => TokenOrigin(receiver, method) is { } origin
+            && (origin == owner || origin == entryToken);
 
         if (handler.Filter is { } filter && WhenOwnerIsLive(filter.FilterExpression, IsOwner) == false)
             return null;
         if (WaitsOnlyOnOwner(guarded.Block, IsOwner))
             return null;
 
-        // Visit both arms of unknown conditions, and only the reachable arm of an owning-token check.
-        // A false result means no path through the statement reaches the next statement in this block.
-        string? exit = null;
-        var fallsThrough = Visit(handler.Block);
-        if (exit is not null || !fallsThrough)
-            return exit;
-        if (enclosingLoop is null)
-            return "fallthrough past pump loop";
-
-        // Only the catch that reaches the end of its handler can reach these successors.
-        // A continue in the protected block cannot establish that the handler retries.
-        for (SyntaxNode current = guarded; exit is null && current.Parent is { } parent && !IsLoop(parent); current = parent)
+        var loopCondition = enclosingLoop is WhileStatementSyntax or DoStatementSyntax ? LoopCondition(enclosingLoop) : null;
+        var (flag, stoppingValue) = (loopCondition is null ? null : Unwrap(loopCondition)) switch
         {
+            IdentifierNameSyntax identifier => (identifier.Identifier.ValueText, SyntaxKind.FalseLiteralExpression),
+            PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression)
+                && Unwrap(negation.Operand) is IdentifierNameSyntax identifier =>
+                (identifier.Identifier.ValueText, SyntaxKind.TrueLiteralExpression),
+            _ => (null, SyntaxKind.None),
+        };
+
+        // Start on the exceptional path. Each break or continue skips siblings until its target.
+        // Track the flag on each path so a later assignment can restore it before the back edge.
+        string? exit = null;
+        var paths = Visit(handler.Block, new CatchPath()).Distinct().ToArray();
+        if (enclosingLoop is null)
+            return exit ?? (paths.Any(path => path.Target is null) ? "fallthrough past pump loop" : null);
+
+        for (SyntaxNode current = handler; exit is null && paths.Length > 0 && current.Parent is { } parent; current = parent)
+        {
+            if (parent == enclosingLoop)
+            {
+                if (paths.Any(path => path.Target == enclosingLoop && !path.IsContinue))
+                    return "break";
+                if (paths.Any(path => path.StopsAtCondition && (path.Target is null || path.Target == enclosingLoop)))
+                    return "loop condition false";
+                break;
+            }
+
             var siblings = parent switch
             {
                 BlockSyntax block => block.Statements,
@@ -669,68 +690,91 @@ public sealed class HostedPumpCancellationGuardTests
                 _ => default,
             };
             var index = current is StatementSyntax statement ? siblings.IndexOf(statement) : -1;
-            if (index >= 0 && !VisitStatements(siblings.Skip(index + 1)))
-                break;
-            if (parent is TryStatementSyntax { Finally: { } cleanup } && current != cleanup && !Visit(cleanup.Block))
-                break;
+            if (index >= 0)
+                paths = VisitStatements(siblings.Skip(index + 1), paths);
+            if (parent is TryStatementSyntax { Finally: { } cleanup } && current != cleanup)
+                paths = VisitFinally(cleanup.Block, paths).Distinct().ToArray();
+            if (parent is SwitchStatementSyntax || IsLoop(parent))
+                paths = CompleteTarget(parent, paths).Distinct().ToArray();
         }
         return exit;
 
-        bool Visit(StatementSyntax statement)
+        IEnumerable<CatchPath> Visit(StatementSyntax statement, CatchPath path)
         {
             switch (statement)
             {
                 case BlockSyntax block:
-                    return VisitStatements(block.Statements);
+                    return VisitStatements(block.Statements, [path]);
                 case IfStatementSyntax branch:
                     var condition = WhenOwnerIsLive(branch.Condition, IsOwner);
-                    var thenFallsThrough = condition != false && Visit(branch.Statement);
-                    var elseFallsThrough = condition != true && (branch.Else is null || Visit(branch.Else.Statement));
-                    return thenFallsThrough || elseFallsThrough;
+                    IEnumerable<CatchPath> thenPaths = condition == false ? [] : Visit(branch.Statement, path);
+                    IEnumerable<CatchPath> elsePaths = condition == true ? []
+                        : branch.Else is null ? [path] : Visit(branch.Else.Statement, path);
+                    return thenPaths.Concat(elsePaths);
                 case LocalFunctionStatementSyntax:
-                    return true;
+                    return [path];
+                case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment }
+                    when assignment.Left is IdentifierNameSyntax changed && changed.Identifier.ValueText == flag:
+                    return [path with
+                    {
+                        StopsAtCondition = assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                            && Unwrap(assignment.Right).IsKind(stoppingValue),
+                    }];
                 case ReturnStatementSyntax:
                     exit ??= "return";
-                    return false;
+                    return [];
                 case YieldStatementSyntax yield when yield.IsKind(SyntaxKind.YieldBreakStatement):
                     exit ??= "yield break";
-                    return false;
+                    return [];
                 case ThrowStatementSyntax thrown:
                     if (!IsCaughtWithinLoop(thrown, enclosingLoop, IsOwner))
                         exit ??= "throw";
-                    return false;
-                case BreakStatementSyntax:
-                    if (statement.Ancestors().FirstOrDefault(node => IsLoop(node) || node is SwitchStatementSyntax)
-                        == enclosingLoop && enclosingLoop is not null)
-                        exit ??= "break";
-                    return false;
-                case ContinueStatementSyntax:
-                    return false;
+                    return [];
+                case BreakStatementSyntax or ContinueStatementSyntax:
+                    var isContinue = statement is ContinueStatementSyntax;
+                    var target = statement.Ancestors().FirstOrDefault(node => IsLoop(node)
+                        || (!isContinue && node is SwitchStatementSyntax));
+                    return target is null ? [] : [path with { Target = target, IsContinue = isContinue }];
                 case SwitchStatementSyntax selection:
-                    foreach (var section in selection.Sections)
-                        VisitStatements(section.Statements);
-                    return true;
+                    var sections = selection.Sections.SelectMany(section => VisitStatements(section.Statements, [path]));
+                    if (!selection.Sections.SelectMany(section => section.Labels).Any(label => label is DefaultSwitchLabelSyntax))
+                        sections = sections.Append(path);
+                    return CompleteTarget(selection, sections);
                 case TryStatementSyntax attempt:
-                    var tryFallsThrough = Visit(attempt.Block);
+                    var tryPaths = Visit(attempt.Block, path);
                     foreach (var nestedCatch in attempt.Catches)
                         if (nestedCatch.Filter is null
                             || WhenOwnerIsLive(nestedCatch.Filter.FilterExpression, IsOwner) != false)
-                            tryFallsThrough |= Visit(nestedCatch.Block);
-                    return (attempt.Finally is null || Visit(attempt.Finally.Block)) && tryFallsThrough;
+                            tryPaths = tryPaths.Concat(Visit(nestedCatch.Block, path));
+                    return attempt.Finally is null ? tryPaths : VisitFinally(attempt.Finally.Block, tryPaths);
+                case var nestedLoop when IsLoop(nestedLoop):
+                    // A nested loop may complete before the pump reaches its own back edge.
+                    var iteration = VisitStatements(nestedLoop.ChildNodes().OfType<StatementSyntax>(), [path]);
+                    return CompleteTarget(nestedLoop, iteration.Append(path));
                 default:
-                    foreach (var child in statement.ChildNodes().OfType<StatementSyntax>())
-                        Visit(child);
-                    return true;
+                    return VisitStatements(statement.ChildNodes().OfType<StatementSyntax>(), [path]);
             }
         }
 
-        bool VisitStatements(IEnumerable<StatementSyntax> statements)
+        CatchPath[] VisitStatements(IEnumerable<StatementSyntax> statements, IEnumerable<CatchPath> incoming)
         {
+            var remaining = incoming.Distinct().ToArray();
             foreach (var statement in statements)
-                if (!Visit(statement))
-                    return false;
-            return true;
+            {
+                if (remaining.Length == 0 || exit is not null)
+                    break;
+                remaining = remaining.SelectMany(path => path.Target is null ? Visit(statement, path) : [path])
+                    .Distinct().ToArray();
+            }
+            return remaining;
         }
+
+        IEnumerable<CatchPath> VisitFinally(BlockSyntax cleanup, IEnumerable<CatchPath> incoming) =>
+            incoming.SelectMany(path => Visit(cleanup, new CatchPath(path.StopsAtCondition))
+                .Select(result => path with { StopsAtCondition = result.StopsAtCondition }));
+
+        static IEnumerable<CatchPath> CompleteTarget(SyntaxNode target, IEnumerable<CatchPath> incoming) =>
+            incoming.Select(path => path.Target == target ? new CatchPath(path.StopsAtCondition) : path);
     }
 
     private static bool IsCaughtWithinLoop(ThrowStatementSyntax thrown, SyntaxNode? loop,
@@ -759,35 +803,50 @@ public sealed class HostedPumpCancellationGuardTests
                 });
     }
 
-    private static string? OwningToken(MethodDeclarationSyntax method, SyntaxNode? enclosingLoop, BlockSyntax guarded,
-        bool isEntryPoint)
+    private static string? OwningToken(MethodDeclarationSyntax method, SyntaxNode loop)
     {
-        var loop = enclosingLoop ?? BodyNodes(guarded).FirstOrDefault(IsPumpLoop);
-        var condition = loop switch
-        {
-            WhileStatementSyntax statement => statement.Condition,
-            DoStatementSyntax statement => statement.Condition,
-            ForStatementSyntax statement => statement.Condition,
-            CommonForEachStatementSyntax statement => statement.Expression,
-            _ => null,
-        };
-        var nodes = condition?.DescendantNodesAndSelf(node => node is not AnonymousFunctionExpressionSyntax).ToArray() ?? [];
+        // A call that constructs the enumerable or wait receiver can have a separate deadline.
+        if (loop is CommonForEachStatementSyntax enumeration)
+            return DirectInvocation(enumeration.Expression) is { } call ? DirectToken([call]) : null;
+
+        var nodes = LoopCondition(loop)?.DescendantNodesAndSelf(node =>
+            node is not (InvocationExpressionSyntax or AnonymousFunctionExpressionSyntax)).ToArray() ?? [];
         var checks = nodes.OfType<MemberAccessExpressionSyntax>()
             .Where(member => member.Name.Identifier.ValueText == "IsCancellationRequested")
             .Select(member => TokenOrigin(member.Expression, method)).Distinct().ToArray();
         if (checks.Length > 0)
             return checks is [var checkedToken] ? checkedToken : null;
 
-        var waitTokens = nodes.OfType<InvocationExpressionSyntax>()
-            .Where(call => loop is CommonForEachStatementSyntax || call.Expression is MemberAccessExpressionSyntax member
-                && member.Name.Identifier.ValueText is "WaitForNextTickAsync" or "WaitToReadAsync")
-            .SelectMany(call => call.ArgumentList.Arguments)
-            .Select(argument => TokenOrigin(argument.Expression, method)).OfType<string>().Distinct().ToArray();
-        if (waitTokens.Length > 0)
-            return waitTokens is [var waitToken] ? waitToken : null;
+        return DirectToken(nodes.OfType<InvocationExpressionSyntax>().Select(DirectInvocation).OfType<InvocationExpressionSyntax>()
+            .Where(wait => wait.Expression is MemberAccessExpressionSyntax member
+                && member.Name.Identifier.ValueText is "WaitForNextTickAsync" or "WaitToReadAsync"));
 
+        string? DirectToken(IEnumerable<InvocationExpressionSyntax> calls) => calls
+            .SelectMany(call => call.ArgumentList.Arguments)
+            .Select(argument => TokenOrigin(argument.Expression, method)).OfType<string>().Distinct().ToArray()
+            is [var token] ? token : null;
+    }
+
+    private static ExpressionSyntax? LoopCondition(SyntaxNode? loop) => loop switch
+    {
+        WhileStatementSyntax statement => statement.Condition,
+        DoStatementSyntax statement => statement.Condition,
+        ForStatementSyntax statement => statement.Condition,
+        _ => null,
+    };
+
+    private static InvocationExpressionSyntax? DirectInvocation(ExpressionSyntax expression) => Unwrap(expression) switch
+    {
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member }
+            when member.Name.Identifier.ValueText == "ConfigureAwait" => DirectInvocation(member.Expression),
+        InvocationExpressionSyntax call => call,
+        _ => null,
+    };
+
+    private static string? EntryToken(MethodDeclarationSyntax method)
+    {
         var parameters = method.ParameterList.Parameters.Where(parameter => SimpleName(parameter.Type) == "CancellationToken").ToArray();
-        return isEntryPoint && parameters is [var parameter] ? parameter.Identifier.ValueText : null;
+        return parameters is [var parameter] ? parameter.Identifier.ValueText : null;
     }
 
     private static string? TokenOrigin(ExpressionSyntax expression, MethodDeclarationSyntax method)
