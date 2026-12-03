@@ -206,6 +206,125 @@ public sealed class HostedPumpCancellationGuardTests
     }
 
     [Test]
+    public void Finds_hosted_pump_in_another_partial_file()
+    {
+        const string host = """
+            namespace Example.Services;
+            partial class Worker : BackgroundService { }
+            """;
+        const string pump = """
+            namespace Example.Services
+            {
+                partial class Worker
+                {
+                    async Task PumpAsync(CancellationToken owner)
+                    {
+                        while (!owner.IsCancellationRequested)
+                        {
+                            try { await ReadAsync(owner); }
+                            catch (OperationCanceledException) { return; }
+                        }
+                    }
+                }
+            }
+
+            namespace Other.Services
+            {
+                partial class Worker
+                {
+                    async Task UnhostedAsync(CancellationToken owner)
+                    {
+                        while (!owner.IsCancellationRequested)
+                        {
+                            try { await ReadAsync(owner); }
+                            catch (OperationCanceledException) { return; }
+                        }
+                    }
+                }
+            }
+            """;
+        var result = Scan((host, "worker.cs"), (pump, "worker.pump.cs"));
+        result.Entries.ShouldBe([new EntryPoint("worker.pump.cs", "Worker", "PumpAsync")]);
+        result.Findings.Select(finding => (finding.Key.Path, finding.Key.Method, finding.Exit))
+            .ShouldBe([("worker.pump.cs", "PumpAsync", "return")]);
+    }
+
+    [Test]
+    public void Rejects_terminal_helper_deadline_filter()
+    {
+        const string source = """
+            class Worker : BackgroundService
+            {
+                async Task PumpAsync(CancellationToken deadline)
+                {
+                    while (!_lifetime.ApplicationStopping.IsCancellationRequested)
+                    {
+                        try { await ReadAsync(deadline); }
+                        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return; }
+
+                        try { await ReadAsync(deadline); }
+                        catch (OperationCanceledException) when (_lifetime.ApplicationStopping.IsCancellationRequested) { return; }
+                    }
+                }
+
+                async Task UnresolvedAsync(CancellationToken deadline)
+                {
+                    for (;;)
+                    {
+                        try { await ReadAsync(deadline); }
+                        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return; }
+                    }
+                }
+
+                protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+                {
+                    for (;;)
+                    {
+                        try { await ReadAsync(stoppingToken); }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+                    }
+                }
+            }
+            """;
+        Scan(source, "worker.cs").Findings.Select(finding => (finding.Key.Method, finding.Line, finding.Exit))
+            .ShouldBe([("PumpAsync", 8, "return"), ("UnresolvedAsync", 20, "return")]);
+    }
+
+    [Test]
+    public void Rejects_catch_fallthrough_to_pump_exit()
+    {
+        const string source = """
+            class Worker : BackgroundService
+            {
+                async Task InnerCatch(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        if (Enabled())
+                        {
+                            try { await ReadAsync(owner); continue; }
+                            catch (OperationCanceledException) { Log(); }
+                        }
+                        break;
+                    }
+                }
+
+                async Task OuterCatch(CancellationToken owner)
+                {
+                    try
+                    {
+                        while (!owner.IsCancellationRequested)
+                            await ReadAsync(owner);
+                    }
+                    catch (OperationCanceledException) { Log(); }
+                }
+            }
+            """;
+        Scan(source, "worker.cs").Findings.Select(finding => (finding.Key.Method, finding.Exit))
+            .ShouldBe([("InnerCatch", "break"), ("OuterCatch", "fallthrough past pump loop")]);
+    }
+
+    [Test]
     public void Repository_has_no_unexplained_pump_exit()
     {
         var root = Repository.Discover(AppContext.BaseDirectory)
@@ -301,6 +420,18 @@ public sealed class HostedPumpCancellationGuardTests
     }
 
     private sealed record ScanResult(List<EntryPoint> Entries, List<Finding> Findings);
+
+    private static ScanResult Scan(params (string Source, string Path)[] files)
+    {
+        var result = new ScanResult([], []);
+        foreach (var (source, path) in files)
+        {
+            var file = Scan(source, path);
+            result.Entries.AddRange(file.Entries);
+            result.Findings.AddRange(file.Findings);
+        }
+        return result;
+    }
 
     private static ScanResult Scan(string source, string path)
     {
