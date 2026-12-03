@@ -1,4 +1,7 @@
+using System.Data.Common;
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -35,6 +38,106 @@ namespace Antiphon.Tests.Application;
 public class DelegateCheckProbeTests
 {
     // ---- session and task facts ---------------------------------------------------------------
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task Check_snapshot_reports_transcript_context(CancellationToken ct)
+    {
+        using var workspace = new TempWorkspace();
+        var seed = await SeedAsync(workingDirectory: workspace.Path);
+        var launch = FrozenNow.UtcDateTime;
+        var observation = launch.AddMinutes(-1);
+        await using var db = CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == seed.SessionId, ct);
+        session.StartedAt = launch.AddHours(-1);
+        session.LaunchResumedAt = launch;
+        var usage = Row(1, TranscriptKinds.TurnEnd, observation, 900_000);
+        usage.OutputTokens = 651;
+        usage.CacheReadTokens = 20_000;
+        usage.CacheCreationTokens = 6_000;
+        db.TranscriptEntries.Add(usage);
+        await db.SaveChangesAsync(ct);
+
+        var fault = new ContextLookupFault();
+        await using var readOnly = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+                .AddInterceptors(new RefuseToSaveInterceptor(), fault).Options);
+        var probe = new DelegateCheckProbe(
+            readOnly, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            new FakeTimeProvider(FrozenNow.AddMinutes(4)),
+            Options.Create(new SupervisionSettings()));
+
+        var captured = await probe.GatherAsync(seed.Task, ct);
+        var digest = DelegateCheckProbe.RenderDigest(captured);
+        digest.ShouldContain("463.3% (configured ceiling 200000 tokens at capture; historical transcript usage at 2026-08-19 14:59:00Z)");
+        captured.Incidents.ShouldBeEmpty();
+
+        var json = JsonSerializer.Serialize(captured);
+        var legacy = JsonNode.Parse(json)!.AsObject();
+        legacy["Session"]!.AsObject().Remove("ContextUsage").ShouldBeTrue();
+        var legacyDigest = DelegateCheckProbe.RenderDigest(Deserialize(legacy.ToJsonString()));
+        legacyDigest.ShouldNotContain("  CONTEXT ");
+        legacyDigest.ShouldContain($"SESSION {seed.SessionId:N}"[..16]);
+
+        var boundary = Row(2, TranscriptKinds.CompactBoundary, launch.AddMinutes(1), text: "(auto)");
+        db.TranscriptEntries.Add(boundary);
+        await db.SaveChangesAsync(ct);
+        (await ReadDigestAsync()).ShouldContain("context unavailable (compacted)");
+        DelegateCheckProbe.RenderDigest(Deserialize(json)).ShouldBe(digest);
+
+        var clear = Row(3, TranscriptKinds.UserPrompt, launch.AddMinutes(2), text: "<command-name>/clear</command-name>");
+        db.TranscriptEntries.Add(clear);
+        await db.SaveChangesAsync(ct);
+        (await ReadDigestAsync()).ShouldContain("context unavailable (cleared)");
+
+        db.TranscriptEntries.RemoveRange(boundary, clear);
+        session.AgentKind = AgentKind.Grok;
+        usage.InputTokens = 175_000;
+        usage.ModelCalls = 1;
+        usage.Timestamp = launch.AddSeconds(1);
+        var loopSum = Row(4, TranscriptKinds.TurnEnd, launch.AddMinutes(3), 450_000);
+        loopSum.ModelCalls = 2;
+        db.TranscriptEntries.Add(loopSum);
+        await db.SaveChangesAsync(ct);
+        (await ReadDigestAsync()).ShouldContain("35.0% (provider-reported ceiling 500000 tokens; transcript usage at 2026-08-19 15:00:01Z)");
+
+        db.TranscriptEntries.Add(Row(5, TranscriptKinds.CompactBoundary, launch.AddMinutes(2), 40_000, "(auto)"));
+        await db.SaveChangesAsync(ct);
+        (await ReadDigestAsync()).ShouldContain("8.0% (provider-reported ceiling 500000 tokens; transcript usage at 2026-08-19 15:02:00Z)");
+
+        session.AgentKind = AgentKind.Codex;
+        await db.SaveChangesAsync(ct);
+        var unknown = await ReadDigestAsync();
+        unknown.ShouldContain("context unavailable (provider contract unknown)");
+        unknown.ShouldNotContain("%");
+
+        session.AgentKind = AgentKind.ClaudeCode;
+        await db.SaveChangesAsync(ct);
+        fault.Enabled = true;
+        var unavailable = await probe.GatherAsync(seed.Task, ct);
+        DelegateCheckProbe.RenderDigest(unavailable).ShouldContain("context unavailable (lookup unavailable)");
+        unavailable.Task.ShouldBe(captured.Task);
+        unavailable.PendingMessages.ShouldBeEmpty();
+        unavailable.Incidents.ShouldBeEmpty();
+        readOnly.ChangeTracker.Entries().ShouldBeEmpty();
+
+        TranscriptEntry Row(long sequence, string kind, DateTime timestamp, int? input = null, string? text = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            AgentSessionId = seed.SessionId,
+            Sequence = sequence,
+            Kind = kind,
+            Uuid = $"probe-context-{sequence}",
+            Timestamp = timestamp,
+            CreatedAt = launch,
+            InputTokens = input,
+            Text = text,
+        };
+
+        async Task<string> ReadDigestAsync() => DelegateCheckProbe.RenderDigest(await probe.GatherAsync(seed.Task, ct));
+        static DelegateCheckProbe.CheckFacts Deserialize(string snapshot) =>
+            JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(snapshot)!;
+    }
 
     [Test]
     public async Task a_session_mid_turn_is_reported_working()
@@ -1080,6 +1183,21 @@ public class DelegateCheckProbeTests
     }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
+
+    private sealed class ContextLookupFault : DbCommandInterceptor
+    {
+        public bool Enabled { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Enabled && command.CommandText.StartsWith("-- Context fullness diagnostic", StringComparison.Ordinal))
+                throw new TimeoutException("Context diagnostic read timed out.");
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     private static async Task<Card> SeedCardAsync(string identifier, string? alias)
     {
