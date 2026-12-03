@@ -148,7 +148,7 @@ public sealed class HostedPumpCancellationGuardTests
 
                 async Task MixedWork(CancellationToken owner)
                 {
-                    while (!owner.IsCancellationRequested)
+                    for (;;)
                     {
                         try
                         {
@@ -176,6 +176,22 @@ public sealed class HostedPumpCancellationGuardTests
                             await ReadAsync(owner);
                     }
                     catch (OperationCanceledException) { Log(); }
+                }
+
+                async Task FiniteBatch(CancellationToken owner, IReadOnlyList<int> batch)
+                {
+                    for (var index = 0; index < batch.Count; index++)
+                    {
+                        try { await ProcessAsync(batch[index], owner); }
+                        catch (OperationCanceledException) { break; }
+                    }
+
+                    try
+                    {
+                        foreach (var value in batch)
+                            await ProcessAsync(value, owner);
+                    }
+                    catch (OperationCanceledException) { throw; }
                 }
             }
             """;
@@ -311,7 +327,7 @@ public sealed class HostedPumpCancellationGuardTests
                     continue;
 
                 var nodes = BodyNodes(method).ToArray();
-                if (!nodes.Any(IsLoop))
+                if (!nodes.Any(IsPumpLoop))
                     continue;
 
                 var entry = new EntryPoint(path, typeName, method.Identifier.ValueText);
@@ -335,9 +351,9 @@ public sealed class HostedPumpCancellationGuardTests
     private static string? FindExit(MethodDeclarationSyntax method, CatchClauseSyntax handler)
     {
         var guarded = (TryStatementSyntax)handler.Parent!;
-        var enclosingLoop = guarded.Ancestors().TakeWhile(node => node != method).LastOrDefault(IsLoop);
+        var enclosingLoop = guarded.Ancestors().TakeWhile(node => node != method).LastOrDefault(IsPumpLoop);
         // A catch outside the only pump loop also ends it if the handler falls through.
-        if (enclosingLoop is null && !BodyNodes(guarded.Block).Any(IsLoop))
+        if (enclosingLoop is null && !BodyNodes(guarded.Block).Any(IsPumpLoop))
             return null;
 
         var owner = OwningToken(method, enclosingLoop, guarded.Block);
@@ -447,7 +463,7 @@ public sealed class HostedPumpCancellationGuardTests
         if (parameters.Length <= 1)
             return parameters.SingleOrDefault();
 
-        var loop = enclosingLoop ?? BodyNodes(guarded).FirstOrDefault(IsLoop);
+        var loop = enclosingLoop ?? BodyNodes(guarded).FirstOrDefault(IsPumpLoop);
         var condition = loop switch
         {
             WhileStatementSyntax statement => statement.Condition,
@@ -559,6 +575,45 @@ public sealed class HostedPumpCancellationGuardTests
 
     private static bool IsLoop(SyntaxNode node) =>
         node is WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax;
+
+    // A counted pass or a synchronous collection walk is work within a tick. An async stream
+    // or a blocking consuming enumerable can itself be the pump.
+    private static bool IsPumpLoop(SyntaxNode node) => node switch
+    {
+        WhileStatementSyntax or DoStatementSyntax => true,
+        ForStatementSyntax loop => !IsCountedBatch(loop),
+        CommonForEachStatementSyntax loop => loop.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)
+            || loop.Expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member }
+                && member.Name.Identifier.ValueText == "GetConsumingEnumerable",
+        _ => false,
+    };
+
+    private static bool IsCountedBatch(ForStatementSyntax loop)
+    {
+        if (loop.Declaration?.Variables is not [var counter]
+            || loop.Condition is not BinaryExpressionSyntax { Left: IdentifierNameSyntax index } bound
+            || index.Identifier.ValueText != counter.Identifier.ValueText
+            || Unwrap(bound.Right) is not (IdentifierNameSyntax or MemberAccessExpressionSyntax or LiteralExpressionSyntax)
+            || loop.Incrementors is not [var step])
+            return false;
+
+        var updated = step switch
+        {
+            PrefixUnaryExpressionSyntax prefix => prefix.Operand,
+            PostfixUnaryExpressionSyntax postfix => postfix.Operand,
+            _ => null,
+        };
+        return updated is IdentifierNameSyntax identifier
+            && identifier.Identifier.ValueText == counter.Identifier.ValueText
+            && step.Kind() switch
+            {
+                SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression =>
+                    bound.Kind() is SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression,
+                SyntaxKind.PreDecrementExpression or SyntaxKind.PostDecrementExpression =>
+                    bound.Kind() is SyntaxKind.GreaterThanExpression or SyntaxKind.GreaterThanOrEqualExpression,
+                _ => false,
+            };
+    }
 
     private static bool IsCancellationCatch(CatchClauseSyntax handler) =>
         SimpleName(handler.Declaration?.Type) is "OperationCanceledException" or "TaskCanceledException";
