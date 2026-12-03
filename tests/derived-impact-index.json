@@ -15761,14 +15761,14 @@
       "reason": "cap",
       "owed": 603,
       "first": [
+        "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
         "StandingResumeReceiptReadinessTests",
         "TaskPlatformDispatchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskPipelineStatusTests",
         "C0747LandReceiptReplayTests",
-        "Card1653SocketDirTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "Card1653SocketDirTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -15965,7 +15965,6 @@
         "ClaudeAdapterLocalShellTests",
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
-        "ClaudeCliTransportTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeDialogDeliveryTests",
         "ClaudeDialogInputGuardTests",
@@ -16295,6 +16294,7 @@
         "SessionGenerationExitTests",
         "SessionHealthTests",
         "SessionLivenessTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
@@ -22382,9 +22382,13 @@
       "path": "server/Application/Review/CliReviewAgentRunner.cs",
       "classes": [
         "ClaudeCliTransportTests",
+        "ExternalBoundaryTests",
+        "InProcessGitCommandsTests",
+        "LiveTimingTests",
         "ReviewCliProfileTests",
         "ReviewMirrorCheckoutGitTests",
-        "ReviewMirrorCheckoutTests"
+        "ReviewMirrorCheckoutTests",
+        "StartupEndpointTests"
       ]
     },
     {
@@ -45612,6 +45616,7 @@
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "ClaudeCliTransportTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationWorktreeTests",
@@ -45621,7 +45626,6 @@
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests",
         "ServerImagePushCredentialTests",
-        "SessionMessageQueueGrokPtyIntegrationTests",
         "WatchdogServiceTests",
         "WorktreeIgnoredContentClassifierTests",
         "WorktreeResidueSweepTests",

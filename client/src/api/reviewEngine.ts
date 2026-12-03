@@ -175,6 +175,7 @@ export interface DryRunWriteDto {
 }
 
 export interface NodeExecutionDto {
+  reviewerTaskId?: string | null
   id: string
   nodeId: string
   iteration: number

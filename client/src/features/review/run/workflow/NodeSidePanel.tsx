@@ -1,5 +1,6 @@
-import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
+import { Anchor, Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
 import { useState, type ReactNode, type Ref } from 'react'
+import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
 import type { DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
@@ -42,7 +43,12 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
       {showItem && (
         <Table.Td>
           <Text size="xs" fw={600}>
-            {e.itemKey ?? '—'}
+            {e.reviewerTaskId ? (
+              <Anchor component={Link} size="xs" to={`/orchestrator?tab=delegations&task=${e.reviewerTaskId}`}
+                aria-label={`Open reviewer task for ${e.itemKey}`}>
+                {e.itemKey}
+              </Anchor>
+            ) : e.itemKey ?? '—'}
           </Text>
         </Table.Td>
       )}

@@ -155,7 +155,7 @@ test('shows working reviewers on a parked fan-out and distinguishes capacity, pe
     activeExecutions: [{ nodeId: 'reviewer', itemKey: 'security', startedAt }],
     nodes: [
       { ...base, iteration, id: 'fan', nodeId: 'review', kind: 'FanOut', status: 'Waiting', itemKey: null },
-      { ...base, iteration, id: 'working', nodeId: 'reviewer', kind: 'Agent', status: 'Running', itemKey: 'security',
+      { ...base, iteration, id: 'working', nodeId: 'reviewer', kind: 'Agent', status: 'Running', itemKey: 'security', reviewerTaskId: 'reviewer-task-1',
         startedAt, completedAt: null, model: 'sonnet', inputTokens: 100, outputTokens: 25 },
       { ...base, iteration, id: 'queued', nodeId: 'reviewer', kind: 'Agent', status: 'Pending', itemKey: 'correctness',
         startedAt: null, completedAt: null, model: null, inputTokens: 0, outputTokens: 0 },
@@ -175,6 +175,9 @@ test('shows working reviewers on a parked fan-out and distinguishes capacity, pe
   expect(fan.getByLabelText(/correctness · queued/)).toBeInTheDocument()
   expect(within(screen.getByTestId('graph-node-human-approve')).getByText('waiting on a person')).toBeInTheDocument()
   expect(within(screen.getByTestId('graph-node-await-fixes')).getByText('waiting on an event')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Select reviewer' }))
+  expect(await screen.findByRole('link', { name: 'Open reviewer task for security' }))
+    .toHaveAttribute('href', '/orchestrator?tab=delegations&task=reviewer-task-1')
 })
 
 test('C2109_S1_diagnostic_focus', async () => {
