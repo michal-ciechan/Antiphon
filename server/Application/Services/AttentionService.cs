@@ -1365,7 +1365,7 @@ public sealed partial class AttentionService
                 && now - dispatchedAt >= TimeSpan.FromMinutes(stallSettings.StallMinutes))
             {
                 workspace = await _workspaceProgress.ProbeProgressAsync(
-                    task.WorkingDirectory, dispatchedAt,
+                    WorkspacePath.DesktopLaunchDirectory(task), dispatchedAt,
                     task.Workspace == WorkspaceMode.Shared, ct);
             }
 

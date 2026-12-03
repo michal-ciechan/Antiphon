@@ -4589,8 +4589,8 @@ public sealed partial class AgentTaskDispatcher
     /// CARD-1072. The progress-stall arm can only withhold a stall, so it runs after
     /// <see cref="StallDetectionSettings.StallMinutes"/> and only for a mid-turn session.
     /// A runner-bound row stores the desktop main checkout in <see cref="AgentTask.WorkingDirectory"/>
-    /// and has no local tree to read. One completed probe is reused for every task on that
-    /// directory during this tick, including the post-catch-up re-evaluation. CARD-1151 removed
+    /// and has no local tree to read. One completed probe is reused per desktop launch directory
+    /// during this tick, including the post-catch-up re-evaluation. CARD-1151 removed
     /// the boot-stall guard, its only other caller. CARD-1118 keeps <see cref="WorkspaceProgressArm.SharedCheckout"/>
     /// off the cache and treats a stale <c>local</c>/<c>desktop</c> <see cref="AgentTask.RunnerId"/> as the desktop.
     /// </summary>
@@ -4613,11 +4613,12 @@ public sealed partial class AgentTaskDispatcher
             return new StallWorkspaceRead(null, false);
 
         var shared = task.Workspace == WorkspaceMode.Shared;
-        var key = NormaliseProbeDirectory(task.WorkingDirectory);
+        var directory = WorkspacePath.DesktopLaunchDirectory(task);
+        var key = NormaliseProbeDirectory(directory);
         if (key is not null && probedDirectories.TryGetValue(key, out var cached))
             return new StallWorkspaceRead(ApplySharedCheckout(cached, shared), true);
 
-        var arm = await probe.ProbeProgressAsync(task.WorkingDirectory, dispatched, shared, ct);
+        var arm = await probe.ProbeProgressAsync(directory, dispatched, shared, ct);
         // Only a completed probe is stored. An earlier task that never probed must not
         // hide a later task on the same directory. The stored arm has no checkout flag.
         var stored = arm with { SharedCheckout = false };
@@ -6069,7 +6070,7 @@ public sealed partial class AgentTaskDispatcher
         if (_workspaceUse is not null
             && !(claimed.Workspace == WorkspaceMode.Worktree && claimed.WorktreePath is null))
         {
-            var path = claimed.WorktreePath ?? claimed.WorkingDirectory;
+            var path = WorkspacePath.DesktopLaunchDirectory(claimed);
             if (!string.IsNullOrWhiteSpace(path))
             {
                 try
@@ -6544,7 +6545,7 @@ public sealed partial class AgentTaskDispatcher
             agent.PoolClaudeEffort = null;
         }
 
-        var cwd = claimed.WorktreePath ?? claimed.WorkingDirectory;
+        var cwd = WorkspacePath.DesktopLaunchDirectory(claimed);
         var session = new AgentSession
         {
             Id = Guid.NewGuid(),
@@ -7072,7 +7073,7 @@ public sealed partial class AgentTaskDispatcher
                 DelegationReportFormatter.Short(task.Id));
         }
 
-        var cwd = task.WorktreePath ?? task.WorkingDirectory;
+        var cwd = WorkspacePath.DesktopLaunchDirectory(task);
         // CARD-0312 S4: the relaunch is no longer Codex-only, so the last-resort definition name
         // is the OLD session's rather than the literal "codex" — a Grok relaunch that could not
         // resolve a program must not come back wearing Codex's name. Where the program resolves
@@ -7556,7 +7557,7 @@ public sealed partial class AgentTaskDispatcher
             new AgentLaunchOptions(
                 // A Worktree task lives in its worktree — launching in the shared directory would
                 // silently defeat the isolation the caller opted into.
-                Cwd: task.WorktreePath ?? task.WorkingDirectory,
+                Cwd: WorkspacePath.DesktopLaunchDirectory(task),
                 Cols: session.Cols,
                 Rows: session.Rows,
                 ExtraArgs: extraArgs,
@@ -7650,7 +7651,7 @@ public sealed partial class AgentTaskDispatcher
             _agentRegistry,
             _launchResolver,
             new AgentLaunchOptions(
-                Cwd: task.WorktreePath ?? task.WorkingDirectory,
+                Cwd: WorkspacePath.DesktopLaunchDirectory(task),
                 Cols: session.Cols,
                 Rows: session.Rows,
                 ExtraArgs: extraArgs,
@@ -8032,7 +8033,7 @@ public sealed partial class AgentTaskDispatcher
             Id = Guid.NewGuid(),
             Name = name,
             Slug = name,
-            WorkingDirectory = task.WorktreePath ?? task.WorkingDirectory,
+            WorkingDirectory = WorkspacePath.DesktopLaunchDirectory(task),
             Details = $"Pool delegate for {task.Kind}/{task.Role} task {shortId}.",
             Status = AgentStatus.Idle,
             ModelLevel = task.ModelLevel,
