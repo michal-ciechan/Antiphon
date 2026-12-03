@@ -882,6 +882,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ExpectationNudgeDeliveryService>();
         builder.Services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
         builder.Services.AddScoped<ExpectationResponseService>();
+        builder.Services.AddScoped<IExpectationOperatorDeliveryStore, ExpectationOperatorDeliveryStore>();
         builder.Services.AddScoped<ExpectationOperatorDeliveryService>();
         builder.Services.AddScoped<ExpectationWatchdogStatusService>();
         builder.Services.AddTransient<ExpectationWatchdogJob>();
@@ -905,6 +906,8 @@ internal static class AntiphonComposition
         // CARD-0097: GET /api/role-policy reads RolePolicy beside the stage pins.
         builder.Services.AddScoped<RolePolicyReadService>();
         builder.Services.AddScoped<StandingSpecialistRoutingService>();
+        builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
+        builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();
         builder.Services.AddScoped<StandingSpecialistHealthService>();
     builder.Services.AddScoped<ISpecialistExecutionEvidenceReader, SpecialistExecutionEvidenceReader>();

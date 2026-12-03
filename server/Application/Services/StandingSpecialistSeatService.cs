@@ -1,66 +1,62 @@
 ﻿using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Durable seat reconciliation only. Provider work stays in the existing launch/qualification owners.</summary>
 public sealed class StandingSpecialistSeatService(
-    AppDbContext db, IOptions<DelegationSettings> options, TimeProvider time,
-    AgentSessionRuntime runtime, AgentSessionService sessions)
+    IStandingSpecialistSeatStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks, ISetBasedWriter writer,
+    IOptions<DelegationSettings> options, TimeProvider time, IStandingSpecialistSeatRuntime runtime)
 {
     public async Task ReconcileAsync(CancellationToken ct)
     {
         var settings = options.Value;
-        var owners = await db.Agents.AsNoTracking()
-            .Where(StandingSpecialistSeatPolicy.OwnerOrSlug(settings)).ToListAsync(ct);
+        var owners = await store.ReadOwnersAsync(CheckInterpreterProvisioner.Slug(settings), ct);
         foreach (var owner in owners)
             await ReconcileOwnerAsync(owner.Id, ct);
 
         // Removal/deletion stops admission immediately via the typed start guard. Drain first:
         // a busy or task-owned process remains owned, even when its logical owner was removed.
-        var retained = await db.Agents.AsNoTracking()
-            .Where(StandingSpecialistSeatPolicy.Alternate).ToListAsync(ct);
+        var retained = await store.ReadAlternatesAsync(ct);
         foreach (var seat in retained)
         {
-            if (await StandingSpecialistSeatPolicy.StartRefusalAsync(db, seat, settings, true, ct) is null)
+            if (await runtime.StartRefusalAsync(seat, settings, ct) is null)
                 continue;
             // Capability/hold/quarantine refusal must never kill a seat. Only explicit lifecycle
             // removal/disable (including missing owner) retires an otherwise idle process.
-            var owner = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == seat.StandingSpecialistOwnerId, ct);
+            var owner = await store.FindOwnerAsync(seat.StandingSpecialistOwnerId, ct);
             var enabled = settings.Enabled && settings.CheckEnabled && settings.CheckInterpreterEnabled
                 && owner is not null && owner.AlwaysOn
-                && await db.StandingSpecialistRoutings.AnyAsync(r => r.AgentId == owner.Id && r.Enabled, ct)
-                && await db.StandingSpecialistCandidateStates.AnyAsync(c => c.PhysicalAgentId == seat.Id && c.Enabled, ct);
+                && await store.HasEnabledRoutingAsync(owner.Id, ct)
+                && await store.HasEnabledCandidateAsync(seat.Id, ct);
             if (enabled) continue;
             await CancelUnclaimedAsync(seat.Id, ct);
             if (!Guid.TryParse(seat.PersistentSessionId, out var sessionId)) continue;
-            if (await HasOwnedWorkAsync(seat.Id, ct)) continue;
-            await runtime.CatchUpTranscriptAsync(sessionId, ct);
-            if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct)) continue;
-            if (await db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct))
-                await sessions.KillAsync(sessionId, SessionTerminationSource.SystemRequest, ct);
+            if (await store.HasOwnedWorkAsync(seat.Id, ct)) continue;
+            if (await runtime.CatchUpAndIsWorkingAsync(sessionId, ct)) continue;
+            if (await store.HasRunningSessionAsync(sessionId, ct))
+                await runtime.KillAsync(sessionId, ct);
         }
     }
 
     public async Task ReconcileOwnerAsync(Guid ownerId, CancellationToken ct)
     {
         var directories = new List<string>();
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        await using (var tx = await unitOfWork.BeginAsync(ct, joinExisting: false))
         {
-            var owner = await db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {ownerId} FOR UPDATE")
-                .SingleOrDefaultAsync(ct);
-            if (owner is null || !StandingSpecialistSeatPolicy.IsCheck(owner, options.Value)) return;
+            if (!await rowLocks.LockAsync<Agent>(ownerId, ct)) return;
+            var owner = await store.ReadTrackedOwnerAsync(ownerId, ct);
+            if (!StandingSpecialistSeatPolicy.IsCheck(owner, options.Value)) return;
             owner.StandingSpecialistOwnerId = owner.Id;
             owner.StandingSpecialistRole = StandingSpecialistSeatPolicy.Role;
             var now = time.GetUtcNow().UtcDateTime;
-            var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == ownerId, ct);
+            var routing = await store.FindRoutingAsync(ownerId, ct);
             var pairs = routing is null ? new[] { new RoutingCandidate(owner.Kind, owner.ModelLevel) }
                 : RoutingCandidate.Parse(routing.CandidatesJson).ToArray();
-            var states = await db.StandingSpecialistCandidateStates.Where(c => c.AgentId == ownerId).ToListAsync(ct);
+            var states = await store.ReadTrackedCandidatesAsync(ownerId, ct);
             // Do not guess a replacement head after an identity edit. The declaration owner
             // requires an explicit matching head; retained evidence describes the old pair.
             var validHead = pairs.Length > 0 && pairs[0] == new RoutingCandidate(owner.Kind, owner.ModelLevel);
@@ -76,7 +72,7 @@ public sealed class StandingSpecialistSeatService(
                     state.QualifiedAt = null;
                 }
             }
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             for (var index = 0; index < pairs.Length && validHead; index++)
             {
                 var pair = pairs[index];
@@ -91,7 +87,7 @@ public sealed class StandingSpecialistSeatService(
                         Status = enabled ? StandingSpecialistCandidateStatus.Unqualified : StandingSpecialistCandidateStatus.Disabled,
                         QualificationAuthorization = Guid.NewGuid(), UpdatedAt = now,
                     };
-                    db.StandingSpecialistCandidateStates.Add(state);
+                    store.AddCandidate(state);
                     states.Add(state);
                 }
                 if (!enabled) continue;
@@ -113,7 +109,7 @@ public sealed class StandingSpecialistSeatService(
                 {
                     var id = Guid.NewGuid();
                     var cwd = Path.Combine(Path.GetTempPath(), "antiphon", "standing-specialists", ownerId.ToString("N"), state.Id.ToString("N"));
-                    db.Agents.Add(new Agent
+                    store.AddAgent(new Agent
                     {
                         Id = id, Name = $"Check {pair.AgentKind}/{pair.ModelLevel}", Slug = "check-seat-" + state.Id.ToString("N"),
                         WorkingDirectory = cwd, Kind = pair.AgentKind!.Value, ModelLevel = pair.ModelLevel!.Value,
@@ -130,22 +126,22 @@ public sealed class StandingSpecialistSeatService(
                     directories.Add(cwd);
                 }
             }
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
         }
         // No filesystem or process operation under the owner lock.
         foreach (var directory in directories) Directory.CreateDirectory(directory);
     }
 
-    private Task<bool> HasOwnedWorkAsync(Guid seatId, CancellationToken ct) => db.AgentTasks.AnyAsync(t => t.AgentId == seatId
-        && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked), ct);
-
     private async Task CancelUnclaimedAsync(Guid seatId, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        await db.AgentTasks.Where(StandingSpecialistSeatPolicy.SeatWork)
-            .Where(t => t.AgentId == seatId && t.Status == AgentTaskStatus.Queued)
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
-                .SetProperty(t => t.CompletedAt, now).SetProperty(t => t.FailureReason, "Specialist candidate admission was disabled."), ct);
+        await writer.UpdateAsync<AgentTask>(t => t.Role == StandingSpecialistSeatPolicy.Role
+                && t.AgentId == seatId && t.Status == AgentTaskStatus.Queued,
+            [
+                ColumnValue<AgentTask>.Of(t => t.Status, AgentTaskStatus.Canceled),
+                ColumnValue<AgentTask>.Of(t => t.CompletedAt, now),
+                ColumnValue<AgentTask>.Of(t => t.FailureReason, "Specialist candidate admission was disabled."),
+            ], ct);
     }
 }
