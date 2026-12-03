@@ -421,6 +421,7 @@ public sealed class IncrementalSelectionSoundnessTests
         using var repaired = Read(newRoot, "verdict.json");
         archived.RootElement.GetProperty("runs")[2].GetProperty("matrix").GetProperty("carry/FAIL").GetInt32().ShouldBe(1);
         repaired.RootElement.GetProperty("runs")[2].GetProperty("matrix").GetProperty("run/FAIL").GetInt32().ShouldBe(1);
+        repaired.RootElement.GetProperty("reason").GetString().ShouldBe("insufficient:no-proof-carry-opportunity");
         repaired.RootElement.GetProperty("missRecords").GetArrayLength().ShouldBe(0);
         var records = archived.RootElement.GetProperty("missRecords").EnumerateArray().ToArray();
         records.Length.ShouldBe(2);
