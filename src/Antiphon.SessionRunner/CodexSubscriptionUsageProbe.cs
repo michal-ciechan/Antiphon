@@ -83,8 +83,8 @@ public sealed class CodexSubscriptionUsageProbe
         {
             result = new(request, CodexQuotaReadStatus.TimedOut);
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or Win32Exception
-            or UnauthorizedAccessException or JsonException or KeyNotFoundException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidOperationException
+            or Win32Exception or UnauthorizedAccessException or JsonException or KeyNotFoundException or NotSupportedException)
         {
             result = new(request, CodexQuotaReadStatus.Unavailable);
         }

@@ -259,7 +259,8 @@ public sealed class SubscriptionUsageMonitorTests
             RunnerId = "synthetic-quota-runner", RunnerStoreId = Guid.NewGuid(),
         };
 
-        public SubscriptionUsageMonitorService Service() => new(_provider, null!, null!, Options.Create(Settings), Clock,
+        public SubscriptionUsageMonitorService Service() => new(_provider.GetRequiredService<IServiceScopeFactory>(),
+            null!, null!, Options.Create(Settings), Clock,
             NullLogger<SubscriptionUsageMonitorService>.Instance);
 
         public CodexQuotaReadResult Good(CodexQuotaReadRequest request) => new(request, CodexQuotaReadStatus.Observed,
