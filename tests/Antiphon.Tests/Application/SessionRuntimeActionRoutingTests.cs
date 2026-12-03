@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -323,6 +324,9 @@ public partial class SessionRuntimeActionRoutingTests
             ConfigureServices = s =>
             {
                 s.AddSingleton<ISessionRunnerClient>(runner);
+                s.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+                s.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 s.AddSingleton<ReviewReplyDispatcher>();
                 s.AddScoped<ReviewThreadService>();
                 s.AddScoped<AgentFilesService>();

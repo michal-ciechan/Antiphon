@@ -133,6 +133,8 @@ public class AlertRoutingTests
                 .AddSingleton<AlertThrottle>()
                 .AddScoped(_ => new AppDbContext(options))
                 .AddScoped<IAlertRouter, ChannelAlertRouter>()
+                .AddScoped<IAlertStore, AlertStore>()
+                .AddScoped<IUnitOfWork, EfUnitOfWork>()
                 .AddScoped<IAlertService, AlertService>()
                 .AddScoped<AlertDigestFlusher>()
                 .BuildServiceProvider();
@@ -159,6 +161,8 @@ public class AlertRoutingTests
             .AddSingleton<AlertThrottle>()
             .AddScoped(_ => new AppDbContext(dbOptions))
             .AddScoped<IAlertRouter, ChannelAlertRouter>()
+            .AddScoped<IAlertStore, AlertStore>()
+            .AddScoped<IUnitOfWork, EfUnitOfWork>()
             .AddScoped<IAlertService, AlertService>()
             .AddScoped<AlertDigestFlusher>()
             .BuildServiceProvider();
@@ -244,6 +248,8 @@ public class AlertRoutingTests
                 .AddSingleton<AlertThrottle>()
                 .AddScoped(_ => new AppDbContext(dbOptions))
                 .AddScoped<IAlertRouter, ChannelAlertRouter>()
+                .AddScoped<IAlertStore, AlertStore>()
+                .AddScoped<IUnitOfWork, EfUnitOfWork>()
                 .AddScoped<IAlertService, AlertService>()
                 .AddScoped<AlertDigestFlusher>()
                 .BuildServiceProvider();

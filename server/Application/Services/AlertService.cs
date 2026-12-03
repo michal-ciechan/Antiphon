@@ -1,9 +1,6 @@
 using System.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +8,8 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class AlertService : IAlertService
 {
-    private readonly AppDbContext _db;
+    private readonly IAlertStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IEventBus _eventBus;
     private readonly IAlertRouter _router;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -19,14 +17,16 @@ public sealed class AlertService : IAlertService
     private readonly ILogger<AlertService> _logger;
 
     public AlertService(
-        AppDbContext db,
+        IAlertStore store,
+        IUnitOfWork unitOfWork,
         IEventBus eventBus,
         IAlertRouter router,
         IServiceScopeFactory scopeFactory,
         TimeProvider timeProvider,
         ILogger<AlertService> logger)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _eventBus = eventBus;
         _router = router;
         _scopeFactory = scopeFactory;
@@ -45,10 +45,10 @@ public sealed class AlertService : IAlertService
         var alert = CreateAlert(raise, id);
         try
         {
-            if (!retryable || !await _db.Alerts.AsNoTracking().AnyAsync(row => row.Id == id, ct))
+            if (!retryable || !await _store.ExistsAsync(id, ct))
             {
-                _db.Alerts.Add(alert);
-                await _db.SaveChangesAsync(ct);
+                _store.Add(alert);
+                await _unitOfWork.SaveAsync(ct);
             }
         }
         catch (OperationCanceledException)
@@ -79,37 +79,26 @@ public sealed class AlertService : IAlertService
         if (entry is null)
         {
             // The same full-pass episode retries with the same id after an ambiguous save.
-            if (await _db.Alerts.AnyAsync(a => a.Id == alertId, ct))
+            if (await _store.ExistsAsync(alertId, ct))
                 return true;
-            _db.Alerts.Add(alert);
-            await _db.SaveChangesAsync(ct);
+            _store.Add(alert);
+            await _unitOfWork.SaveAsync(ct);
         }
         else
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var inserted = await _db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "AgentTaskAdmissionAlerts" AS marker ("TaskId", "Kind", "EntryId", "EnteredAt", "Attempt")
-                SELECT "Id", {entry.Kind}, {entry.Id}, {entry.EnteredAt}, {entry.Attempt}
-                FROM "AgentTasks"
-                WHERE "Id" = {entry.TaskId} AND "Status" = {(int)AgentTaskStatus.Queued}
-                    AND "ConcurrencyToken" = {entry.Revision}
-                ON CONFLICT ("TaskId", "Kind") DO UPDATE SET
-                    "EntryId" = EXCLUDED."EntryId", "EnteredAt" = EXCLUDED."EnteredAt", "Attempt" = EXCLUDED."Attempt"
-                WHERE (marker."Attempt", marker."EnteredAt", marker."EntryId")
-                    < (EXCLUDED."Attempt", EXCLUDED."EnteredAt", EXCLUDED."EntryId")
-                """, ct);
+            await using var transaction = await _unitOfWork.BeginAsync(ct, IsolationLevel.ReadCommitted, joinExisting: false);
+            var inserted = await _store.TryAdvanceAdmissionAsync(entry, ct);
             if (inserted == 0)
                 return true;
 
             // The upsert owns the marker for this entry until commit. Pruning skips that
             // lock. If pruning won first, this fresh read rejects the upsert's stale snapshot.
-            var stillQueued = await _db.AgentTasks.AnyAsync(t => t.Id == entry.TaskId
-                && t.Status == AgentTaskStatus.Queued && t.ConcurrencyToken == entry.Revision, ct);
+            var stillQueued = await _store.IsQueuedRevisionAsync(entry.TaskId, entry.Revision, ct);
             if (!stillQueued)
                 return true;
 
-            _db.Alerts.Add(alert);
-            await _db.SaveChangesAsync(ct);
+            _store.Add(alert);
+            await _unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
         }
 
@@ -171,7 +160,7 @@ public sealed class AlertService : IAlertService
     }
 
     /// <summary>
-    /// Last resort when the caller's own <see cref="AppDbContext"/> refuses the save.
+    /// Last resort when the caller's own unit of work refuses the save.
     ///
     /// <para>This exists because the context is SHARED: it is the caller's scoped instance, holding
     /// whatever else that caller has staged. In CARD-0205 the reconciler's orphan alert overflowed
@@ -191,12 +180,13 @@ public sealed class AlertService : IAlertService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (retryable && await db.Alerts.AsNoTracking().AnyAsync(row => row.Id == alert.Id, ct))
+            var store = scope.ServiceProvider.GetRequiredService<IAlertStore>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            if (retryable && await store.ExistsAsync(alert.Id, ct))
                 return true;
-            db.Alerts.Add(alert);
-            await db.SaveChangesAsync(ct);
-            db.Entry(alert).State = EntityState.Detached;
+            store.Add(alert);
+            await unitOfWork.SaveAsync(ct);
+            store.Detach(alert);
 
             _logger.LogWarning(
                 cause,
@@ -222,7 +212,7 @@ public sealed class AlertService : IAlertService
     {
         try
         {
-            _db.Entry(alert).State = EntityState.Detached;
+            _store.Detach(alert);
         }
         catch (Exception ex)
         {
@@ -230,8 +220,6 @@ public sealed class AlertService : IAlertService
         }
     }
 }
-
-internal sealed record AdmissionQueueEntry(Guid TaskId, Guid Revision, string Kind, Guid Id, DateTime EnteredAt, int Attempt);
 
 /// <summary>Slice-4 placeholder: alerts persist + SignalR only. Slice 5 replaces with channel routing.</summary>
 public sealed class NullAlertRouter : IAlertRouter
