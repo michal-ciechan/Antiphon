@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -227,6 +228,55 @@ public class TaskDeadlinePolicyTests
             (TranscriptKinds.QueuedUserPrompt, "the brief was queued", 20),
             (TranscriptKinds.TurnTitle, "Queued turn", 1));
         (await queued.EvaluateAsync(queuedTask)).ShouldBeNull("a queued prompt opens no boot episode");
+    }
+
+    [Test]
+    public async Task a_backfilled_prompt_does_not_advance_the_boot_stall_stage()
+    {
+        var recoveredAt = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+        var promptAt = recoveredAt.AddMinutes(18);
+        var clock = new FakeTimeProvider(recoveredAt.AddMinutes(21));
+        await using var scenario = new Scenario(clock);
+        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 22);
+        await scenario.SeedEntriesAsync(
+            (TranscriptKinds.UserPrompt, "the latest accepted brief", 3),
+            (TranscriptKinds.TurnTitle, "Boot turn", 2));
+        await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "the recovered brief", 21));
+
+        var earlyVerdict = await scenario.EvaluateAsync(task);
+        var dispatch = task.DispatchedAt!.Value;
+        var staleBoot = new BootStallFacts(dispatch, dispatch, 3, recoveredAt.UtcDateTime, 2,
+            recoveredAt.AddMinutes(8).UtcDateTime, recoveredAt.AddMinutes(20).UtcDateTime);
+        var earlyWrite = await scenario.RecordBootWarningAsync(task, staleBoot, BootStallPolicy.Stage.NeedsOperator);
+        var earlyWarnings = await scenario.BootWarningsAsync(task.Id);
+        this.ShouldSatisfyAllConditions(
+            () => earlyVerdict.ShouldBeNull("at 12:21 the 12:18 prompt is only three minutes old"),
+            () => earlyWrite.ShouldBe(BootStallWarningWriter.Outcome.IdentityChanged,
+                "the locked writer must reject the recovered prompt's episode"),
+            () => earlyWarnings.ShouldBeEmpty("no BootStallNeedsOperator warning is due at 12:21"));
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var due = await scenario.EvaluateAsync(task);
+        due.ShouldNotBeNull();
+        due.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.BootModelWait);
+        due.Breached.ShouldBeTrue();
+        due.Phase.ShouldBe(TranscriptKinds.TurnTitle);
+        due.LastEntryAge.ShouldBe(TimeSpan.FromMinutes(7));
+        due.Boot.ShouldNotBeNull();
+        due.Boot.PromptSequence.ShouldBe(1);
+        due.Boot.PromptAt.ShouldBe(promptAt.UtcDateTime);
+        due.Boot.BootDueAt.ShouldBe(promptAt.AddMinutes(8).UtcDateTime);
+        due.Boot.OperatorDueAt.ShouldBe(promptAt.AddMinutes(20).UtcDateTime);
+        BootStallPolicy.DueStage(due.Boot, clock.GetUtcNow().UtcDateTime).ShouldBe(BootStallPolicy.Stage.Detected);
+        (await scenario.RecordBootWarningAsync(task, due.Boot, BootStallPolicy.Stage.Detected))
+            .ShouldBe(BootStallWarningWriter.Outcome.Recorded);
+        (await scenario.BootWarningsAsync(task.Id)).ShouldHaveSingleItem().ShouldStartWith(BootStallPolicy.DetectedToken + " ");
+
+        clock.Advance(TimeSpan.FromMinutes(12));
+        var escalated = await scenario.EvaluateAsync(task);
+        escalated.ShouldNotBeNull();
+        escalated.Boot.ShouldNotBeNull();
+        BootStallPolicy.DueStage(escalated.Boot, clock.GetUtcNow().UtcDateTime).ShouldBe(BootStallPolicy.Stage.NeedsOperator);
     }
 
     [Test]
@@ -836,6 +886,24 @@ public class TaskDeadlinePolicyTests
             await using var db = CreateContext();
             return await TaskDeadlinePolicy.EvaluateAsync(
                 db, task, _clock.GetUtcNow().UtcDateTime, settings ?? new DelegationSettings(), CancellationToken.None);
+        }
+
+        public Task<BootStallWarningWriter.Outcome> RecordBootWarningAsync(
+            AgentTask task, BootStallFacts boot, BootStallPolicy.Stage stage)
+        {
+            var writer = new BootStallWarningWriter(CreateContext, new MockEventBus(), NullLogger.Instance);
+            var key = BootStallPolicy.EpisodeKey(task.Id, task.Attempt, _sessionId, boot);
+            var episode = new BootStallWarningWriter.Episode(task.Id, task.RootTaskId, task.Attempt, _sessionId,
+                task.DispatchedAt, boot, key);
+            return writer.RecordAsync(episode, stage, BootStallPolicy.Detail(stage, key, boot),
+                _clock.GetUtcNow().UtcDateTime, CancellationToken.None);
+        }
+
+        public async Task<List<string>> BootWarningsAsync(Guid taskId)
+        {
+            await using var db = CreateContext();
+            return await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Warning)
+                .Select(e => e.Detail).ToListAsync();
         }
 
         public async ValueTask DisposeAsync()
