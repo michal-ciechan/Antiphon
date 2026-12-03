@@ -116,6 +116,10 @@ public sealed class WholeMigrationHistoryTests
     public void Standing_quota_migration_adds_only_its_ledger_and_refuses_downgrade()
     {
         var migration = new AddSubscriptionQuotaObservations();
+        migration.TargetModel.FindEntityType("Antiphon.Server.Domain.Entities.ReviewModelCacheEntry")
+            .ShouldNotBeNull().GetTableName().ShouldBe("ReviewModelCacheEntries");
+        migration.TargetModel.FindEntityType(typeof(SubscriptionQuotaObservation).FullName!)
+            .ShouldNotBeNull().GetTableName().ShouldBe("SubscriptionQuotaObservations");
         var table = migration.UpOperations.OfType<CreateTableOperation>().ShouldHaveSingleItem();
         table.Name.ShouldBe("SubscriptionQuotaObservations");
         table.PrimaryKey.ShouldNotBeNull();

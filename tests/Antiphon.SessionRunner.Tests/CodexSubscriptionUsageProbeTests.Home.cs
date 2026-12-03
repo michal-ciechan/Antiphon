@@ -1,0 +1,33 @@
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.SessionRunner.Tests;
+
+public sealed partial class CodexSubscriptionUsageProbeTests
+{
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Interactive_home_alias_cannot_start_a_quota_child(bool linkIsAncestor, CancellationToken ct)
+    {
+        using var fixture = new Replay("verified");
+        var configuredHome = fixture.Settings.CodexHome;
+        var target = linkIsAncestor ? Path.GetDirectoryName(fixture.Home)! : fixture.Home;
+        using var link = DirectoryLink.TryCreate(configuredHome, target)
+            .ShouldNotBeNull("the fixture must create a real symlink or Windows junction");
+        DirectoryLink.IsLink(configuredHome).ShouldBeTrue();
+        if (linkIsAncestor)
+            fixture.Settings.CodexHome = Path.Combine(configuredHome, Path.GetFileName(fixture.Home));
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        fixture.Child.ShouldBeNull("an interactive home alias must be rejected before process launch");
+        answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        answer.Primary.ShouldBeNull();
+        var refusal = Should.Throw<InvalidOperationException>(() => CodexSubscriptionUsageProbe.CreateStartInfo(
+            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), null, fixture.AdditionalInteractiveHomes));
+        refusal.Message.ShouldContain("overlaps an interactive home");
+    }
+}

@@ -758,7 +758,8 @@ public enum CodexQuotaReadStatus
     TimedOut,
 }
 
-public sealed record CodexQuotaWindow(int DurationMinutes, int RemainingPercent, DateTimeOffset? ResetsAt)
+public sealed record CodexQuotaWindow(
+    int DurationMinutes, [property: JsonRequired] int RemainingPercent, DateTimeOffset? ResetsAt)
 {
     public const string Bucket = "codex";
 

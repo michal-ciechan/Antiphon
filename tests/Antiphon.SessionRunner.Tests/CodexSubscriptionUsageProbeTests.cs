@@ -12,7 +12,7 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(20_000)]
-public sealed class CodexSubscriptionUsageProbeTests
+public sealed partial class CodexSubscriptionUsageProbeTests
 {
     [Test]
     [Arguments("verified", CodexQuotaReadStatus.Observed)]
@@ -22,6 +22,7 @@ public sealed class CodexSubscriptionUsageProbeTests
     [Arguments("wrong-limits-owner", CodexQuotaReadStatus.AccountUnverified)]
     [Arguments("no-owner-proof", CodexQuotaReadStatus.AccountUnverified)]
     [Arguments("auth-update", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("startup-then-auth-update", CodexQuotaReadStatus.AccountUnverified)]
     [Arguments("rotated-generation", CodexQuotaReadStatus.BindingSuperseded)]
     [Arguments("oversize", CodexQuotaReadStatus.Unavailable)]
     [Arguments("invalid-window", CodexQuotaReadStatus.InvalidReading)]
@@ -78,27 +79,6 @@ public sealed class CodexSubscriptionUsageProbeTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Interactive_home_alias_cannot_start_a_quota_child(bool linkIsAncestor, CancellationToken ct)
-    {
-        using var fixture = new Replay("verified");
-        var configuredHome = fixture.Settings.CodexHome;
-        var target = linkIsAncestor ? Path.GetDirectoryName(fixture.Home)! : fixture.Home;
-        using var link = DirectoryLink.TryCreate(configuredHome, target)
-            .ShouldNotBeNull("the fixture must create a real symlink or Windows junction");
-        DirectoryLink.IsLink(configuredHome).ShouldBeTrue();
-        if (linkIsAncestor)
-            fixture.Settings.CodexHome = Path.Combine(configuredHome, Path.GetFileName(fixture.Home));
-
-        var answer = await fixture.DispatchAsync(fixture.Request, ct);
-
-        fixture.Child.ShouldBeNull("an interactive home alias must be rejected before process launch");
-        answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
-        answer.Primary.ShouldBeNull();
-    }
-
-    [Test]
     public async Task Next_probe_reaps_child_retained_after_failed_termination(CancellationToken ct)
     {
         var killAttempts = 0;
@@ -142,7 +122,7 @@ public sealed class CodexSubscriptionUsageProbeTests
     {
         using var fixture = new Replay("verified");
         var start = CodexSubscriptionUsageProbe.CreateStartInfo(
-            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), systemRoot);
+            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), systemRoot, fixture.AdditionalInteractiveHomes);
 
         start.Environment["CODEX_HOME"].ShouldBe(fixture.Home);
         if (string.IsNullOrEmpty(systemRoot))
@@ -162,6 +142,7 @@ public sealed class CodexSubscriptionUsageProbeTests
         public string Home { get; }
         public Process? Child => _children.LastOrDefault();
         public string Scenario { get; set; }
+        public string?[] AdditionalInteractiveHomes => [null, Path.Combine(_root, "profile", ".codex")];
 
         public Replay(string scenario, Action<Process>? kill = null)
         {
@@ -188,7 +169,7 @@ public sealed class CodexSubscriptionUsageProbeTests
             };
             var budget = TimeSpan.FromSeconds(scenario == "timeout" ? 5 : 8);
             var probe = new CodexSubscriptionUsageProbe(() => Settings, Start, budget,
-                NullLogger<CodexSubscriptionUsageProbe>.Instance, kill);
+                NullLogger<CodexSubscriptionUsageProbe>.Instance, kill, AdditionalInteractiveHomes);
             _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: probe);
         }
 
@@ -281,10 +262,13 @@ public sealed class CodexSubscriptionUsageProbeTests
         $workspace = if ($scenario -eq 'other-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
         $user = if ($scenario -eq 'other-user') { 'user-synthetic-b' } else { 'user-synthetic-a' }
         Account 2 $user $workspace
-        if ($scenario -eq 'startup-update') {
+        if ($scenario -in 'startup-update', 'startup-then-auth-update') {
             [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
         }
-        $limits = Request 'account/rateLimits/read' 3
+        $baseline = Request 'account/read' 3
+        if ($baseline.params.refreshToken -ne $false) { exit 39 }
+        Account 3 $user $workspace
+        $limits = Request 'account/rateLimits/read' 4
         if (!$limits.params.excludeResetCreditDetails -or $limits.params.supportsLunaReserve -ne $false) { exit 34 }
         if ($scenario -eq 'timeout') {
             [System.IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'limits-read'), 'ready')
@@ -300,17 +284,17 @@ public sealed class CodexSubscriptionUsageProbeTests
             primary = @{ usedPercent = 27; windowDurationMins = $shortDuration; resetsAt = 1796304600 }
             secondary = @{ usedPercent = 55; windowDurationMins = 10080 }
         }
-        Reply 3 @{
+        Reply 4 @{
             accountId = $owner
             ordinaryUsageAllowed = $proof
             rateLimits = @{limitId = 'different-bucket'}
             rateLimitsByLimitId = @{ codex = $bucket }
         }
-        $post = Request 'account/read' 4
+        $post = Request 'account/read' 5
         if ($post.params.refreshToken -ne $false) { exit 37 }
         $workspace = if ($scenario -eq 'changed-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
-        Account 4 $user $workspace
-        if ($scenario -eq 'auth-update') {
+        Account 5 $user $workspace
+        if ($scenario -in 'auth-update', 'startup-then-auth-update') {
             [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
         }
         if ($null -ne [Console]::ReadLine()) { exit 38 }

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Antiphon.GitInProcess;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -31,12 +32,14 @@ public sealed class CodexSubscriptionUsageProbe
     internal const string QualifiedVersion = "0.169.1";
     private static readonly TimeSpan JoinBudget = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim _gate = new(CodexQuotaReadRequest.Concurrency, CodexQuotaReadRequest.Concurrency);
+    private readonly SemaphoreSlim _reapGate = new(1, 1);
+    private readonly List<Child> _retained = [];
     private readonly Func<PhoneHomeSettings> _settings;
     private readonly Func<ProcessStartInfo, Process?> _start;
     private readonly Action<Process> _kill;
+    private readonly IReadOnlyList<string?>? _additionalInteractiveHomes;
     private readonly TimeSpan _budget;
     private readonly ILogger<CodexSubscriptionUsageProbe> _logger;
-    private int _cleanupFailed;
 
     public CodexSubscriptionUsageProbe(IOptionsMonitor<PhoneHomeSettings> settings, ILogger<CodexSubscriptionUsageProbe> logger)
         : this(() => settings.CurrentValue, Process.Start, TimeSpan.FromSeconds(25), logger)
@@ -44,11 +47,13 @@ public sealed class CodexSubscriptionUsageProbe
     }
 
     internal CodexSubscriptionUsageProbe(Func<PhoneHomeSettings> settings, Func<ProcessStartInfo, Process?> start,
-        TimeSpan budget, ILogger<CodexSubscriptionUsageProbe> logger, Action<Process>? kill = null)
+        TimeSpan budget, ILogger<CodexSubscriptionUsageProbe> logger, Action<Process>? kill = null,
+        IReadOnlyList<string?>? additionalInteractiveHomes = null)
     {
         _settings = settings;
         _start = start;
         _kill = kill ?? (child => child.Kill(entireProcessTree: true));
+        _additionalInteractiveHomes = additionalInteractiveHomes;
         _budget = budget;
         _logger = logger;
     }
@@ -62,7 +67,7 @@ public sealed class CodexSubscriptionUsageProbe
     public async Task<CodexQuotaReadResult> ReadAsync(CodexQuotaReadRequest request, CancellationToken ct)
     {
         var settings = _settings();
-        if (!IsEnabled(settings.CodexQuota) || Volatile.Read(ref _cleanupFailed) != 0)
+        if (!IsEnabled(settings.CodexQuota))
             return new(request, CodexQuotaReadStatus.Unavailable);
 
         var binding = FindBinding(settings.CodexQuota, request.BindingId);
@@ -74,19 +79,40 @@ public sealed class CodexSubscriptionUsageProbe
         var watch = Stopwatch.StartNew();
         var homeRoot = settings.CodexQuota.HomeRoot;
         var executable = settings.CodexQuota.Executable;
+        var cleanupPending = false;
         CodexQuotaReadResult result;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(_budget);
-            result = await ReadChildAsync(settings, binding, request, deadline.Token);
+            if (!await ReapAsync(deadline.Token))
+                return new(request, CodexQuotaReadStatus.Unavailable);
+
+            var start = CreateStartInfo(settings, binding, Environment.GetEnvironmentVariable("SystemRoot"),
+                _additionalInteractiveHomes);
+            deadline.Token.ThrowIfCancellationRequested();
+            var process = _start(start) ?? throw new InvalidOperationException("Codex quota child did not start.");
+            var child = new Child(process, process.WaitForExitAsync());
+            try
+            {
+                result = await ReadChildAsync(child, start.WorkingDirectory, binding, request, deadline.Token);
+            }
+            finally
+            {
+                if (!await StopAsync(child))
+                {
+                    lock (_retained) _retained.Add(child);
+                    cleanupPending = true;
+                }
+            }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             result = new(request, CodexQuotaReadStatus.TimedOut);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidOperationException
-            or Win32Exception or UnauthorizedAccessException or JsonException or KeyNotFoundException or NotSupportedException)
+            or Win32Exception or UnauthorizedAccessException or JsonException or KeyNotFoundException or NotSupportedException
+            or EntryPointNotFoundException or DllNotFoundException)
         {
             result = new(request, CodexQuotaReadStatus.Unavailable);
         }
@@ -100,7 +126,7 @@ public sealed class CodexSubscriptionUsageProbe
         if (!IsEnabled(current) || current.HomeRoot != homeRoot || current.Executable != executable
             || FindBinding(current, request.BindingId) != binding)
             result = new(request, CodexQuotaReadStatus.BindingSuperseded);
-        if (Volatile.Read(ref _cleanupFailed) != 0)
+        if (cleanupPending)
             result = new(request, CodexQuotaReadStatus.Unavailable);
         _logger.LogDebug("Standing Codex quota probe {Outcome} in {ElapsedMs} ms", result.Status, watch.ElapsedMilliseconds);
         return result;
@@ -113,42 +139,50 @@ public sealed class CodexSubscriptionUsageProbe
             && !string.IsNullOrWhiteSpace(candidates[0].WorkspaceId) ? candidates[0] : null;
     }
 
-    private async Task<CodexQuotaReadResult> ReadChildAsync(PhoneHomeSettings settings,
+    private sealed record Child(Process Process, Task Exit)
+    {
+        public Task Stderr { get; set; } = Task.CompletedTask;
+    }
+
+    private static async Task<CodexQuotaReadResult> ReadChildAsync(Child child, string home,
         CodexQuotaProbeBinding binding, CodexQuotaReadRequest request, CancellationToken ct)
     {
-        var start = CreateStartInfo(settings, binding, Environment.GetEnvironmentVariable("SystemRoot"));
-        ct.ThrowIfCancellationRequested();
-        using var child = _start(start) ?? throw new InvalidOperationException("Codex quota child did not start.");
         using var drain = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var stderr = child.StandardError.BaseStream.CopyToAsync(Stream.Null, drain.Token);
+        child.Stderr = child.Process.StandardError.BaseStream.CopyToAsync(Stream.Null, drain.Token);
         try
         {
-            var input = child.StandardInput.BaseStream;
-            var reader = new AppServerReader(child.StandardOutput);
+            var input = child.Process.StandardInput.BaseStream;
+            var reader = new AppServerReader(child.Process.StandardOutput);
             await SendAsync(input, """
                 {"id":1,"method":"initialize","params":{"clientInfo":{"name":"antiphon-quota","version":"1"},"capabilities":{"experimentalApi":true,"explicitGatewayOauth":true}}}
                 """, ct);
             var init = await reader.ReplyAsync(1, ct);
-            if (!QualifiedChild(init, start.WorkingDirectory))
+            if (!QualifiedChild(init, home))
                 return new(request, CodexQuotaReadStatus.Unavailable);
             await SendAsync(input, """{"method":"initialized"}""", ct);
             await SendAsync(input, """{"id":2,"method":"account/read","params":{"refreshToken":false}}""", ct);
             if (!Matches(await reader.ReplyAsync(2, ct), binding))
                 return new(request, CodexQuotaReadStatus.AccountUnverified);
 
+            // Workspace routing can publish its startup update after the first account reply.
+            // Confirm the same owner again before treating further updates as invalidations.
+            await SendAsync(input, """{"id":3,"method":"account/read","params":{"refreshToken":false}}""", ct);
+            if (!Matches(await reader.ReplyAsync(3, ct), binding) || reader.IdentityChanged)
+                return new(request, CodexQuotaReadStatus.AccountUnverified);
+
             reader.IdentityEstablished = true;
             await SendAsync(input, """
-                {"id":3,"method":"account/rateLimits/read","params":{"supportsLunaReserve":false,"excludeResetCreditDetails":true}}
+                {"id":4,"method":"account/rateLimits/read","params":{"supportsLunaReserve":false,"excludeResetCreditDetails":true}}
                 """, ct);
-            var limits = await reader.ReplyAsync(3, ct);
-            await SendAsync(input, """{"id":4,"method":"account/read","params":{"refreshToken":false}}""", ct);
-            var confirmed = Matches(await reader.ReplyAsync(4, ct), binding);
+            var limits = await reader.ReplyAsync(4, ct);
+            await SendAsync(input, """{"id":5,"method":"account/read","params":{"refreshToken":false}}""", ct);
+            var confirmed = Matches(await reader.ReplyAsync(5, ct), binding);
 
             input.Close();
             await reader.DrainAsync(ct);
-            await child.WaitForExitAsync(ct);
-            await stderr.WaitAsync(ct);
-            if (child.ExitCode != 0)
+            await child.Exit.WaitAsync(ct);
+            await child.Stderr.WaitAsync(ct);
+            if (child.Process.ExitCode != 0)
                 return new(request, CodexQuotaReadStatus.Unavailable);
 
             // In 0.169.1 the backend accountId is the workspace. The server emits a
@@ -164,52 +198,93 @@ public sealed class CodexSubscriptionUsageProbe
         finally
         {
             drain.Cancel();
-            await StopAsync(child, stderr);
         }
     }
 
-    private async Task StopAsync(Process child, Task stderr)
+    private async Task<bool> ReapAsync(CancellationToken ct)
     {
+        lock (_retained)
+            if (_retained.Count == 0)
+                return true;
+
+        if (!await _reapGate.WaitAsync(0, ct))
+            return false;
         try
         {
-            if (!child.HasExited)
-                _kill(child);
-            using var deadline = new CancellationTokenSource(JoinBudget);
-            await child.WaitForExitAsync(deadline.Token);
-            try { await stderr.WaitAsync(deadline.Token); }
-            catch (OperationCanceledException) { }
-            catch (IOException) { }
+            Child[] pending;
+            lock (_retained) pending = _retained.ToArray();
+            foreach (var child in pending)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await StopAsync(child))
+                {
+                    lock (_retained) _retained.Remove(child);
+                }
+            }
+            lock (_retained) return _retained.Count == 0;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or OperationCanceledException or NotSupportedException)
+        finally
         {
-            // A failure to establish exit stops further probes in this runner.
-            Interlocked.Exchange(ref _cleanupFailed, 1);
-            _logger.LogError("Standing Codex quota child exit could not be confirmed ({FailureType})", ex.GetType().Name);
+            _reapGate.Release();
         }
+    }
+
+    private async Task<bool> StopAsync(Child child)
+    {
+        using var deadline = new CancellationTokenSource(JoinBudget);
+        try
+        {
+            if (!child.Process.HasExited)
+            {
+                _kill(child.Process);
+                // If the original observation failed, obtain a new one on the retained handle.
+                var exit = child.Exit.IsFaulted ? child.Process.WaitForExitAsync() : child.Exit;
+                await exit.WaitAsync(deadline.Token);
+            }
+            _ = child.Exit.Exception;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or OperationCanceledException
+            or NotSupportedException or AggregateException)
+        {
+            _logger.LogError("Standing Codex quota child exit could not be confirmed ({FailureType})", ex.GetType().Name);
+            return false;
+        }
+
+        try { await child.Stderr.WaitAsync(deadline.Token); }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
+        finally { child.Process.Dispose(); }
+        return true;
     }
 
     internal static ProcessStartInfo CreateStartInfo(PhoneHomeSettings settings, CodexQuotaProbeBinding binding,
-        string? systemRoot)
+        string? systemRoot, IReadOnlyList<string?>? additionalInteractiveHomes = null)
     {
         var quota = settings.CodexQuota;
         if (!Path.IsPathFullyQualified(quota.HomeRoot) || !Path.IsPathFullyQualified(quota.Executable))
             throw new InvalidOperationException("Standing Codex quota paths must be absolute.");
 
         var home = Path.GetFullPath(Path.Combine(quota.HomeRoot, FormattableString.Invariant($"{binding.BindingId:N}-{binding.Generation}")));
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var defaultHome = string.IsNullOrEmpty(profile) ? null : Path.Combine(profile, ".codex");
-        foreach (var interactive in new[] { settings.CodexHome, Environment.GetEnvironmentVariable("CODEX_HOME"), defaultHome })
-        {
-            if (string.IsNullOrWhiteSpace(interactive))
-                continue;
-            if (ContainsPath(interactive, home) || ContainsPath(home, interactive))
-                throw new InvalidOperationException("Standing Codex quota home overlaps an interactive home.");
-        }
-
         for (var directory = new DirectoryInfo(home); directory is not null; directory = directory.Parent)
         {
             if (!directory.Exists || (directory.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("Standing Codex quota home requires existing directories without links.");
+        }
+
+        var physicalHome = RequireRealDirectory(home);
+        var homeIdentities = DirectoryIdentities(physicalHome).ToArray();
+        foreach (var interactive in (additionalInteractiveHomes ?? InteractiveHomes()).Prepend(settings.CodexHome))
+        {
+            if (string.IsNullOrWhiteSpace(interactive))
+                continue;
+            var (physicalPath, existingPrefix) = ResolveInteractiveHome(interactive);
+            if (ContainsPath(interactive, home) || ContainsPath(home, interactive)
+                || ContainsPath(physicalPath, physicalHome) || ContainsPath(physicalHome, physicalPath)
+                || DirectoryIdentities(existingPrefix).Contains(homeIdentities[0])
+                || (physicalPath == existingPrefix
+                    && homeIdentities.Contains(RunnerWorkspaceNoFollowDelete.Identity(existingPrefix, directStore: true))))
+                throw new InvalidOperationException("Standing Codex quota home overlaps an interactive home.");
         }
 
         var start = new ProcessStartInfo(quota.Executable)
@@ -233,6 +308,51 @@ public sealed class CodexSubscriptionUsageProbe
         if (!string.IsNullOrEmpty(systemRoot))
             start.Environment["SystemRoot"] = systemRoot;
         return start;
+    }
+
+    private static string?[] InteractiveHomes()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return [Environment.GetEnvironmentVariable("CODEX_HOME"),
+            string.IsNullOrEmpty(profile) ? null : Path.Combine(profile, ".codex")];
+    }
+
+    private static (string Path, string ExistingPrefix) ResolveInteractiveHome(string path)
+    {
+        // Relative homes depend on the interactive session's cwd. A parent segment
+        // may cross a link before the filesystem evaluates it.
+        if (!Path.IsPathFullyQualified(path) ||
+            path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains(".."))
+            throw new InvalidOperationException("Standing Codex quota requires a provable interactive home.");
+
+        var existing = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var missing = new Stack<string>();
+        while (true)
+        {
+            try
+            {
+                // A dangling link still has attributes and then fails real-path resolution.
+                _ = File.GetAttributes(existing);
+                break;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                missing.Push(Path.GetFileName(existing));
+                existing = Path.GetDirectoryName(existing) ?? throw new IOException("Interactive home root is unavailable.");
+            }
+        }
+
+        var real = RequireRealDirectory(existing);
+        return (Path.Combine([real, .. missing]), real);
+    }
+
+    private static string RequireRealDirectory(string path) =>
+        InProcessGitReads.GitRealPath(path) ?? throw new IOException("Codex home directory could not be resolved.");
+
+    private static IEnumerable<string> DirectoryIdentities(string path)
+    {
+        for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
+            yield return RunnerWorkspaceNoFollowDelete.Identity(directory.FullName, directStore: true);
     }
 
     private static bool ContainsPath(string ancestor, string descendant)
@@ -310,6 +430,7 @@ public sealed class CodexSubscriptionUsageProbe
         private int _offset;
         private int _count;
         private int _frames;
+        private bool _sawStartupUpdate;
 
         public bool IdentityEstablished { private get; set; }
         public bool IdentityChanged { get; private set; }
@@ -347,8 +468,15 @@ public sealed class CodexSubscriptionUsageProbe
                 throw new InvalidDataException("Unusable Codex quota frame.");
             if (payload.TryGetProperty("id", out _) || ReadString(payload, "method") is not { } method)
                 return false;
-            if (IdentityEstablished && method is "account/updated" or "account/login/completed")
+            if (method == "account/updated")
+            {
+                IdentityChanged |= IdentityEstablished || _sawStartupUpdate;
+                _sawStartupUpdate = true;
+            }
+            else if (method == "account/login/completed")
+            {
                 IdentityChanged = true;
+            }
             return true;
         }
 
