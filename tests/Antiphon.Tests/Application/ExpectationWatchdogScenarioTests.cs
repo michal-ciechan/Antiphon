@@ -51,7 +51,7 @@ public sealed class ExpectationWatchdogScenarioTests
         }
         await using (var db = world.Db())
         {
-            var send = new ExpectationNudgeDeliveryService(db, new RefusePrompt(), clock);
+            var send = new ExpectationNudgeDeliveryService(new ExpectationNudgeDeliveryStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), new RefusePrompt(), clock);
             (await send.DeliverAsync(world.Directive, nudgeId, CancellationToken.None)).Outcome
                 .ShouldBe(ExpectationSendOutcome.Refused);
         }

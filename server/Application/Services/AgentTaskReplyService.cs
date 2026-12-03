@@ -2721,7 +2721,7 @@ public sealed partial class AgentTaskReplyService
             }
         }
         db.AgentTaskEvents.Add(mergedEvent);
-        await StageOutcomeService.AttachMergeResolutionAsync(db, merge, ct);
+        await StageOutcomeService.AttachMergeResolutionAsync(new StageOutcomeStore(db), merge, ct);
         await ReleaseDelegateAsync(services, db, conflicted, now, ct);
         await PublishAsync(conflicted, ct);
     }
@@ -4182,7 +4182,7 @@ public sealed partial class AgentTaskReplyService
             // before the commit matcher and every file reader below it.
             var repair = task.Role == AgentTaskRole.Review && task.Stage == OrchestrationStage.Review
                 && ReviewEvidence.TryParse(body).Found
-                ? await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+                ? await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
                     .Where(o => o.StageTaskId == task.Id && o.Stage == OrchestrationStage.Review)
                     .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct)
                 : null;
@@ -5496,7 +5496,7 @@ public sealed partial class AgentTaskReplyService
             $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
         var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
         if (ReviewSettlementIdentity.Capture(current) != repair.Identity) return false;
-        var rows = await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+        var rows = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
             .Where(o => o.StageTaskId == taskId).ToListAsync(ct);
         var predecessor = StageOutcomeService.ActiveReview(rows, taskId);
         if (predecessor?.Id != repair.PredecessorId || predecessor.Source != repair.Source
@@ -5521,7 +5521,7 @@ public sealed partial class AgentTaskReplyService
 
         var rows = await db.StageOutcomes.Where(o => o.StageTaskId == task.Id && o.Stage == stage).ToListAsync(ct);
         var activeRows = rows.Count == 0 ? rows
-            : await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+            : await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
                 .Where(o => o.StageTaskId == task.Id && o.Stage == stage).ToListAsync(ct);
         var previous = activeRows.OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefault();
         var repairing = rows.Count != 0 && task.Role == AgentTaskRole.Review

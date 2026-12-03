@@ -41,7 +41,7 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
         await boundary.ReachedAsync("review-correction-prepared", reviewId, old!.Id, ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewEvidenceRecoveryService.LockTasksAsync(db, [reviewId, request.SubjectTaskId], ct);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(new EfRowLocks(db), [reviewId, request.SubjectTaskId], ct);
         await boundary.ReachedAsync("review-correction-locked", reviewId, old.Id, ct);
         var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == reviewId, ct);
         if (current.ConcurrencyToken != review.ConcurrencyToken || current.Result != review.Result
@@ -65,7 +65,7 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
             await transaction.CommitAsync(ct);
             return new("already-corrected", existing.Id, next, []);
         }
-        var active = await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+        var active = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
             .Where(o => o.StageTaskId == reviewId && o.Stage == OrchestrationStage.Review)
             .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct);
         if (active?.Id != old.Id) throw Refuse("predecessor_superseded");

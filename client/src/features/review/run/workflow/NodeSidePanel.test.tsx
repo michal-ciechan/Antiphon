@@ -55,7 +55,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
         id: 'execution-2',
         iteration: 2,
         summary: null,
-        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }] },
+        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }, { id: 'ACME-0001', title: null, layer: 'instance', derivedFrom: 'review-skill@111111111111' }] },
       }),
     )
 
@@ -70,7 +70,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
 
     expect(within(selected).queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(within(within(selected).getByRole('list', { name: 'Selected checks' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02'])
+      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02', 'ACME-0001 (instance) · from review-skill@111111111111'])
   })
 
   it('renders nothing extra for executions without decision fields', () => {
@@ -177,5 +177,25 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
 
     expect(screen.getByText('cli codex 0.172.0')).toBeTruthy()
     expect(screen.getAllByText(/^cli /)).toHaveLength(1)
+  })
+})
+
+describe('NodeSidePanel model-call cache (GitHub #118)', () => {
+  const reviewerDef: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+  const key = '1a2b3c4d5e6f'.padEnd(64, '0')
+
+  it('shows a hit with its key prefix and what it saved, a miss and a bypass, and nothing when the cache was not in play', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'hit', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', cacheStatus: 'hit', cacheKey: key, cacheSavedUsd: 0.0234 }),
+      execution({ id: 'miss', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'security', cacheStatus: 'miss', cacheKey: key }),
+      execution({ id: 'bypassed', nodeId: 'reviewer', kind: 'Agent', iteration: 3, itemKey: 'security', cacheStatus: 'bypassed' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 4, itemKey: 'correctness' }),
+    )
+
+    expect(screen.getByText('cache hit 1a2b3c4d5e6f saved $0.0234').getAttribute('title')).toContain(key)
+    expect(screen.getByText('cache miss 1a2b3c4d5e6f')).toBeTruthy()
+    expect(screen.getByText('cache bypassed')).toBeTruthy()
+    expect(screen.getAllByText(/^cache /)).toHaveLength(3)
   })
 })

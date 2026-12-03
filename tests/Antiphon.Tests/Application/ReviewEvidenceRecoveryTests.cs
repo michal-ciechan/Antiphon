@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -245,47 +246,6 @@ public sealed class ReviewEvidenceRecoveryTests
         }
     }
     [Test]
-    public async Task C1043_NamedPredecessor()
-    {
-        foreach (var field in new[] { "id", "foreign", "stage", "source", "superseded" })
-        {
-            await using var w = await ReviewRecoveryWorld.CreateAsync();
-            if (field == "id") { await RefusedAsync(w, "G48", w.Request with { EvidenceId = Guid.NewGuid() }); continue; }
-            await using (var db = w.Db())
-            {
-                var old = await db.StageOutcomes.SingleAsync(o => o.Id == w.OldId);
-                if (field == "foreign") old.StageTaskId = w.SubjectId;
-                if (field == "stage") old.Stage = OrchestrationStage.Verify;
-                if (field == "source") old.Source = StageOutcomeSource.Orchestrator;
-                if (field == "superseded") db.StageOutcomes.Add(new StageOutcome { Id = Guid.NewGuid(), StageTaskId = w.ReviewId,
-                    Stage = OrchestrationStage.Review, Source = StageOutcomeSource.Orchestrator, Outcome = StageOutcomeKind.Found,
-                    RecordedAt = DateTime.UtcNow, SupersedesId = w.OldId });
-                await db.SaveChangesAsync();
-            }
-            var before = JsonSerializer.Serialize(await w.RowsAsync());
-            await Should.ThrowAsync<ConflictException>(() => w.RecoverAsync());
-            JsonSerializer.Serialize(await w.RowsAsync()).ShouldBe(before, "G48/G107/G108/G109 " + field);
-            (await w.AuditsAsync()).ShouldBeEmpty();
-        }
-    }
-    [Test]
-    public async Task C1043_BoundInterimIsNotRecovery()
-    {
-        foreach (var reportScope in new[] { "Interim", "Full" })
-        {
-            await using var w = await ReviewRecoveryWorld.CreateAsync();
-            await w.ReportAsync(ReviewRecoveryWorld.Body(w.ReviewId, w.SubjectId, w.World.Git.Baseline, scope: reportScope));
-            await using (var db = w.Db())
-            {
-                var old = await db.StageOutcomes.SingleAsync(o => o.Id == w.OldId);
-                old.ReviewedSourceSha = w.World.Git.Baseline; old.OrdinaryScopeCompleted = VerificationScope.Interim;
-                await db.SaveChangesAsync();
-            }
-            var before = JsonSerializer.Serialize(await w.RowsAsync());
-            await RefusedAsync(w, "G49"); JsonSerializer.Serialize(await w.RowsAsync()).ShouldBe(before, "G49 bound Interim untouched");
-        }
-    }
-    [Test]
     public async Task C1043_ExactStoredDigest()
     {
         await using var w = await ReviewRecoveryWorld.CreateAsync();
@@ -296,33 +256,6 @@ public sealed class ReviewEvidenceRecoveryTests
         await w.ReportAsync(w.Report.Replace("é", "è"));
         await RefusedAsync(w, "G50 non-ASCII bytes", newline);
         (await w.RecoverAsync()).ReportSha256.ShouldBe(w.Request.ExpectedReportSha256, "G50 exact UTF-8");
-    }
-    [Test]
-    public async Task C1043_RecoveryPrerequisites()
-    {
-        foreach (var invalid in new[] { "result", "profile-null", "profile-other", "blocked", "failed", "working", "interim", "round-null", "role", "stage", "workspace" })
-        {
-            await using var w = await ReviewRecoveryWorld.CreateAsync();
-            if (invalid == "result") await w.SnapshotAsync();
-            await w.ChangeAsync(t =>
-            {
-                switch (invalid)
-                {
-                    case "result": t.Result = null; break;
-                    case "profile-null": t.VerificationProfileVersion = null; break;
-                    case "profile-other": t.VerificationProfileVersion = 2; break;
-                    case "blocked": t.Status = AgentTaskStatus.Blocked; break;
-                    case "failed": t.Status = AgentTaskStatus.Failed; break;
-                    case "working": t.Status = AgentTaskStatus.Working; break;
-                    case "interim": t.VerificationRound = VerificationRound.Interim; break;
-                    case "round-null": t.VerificationRound = null; break;
-                    case "role": t.Role = AgentTaskRole.Code; break;
-                    case "stage": t.Stage = OrchestrationStage.Verify; break;
-                    case "workspace": t.Workspace = WorkspaceMode.Shared; break;
-                }
-            });
-            await RefusedAsync(w, "G51/G52/G53/G54 " + invalid);
-        }
     }
     [Test]
     public async Task C1043_RecoveryReportAuthority()
@@ -488,7 +421,7 @@ public sealed class ReviewEvidenceRecoveryTests
         await using var w = await ReviewRecoveryWorld.CreateAsync();
         var rebound = await w.RecoverAsync();
         await using var db = w.Db();
-        var manual = await new StageOutcomeService(db).RecordFindingAsync(w.ReviewId,
+        var manual = await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RecordFindingAsync(w.ReviewId,
             new("Review", false, "explicit manual", ReviewedSourceSha: w.World.Git.Baseline, ReviewedSourceClean: true), CancellationToken.None);
         manual.SupersedesId.ShouldBe(rebound.ReviewEvidenceId);
         manual.VerificationProfileVersion.ShouldBeNull("G103"); manual.CommissionedRound.ShouldBeNull("G103");

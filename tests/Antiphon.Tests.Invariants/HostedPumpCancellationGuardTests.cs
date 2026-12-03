@@ -18,8 +18,10 @@ public sealed class HostedPumpCancellationGuardTests
     public void Rejects_historical_telegram_receive_exit()
     {
         // ReceiveAsync excerpt from 31ce1ddb7f121e6d4f3546919f0c4567b549e9e5, the parent of the Telegram fix.
-        const string source = """
-            public sealed class TelegramChannelAdapter : IChannelAdapter
+        // Interpolate the declaration so the line-based lane census skips the fixture type.
+        const string declaration = "public sealed class TelegramChannelAdapter : IChannelAdapter";
+        const string source = $$"""
+            {{declaration}}
             {
                 public async IAsyncEnumerable<ChannelMessage> ReceiveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
                 {

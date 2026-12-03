@@ -129,7 +129,7 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
         var evidence = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == acceptance.ReviewEvidenceId, ct);
         if (evidence?.StageTaskId is not Guid reviewId) throw Refuse("review_missing");
         // Shared order: card, workflow, then sorted task/evidence locks. Finding/recovery writers use these same task locks.
-        await ReviewEvidenceRecoveryService.LockTasksAsync(db, [acceptance.ImplementationTaskId, reviewId], ct);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(new EfRowLocks(db), [acceptance.ImplementationTaskId, reviewId], ct);
         await boundary.ReachedAsync("completion-review-locked", card.Id, reviewId, ct);
         var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == acceptance.ImplementationTaskId, ct);
         RequireOwner(card, owner, acceptance.RepositoryPath, acceptance.SourceRef);

@@ -41,8 +41,10 @@ public sealed class C0824RefOnlyContinuationTests
             var workspace = new RemoteWorkspaceService(w.Directory, w.Git,
                 NullLogger<RemoteWorkspaceService>.Instance, new TaskParkPublicationTests.ParkGit(w.Leases), w.Leases, w.Reservations,
                 workspaceContexts: new TaskWorkspaceContextResolver(db));
-            var recovery = new BlockedTaskSyncRecoveryService(db, workspace, w.Service(db), new MockEventBus(),
-                TimeProvider.System, NullLogger<BlockedTaskSyncRecoveryService>.Instance);
+            var recovery = new BlockedTaskSyncRecoveryService(
+                new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+                workspace, w.Service(db), new MockEventBus(), TimeProvider.System,
+                NullLogger<BlockedTaskSyncRecoveryService>.Instance);
             (await recovery.SweepAsync(default)).ShouldBe(1, "reached:C2:accepted-debt:claim");
         }
         var recovered = await w.RowAsync();
@@ -260,8 +262,10 @@ public sealed class C0824RefOnlyContinuationTests
         var workspace = new RemoteWorkspaceService(w.Directory, w.Git,
             NullLogger<RemoteWorkspaceService>.Instance, new TaskParkPublicationTests.ParkGit(w.Leases), w.Leases, w.Reservations,
             workspaceContexts: new TaskWorkspaceContextResolver(db));
-        return await new BlockedTaskSyncRecoveryService(db, workspace, w.Service(db), new MockEventBus(),
-            TimeProvider.System, NullLogger<BlockedTaskSyncRecoveryService>.Instance).SweepAsync(default);
+        return await new BlockedTaskSyncRecoveryService(
+            new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+            workspace, w.Service(db), new MockEventBus(), TimeProvider.System,
+            NullLogger<BlockedTaskSyncRecoveryService>.Instance).SweepAsync(default);
     }
 
 }

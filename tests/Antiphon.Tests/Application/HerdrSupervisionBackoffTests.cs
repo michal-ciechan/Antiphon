@@ -69,16 +69,6 @@ public class HerdrSupervisionBackoffTests
     }
 
     [Test]
-    [Arguments(1, true)] [Arguments(10, false)]
-    public async Task A_limit_of_one_holds_on_the_first_qualifying_attempt(int limit, bool held)
-    {
-        await using var f = await Fixture.CreateAsync([], limit);
-        await f.SeedTerminalAsync(HerdrSupervisionFailureKind.PaneClosed);
-        await f.TickAsync();
-        ((await f.StateAsync()).HerdrFailureHeldAt is not null).ShouldBe(held);
-    }
-
-    [Test]
     public async Task Dedupe_pair_survives_the_timestamp_round_trip()
     {
         await using var f = await Fixture.CreateAsync([]);
@@ -178,15 +168,6 @@ public class HerdrSupervisionBackoffTests
     }
 
     [Test]
-    public async Task Null_evidence_neither_counts_nor_resets()
-    {
-        await using var f = await Fixture.CreateAsync([]);
-        await f.SeedTerminalAsync(null, streak: 2);
-        await f.TickAsync();
-        (await f.StateAsync()).HerdrConsecutiveFailures.ShouldBe(2);
-    }
-
-    [Test]
     public async Task Card_owned_sessions_never_move_the_herdr_streak()
     {
         await using var f = await Fixture.CreateAsync([]);
@@ -246,19 +227,6 @@ public class HerdrSupervisionBackoffTests
             (await f.StateAsync()).HerdrConsecutiveFailures.ShouldBe(0);
         }
         finally { await db.AgentSessions.Where(s => s.Id == session.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.CardId, (Guid?)null)); }
-    }
-
-    [Test]
-    [Arguments(SessionBackend.PtyHost, false)] [Arguments(SessionBackend.Herdr, true)]
-    public async Task PtyHost_and_pool_sessions_never_move_the_herdr_streak(SessionBackend backend, bool pool)
-    {
-        await using var f = await Fixture.CreateAsync([]);
-        await f.SeedTerminalAsync(HerdrSupervisionFailureKind.PaneClosed);
-        await using var db = f.Db();
-        await db.AgentSessions.Where(s => s.Cwd == f.Root).ExecuteUpdateAsync(u => u.SetProperty(s => s.SessionBackend, backend));
-        await db.Agents.Where(a => a.Id == f.AgentId).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsPoolDelegate, pool));
-        await f.TickAsync();
-        (await f.StateAsync()).HerdrConsecutiveFailures.ShouldBe(0);
     }
 
     [Test]

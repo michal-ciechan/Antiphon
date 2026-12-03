@@ -269,9 +269,12 @@ public sealed class ReviewWorkflowExecutor(
 
         NodeResult result;
         walk.Warnings.Clear();
+        // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
+        var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache);
         try
         {
-            result = await RunNodeAsync(walk, node, execution, ct);
+            using (Cache.ReviewModelCacheScope.Enter(cacheContext))
+                result = await RunNodeAsync(walk, node, execution, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -283,6 +286,15 @@ public sealed class ReviewWorkflowExecutor(
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);
             result = NodeResult.Fail(ex is CodeHostException ? $"Code host: {ex.Message}" : ex.Message);
+        }
+
+        if (walk.Services.GetService<Cache.ReviewModelCache>() is { } modelCache)
+            await modelCache.CommitAsync(cacheContext, ct);
+        if (cacheContext.Summary() is { } cached)
+        {
+            execution.CacheStatus = cached.Status;
+            execution.CacheKey = cached.Key;
+            execution.CacheSavedUsd = cached.SavedUsd;
         }
 
         if (await SupersededAsync(walk, ct))

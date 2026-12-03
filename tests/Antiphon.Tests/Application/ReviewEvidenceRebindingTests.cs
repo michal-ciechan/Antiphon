@@ -250,11 +250,11 @@ public sealed class ReviewEvidenceRebindingTests
         w.Db.StageOutcomes.AddRange(old, replacement);
         await w.Db.SaveChangesAsync();
         await using var reader = w.FreshContext();
-        var latest = await new StageOutcomeService(reader).ListAsync(null, null, "Review", null, true, CancellationToken.None);
+        var latest = await new StageOutcomeService(new StageOutcomeStore(reader), new EfUnitOfWork(reader), new EfRowLocks(reader)).ListAsync(null, null, "Review", null, true, CancellationToken.None);
         latest.Summary.ShouldHaveSingleItem().Runs.ShouldBe(1, "G33");
         latest.Rows.ShouldHaveSingleItem().Id.ShouldBe(replacement.Id, "G33");
         StageOutcomeService.LatestPerTaskStage(new[] { old, replacement }).ShouldHaveSingleItem().Id.ShouldBe(replacement.Id, "G33");
-        var all = await new StageOutcomeService(reader).ListAsync(null, null, "Review", null, false, CancellationToken.None);
+        var all = await new StageOutcomeService(new StageOutcomeStore(reader), new EfUnitOfWork(reader), new EfRowLocks(reader)).ListAsync(null, null, "Review", null, false, CancellationToken.None);
         all.Rows.Count.ShouldBe(2, "history-preserved");
     }
 
@@ -270,7 +270,7 @@ public sealed class ReviewEvidenceRebindingTests
         w.Db.StageOutcomes.AddRange(old, replacement);
         await w.Db.SaveChangesAsync();
         await using var reader = w.FreshContext();
-        var service = new StageOutcomeService(reader);
+        var service = new StageOutcomeService(new StageOutcomeStore(reader), new EfUnitOfWork(reader), new EfRowLocks(reader));
         foreach (var args in new[] { (Until: (DateTime?)now.AddMinutes(-1), Card: (Guid?)null),
                      (Until: (DateTime?)null, Card: w.Review.CardId) })
         {
@@ -298,7 +298,7 @@ public sealed class ReviewEvidenceRebindingTests
         {
             await using var reader = w.FreshContext();
             (await LandCompletionFacts.LoadReviewAsync(reader, w.Review, CancellationToken.None))!.Id.ShouldBe(high.Id, "G35");
-            var latest = await new StageOutcomeService(reader).ListAsync(null, null, null, null, true, CancellationToken.None);
+            var latest = await new StageOutcomeService(new StageOutcomeStore(reader), new EfUnitOfWork(reader), new EfRowLocks(reader)).ListAsync(null, null, null, null, true, CancellationToken.None);
             latest.Rows.ShouldHaveSingleItem().Id.ShouldBe(high.Id, "G35");
             StageOutcomeService.ActiveReview(new[] { low, high }, w.Review.Id)!.Id.ShouldBe(high.Id, "G35");
         }

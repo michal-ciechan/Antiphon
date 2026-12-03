@@ -143,7 +143,15 @@ export interface ReviewRunSummaryDto {
   openGate?: ReviewOpenGateDto | null
   /** GitHub #88: a dry run sends nothing to the code host */
   dryRun?: boolean
+  /** GitHub #118: the run's model-call cache directive ('use', 'refresh', 'bypass'); absent or null is 'use' */
+  modelCache?: ModelCacheDirective | null
 }
+
+/** GitHub #118: how a run uses an active model-call cache. */
+export type ModelCacheDirective = 'use' | 'refresh' | 'bypass'
+
+/** GitHub #118: what the model-call cache did for an execution's calls. */
+export type ModelCacheStatus = 'hit' | 'miss' | 'bypassed'
 
 /** GitHub #90: which gate a parked run waits on, with a readable title. */
 export interface ReviewOpenGateDto {
@@ -182,6 +190,12 @@ export interface NodeExecutionDto {
   cliName?: string | null
   /** GitHub #120: the version that CLI's executable reported. Absent or null when unknown. */
   cliVersion?: string | null
+  /** GitHub #118: hit, miss or bypassed when the model-call cache was in play. Absent or null otherwise. */
+  cacheStatus?: ModelCacheStatus | null
+  /** GitHub #118: the cache key (SHA-256 hex) of the execution's first cached call. */
+  cacheKey?: string | null
+  /** GitHub #118: what the calls served from the cache cost when first made. */
+  cacheSavedUsd?: number
   inputTokens: number
   outputTokens: number
   costUsd: number
@@ -246,6 +260,8 @@ export interface DecisionCheckDto {
   title: string | null
   /** GitHub #67: where the check came from: seed, instance, repo, or "source <name>@<sha>" */
   layer?: string | null
+  /** GitHub #119: the watched source the check was converted from, "<name>@<sha>" (with "; upstream moved to <sha>" while it has moved) */
+  derivedFrom?: string | null
 }
 
 /** Categorise fills changeKind, scores and categories; select fills selectedChecks. */
@@ -331,6 +347,8 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   dryRunWrites?: DryRunWriteDto[]
   /** GitHub #64: findings imported from other reviewers' PR threads */
   foundByOthers?: number
+  /** GitHub #118: what the run's cached model calls cost when first made (saved, not in costUsd) */
+  cacheSavedUsd?: number
 }
 
 export interface FindingEventDto {
@@ -601,6 +619,8 @@ export interface CreateReviewRunRequest {
   title?: string
   /** GitHub #88: run every step but send nothing to the code host */
   dryRun?: boolean
+  /** GitHub #118: how this run uses an active model-call cache */
+  modelCache?: ModelCacheDirective
 }
 
 // ---------------------------------------------------------------- intake from text

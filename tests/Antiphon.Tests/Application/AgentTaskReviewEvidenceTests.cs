@@ -21,7 +21,7 @@ public sealed class AgentTaskReviewEvidenceTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var task = await SeedAsync(db, AgentTaskRole.Review);
-        var svc = new StageOutcomeService(db);
+        var svc = new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         var error = await Should.ThrowAsync<ValidationException>(() => svc.RecordFindingAsync(task.Id,
             new RecordStageFindingRequest("Verify", Found: false, ReviewedSourceSha: new string('a', 40)), CancellationToken.None));
         error.Code.ShouldBe("review_evidence_fields_restricted");
@@ -45,7 +45,7 @@ public sealed class AgentTaskReviewEvidenceTests
             ReviewedRepositoryPath = task.RepoPath, RecordedAt = DateTime.UtcNow.AddMinutes(-1),
         });
         await db.SaveChangesAsync();
-        var written = await new StageOutcomeService(db).RecordFindingAsync(task.Id,
+        var written = await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RecordFindingAsync(task.Id,
             new RecordStageFindingRequest("Review", Found: false, Detail: "override without sha"), CancellationToken.None);
         written.ReviewedSourceSha.ShouldBeNull();
         var old = await db.StageOutcomes.SingleAsync(o => o.ReviewedSourceSha != null);
@@ -106,7 +106,7 @@ public sealed class AgentTaskReviewEvidenceTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var code = await SeedAsync(db, AgentTaskRole.Code);
-        var svc = new StageOutcomeService(db);
+        var svc = new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         var found = await svc.RecordFindingAsync(code.Id,
             new RecordStageFindingRequest("Review", Found: true, Detail: "not clean"), CancellationToken.None);
         found.ReviewedSourceSha.ShouldBeNull();
@@ -136,7 +136,7 @@ public sealed class AgentTaskReviewEvidenceTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var task = await SeedAsync(db, AgentTaskRole.Review);
-        var svc = new StageOutcomeService(db);
+        var svc = new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         await svc.RecordFindingAsync(task.Id, new RecordStageFindingRequest("Review", Found: false, Detail: "clean"), CancellationToken.None);
         await svc.RecordFindingAsync(task.Id, new RecordStageFindingRequest("Review", Found: false, Detail: "clean again"), CancellationToken.None);
         (await db.StageOutcomes.CountAsync(o => o.StageTaskId == task.Id && o.Stage == OrchestrationStage.Review)).ShouldBe(2);
