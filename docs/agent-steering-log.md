@@ -753,6 +753,29 @@ project move is cheaper and safer once the database edge is gone.
 pure restructuring until it is either needed or cheaper."
 
 ---
+
+## 2026-12-03 - Push master a couple of times a day; then a quick first-cut pass over GitHub issues
+
+**Context:** CARD-1729 Phase 9 was running as one Codex batch at a time. Each verified batch was pushed straight to
+master, roughly once an hour.
+
+**What the agent did:** It pushed every verified batch on its own, then sent the next brief.
+
+**What the owner preferred:** Push only a couple of times a day. Verified work stacks on a local branch between
+pushes. After Phase 9 batch 17, pause Phase 9 and work through the `status:backlog` GitHub issues from the lowest
+number up (someone else is going from the top down). Mark each issue `status:in-progress` before picking it up and
+`status:review` when its first cut is done. Aim for working functionality quickly, without full review or wide
+test runs. Use one worktree, one issue after another. Push everything together after 3-4 issues, when the backlog is
+empty, or after 6-8 hours, and keep rebasing in between. EF migrations are fine for issues if each one has a test
+proving it works; the migrations can be re-squashed later.
+
+**Principle (the agent's reading):** Every push to master makes other agents rebase and rebuild, so batch pushes.
+Getting a first cut of many features working is worth more right now than polishing one.
+
+**Candidate guidance:** "Batch master pushes; claim shared work visibly before starting it; first cut fast, review
+later."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
