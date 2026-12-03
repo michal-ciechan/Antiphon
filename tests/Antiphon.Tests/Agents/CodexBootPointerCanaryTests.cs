@@ -180,7 +180,6 @@ public sealed class CodexBootPointerCanaryTests
                 observations.Concat(readyLog.Entries.Select(entry => entry.Message))
                     .Concat(PointerMilestones(queueLog)).Append($"backend-writes={string.Join(",", writes)}"));
             Console.WriteLine($"CARD-2046 model={model} evidence={evidence}");
-            RealCliStubBServerHarness.TryDelete(root);
         }
     }
 

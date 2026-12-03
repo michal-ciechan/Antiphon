@@ -239,7 +239,6 @@ public class CodexRealCliStubProxyCanaryTests
         {
             try { await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch { /* teardown */ }
-            RealCliStubBServerHarness.TryDelete(tempRoot);
         }
     }
 
@@ -319,7 +318,7 @@ public class CodexRealCliStubProxyCanaryTests
         }
         finally
         {
-            RealCliStubBServerHarness.TryDelete(root);
+            Console.Error.WriteLine($"Retained Codex canary fixture: {root}");
         }
     }
 }

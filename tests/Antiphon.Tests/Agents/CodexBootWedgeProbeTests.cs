@@ -176,7 +176,6 @@ public sealed class CodexBootWedgeProbeTests
                 await File.WriteAllBytesAsync(Path.Combine(evidence, "screen.txt"), Encoding.UTF8.GetBytes(screen).Take(128 * 1024).ToArray(), CancellationToken.None);
                 await File.WriteAllLinesAsync(Path.Combine(evidence, "milestones.txt"), milestones, CancellationToken.None);
                 Console.WriteLine("CARD-1521 evidence=" + evidence);
-                RealCliStubBServerHarness.TryDelete(root);
             }
         }
     }
@@ -338,9 +337,7 @@ public sealed class CodexBootWedgeProbeTests
         finally
         {
             try { await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), CancellationToken.None); } catch { }
-            if (Environment.GetEnvironmentVariable("ANTIPHON_CARD0133_KEEP_ARTIFACTS") != "1")
-                RealCliStubBServerHarness.TryDelete(tempRoot);
-            else
+            if (Environment.GetEnvironmentVariable("ANTIPHON_CARD0133_KEEP_ARTIFACTS") == "1")
                 Console.WriteLine($"CARD-0133 artifacts={tempRoot}");
         }
 
@@ -513,7 +510,6 @@ public sealed class CodexBootWedgeProbeTests
         finally
         {
             try { await runtime.KillAsync(id, TimeSpan.FromSeconds(5), CancellationToken.None); } catch { }
-            RealCliStubBServerHarness.TryDelete(root);
         }
     }
 

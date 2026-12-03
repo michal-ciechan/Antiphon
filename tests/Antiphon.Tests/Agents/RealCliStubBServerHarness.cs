@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Antiphon.FakeLlmApi;
+using Antiphon.Checkpoints;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -398,29 +398,29 @@ internal static class RealCliStubBServerHarness
         try
         {
             path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-            if (Path.GetDirectoryName(path) is not { } parent)
+            if (Path.GetDirectoryName(path) is null)
                 return;
 
-            var posix = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
-            var mount = posix ? CodexTestHome.ReadPosixFileIdentity(parent, followLinks: true) : default;
+            // This cleanup is for the other providers' fixtures. Codex leaves its fixtures for the temp reclaimer.
+            var windows = OperatingSystem.IsWindows();
+            var mounts = windows ? null : DriveInfo.GetDrives()
+                .Select(drive => Path.TrimEndingDirectorySeparator(drive.Name)).ToHashSet(StringComparer.Ordinal);
             DeleteOwnedEntry(path);
 
             void DeleteOwnedEntry(string entry)
             {
-                if (CodexTestHome.GetAttributesIfPresent(entry) is not { } attributes)
-                    return;
-
+                var attributes = File.GetAttributes(entry);
                 var isDirectory = (attributes & FileAttributes.Directory) != 0;
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                 {
-                    if (OperatingSystem.IsWindows() && isDirectory)
+                    if (windows && isDirectory)
                         Directory.Delete(entry, recursive: false);
                     else
                         File.Delete(entry);
                     return;
                 }
 
-                if (posix && !mount.SameMount(CodexTestHome.ReadPosixFileIdentity(entry)))
+                if (mounts?.Contains(entry) == true)
                     return;
 
                 if (isDirectory)
@@ -431,8 +431,8 @@ internal static class RealCliStubBServerHarness
                 }
                 else
                 {
-                    if (OperatingSystem.IsWindows() && (attributes & FileAttributes.ReadOnly) != 0
-                        && CodexTestHome.IsSingleLinkWindowsFile(entry))
+                    if (windows && (attributes & FileAttributes.ReadOnly) != 0
+                        && CheckpointCleanupDefaults.Context.Io.CustodyStat(entry) is { Kind: "file", Links: 1 })
                     {
                         File.SetAttributes(entry, FileAttributes.Normal);
                     }

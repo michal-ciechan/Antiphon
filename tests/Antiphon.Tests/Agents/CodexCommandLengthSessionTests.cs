@@ -224,7 +224,6 @@ public sealed class CodexCommandLengthSessionTests
         {
             try { await adapter.KillAsync(TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch { /* teardown */ }
-            RealCliStubBServerHarness.TryDelete(tempRoot);
         }
     }
 

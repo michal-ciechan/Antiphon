@@ -91,17 +91,15 @@ public static class RealCliStubEnv
         internal void WriteFixtureMarker(string nonce) => _home.WriteSeed("fixture-owner.txt", nonce, beforeSeedCreate: null);
 
         public void Dispose() => _home.Dispose();
-
-        internal void Dispose(Action beforeDirectoryRemove) => _home.Dispose(beforeDirectoryRemove);
     }
 
     /// <summary>
-    /// Creates and owns a unique disposable Codex home and the corresponding launch overlay.
-    /// Keep the overlay alive until the child exits.
+    /// Creates a unique temporary Codex home and the corresponding launch overlay.
+    /// Dispose after the child exits to report the retained home to the test log.
     /// </summary>
     public static CodexLaunchOverlay ForCodex(string baseUrl, string syntheticKey)
         => BuildCodexOverlay(baseUrl, syntheticKey, candidate: null, fixtureRoot: null,
-            inputs: null, beforeSeedCreate: null, beforeHomeCreate: null);
+            inputs: null, beforeSeedCreate: null);
 
     /// <summary>
     /// Codex: OPENAI_API_KEY plus the FIVE <c>-c</c> launch arguments
@@ -111,24 +109,24 @@ public static class RealCliStubEnv
     /// </summary>
     /// <param name="baseUrl">The stub server base URL.</param>
     /// <param name="syntheticKey">The key the stub expects on the wire.</param>
-    /// <param name="codexHome">A missing home leaf beneath the fixture root with an existing parent.</param>
-    /// <param name="fixtureRoot">The existing temporary directory owned by this fixture.</param>
+    /// <param name="codexHome">A fresh home name reserved by the fixture, with an existing parent.</param>
+    /// <param name="fixtureRoot">The existing private temporary directory owned by this fixture.</param>
     public static CodexLaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot)
         => ForCodex(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs: null);
 
     internal static CodexLaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot,
-        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null, Action? beforeHomeCreate = null)
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(codexHome);
         ArgumentNullException.ThrowIfNull(fixtureRoot);
-        return BuildCodexOverlay(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs, beforeSeedCreate, beforeHomeCreate);
+        return BuildCodexOverlay(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs, beforeSeedCreate);
     }
 
     private static CodexLaunchOverlay BuildCodexOverlay(
         string baseUrl, string syntheticKey, string? candidate, DirectoryInfo? fixtureRoot,
-        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate, Action? beforeHomeCreate)
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
@@ -154,13 +152,12 @@ public static class RealCliStubEnv
         CodexTestHome.OwnedHome? home = null;
         try
         {
-            home = CodexTestHome.OwnedHome.Create(candidate, fixtureRoot, inputs, beforeHomeCreate);
+            home = CodexTestHome.OwnedHome.Create(candidate, fixtureRoot, inputs);
             SeedCodexHome(home, beforeSeedCreate);
-            home.RequireNamedSeeds();
             home.RequireLaunchPath();
             env["CODEX_HOME"] = home.Path;
             var overlay = new CodexLaunchOverlay(home, env, args);
-            home = null; // The returned overlay now owns the only cleanup authority.
+            home = null; // The returned overlay reports retention at disposal.
             return overlay;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

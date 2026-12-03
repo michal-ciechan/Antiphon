@@ -186,7 +186,6 @@ public class CodexHerdrRealCliStubProxyCanaryTests
             catch { /* teardown */ }
             HerdrRealCliCanarySupport.WriteProbeResults(
                 HerdrRealCliCanarySupport.Log.RenderMarkdown(HerdrRealCliCanarySupport.K9Line));
-            RealCliStubBServerHarness.TryDelete(tempRoot);
         }
     }
 
@@ -313,7 +312,6 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         {
             try { await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch { /* teardown */ }
-            RealCliStubBServerHarness.TryDelete(tempRoot);
         }
     }
 

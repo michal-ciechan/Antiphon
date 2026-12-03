@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Antiphon.FakeLlmApi;
 using Shouldly;
 using TUnit.Core;
@@ -10,83 +9,36 @@ public partial class FakeLlmApiSelfTests
     [Test]
     public void Codex_owned_home_retains_unknown_file_at_public_name()
     {
-        var fixture = Directory.CreateTempSubdirectory("codex-guard-");
-        var previousInputs = CodexTestHome.RuntimeInputsOverride.Value;
-        RealCliStubEnv.CodexLaunchOverlay? competing = null;
+        var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
+        var before = CodexTestHome.RuntimeInputsOverride.Value;
         try
         {
-            CodexTestHome.RuntimeInputsOverride.Value = new(fixture.Parent!.FullName,
-                Path.Combine(fixture.FullName, "local-app-data"), Path.Combine(fixture.FullName, "profile"));
-            var candidate = Path.Combine(fixture.FullName, "codex-home");
-            using var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture);
-            var sentinel = Path.Combine(overlay.Env["CODEX_HOME"], "cli-output.txt");
+            CodexTestHome.RuntimeInputsOverride.Value = new(
+                sandbox.FullName, Path.Combine(sandbox.FullName, "local-app-data"), Path.Combine(sandbox.FullName, "profile"));
+
+            using var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key");
+            using var second = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key");
+            var home = overlay.Env["CODEX_HOME"];
+            Path.IsPathFullyQualified(home).ShouldBeTrue();
+            second.Env["CODEX_HOME"].ShouldNotBe(home);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.GetUnixFileMode(home).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.GetUnixFileMode(Path.Combine(home, "config.toml")).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            var sentinel = Path.Combine(home, "cli-output.txt");
             File.WriteAllText(sentinel, "synthetic CLI output");
+            overlay.Dispose();
 
-            var attemptedClaim = false;
-            InvalidOperationException? refusal = null;
-            overlay.Dispose(() =>
-            {
-                attemptedClaim = true;
-                refusal = RecordCodexHomeRefusal(() => competing = RealCliStubEnv.ForCodex(
-                    "http://127.0.0.1:9", "stub-codex-key", candidate, fixture));
-            });
-
-            attemptedClaim.ShouldBeTrue("the same-name claim must race the directory removal");
-            File.Exists(sentinel).ShouldBeTrue("the retained home must remain at its public name during a competing claim");
             File.ReadAllText(sentinel).ShouldBe("synthetic CLI output");
-            refusal.ShouldNotBeNull().Message.ShouldContain("the disposable home already exists");
-            Directory.GetFileSystemEntries(fixture.FullName, ".codex-discard-*").ShouldBeEmpty();
+            File.Exists(Path.Combine(home, "auth.json")).ShouldBeTrue();
+            File.Exists(Path.Combine(home, "config.toml")).ShouldBeTrue();
+            TestContext.Current!.Output.GetErrorOutput().ShouldContain($"Retained disposable test CODEX_HOME: {home}");
         }
         finally
         {
-            competing?.Dispose();
-            CodexTestHome.RuntimeInputsOverride.Value = previousInputs;
-            fixture.Delete(recursive: true);
-        }
-    }
-
-    [Test]
-    public void Codex_owned_home_refuses_linux_arm64()
-    {
-        var error = Should.Throw<InvalidOperationException>(() =>
-            CodexTestHome.RequireSupportedPosixOwnedHome(OSPlatform.Linux, Architecture.Arm64));
-
-        error.Message.ShouldContain("Linux");
-        error.Message.ShouldContain("x86-64");
-        AssertNativeArm64HomeRefusal(OSPlatform.Linux, error.Message);
-    }
-
-    [Test]
-    public void Codex_owned_home_refuses_macos_arm64()
-    {
-        var error = Should.Throw<InvalidOperationException>(() =>
-            CodexTestHome.RequireSupportedPosixOwnedHome(OSPlatform.OSX, Architecture.Arm64));
-
-        error.Message.ShouldContain("macOS");
-        error.Message.ShouldContain("x86-64");
-        AssertNativeArm64HomeRefusal(OSPlatform.OSX, error.Message);
-    }
-
-    private static void AssertNativeArm64HomeRefusal(OSPlatform platform, string expectedMessage)
-    {
-        if (!RuntimeInformation.IsOSPlatform(platform)
-            || (RuntimeInformation.OSArchitecture != Architecture.Arm64 && RuntimeInformation.ProcessArchitecture != Architecture.Arm64))
-            return;
-
-        var fixture = Directory.CreateTempSubdirectory("codex-guard-");
-        try
-        {
-            var candidate = Path.Combine(fixture.FullName, "codex-home");
-            var error = RecordCodexHomeRefusal(() =>
-            {
-                using var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture);
-            });
-            Directory.EnumerateFileSystemEntries(fixture.FullName).ShouldBeEmpty();
-            error.ShouldNotBeNull().Message.ShouldBe(expectedMessage);
-        }
-        finally
-        {
-            fixture.Delete(recursive: true);
+            CodexTestHome.RuntimeInputsOverride.Value = before;
         }
     }
 
@@ -98,23 +50,26 @@ public partial class FakeLlmApiSelfTests
         {
             var fixture = sandbox.CreateSubdirectory("fixture");
             var candidate = Path.Combine(fixture.FullName, "codex-home");
-            var protectedHome = Directory.CreateDirectory(Path.Combine(candidate, ".codex"));
+            var protectedHome = fixture.CreateSubdirectory("protected");
             var sentinel = Path.Combine(protectedHome.FullName, "sentinel");
             File.WriteAllText(sentinel, "synthetic protected data");
-            var inputs = new CodexTestHomeInputs(sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"), candidate);
+            var inputs = new CodexTestHomeInputs(
+                sandbox.FullName, Path.Combine(sandbox.FullName, "local-app-data"), Path.Combine(sandbox.FullName, "profile"),
+                ParentCodexHome: protectedHome.FullName);
 
             RealCliStubEnv.CodexLaunchOverlay? overlay = null;
             try
             {
-                Should.Throw<InvalidOperationException>(() =>
+                var error = RecordCodexHomeRefusal(() =>
                     overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs));
+                error.ShouldNotBeNull().Message.ShouldContain("protected directory");
             }
             finally
             {
                 CodexRealCliStubProxyCanaryTests.CleanupExecFixture(overlay);
             }
 
-            File.Exists(sentinel).ShouldBeTrue("canary refusal and cleanup must preserve the protected sentinel inside the fixture");
+            Directory.Exists(candidate).ShouldBeFalse();
             File.ReadAllText(sentinel).ShouldBe("synthetic protected data");
         }
         finally
@@ -124,115 +79,56 @@ public partial class FakeLlmApiSelfTests
     }
 
     [Test]
-    public void Codex_ownership_public_builder_refuses_profile_under_temp_as_fixture_root()
+    public void Codex_ownership_refuses_the_profile_temp_and_filesystem_roots()
     {
         var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
-        var previousInputs = CodexTestHome.RuntimeInputsOverride.Value;
         try
         {
             var profile = sandbox.CreateSubdirectory("profile");
-            var protectedHome = profile.CreateSubdirectory(".codex");
-            var candidate = Path.Combine(profile.FullName, "codex-home");
-            CodexTestHome.RuntimeInputsOverride.Value = new(
-                sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"), profile.FullName);
+            var inputs = new CodexTestHomeInputs(sandbox.FullName, Path.Combine(sandbox.FullName, "local-app-data"), profile.FullName);
+            Directory.Exists(Path.Combine(profile.FullName, ".codex")).ShouldBeFalse();
 
-            var error = RecordCodexHomeRefusal(() =>
-                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, profile));
+            var profileCandidate = Path.Combine(profile.FullName, "home");
+            AssertCodexHomeRefused(profile, profileCandidate, inputs, "protected directory");
+            Directory.Exists(profileCandidate).ShouldBeFalse("a profile is protected before its .codex exists");
 
-            Directory.Exists(candidate).ShouldBeFalse("a profile under temp cannot grant fixture ownership");
-            error.ShouldNotBeNull();
+            var tempCandidate = Path.Combine(sandbox.FullName, "home");
+            AssertCodexHomeRefused(sandbox, tempCandidate, inputs, "below the fixture temp root");
+            Directory.Exists(tempCandidate).ShouldBeFalse();
 
-            protectedHome.Delete();
-            var withoutCodex = RecordCodexHomeRefusal(() =>
-                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, profile));
-            Directory.Exists(candidate).ShouldBeFalse("the profile is also protected before its .codex exists");
-            withoutCodex.ShouldNotBeNull();
+            var filesystemRoot = new DirectoryInfo(Path.GetPathRoot(sandbox.FullName)!);
+            AssertCodexHomeRefused(filesystemRoot, tempCandidate, inputs, "below the fixture temp root");
+            Directory.Exists(tempCandidate).ShouldBeFalse();
         }
         finally
         {
-            CodexTestHome.RuntimeInputsOverride.Value = previousInputs;
             sandbox.Delete(recursive: true);
         }
     }
 
     [Test]
-    public void Codex_ownership_failed_config_seed_preserves_replacement_auth()
+    public void Codex_ownership_exclusive_auth_create_preserves_competing_file()
     {
-        var root = Directory.CreateTempSubdirectory("codex-guard-");
-        try
-        {
-            var inputs = new CodexTestHomeInputs(root.Parent!.FullName, Path.Combine(root.FullName, "local-app-data"),
-                Path.Combine(root.FullName, "profile"));
-            var candidate = Path.Combine(root.FullName, "codex-home");
-            var auth = Path.Combine(candidate, "auth.json");
-            var movedSeed = Path.Combine(candidate, "original-seed");
-            var config = Path.Combine(candidate, "config.toml");
-            var replaced = false;
-
-            var error = Should.Throw<InvalidOperationException>(() => RealCliStubEnv.ForCodex(
-                "http://127.0.0.1:9", "stub-codex-key", candidate, root, inputs, beforeSeedCreate: path =>
-                {
-                    if (Path.GetFileName(path) != "config.toml")
-                        return;
-
-                    File.Exists(auth).ShouldBeTrue("the competing writer runs after the exclusive auth create");
-                    File.Move(auth, movedSeed);
-                    using (File.Create(auth)) { }
-                    File.WriteAllText(config, "# competing config");
-                    replaced = true;
-                }));
-
-            error.Message.ShouldContain("exclusively seed");
-            replaced.ShouldBeTrue();
-            File.Exists(auth).ShouldBeTrue("rollback must preserve the competing auth entry");
-            new FileInfo(auth).Length.ShouldBe(0, "the competing auth file was created empty");
-            File.ReadAllText(config).ShouldBe("# competing config");
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
-    }
-
-    [Test]
-    public void Codex_ownership_parent_swap_after_validation_cannot_redirect_seed()
-    {
-        if (!OperatingSystem.IsLinux())
-            throw new TUnit.Core.Exceptions.SkipTestException("This witness uses a Linux directory symlink.");
-
         var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
-        try
-        {
-            var fixture = sandbox.CreateSubdirectory("fixture");
-            var foreign = sandbox.CreateSubdirectory("foreign");
-            var candidate = Path.Combine(fixture.FullName, "codex-home");
-            var inputs = new CodexTestHomeInputs(sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"),
-                Path.Combine(sandbox.FullName, "profile"));
-            var swapped = false;
-            FileSystemInfo? alias = null;
-            try
-            {
-                var error = RecordCodexHomeRefusal(() => RealCliStubEnv.ForCodex(
-                    "http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs, beforeHomeCreate: () =>
-                    {
-                        Directory.Move(fixture.FullName, Path.Combine(sandbox.FullName, "moved"));
-                        alias = Directory.CreateSymbolicLink(fixture.FullName, foreign.FullName);
-                        swapped = true;
-                    }));
+        var fixture = sandbox.CreateSubdirectory("fixture");
+        var inputs = new CodexTestHomeInputs(sandbox.FullName, Path.Combine(sandbox.FullName, "local-app-data"),
+            Path.Combine(sandbox.FullName, "profile"));
+        var candidate = Path.Combine(fixture.FullName, "codex-home");
+        var auth = Path.Combine(candidate, "auth.json");
+        var competingFileCreated = false;
 
-                swapped.ShouldBeTrue();
-                Directory.Exists(Path.Combine(foreign.FullName, "codex-home"))
-                    .ShouldBeFalse("seed creation must never follow the swapped parent");
-                error.ShouldNotBeNull("the stale launch path cannot be handed to Codex");
-            }
-            finally
+        var error = Should.Throw<InvalidOperationException>(() => RealCliStubEnv.ForCodex(
+            "http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs, beforeSeedCreate: path =>
             {
-                alias?.Delete();
-            }
-        }
-        finally
-        {
-            sandbox.Delete(recursive: true);
-        }
+                Path.GetFileName(path).ShouldBe("auth.json");
+                File.Exists(auth).ShouldBeFalse("the competing writer runs after the seed preflight");
+                using (new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+                competingFileCreated = true;
+            }));
+
+        error.Message.ShouldContain("exclusively seed");
+        competingFileCreated.ShouldBeTrue();
+        new FileInfo(auth).Length.ShouldBe(0, "the competing auth file was created empty");
+        File.Exists(Path.Combine(candidate, "config.toml")).ShouldBeFalse();
     }
 }
