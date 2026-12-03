@@ -6,6 +6,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -198,8 +199,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var occupantId = Guid.NewGuid();
         await using (var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
-            // A row that already owns the slug. It is not a pool delegate, so the tick's idle-pool
-            // sweep leaves it alone and the binding claim's insert hits IX_Agents_Slug.
+            // The binding claim must hit IX_Agents_Slug against this existing standing agent.
             var now = DateTime.UtcNow;
             seed.Agents.Add(new Agent
             {
@@ -211,14 +211,23 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             await seed.SaveChangesAsync();
         }
         var sink = new RecordingLaunchSink();
-        var graph = CreateDispatcher(schema, host, sink);
+        // The admission pass and failure writer use this clock for their deadlines.
+        var graph = CreateDispatcher(schema, host, sink, dispatcherClock: new FakeTimeProvider(DateTimeOffset.UtcNow));
         await using var services = graph.Services;
 
-        await graph.Dispatcher.TickAsync(CancellationToken.None);
+        (await ClaimAsync(services, taskId)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.HeldForRemotePrep);
         await graph.Preparer.WhenIdleAsync();
-        await graph.Dispatcher.TickAsync(CancellationToken.None);
 
         await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var prepared = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        prepared.RemoteWorktreePath.ShouldBe(DispatchSaveMirror);
+
+        // Use admission for the ready claim because it owns the rollback and failure receipt.
+        await using var admission = services.CreateAsyncScope();
+        var dispatcher = admission.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        var result = await dispatcher.DispatchQueuedAsync(CancellationToken.None);
+        result.AdmissionStorageFailures.ShouldBe(1);
+
         var task = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
         task.Status.ShouldBe(AgentTaskStatus.Failed);
         var reason = task.FailureReason.ShouldNotBeNull();
