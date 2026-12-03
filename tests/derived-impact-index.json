@@ -6107,15 +6107,17 @@
     },
     {
       "path": "server/Application/Services/RoutingPinService.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinDispatcherTests"
       ],
       "owedClasses": [
+        "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinDispatcherTests"
@@ -8350,10 +8352,11 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "ReviewIntakeGitTests",
         "ReviewReadScopeTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewSignInApiTests",
@@ -8363,6 +8366,7 @@
         "ReviewWorkflowScopedSaveApiTests"
       ],
       "owedClasses": [
+        "ReviewIntakeGitTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
         "ReviewReviewerInstructionsTests",
@@ -10194,14 +10198,16 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "ReviewSourcePinStoreTests",
         "AppDbContextModelTests"
       ],
       "owedClasses": [
-        "AppDbContextModelTests"
+        "AppDbContextModelTests",
+        "ReviewSourcePinStoreTests"
       ]
     },
     {
@@ -15630,9 +15636,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 619,
+      "classes": 620,
       "reason": "cap",
-      "owed": 594,
+      "owed": 595,
       "first": [
         "SessionRunnerHttpClientHerdrWireTests",
         "StandingResumeReceiptReadinessTests",
@@ -16099,6 +16105,7 @@
         "ReviewKafkaTriggerTests",
         "ReviewLoopTests",
         "ReviewMirrorCheckoutTests",
+        "ReviewModelCacheTests",
         "ReviewPromptNodeTests",
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
@@ -21720,7 +21727,8 @@
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
         "ReviewMirrorCheckoutGitTests",
-        "ReviewMirrorCheckoutTests"
+        "ReviewMirrorCheckoutTests",
+        "ReviewModelCacheTests"
       ]
     },
     {
@@ -21756,6 +21764,7 @@
         "CompletionModelTests",
         "ReviewEndToEndApiTests",
         "ReviewIntakeResolverTests",
+        "ReviewModelCacheTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewSourceConversionTests"
@@ -21773,6 +21782,7 @@
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
         "ReviewIntakeResolverTests",
+        "ReviewModelCacheTests",
         "ReviewPromptNodeTests",
         "ReviewSourceConversionTests"
       ]
@@ -21925,6 +21935,7 @@
         "ReviewCliProfileTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewMirrorCheckoutTests",
+        "ReviewModelCacheTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests"
       ]
@@ -22117,6 +22128,30 @@
       ]
     },
     {
+      "path": "server/Application/Review/Cache/ReviewModelCache.cs",
+      "classes": [
+        "ReviewModelCacheTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Cache/ReviewModelCacheKey.cs",
+      "classes": [
+        "ReviewModelCacheTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Cache/ReviewModelCacheScope.cs",
+      "classes": [
+        "ReviewModelCacheTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Cache/ReviewModelCacheStore.cs",
+      "classes": [
+        "ReviewModelCacheTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
         "ReviewCheckLayersTests",
@@ -22194,6 +22229,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
+        "ReviewModelCacheTests",
         "ReviewPromptNodeTests",
         "ReviewSourceConversionTests"
       ]
@@ -22205,7 +22241,8 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewModelCacheTests"
       ]
     },
     {
@@ -27057,7 +27094,6 @@
         "ComplexityRoutingWalkTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
-        "DispatchHoldVisibilityTests",
         "HeldStandingAgentChainTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -27065,6 +27101,7 @@
         "MutationAdmissionTests",
         "OrchestratorInstructionsRefreshTests",
         "RequiredSingleCandidateRefusalTests",
+        "ReviewModelCacheTests",
         "RoutingPinCandidateCreateTests",
         "RoutingPinCandidateDispatchTests",
         "RoutingPinCandidateTests",
@@ -29194,6 +29231,7 @@
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewMirrorCheckoutTests",
+        "ReviewModelCacheTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests"
       ]
@@ -29258,9 +29296,9 @@
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewIdentityMapperTests",
-        "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
+        "ReviewModelCacheTests",
         "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewRunCloseApiTests",
@@ -29284,6 +29322,13 @@
       "classes": [
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewModelCacheSettings.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewModelCacheTests"
       ]
     },
     {
@@ -30849,6 +30894,7 @@
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewModelCacheTests",
         "ReviewOpenGateDtoTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
@@ -30862,7 +30908,6 @@
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
         "ReviewSignInApiTests",
-        "ReviewSourcePinStoreTests",
         "ReviewStoreTests",
         "ReviewSummaryDetailsTests",
         "ReviewThreadRulesTests",
