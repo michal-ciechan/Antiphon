@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +9,7 @@ using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Interfaces;
 using GhCapture = Antiphon.Server.Infrastructure.GitHub.GhMasterCiRunReader.GhCapture;
+using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Antiphon.Tests.Application;
 
