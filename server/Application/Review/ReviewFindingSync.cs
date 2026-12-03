@@ -137,7 +137,8 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
     /// <summary>The reply posted for a response: who did what, their text, then the finding's backlink when there is one.</summary>
     public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null)
     {
-        var who = evt.ActorDisplayName ?? evt.ActorLogin;
+        // GitHub #133: a response made through a BYOA key is attributed "via BYOA" on the code host.
+        var who = (evt.ActorDisplayName ?? evt.ActorLogin) + ReviewViewer.Via(evt.ViaByoaKeyId);
         var reason = evt.ReasonCategory is { } r ? $" ({r})" : "";
         var head = evt.Action switch
         {

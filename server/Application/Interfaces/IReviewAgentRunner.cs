@@ -43,7 +43,10 @@ public sealed record ReviewAgentRequest(
     Guid? NodeExecutionId = null,
     string? CliProfile = null,
     DateTime? NodeStartedAt = null,
-    ReviewArtifactLocation? ArtifactLocation = null);
+    ReviewArtifactLocation? ArtifactLocation = null,
+    IReadOnlyList<ReviewPromptSpan>? PackSpans = null);
+
+public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 
 public enum ReviewAgentStatus
 {

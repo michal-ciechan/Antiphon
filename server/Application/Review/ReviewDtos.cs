@@ -190,13 +190,17 @@ public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, strin
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
 /// categories, and select's chosen checks. Null for other executions and for output it cannot read.
+/// GitHub #128: <see cref="Calls"/> is every chain call a Decision or Completion execution stored (bounded, null for older
+/// rows), like a Prompt execution's attempts; <see cref="CallsOmitted"/> counts calls left out by the cap.
 /// </summary>
 public sealed record NodeDecisionDto(
     string? ChangeKind,
     DecisionScoresDto? Scores,
     IReadOnlyList<string>? Categories,
     IReadOnlyList<DecisionCheckDto>? SelectedChecks,
-    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null);
+    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null,
+    IReadOnlyList<Decisions.DecisionCallTrace>? Calls = null,
+    int CallsOmitted = 0);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
@@ -217,6 +221,7 @@ public sealed record PromptFieldDto(string Key, string Value);
 public sealed record PromptAttemptDto(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens,
     decimal CostUsd, string CostBasis, long LatencyMs);
 
+/// <param name="ViaByoa">GitHub #133: the actor responded through a BYOA key.</param>
 public sealed record FindingEventDto(
     Guid Id,
     ReviewFindingAction Action,
@@ -226,7 +231,8 @@ public sealed record FindingEventDto(
     ReviewDismissScope? Scope,
     string? Text,
     ReviewSyncState SyncState,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool ViaByoa = false);
 
 public sealed record ReviewFindingDto(
     Guid Id,
@@ -302,6 +308,7 @@ public sealed record BatchFindingResponse(
 
 public sealed record BatchFindingResponsesRequest(IReadOnlyList<BatchFindingResponse> Responses);
 
+/// <param name="DecidedViaByoa">GitHub #133: <c>DecidedBy</c> decided through a BYOA key.</param>
 public sealed record ReviewGateDto(
     Guid Id,
     Guid RunId,
@@ -319,7 +326,8 @@ public sealed record ReviewGateDto(
     IReadOnlyList<ReviewGateDecision> AllowedDecisions,
     bool ViewerCanDecide,
     string? ViewerCannotDecideReason,
-    IReadOnlyList<GatePassDto> Passes);
+    IReadOnlyList<GatePassDto> Passes,
+    bool DecidedViaByoa = false);
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 

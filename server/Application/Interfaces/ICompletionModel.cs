@@ -15,12 +15,18 @@ public interface ICompletionModel
 }
 
 /// <summary>One named input (ABF <c>completion-request/1</c> <c>input</c>, spec 7.4).</summary>
-public sealed record CompletionInput(string Name, string Body, string? Title = null);
+public sealed record CompletionInput(string Name, string Body, string? Title = null)
+{
+    public string? ArtifactSource { get; init; }
+}
 
 /// <summary>
 /// <see cref="Expect"/> is the ABF type the answer must be (<c>decision-response/1.0</c>), or <c>text</c>.
 /// </summary>
-public sealed record CompletionRequest(string Instructions, IReadOnlyList<CompletionInput> Inputs, string Expect);
+public sealed record CompletionRequest(string Instructions, IReadOnlyList<CompletionInput> Inputs, string Expect)
+{
+    public bool HasArtifactSources { get; init; }
+}
 
 public sealed record CompletionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null);
 
@@ -49,7 +55,9 @@ public static class CompletionText
     /// <summary>The user turn: the inputs and the expected answer.</summary>
     public static string UserMessage(CompletionRequest request) => Inputs(request) + Expectation(request);
 
-    public static string Inputs(CompletionRequest request)
+    public static string Inputs(CompletionRequest request) => RenderInputs(request, null);
+
+    public static string RenderInputs(CompletionRequest request, List<ReviewPromptSpan>? spans)
     {
         var text = new System.Text.StringBuilder();
         foreach (var input in request.Inputs)
@@ -59,7 +67,11 @@ public static class CompletionText
                 text.Append(" (").Append(input.Title.Trim()).Append(')');
             text.Append('\n');
             var fence = new string('`', Math.Max(3, LongestRun(input.Body, '`') + 1));
-            text.Append(fence).Append('\n').Append(input.Body.TrimEnd()).Append('\n').Append(fence).Append("\n\n");
+            text.Append(fence).Append('\n');
+            var body = input.Body.TrimEnd();
+            if (body.Length > 0)
+                spans?.Add(new(input.ArtifactSource ?? "unknown-context", text.Length, body.Length));
+            text.Append(body).Append('\n').Append(fence).Append("\n\n");
         }
 
         return text.ToString();

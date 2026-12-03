@@ -119,6 +119,80 @@ describe('byoa prompt', () => {
     expect(json.auth.deviceFlowCommand).toBe('antiphon-token --device')
   })
 
+  it('without a proxy, sends the key in X-Antiphon-Api-Key and names the agent in X-Antiphon-Agent', () => {
+    const text = buildByoaPrompt(context, options())
+    expect(text).toContain('X-Antiphon-Api-Key: $ANTIPHON_API_KEY')
+    expect(text).toContain('X-Antiphon-Agent: <your agent name, e.g. codex or claude-code>')
+    expect(text).not.toContain('behind a proxy')
+    expect(text).not.toContain('Authorization:')
+    const json = JSON.parse(buildByoaJson(context, options()))
+    expect(json.auth.proxyAuthorizationScheme).toBeNull()
+    expect(json.auth.headers).toEqual({
+      'X-Antiphon-Api-Key': '$ANTIPHON_API_KEY',
+      'X-Antiphon-Agent': '<your agent name, e.g. codex or claude-code>',
+    })
+  })
+
+  it('behind a proxy that authenticates with Authorization, sends that header and the key in X-Antiphon-Api-Key', () => {
+    const auth: ByoaAuthModeDto = {
+      mode: 'direct',
+      keyHeader: 'X-Antiphon-Api-Key',
+      keyEnvironmentVariable: 'ANTIPHON_API_KEY',
+      keysReachApp: true,
+      deviceFlowCommand: null,
+      tokenHeader: 'Authorization',
+      tokenEnvironmentVariable: 'ANTIPHON_TOKEN',
+      baseUrl: null,
+      viewerLogin: 'alice',
+      keyAuthenticated: false,
+      proxyAuthorizationScheme: 'Negotiate',
+    }
+    const text = buildByoaPrompt(context, options({ auth }))
+    expect(text).toContain('behind a proxy that authenticates with the `Authorization` header (scheme Negotiate)')
+    expect(text).toContain("the same header the person's browser sent for this page")
+    expect(text).toContain('Authorization: Negotiate $ANTIPHON_TOKEN')
+    expect(text).toContain('ask the person how they get one')
+    expect(text).toContain('Never ask the person to paste it into this conversation')
+    expect(text).toContain('X-Antiphon-Api-Key: $ANTIPHON_API_KEY')
+    expect(text).toContain('never in `Authorization`')
+    expect(text).toContain('X-Antiphon-Agent: <your agent name, e.g. codex or claude-code>')
+    // Only the scheme is known: no credential follows it anywhere but the environment-variable template.
+    expect(text).not.toMatch(/Negotiate (?!\$ANTIPHON_TOKEN|…)\S/)
+    expect(text).not.toMatch(KEY_SHAPE)
+
+    const withCommand = buildByoaPrompt(context, options({ auth: { ...auth, deviceFlowCommand: 'corp-sso token' } }))
+    expect(withCommand).toContain('run `corp-sso token`')
+
+    const json = JSON.parse(buildByoaJson(context, options({ auth })))
+    expect(json.auth.proxyAuthorizationScheme).toBe('Negotiate')
+    expect(json.auth.tokenEnvironmentVariable).toBe('ANTIPHON_TOKEN')
+    expect(json.auth.headers).toEqual({
+      Authorization: 'Negotiate $ANTIPHON_TOKEN',
+      'X-Antiphon-Api-Key': '$ANTIPHON_API_KEY',
+      'X-Antiphon-Agent': '<your agent name, e.g. codex or claude-code>',
+    })
+  })
+
+  it('behind a gateway that does not pass keys, uses the detected scheme instead of Bearer', () => {
+    const auth: ByoaAuthModeDto = {
+      mode: 'header-identity',
+      keyHeader: 'X-Antiphon-Api-Key',
+      keyEnvironmentVariable: 'ANTIPHON_API_KEY',
+      keysReachApp: false,
+      deviceFlowCommand: 'antiphon-token --device',
+      tokenHeader: 'Authorization',
+      tokenEnvironmentVariable: 'ANTIPHON_TOKEN',
+      baseUrl: null,
+      viewerLogin: 'alice',
+      keyAuthenticated: false,
+      proxyAuthorizationScheme: 'Negotiate',
+    }
+    const text = buildByoaPrompt(context, options({ auth }))
+    expect(text).toContain('Authorization: Negotiate $ANTIPHON_TOKEN')
+    expect(text).not.toContain('Bearer $ANTIPHON_TOKEN')
+    expect(JSON.parse(buildByoaJson(context, options({ auth }))).auth.headers.Authorization).toBe('Negotiate $ANTIPHON_TOKEN')
+  })
+
   it('reports the size in bytes and approximate tokens', () => {
     expect(formatByoaSize('abcd')).toBe('4 B · ~1 tokens')
     expect(formatByoaSize('x'.repeat(4096))).toBe('4.0 KB · ~1.0k tokens')

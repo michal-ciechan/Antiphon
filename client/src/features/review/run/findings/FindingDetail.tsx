@@ -11,6 +11,7 @@ import { ACTION_META, REASON_META, SCOPE_META } from '../../reviewMeta'
 import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
 import { ResponseComposer } from './ResponseComposer'
+import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 
 function lines(f: ReviewFindingDto): string {
   if (f.lineStart === null) return ''
@@ -28,6 +29,7 @@ function EventRow({ e, now }: { e: FindingEventDto; now: number }) {
       <Group gap={6} wrap="nowrap" justify="space-between">
         <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
           <PersonChip login={e.actorLogin} displayName={e.actorDisplayName} size="xs" />
+          <ViaByoaMark via={e.viaByoa} />
           {e.action !== 'Reply' && (
             <Text size="xs" c={`${m.color}.4`} fw={600} style={{ whiteSpace: 'nowrap' }}>
               {m.label}

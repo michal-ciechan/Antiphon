@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -73,7 +74,7 @@ public class ReviewCostSummaryTests
             - claude&#45;scripted: &#36;0.00 actual, &#36;0.04 estimated · 2 model calls · 4,000 input and 600 output tokens
             - jev&#45;scripted&#45;1: &#36;0.0003 actual, &#36;0.00 estimated · 1 model call · 300 input and 0 output tokens
             """.ReplaceLineEndings("\n"));
-        body.ShouldEndWith("**Escalations** · Unavailable", Case.Sensitive, "reserved for GitHub #104");
+        body.ShouldEndWith("**Escalated decision answers, up to publish** · None", Case.Sensitive, "no answer escalated (GitHub #132)");
         walk.Warnings.ShouldBeEmpty();
     }
 
@@ -158,6 +159,102 @@ public class ReviewCostSummaryTests
         footer.ShouldBe(line.Replace("up to publish", "up to approval"));
         ReviewDecideSteps.ApprovalBody(2, [], "No person needed.", footer)
             .ShouldBe($"Approved by Antiphon: round 2 is clean and no rule needs a human.\n\nNo person needed.\n\n{footer}");
+    }
+
+    /// <summary>
+    /// GitHub #132: escalated decision answers come from the GitHub #104 traces stored in the executions' output. Per-escalation
+    /// cost is not stored, so the line gives the count and the models that answered; the cost stays inside the run totals.
+    /// </summary>
+    [Test]
+    public void Escalated_decision_answers_show_in_the_footer_and_the_escalations_slot_from_the_stored_traces()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = WithEscalations(Walk(policy));
+        var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
+        var nl = Environment.NewLine;
+
+        var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models}"
+            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · 3m12s · [run](<{url}>)";
+        Render(walk, null).ShouldBe($"**Antiphon review**, round 2 (iteration 3){nl}{nl}Findings:{nl}- **F1** major · `path`: kept{nl}{nl}{line}{nl}",
+            "the trace-only executions add no cost or calls; a confident answer is not counted");
+        ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldBe(line.Replace("up to publish", "up to approval"));
+
+        Render(walk, "{{findings}}\n\n{{decisions.escalations}}\n").ShouldEndWith("""
+            **Escalated decision answers, up to publish**
+            - categorise · changeKind: from jev&#45;http → openai&#45;http, answered by claude&#45;sonnet
+            - needs&#45;human&#45;approval · humanApproval: from an earlier entry, answered by jev&#45;http
+
+            """.ReplaceLineEndings("\n"));
+        walk.Warnings.ShouldBeEmpty();
+
+        var table = WithEscalations(Walk(new() { ShowCost = "summary", CostLayout = "table" }));
+        var body = Render(table, "{{findings}}\n\n{{decisions.escalations}}\n");
+        body.ShouldContain("""
+            | Stage | Question | Escalated from | Answered by |
+            |---|---|---|---|
+            | categorise | changeKind | jev&#45;http → openai&#45;http | claude&#45;sonnet |
+            | needs&#45;human&#45;approval | humanApproval | an earlier entry | jev&#45;http |
+            """.ReplaceLineEndings("\n"));
+        Markdown.ToHtml(body, new MarkdownPipelineBuilder().UsePipeTables().Build()).ShouldContain("<table>");
+
+        var one = Walk(policy);
+        one.Run.Nodes.Add(Traces("categorise", 7, Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")));
+        ReviewRunUsage.FooterFor(one, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · round 2");
+
+        var hidden = WithEscalations(Walk(new()));
+        Render(hidden, "{{findings}}\n\n{{decisions.escalations}}\n").ShouldBe("Findings:\n- **F1** major · path: kept\n\n\n",
+            "the escalations slot is a usage slot: empty while ShowCost is off");
+        hidden.Warnings.ShouldBe(["Review:Policy:ShowCost is off, so the summary template's cost and usage slots are empty."]);
+    }
+
+    /// <summary>
+    /// GitHub #128: with each escalated execution's chain calls stored, the footer adds what the escalated calls cost beyond the
+    /// first answer. An execution without stored calls (an older row) or with calls left out at the cap keeps the #132 text.
+    /// </summary>
+    [Test]
+    public void Escalated_decision_answers_show_the_extra_cost_of_the_escalated_calls_when_the_calls_are_stored()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = WithStoredCalls(Walk(policy));
+
+        ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldNotBeNull().ShouldContain(
+            " · 2 escalated decision answers (+&#36;0.0042), answered by claude&#45;sonnet, jev&#45;http · round 2",
+            Case.Sensitive, "only the second categorise call re-asked an answered question; a skipped first entry costs nothing extra");
+        ReviewRunUsage.From(walk).EscalationCostUsd.ShouldBe(0.0042m);
+
+        var older = WithStoredCalls(Walk(policy));
+        older.Run.Nodes.Add(Traces("categorise", 9, Trace("reach", ["jev-http"], "claude-cli", "claude-sonnet")));
+        ReviewRunUsage.FooterFor(older, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 3 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2", Case.Sensitive,
+                "one escalated execution without stored calls keeps the line without a partial figure");
+
+        var capped = Walk(policy);
+        var many = Enumerable.Range(0, NodeDecisionFields.MaxStoredCalls + 1)
+            .Select(i => Call("categorise", i % 2, "jev-http", "ok", 0.001m, "changeKind")).ToArray();
+        capped.Run.Nodes.Add(WithCalls("categorise", 7, [Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")], many));
+        ReviewRunUsage.From(capped).EscalationCostUsd.ShouldBeNull("calls past the cap are not stored, so the figure would be partial");
+        ReviewRunUsage.FooterFor(capped, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · round 2");
+
+        ReviewRunUsage.From(Walk(policy)).EscalationCostUsd.ShouldBeNull("no answer escalated");
+    }
+
+    /// <summary>GitHub #128: escalation spend is every call after the first answered call of one chain run, in the order made.</summary>
+    [Test]
+    public void Escalated_call_cost_counts_the_calls_after_a_chain_run_first_answered()
+    {
+        decimal Cost(params DecisionCall[] calls) => ReviewRunUsage.EscalatedCallCost(NodeDecisionFields.Bound(calls));
+
+        Cost(Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.02m)).ShouldBe(0.02m);
+        Cost(Call("c", 0, "a", "ok", 0.01m), Call("c", 0, "a", "ok", 0.01m)).ShouldBe(0m, "the same entry answering again is a new chain run");
+        Cost(Call("c", 0, "a", "rate-limited", 0m), Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.03m))
+            .ShouldBe(0.03m, "a retry follows a failure, not an answer");
+        Cost(Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.02m), Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.04m))
+            .ShouldBe(0.06m, "two chain runs (select batches), each escalating once");
+        Cost(Call("c", 0, "a", "SchemaFailure", 0.05m), Call("c", 1, "b", "ok", 0.02m))
+            .ShouldBe(0m, "a paid wrong-shaped answer before the first answer is a fallback, not an escalation");
+        Cost(Call("units", 0, "a", "ok", 0.01m), Call("verify", 1, "b", "ok", 0.02m)).ShouldBe(0m, "another chain is another run");
     }
 
     [Test]
@@ -249,6 +346,56 @@ public class ReviewCostSummaryTests
         Id = Guid.NewGuid(), NodeId = nodeId, Iteration = iteration, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
         Model = model, InputTokens = input, OutputTokens = output, CostUsd = cost, CostBasis = basis, CacheStatus = cache,
         ItemKey = nodeId == "reviewer" ? "correctness" : null,
+    };
+
+    /// <summary>
+    /// Adds two trace-only decision executions (no usage, so the figures are unchanged): categorise escalated changeKind twice
+    /// and kept reach from its first entry; needs-human-approval took humanApproval from a later entry after the first was skipped.
+    /// </summary>
+    private static ReviewWalk WithEscalations(ReviewWalk walk)
+    {
+        walk.Run.Nodes.Add(Traces("categorise", 7,
+            Trace("changeKind", ["jev-http", "openai-http"], "claude-cli", "claude-sonnet"),
+            new DecisionAnswerTrace("reach", "2", 0.9, null, false, "jev-http", "jev-1", 0.7, false, [])));
+        walk.Run.Nodes.Add(Traces("needs-human-approval", 8,
+            new DecisionAnswerTrace("humanApproval", "no", 0.8, null, false, "jev-http", null, 0.7, true, [])));
+        return walk;
+    }
+
+    /// <summary>
+    /// GitHub #128: categorise escalated changeKind from jev-http to openai-http (the second call re-asked it at $0.0042), and
+    /// needs-human-approval took humanApproval from its second entry after the first was not configured (no extra spend).
+    /// </summary>
+    private static ReviewWalk WithStoredCalls(ReviewWalk walk)
+    {
+        walk.Run.Nodes.Add(WithCalls("categorise", 7, [Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")],
+            Call("categorise", 0, "jev-http", "ok", 0.0001m, "changeKind", "reach"),
+            Call("categorise", 1, "openai-http", "ok", 0.0042m, "changeKind")));
+        walk.Run.Nodes.Add(WithCalls("needs-human-approval", 8,
+            [new DecisionAnswerTrace("humanApproval", "no", 0.8, null, false, "jev-http", null, 0.7, true, [])],
+            Call("approval", 0, "seat", "not-configured", 0m, "humanApproval"),
+            Call("approval", 1, "jev-http", "ok", 0.0003m, "humanApproval")));
+        return walk;
+    }
+
+    private static DecisionCall Call(string chain, int entry, string provider, string outcome, decimal cost, params string[] questions) =>
+        new(chain, entry, provider, "Http", outcome == "ok" ? $"{provider}-1" : null, outcome, questions, 100, 10, cost, "actual",
+            TimeSpan.FromMilliseconds(50));
+
+    private static ReviewNodeExecution WithCalls(string nodeId, int sequence, DecisionAnswerTrace[] answers, params DecisionCall[] calls) => new()
+    {
+        Id = Guid.NewGuid(), NodeId = nodeId, Iteration = 3, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
+        Kind = ReviewNodeKind.Decision, OutputJson = NodeDecisionFields.Write(null, answers, calls),
+    };
+
+    private static DecisionAnswerTrace Trace(string question, string[] from, string provider, string model) =>
+        new(question, "feature", 0.95, null, false, provider, model, 0.7, true,
+            from.Select((p, i) => new DecisionEscalation(p, i + 1 < from.Length ? from[i + 1] : provider, 0.4, 0.7)).ToList());
+
+    private static ReviewNodeExecution Traces(string nodeId, int sequence, params DecisionAnswerTrace[] answers) => new()
+    {
+        Id = Guid.NewGuid(), NodeId = nodeId, Iteration = 3, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
+        Kind = ReviewNodeKind.Decision, OutputJson = NodeDecisionFields.Write(null, answers),
     };
 
     private static string Render(ReviewWalk walk, string? template, string? runLink = null)

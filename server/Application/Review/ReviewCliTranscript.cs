@@ -8,7 +8,9 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>Publishes bounded JSONL snapshots of a one-shot CLI's stdout events.</summary>
 internal sealed class ReviewCliTranscript(
-    IReviewArtifactStore artifacts, ReviewArtifactLocation location, int attempt, TimeProvider time)
+    IReviewArtifactStore artifacts, ReviewArtifactLocation location, int attempt, TimeProvider time,
+    string part = ReviewArtifactParts.Transcript, Guid? taskId = null, Guid? runnerSessionId = null,
+    string? nativeConversationId = null, bool publishFirst = true)
 {
     public const string Part = ReviewArtifactParts.Transcript;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
@@ -16,7 +18,7 @@ internal sealed class ReviewCliTranscript(
     private readonly StringBuilder _head = new();
     private readonly Queue<(string Line, int Bytes)> _tail = new();
     private readonly StringBuilder _tools = new();
-    private readonly int _eventBudget = Math.Max(0, artifacts.MaxBytes - 320);
+    private readonly int _eventBudget = Math.Max(0, artifacts.MaxBytes - (taskId is not null ? 620 : 400));
     private int _headBytes;
     private int _tailBytes;
     private int _toolBytes;
@@ -27,6 +29,10 @@ internal sealed class ReviewCliTranscript(
     private bool _truncated;
     private bool _finished;
     private Guid? _sessionId;
+
+    internal bool HasEvents => _offset > 0;
+
+    internal void MarkTruncated() => _truncated = true;
 
     public async Task CaptureAsync(string line)
     {
@@ -43,7 +49,7 @@ internal sealed class ReviewCliTranscript(
             RetainEvent(Redact(entry).ToJsonString());
             RetainToolSummaries(entry);
 
-            if (_offset == 1)
+            if (publishFirst && _offset == 1)
                 await SaveAsync("partial", CancellationToken.None);
         }
         finally
@@ -77,7 +83,16 @@ internal sealed class ReviewCliTranscript(
 
     private void RetainToolSummaries(JsonObject entry)
     {
-        if (Text(entry["type"]) == "assistant" && entry["message"] is JsonObject message
+        if (Text(entry["type"]) == "antiphon_native_gap")
+        {
+            MarkTruncated();
+        }
+        else if (Text(entry["type"]) == "response_item" && entry["payload"] is JsonObject payload
+            && Text(payload["type"]) is "function_call" or "custom_tool_call" or "web_search_call")
+        {
+            RetainToolSummary(Text(payload["type"])!);
+        }
+        else if (Text(entry["type"]) == "assistant" && entry["message"] is JsonObject message
             && message["content"] is JsonArray content)
         {
             foreach (var block in content.OfType<JsonObject>())
@@ -151,19 +166,33 @@ internal sealed class ReviewCliTranscript(
         }
     }
 
-    private async Task SaveAsync(string status, CancellationToken ct)
+    internal Task<bool> SaveNativeAsync(bool final, long byteOffset, CancellationToken ct) =>
+        SaveAsync(final ? "final" : "partial", ct, byteOffset);
+
+    private async Task<bool> SaveAsync(string status, CancellationToken ct, long? byteOffset = null)
     {
         var metadata = JsonSerializer.Serialize(new
         {
             type = "antiphon_transcript_snapshot",
             status,
+            final = status != "partial",
             capturedAt = time.GetUtcNow(),
             eventOffset = _offset,
+            byteOffset,
+            taskId,
+            runnerSessionId,
+            nativeConversationId,
             truncated = _truncated,
             sessionId = _sessionId,
             omittedToolSummaries = _truncated ? _omittedToolSummaries : 0,
         });
-        var snapshot = new StringBuilder(metadata).Append('\n').Append(_head);
+        var snapshot = new StringBuilder(metadata).Append('\n');
+        if (Encoding.UTF8.GetByteCount(metadata) + 1 + _headBytes + _tailBytes + (_truncated ? _toolBytes : 0) > artifacts.MaxBytes)
+        {
+            // Native metadata contains bounded identifiers; leave enough room in the body budget.
+            return false;
+        }
+        snapshot.Append(_head);
         if (_truncated)
             snapshot.Append(_tools);
         foreach (var entry in _tail)
@@ -172,12 +201,14 @@ internal sealed class ReviewCliTranscript(
         deadline.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
-            await artifacts.WriteAsync(location, attempt, Part, snapshot.ToString(), deadline.Token);
+            await artifacts.WriteAsync(location, attempt, part, snapshot.ToString(), deadline.Token);
             _savedOffset = _offset;
+            return true;
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {
             // Artifact I/O is best effort, including the last write after a cancelled CLI call.
+            return false;
         }
     }
 
@@ -185,7 +216,7 @@ internal sealed class ReviewCliTranscript(
     {
         try
         {
-            if (JsonNode.Parse(line) is JsonObject parsed && parsed["type"] is JsonValue type && type.TryGetValue<string>(out _))
+            if (JsonNode.Parse(line) is JsonObject parsed && (Text(parsed["type"]) ?? Text(parsed["method"])) is not null)
             {
                 entry = parsed;
                 return true;

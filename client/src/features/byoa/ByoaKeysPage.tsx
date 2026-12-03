@@ -299,6 +299,7 @@ function KeyHistoryModal({ keyRow, onClose }: { keyRow: ByoaKeyDto | null; onClo
               <Table.Th>Request</Table.Th>
               <Table.Th>Status</Table.Th>
               <Table.Th>Outcome</Table.Th>
+              <Table.Th>Agent</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -310,6 +311,7 @@ function KeyHistoryModal({ keyRow, onClose }: { keyRow: ByoaKeyDto | null; onClo
                 </Table.Td>
                 <Table.Td>{r.statusCode}</Table.Td>
                 <Table.Td>{r.outcome}</Table.Td>
+                <Table.Td c={r.agent ? undefined : 'dimmed'}>{r.agent ?? '—'}</Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>

@@ -15,6 +15,7 @@ import { displayedRunStatus, GATE_KIND_META, RUN_STATUS_META, modelShort } from 
 import { FINISHED_STATUSES, IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
 import { useShowFinished } from './runs/showFinished'
 import { NewReviewModal } from './runs/NewReviewModal'
+import { ReviewExtensionsModal } from './runs/ReviewExtensionsModal'
 import { PollingStrip } from './runs/PollingStrip'
 import { RunsBoard } from './runs/RunsBoard'
 import { RunsKpiStrip } from './runs/RunsKpiStrip'
@@ -124,6 +125,7 @@ export function ReviewRunsPage() {
   const setView = useReviewUiStore((s) => s.setRunsView)
   const [q] = useDebouncedValue(filters.q, 250)
   const [intakeOpen, setIntakeOpen] = useState(false)
+  const [extensionsOpen, setExtensionsOpen] = useState(false)
   // GitHub #90: the gate filter lives in the URL (?gate=MergeGate), so a link opens the list already filtered.
   const [params, setParams] = useSearchParams()
   const gateParam = params.get('gate')
@@ -198,6 +200,7 @@ export function ReviewRunsPage() {
     <Stack gap="sm" p="md">
       <FakeApiBanner />
       <NewReviewModal opened={intakeOpen} onClose={() => setIntakeOpen(false)} />
+      {extensionsOpen && <ReviewExtensionsModal onClose={() => setExtensionsOpen(false)} />}
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <Box>
           <Text fw={700} size="lg">
@@ -214,6 +217,7 @@ export function ReviewRunsPage() {
         </Box>
         <Group gap="xs" wrap="wrap">
           <FakeDataSwitch />
+          <Button size="xs" variant="default" onClick={() => setExtensionsOpen(true)}>Extensions</Button>
           <Button size="xs" leftSection={<TbPlus size={14} />} onClick={() => setIntakeOpen(true)} data-testid="review-runs-new">
             New review
           </Button>

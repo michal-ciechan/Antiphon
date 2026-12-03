@@ -84,7 +84,9 @@ function buildTracks(run: ReviewRunDetailDto, now: number): Track[] {
 
 function decider(g: ReviewGateDto): string {
   if (!g.decidedBy) return 'someone'
-  return g.decidedBy === g.assigneeLogin && g.assigneeDisplayName ? g.assigneeDisplayName : `@${g.decidedBy}`
+  const who = g.decidedBy === g.assigneeLogin && g.assigneeDisplayName ? g.assigneeDisplayName : `@${g.decidedBy}`
+  // GitHub #133: a decision made through a BYOA key says so.
+  return g.decidedViaByoa ? `${who} via BYOA` : who
 }
 
 /** GitHub #90: a park on the run's open gate names the gate ("Merge gate"), not just its node id. */

@@ -15,6 +15,10 @@ public static class SessionReadLaunchRoutes
 
     public static void MapSessionTranscriptRoute(this WebApplication app)
     {
+        app.MapGet("/sessions/{id:guid}/task-transcripts/{taskId:guid}", (Guid id, Guid taskId, SessionRunnerRuntime runtime) =>
+            Results.Ok(runtime.GetTaskTranscriptRanges(id, taskId)));
+        app.MapPost("/sessions/{id:guid}/task-transcripts/read", async (Guid id, RunnerTranscriptRangeRequest request, SessionRunnerRuntime runtime, CancellationToken ct) =>
+            await runtime.ReadTaskTranscriptRangeAsync(id, request, ct) is { } page ? Results.Ok(page) : Results.NotFound());
         app.MapGet("/sessions/{id:guid}/transcript", (Guid id, HttpRequest request, SessionRunnerRuntime runtime) =>
             Transcript(runtime.GetTranscript(id, TranscriptSinceQuery(request), TranscriptStreamQuery(request),
                 paged: request.Query[TranscriptPage.QueryName] == "1")));

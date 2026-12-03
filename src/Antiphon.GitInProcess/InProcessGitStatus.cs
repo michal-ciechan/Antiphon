@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using Antiphon.Server.Application.Dtos;
@@ -381,24 +382,88 @@ internal static class InProcessGitStatus
     /// at all: see <see cref="ListIndex"/>. A linked worktree renamed on disk is read too (<see cref="MovedLinkedWorktree"/>),
     /// and any core.worktree setting is git's.
     /// </summary>
-    public static string? IndexListing(string checkout, bool stage)
-        => Read(checkout, null, repo =>
+    public static string? IndexListing(string checkout, bool stage) =>
+        ReadIndex<string>(checkout, bytes => bytes.IsEmpty ? "" : ListIndex(bytes, stage));
+
+    private delegate T? IndexReader<T>(ReadOnlySpan<byte> bytes) where T : class;
+
+    private static T? ReadIndex<T>(string checkout, IndexReader<T> parse) where T : class =>
+        Read(checkout, null, repo =>
         {
-            byte[] data;
             var index = Path.Combine(repo.Info.Path, "index");
             // No index yet (a fresh repository nothing was ever added to): git lists nothing, and neither does this.
             // One created since Read looked passes the same plain-index check as any other before it is read.
-            if (NoIndexYet(repo.Info.Path)) return "";
+            if (NoIndexYet(repo.Info.Path)) return parse(ReadOnlySpan<byte>.Empty);
             if (!PlainIndex(repo.Info.Path)) return null;
-            using (var stream = new FileStream(index, FileMode.Open, FileAccess.Read,
-                       FileShare.ReadWrite | FileShare.Delete))
+            using var stream = new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var length = stream.Length;
+            if (length <= 0 || length > int.MaxValue / 2) return null;
+            var buffer = ArrayPool<byte>.Shared.Rent((int)length);
+            try
             {
-                if (stream.Length > int.MaxValue / 2) return null;
-                data = new byte[stream.Length];
+                var data = buffer.AsSpan(0, (int)length);
                 stream.ReadExactly(data);
+                return parse(data);
             }
-            return ListIndex(data, stage);
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
         }, indexOnly: true);
+
+    // Scope the parsed listing to the cleanup context. Every lookup passes the repository guards
+    // and reads the whole index again, including when an index replacement has the same timestamp.
+    // Reuse the parse and path search only when the bytes agree exactly.
+    internal sealed class IndexPathLookup
+    {
+        private const int MaxCachedBytes = 4 * 1024 * 1024;
+        private static readonly StringComparer PathOrder = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        private readonly object _gate = new();
+        private byte[] _index = [];
+        private string[] _paths = [];
+
+        internal bool? Contains(string checkout, IReadOnlyCollection<string> relatives) =>
+            ReadIndex<object>(checkout, bytes =>
+            {
+                if (bytes.IsEmpty) return false;
+                var paths = Paths(bytes);
+                return paths is null ? null : Contains(paths, relatives);
+            }) is bool found ? found : null;
+
+        private string[]? Paths(ReadOnlySpan<byte> bytes)
+        {
+            lock (_gate)
+            {
+                if (bytes.SequenceEqual(_index)) return _paths;
+                if (ListIndex(bytes, stage: false) is not { } listing) return null;
+                var paths = listing.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+                Array.Sort(paths, PathOrder);
+                if (bytes.Length <= MaxCachedBytes)
+                {
+                    _index = bytes.ToArray();
+                    _paths = paths;
+                }
+                return paths;
+            }
+        }
+
+        private static bool Contains(string[] paths, IReadOnlyCollection<string> relatives)
+        {
+            foreach (var relative in relatives)
+            {
+                if (relative.Length == 0 && paths.Length > 0
+                    || Array.BinarySearch(paths, relative, PathOrder) >= 0)
+                    return true;
+                var prefix = relative + "/";
+                var found = Array.BinarySearch(paths, prefix, PathOrder);
+                var first = found >= 0 ? found : ~found;
+                if (first < paths.Length && paths[first].StartsWith(prefix, PathComparison))
+                    return true;
+            }
+            return false;
+        }
+    }
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -411,22 +476,22 @@ internal static class InProcessGitStatus
     /// extension such as a split index's "link" or a sparse index's "sdir". Optional extensions (TREE, REUC,
     /// UNTR, FSMN, EOIE, IEOT) change nothing ls-files prints.
     /// </summary>
-    internal static string? ListIndex(byte[] data, bool stage)
+    internal static string? ListIndex(ReadOnlySpan<byte> data, bool stage)
     {
         const int Header = 12, Hash = 20, Fixed = 62;
-        if (data.Length < Header + Hash || !data.AsSpan(0, 4).SequenceEqual("DIRC"u8)
-            || BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4)) != 2)
+        if (data.Length < Header + Hash || !data[..4].SequenceEqual("DIRC"u8)
+            || BinaryPrimitives.ReadUInt32BigEndian(data[4..]) != 2)
             return null;
         var body = data.Length - Hash;
-        if (!System.Security.Cryptography.SHA1.HashData(data.AsSpan(0, body)).AsSpan().SequenceEqual(data.AsSpan(body))) return null;
-        var count = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(8));
+        if (!System.Security.Cryptography.SHA1.HashData(data[..body]).AsSpan().SequenceEqual(data[body..])) return null;
+        var count = BinaryPrimitives.ReadUInt32BigEndian(data[8..]);
         var output = new StringBuilder();
         var at = Header;
         for (var i = 0u; i < count; i++)
         {
             if (at + Fixed + 1 > body) return null;
-            var mode = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at + 24));
-            var flags = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(at + 60));
+            var mode = BinaryPrimitives.ReadUInt32BigEndian(data[(at + 24)..]);
+            var flags = BinaryPrimitives.ReadUInt16BigEndian(data[(at + 60)..]);
             // 0x4000 extended (never valid in v2), 0x3000 the stage.
             if ((flags & 0x7000) != 0) return null;
             if (mode is not (0x81A4 or 0x81ED or 0xA000)) return null; // 100644, 100755, 120000
@@ -434,12 +499,12 @@ internal static class InProcessGitStatus
             int nameLength = flags & 0xFFF;
             if (nameLength == 0xFFF)
             {
-                var nul = data.AsSpan(nameStart, body - nameStart).IndexOf((byte)0);
+                var nul = data[nameStart..body].IndexOf((byte)0);
                 if (nul < 0) return null;
                 nameLength = nul;
             }
             if (nameLength == 0 || nameStart + nameLength >= body || data[nameStart + nameLength] != 0) return null;
-            var name = data.AsSpan(nameStart, nameLength);
+            var name = data.Slice(nameStart, nameLength);
             foreach (var b in name)
                 if (b < 0x20 || b == 0x7f) return null;
             string path;
@@ -448,7 +513,7 @@ internal static class InProcessGitStatus
             if (stage)
             {
                 output.Append(Convert.ToString((int)mode, 8)).Append(' ')
-                    .Append(Convert.ToHexString(data, at + 40, Hash).ToLowerInvariant()).Append(" 0\t");
+                    .Append(Convert.ToHexString(data.Slice(at + 40, Hash)).ToLowerInvariant()).Append(" 0\t");
             }
             output.Append(path).Append('\0');
             // Entries are padded with 1-8 NULs to a multiple of eight bytes.
@@ -458,7 +523,7 @@ internal static class InProcessGitStatus
         {
             if (at + 8 > body) return null;
             var signature = data[at];
-            var size = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at + 4));
+            var size = BinaryPrimitives.ReadUInt32BigEndian(data[(at + 4)..]);
             if (signature is < (byte)'A' or > (byte)'Z' || size > (uint)(body - at - 8)) return null;
             at += 8 + (int)size;
         }
@@ -494,7 +559,8 @@ internal static class InProcessGitStatus
             {
                 if (view.Config.Get<bool>("core.sparseCheckout")?.Value == true) return null;
                 if (indexOnly && view.Config.Get<string>("core.worktree") is not null) return null;
-                if (repo.Index.Any(e => e.Mode == Mode.GitLink)) return null;
+                // The index-only parser rejects gitlink modes on the exact bytes it reads.
+                if (!indexOnly && repo.Index.Any(e => e.Mode == Mode.GitLink)) return null;
                 if (agrees is not null && !agrees(view.Config)) return null;
                 if (workTreeContent && WorkTreeConversion.GitOnly(repo, view.Config, childEnvironment) is not null) return null;
                 return answer(repo);

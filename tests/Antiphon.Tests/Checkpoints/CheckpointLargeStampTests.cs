@@ -18,6 +18,39 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
     private static string[] BuildArgs(string id = "next") => ["build", "App/App.csproj", "--property:OutputPath=bin-" + id + "/"];
 
     [Test]
+    public void Small_stamp_reads_only_the_inspected_size_plus_growth_probe()
+    {
+        var path = Path.Combine(TempDir(), "small.props");
+        File.WriteAllText(path, "data");
+        var fixture = new HostCleanupCheckpointFixture();
+        fixture.Io.Put(path, new byte[4]);
+        var stream = new ZeroStream(4);
+        fixture.Io.StreamFactory = () => stream;
+
+        BuildConfinement.Stamp(path, file => ReceiptFile.Digest(fixture.Context, file))
+            .ShouldBe("file|4|" + Convert.ToHexString(SHA256.HashData(new byte[4])).ToLowerInvariant());
+        stream.LargestRequest.ShouldBe(5);
+    }
+
+    [Test]
+    public void Changed_ignored_build_import_is_tampered_even_with_the_same_length_and_mtime()
+    {
+        var root = Repo("""<Project><Import Project="../obj/build.props" /></Project>""");
+        const string relative = "obj/build.props";
+        var path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "<Project><PropertyGroup><DefineConstants>ALPHA</DefineConstants></PropertyGroup></Project>");
+        var modified = File.GetLastWriteTimeUtc(path);
+        var ledger = Capture(root);
+        ledger.Files[relative].ShouldBe(Expected(path));
+
+        File.WriteAllText(path, "<Project><PropertyGroup><DefineConstants>BRAVO</DefineConstants></PropertyGroup></Project>");
+        File.SetLastWriteTimeUtc(path, modified);
+
+        AssertTampered(BuildConfinement.VerifyLedger(ledger), relative);
+    }
+
+    [Test]
     public void C1532_regular_stamp_crosses_receipt_limit()
     {
         var path = Path.Combine(TempDir(), "payload.dll");
@@ -345,12 +378,12 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    private string Repo()
+    private string Repo(string project = "<Project />")
     {
         var root = Path.Combine(TempDir(), "repo");
         Directory.CreateDirectory(Path.Combine(root, "App"));
         File.WriteAllText(Path.Combine(root, ".gitignore"), "bin-*/\nobj/\n.antiphon/\n");
-        File.WriteAllText(Path.Combine(root, "App/App.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(root, "App/App.csproj"), project);
         CheckpointFixtureProcess.Git(root, "init", "-b", "fixture");
         CheckpointFixtureProcess.Git(root, "add", "-A");
         CheckpointFixtureProcess.Git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture", "--no-verify");

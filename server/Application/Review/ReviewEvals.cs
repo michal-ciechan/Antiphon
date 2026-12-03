@@ -92,6 +92,7 @@ public sealed record ReviewEvalRunState(
     decimal SavedUsd = 0m)
 {
     public IReadOnlyList<Execution.VerifyDecision> VerifyDecisions { get; init; } = [];
+    public string? PackMode { get; init; }
 }
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
@@ -106,6 +107,7 @@ public sealed record ReviewEvalCaseScore(
     decimal CostUsd)
 {
     public bool Passed => State == "scored" && Checks.All(c => c.Passed);
+    public string? PackMode { get; init; }
 
     /// <summary>GitHub #118: what the run's model-cache hits saved; <see cref="CostUsd"/> is what it spent.</summary>
     public decimal SavedUsd { get; init; }
@@ -265,7 +267,7 @@ public static partial class ReviewEvals
         if (run is null)
             return new(@case.Name, null, "missing", [], null, 0, 0);
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
-            return new(@case.Name, run.RunId, "pending", [], null, 0, run.CostUsd) { SavedUsd = run.SavedUsd };
+            return new(@case.Name, run.RunId, "pending", [], null, 0, run.CostUsd) { SavedUsd = run.SavedUsd, PackMode = run.PackMode };
 
         var checks = new List<ReviewEvalCheck>();
         if (run.Status == ReviewRunStatus.Failed)
@@ -319,7 +321,7 @@ public static partial class ReviewEvals
 
         var recall = @case.Expect.MustFind.Count == 0 ? (double?)null : (double)found / @case.Expect.MustFind.Count;
         var noise = posted.Count(f => !matched.Contains(f.Key));
-        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd) { SavedUsd = run.SavedUsd };
+        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd) { SavedUsd = run.SavedUsd, PackMode = run.PackMode };
     }
 
     public static ReviewEvalScore Summarise(string evalId, string suite, IReadOnlyList<ReviewEvalCaseScore> cases)

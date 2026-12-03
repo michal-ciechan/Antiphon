@@ -36,7 +36,8 @@ internal static class ReviewStateTemplate
         return (settings?.StateTemplates.GetValueOrDefault(name), "instance");
     }
 
-    internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null)
+    internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null,
+        List<ReviewFindingContext>? findingContexts = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -199,17 +200,47 @@ internal static class ReviewStateTemplate
 
             Func<CancellationToken, Task<string>>? BindCall(string placeholder)
             {
+                if (ReviewExtensionSteps.TryBind(placeholder, out var extension, out var arguments))
+                    return async token =>
+                    {
+                        ReviewExtensionSteps.ResolveReferences(walk, arguments);
+                        var result = await ReviewExtensionSteps.CallAsync(walk, extension, arguments, token);
+                        ReviewExtensionSteps.Audit(walk, result);
+                        if (result.Status != "ok")
+                            throw new FormatException($"Review template extension {extension} failed ({result.Status}).");
+                        return Data("extension", result.Value?.GetRawText(), 2_000);
+                    };
                 var open = placeholder.IndexOf('(');
                 if (open < 0 || !placeholder.EndsWith(')'))
                     return null;
                 var function = placeholder[..open];
                 if (function is not ("file.head" or "file.base" or "file.around" or "files.matching"
-                    or "file.units" or "file.unit" or "files.related" or "diff.since" or "diff.commit" or "pr.threads.by"))
+                    or "file.units" or "file.unit" or "files.related" or "units.ranked" or "diff.since" or "diff.commit" or "pr.threads.by"))
                     return null;
                 try
                 {
                     using var args = JsonDocument.Parse("[" + placeholder[(open + 1)..^1] + "]");
                     var values = args.RootElement;
+                    if (function == "units.ranked")
+                    {
+                        if (!TryRankOptions(values, out var target, out var options))
+                            return null;
+                        return async token =>
+                        {
+                            var candidate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))
+                                ?.Candidates.FirstOrDefault(finding => finding.Cid == target);
+                            var check = candidate is null ? (await walk.ChecksAsync(token)).Checks.FirstOrDefault(
+                                check => string.Equals(check.Id, target, StringComparison.OrdinalIgnoreCase)) : null;
+                            if (candidate is null && check is null)
+                                return Data(function, null, 5_000);
+                            var limit = Math.Clamp(budgets?.GetValueOrDefault(function, 5_000) ?? 5_000, 32, 5_000);
+                            var ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
+                                options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true);
+                            if (candidate is not null && ranked.Units.Count > 0)
+                                findingContexts?.Add(new(candidate.Cid, "template-heuristic", ranked.Units));
+                            return Data(function, ranked.Text.Length == 0 ? null : ranked.Text, limit);
+                        };
+                    }
                     var arity = function switch { "file.around" => 3, "file.unit" => 2, _ => 1 };
                     if (values.GetArrayLength() != arity
                         || values[0].ValueKind != JsonValueKind.String || values[0].GetString() is not { } argument)
@@ -231,7 +262,7 @@ internal static class ReviewStateTemplate
                     if (function == "pr.threads.by")
                         return token => ThreadsAsync(function, null, token, argument);
                     if (function == "files.related")
-                        return async token => Data(function, string.Join("\n", await walk.RelatedPathsAsync([argument], token)), 2_000);
+                        return async token => Data(function, string.Join("\n", await walk.RelatedPathsAsync([argument], token, await ScopeAsync(token))), 2_000);
                     if (function == "files.matching")
                     {
                         var matcher = new Matcher(StringComparison.Ordinal);
@@ -281,6 +312,56 @@ internal static class ReviewStateTemplate
             var window = diff is null ? null : ReviewDiffWindow.Build(diff, Math.Min(walk.Policy.DiffWindowChars, 20_000));
             return window?.Text;
         }
+    }
+
+    private static bool TryRankOptions(JsonElement values, out string target, out ReviewRankOptions options)
+    {
+        target = "";
+        options = new(4_000, 100);
+        if (values.GetArrayLength() is < 1 or > 3 || values[0].ValueKind != JsonValueKind.String
+            || values[0].GetString() is not { Length: > 0 and <= 128 } id || id.Any(char.IsControl))
+            return false;
+        target = id;
+        if (values.GetArrayLength() > 1)
+        {
+            if (values[1].ValueKind != JsonValueKind.Number || !values[1].TryGetInt32(out var budget) || budget is < 32 or > 5_000)
+                return false;
+            options = options with { BudgetTokens = budget };
+        }
+        if (values.GetArrayLength() < 3)
+            return true;
+        if (values[2].ValueKind != JsonValueKind.Object)
+            return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in values[2].EnumerateObject())
+        {
+            var value = property.Value;
+            if (!seen.Add(property.Name))
+                return false;
+            switch (property.Name)
+            {
+                case "top" when value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var top) && top is >= 1 and <= 100:
+                    options = options with { Top = top };
+                    break;
+                case "path" when value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 1024 } glob
+                    && !glob.Any(c => char.IsControl(c) || c is '\\' or ':')
+                    && glob.Split('/').All(segment => segment is not ("" or "." or "..")):
+                    options = options with { PathGlob = glob };
+                    break;
+                case "kind" when value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 32 } kind:
+                    options = options with { Kind = kind };
+                    break;
+                case "tests" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                    options = options with { Tests = value.GetBoolean() };
+                    break;
+                case "pool" when value.ValueKind == JsonValueKind.String && value.GetString() is "changed-files" or "changed+related":
+                    options = options with { IncludeRelated = value.GetString() == "changed+related" };
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
     }
 
     private static string DiffStat(IReadOnlyList<CodeHostChangedFile> files) =>
@@ -337,6 +418,17 @@ internal static class ReviewStateTemplate
             }
 
             var end = template.IndexOf("}}", start + 2, StringComparison.Ordinal);
+            if (template.AsSpan(start + 2).TrimStart().StartsWith("ext.", StringComparison.Ordinal))
+            {
+                // A nested JSON object can contain the same closing braces as the placeholder.
+                while (end >= 0 && !ReviewExtensionSteps.TryBind(template[(start + 2)..end].Trim(), out _, out _))
+                {
+                    var next = template.IndexOf("}}", end + 1, StringComparison.Ordinal);
+                    if (next < 0)
+                        break;
+                    end = next;
+                }
+            }
             if (end < 0 || ++count > MaxSections)
                 throw new FormatException("Review state template has an unfinished placeholder or too many placeholders.");
 

@@ -250,6 +250,18 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
 
+**`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
+
+| Key | Meaning |
+|---|---|
+| `Enabled` (false) | Launch each reviewer with `TRACEPARENT` = `00-<trace id>-<span id>-01`, where the trace id is the run id and the span is the reviewer's `invoke_agent` span, with the same ids as `GET /api/review-runs/{id}/trace` (GitHub #112). Off: the reviewer's command line and environment are exactly as before. A `cli` reviewer gets it in its process environment, whatever its CLI profile. A `delegation` reviewer gets it in its task's launch overlay (`LaunchEnvOverride`, next to `REVIEW_PACK_ACCESS`). Like any overlay, that makes the task start a fresh process instead of reusing a warm one. |
+| `OtlpEndpoint` (none) | The OTLP/HTTP receiver (for example an OpenTelemetry Collector, `http://collector:4318`) for the CLI's own spans. It must be an absolute `http` or `https` URL with no user name or password, or the server stops at startup naming the key. No headers are sent, so use a receiver that needs no credential. |
+| `CliTelemetry` (false) | Also turn on Claude Code's own beta trace export for Claude Code reviewers (a `cli` reviewer on the `claude-code` profile, or a `delegation` reviewer with `Kind` ClaudeCode): `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` = `OtlpEndpoint` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Only traces are exported: `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` are set to `none`, and inherited OTLP headers, per-signal endpoints and headers, and TLS client settings are cleared (`ReviewTracePropagation.InheritedOtlpSettings`), so the server's own collector settings and credentials do not reach this endpoint. `OtlpEndpoint` may not carry user information, a query or a fragment, and the startup error never repeats its value. Its spans (`claude_code.interaction`, `claude_code.llm_request`, `claude_code.tool`, ...) then nest under the reviewer's span. Requires `Enabled` and `OtlpEndpoint`; `CliTelemetry` without an endpoint stops startup. Codex reads its trace exporter only from an `[otel]` section in its `config.toml`, which Antiphon does not write, so a Codex reviewer gets `TRACEPARENT` alone. |
+| `IncludeContent` (false) | With `CliTelemetry`, set `OTEL_LOG_USER_PROMPTS=1` and `OTEL_LOG_TOOL_DETAILS=1`, so prompts and tool details reach the endpoint. Off: both are cleared, including any inherited value. |
+
+Nothing in Antiphon exports spans to `OtlpEndpoint` yet (the OTLP exporter is GitHub #125). Until then, load the run's own
+spans from `GET /api/review-runs/{id}/trace` into the same backend: the CLI's spans then hang off the reviewer span by id.
+
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 
 **`Review:Polling`**
@@ -459,6 +471,14 @@ answer probabilities still drive the review gates.
 Set `QuestionConfidenceThresholds:<question-id>` on any decision provider to override its
 `ConfidenceThreshold` for that question. The chain uses the effective threshold to decide whether
 to ask the next provider and records it in the answer trace.
+
+Decision and Completion executions also store every chain call they made (GitHub #128), in their
+output as `decisionCalls` and in the run view's `decision.calls`: chain, entry, provider,
+transport, model, outcome, the questions asked, tokens, cost, cost basis, latency and start time.
+The list keeps the first 64 calls (`decisionCallsOmitted` counts the rest), at most 16 question
+names per call, and text cut to 128 characters. Like a Prompt node's attempts, it holds no prompt,
+input or response. The run trace export (`GET /api/review-runs/{id}/trace`) turns each stored call
+into a `chat` span, so escalations show call by call.
 
 For escalation dashboards, collect the `Antiphon.Review.Decisions` meter and divide the increase in
 `review.decision.answers.escalated` by the increase in `review.decision.answers.evaluated` over the
@@ -947,7 +967,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. It ends at the first enabled gate or event wait, or before branch maintenance. It records the writes from the steps it reaches (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). The stopping step records what the run would wait for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
-| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · round 2 · 3m12s · [run](link)`. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
+| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · 3m12s · [run](link)`. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000 | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed) on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. |
@@ -1362,7 +1382,7 @@ supplies the content.
 
 Set `Review:ContextSelection:Verify:Mode` to `Units` to rank structural context at the
 reviewed head for each finding when using the default verify builder. `Diff` is the
-default, and reviewer packs use their existing diff context. Unit mode keeps each
+default. Unit mode keeps each
 finding's hunk and uses a diff window when it cannot select an anchor or rank the context.
 
 YAML and JSON contribute mapping keys and list items. Large collections are split into
@@ -1386,11 +1406,32 @@ their bodies. Top-level code such as macro definitions is available as statement
 units. `.h` files use the C++ grammar. Unavailable parsers, files with syntax
 errors, and files over 1,000,000 characters use paragraph units.
 
-The `ChangedAndRelated` verify pool adds `relatedFiles` from the finding's checks
-as declared at the pinned base. Literal paths are read at the pinned head.
-Case-sensitive `*` and `**` patterns expand against the pinned head's file listing,
-with up to 100 glob matches per finding in ordinal path order. Literal paths still
-work when the host cannot list files.
+The `ChangedAndRelated` verify pool adds paths declared by the finding's checks
+at the pinned base and discovers links from the finding's file at the pinned head.
+For check-based lookups, discovery starts from changed files that match the check's
+path, language or symbol triggers, or from changed files for checks without those triggers.
+Declared paths also seed discovery. Case-sensitive `*` and `**` patterns expand in
+ordinal path order. Literal declarations work when the host cannot list files.
+
+Discovery uses C# using directives and namespaces, Python imports and C/C++ includes,
+with lexical fallback when parsing is unavailable. It also matches test/source names
+across directories such as `src`, `test`, `tests` and `*.Tests`, and looks for shared
+references to declared symbols. Results cap at 100 paths, with declarations first.
+Each lookup examines up to 24 seed paths, an 8,000-path source catalog, and up to
+64 nearby checkout candidates plus 24 import or test-pair matches for symbol scanning.
+The review walk caches discoveries and up to 192 parsed head files per iteration.
+Ranking and discovery skip binary files and files over 256,000 characters.
+
+Reviewer packs default to `Review:ContextSelection:Packs:Mode: Diff`. For the
+per-check experiment, set the mode to `UnitsPerCheck` and optionally set
+`Review:ContextSelection:Packs:BudgetTokens` (4,000 by default). Each selected check
+gets its own reviewer and an evidence section with ranked head units, related files
+and a scoped diff excerpt. Up to three quarters of the evidence budget goes to units.
+PR metadata, reviewer instructions, shipped ranges and analyzer output still accompany
+each pack. The experimental mode builds the evidence directly and replaces the
+`packs` template for that run. It records the mode and ranked unit metadata in the
+BuildPacks output. Run the same eval suite under each setting and compare the cases'
+`packMode`, recall, noise and cost, using the same model-cache policy for both runs.
 
 The first four templates use plain text with named placeholders and a fixed list of
 literal-argument calls.
@@ -1429,8 +1470,17 @@ Patch for the current review scope: {{ diff.scope() }}
   100 units with names, line ranges, IDs and estimated tokens.
   `file.unit("src/Lease.cs", "Lease.Release")` reads the content of units with that
   exact name, including parts of oversized units, subject to the template budget.
-  `files.related("lease")` lists the paths resolved from the named check's
-  `relatedFiles` declarations.
+  `files.related("lease")` lists declared and discovered related paths for the named check.
+  `units.ranked("lease", 4000, {"top":12,"path":"src/**/*.cs","kind":"member","tests":false,"pool":"changed+related"})`
+  returns scored whole units with content from the current scope at the pinned head.
+  Use a candidate ID such as `"C1"` after collate to rank for a finding and prioritize
+  its anchor. The optional token budget is 32–5,000 (default 4,000). The optional
+  object accepts `top` (1–100, default 100), a case-sensitive `path` glob, a splitter
+  `kind`, a `tests` boolean, and `pool` (`changed+related` by default, or `changed-files`).
+  Ranking considers matching identifiers and check triggers, changed head lines,
+  change size, additions paired with deletions as a churn signal, related links, and
+  file type, favoring production code. Equal ranks use ordinal path and source order.
+  The token budget includes JSON quoting, and the template's per-input cap can lower it.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
   location, author and comment text returned by the code host. `pr.threads.by("author")`
   selects threads opened by the PR opener. Use `"antiphon"` for the host's posting
@@ -1645,6 +1695,31 @@ not copy existing artifacts.
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.
 
+Reviewer and verifier attempts can include an `input-spans` JSON file beside `input`. Each
+span identifies its source and gives UTF-16 offsets into the retained prompt after normalization,
+redaction and truncation. Delegated reviewers that fetch a context pack retain a separate
+`pack` and `pack-spans` pair. The files are available through the node artifact listing and
+run ZIP when the maps fit the store's size cap.
+
+Set `Review:Artifacts:ExcludePullRequestText` to `true` to omit PR title and description spans
+and opaque context that may contain PR prose, such as custom templates, model-generated
+findings, analyzer output and unclassified decision state. Attributable code evidence such
+as a diff or whole file is retained. Raw responses, stderr and transcripts can echo their
+inputs, so this mode keeps only call metadata from those captures. Reviewers and verifiers
+still receive their full prompts. The artifact API and ZIP omit legacy parts without a
+matching exclusion map and skip raw delegated task history in this mode. This setting does
+not delete existing data or change the session runner's own transcript retention.
+The default is `false`. Artifact capture itself is opt-in.
+
+Eval runs also retain a versioned snapshot of the grading evidence when the workflow stops
+or parks. Download it with `GET /api/review-evals/runs/{evalId}/artifacts` and submit that JSON to
+`POST /api/review-evals/replay`. The replay reads the configured suite and grades the saved
+findings, selections, verifier decisions and usage. It requires no review run database,
+checkout, code host, or model provider. Raw calls for comparison are available in each
+case run's artifact ZIP. With PR-text exclusion enabled, the export omits titles and finding
+bodies that could echo PR text. The same report schema is returned, but checks that require
+that text can produce different results.
+
 ### Regression evals (GitHub #94)
 
 Before you change checks, policy, the workflow, models or the Antiphon version, replay a standing set of PRs and score the
@@ -1686,9 +1761,13 @@ expect:
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
   baseline, fail now) and those that improved.
+- `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` (GitHub #130) compares each case's run with the
+  baseline eval's run node by node, aligned by (iteration, node id, item key): outcome, status, model, provider, tokens,
+  cost and duration, with deltas, plus the nodes that ran in only one of them. The web page
+  `/reviews/evals/{evalId}?baseline=<evalId>` shows the score with this diff beside each case.
 
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
-are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
+are at most 46 characters. Instance-wide review access is required. Not built yet: a UI to start evals or import cases, gates that require a passing eval
 before an activation, and importing labelled outcomes from past runs.
 
 #### Calibrating verifier thresholds (GitHub #108)
@@ -1986,13 +2065,13 @@ for this iteration.
 | `{{tokens.input}}`, `{{tokens.output}}`, `{{calls}}`, `{{models}}` | Token totals, the number of model calls (a model-call cache hit is not a call), and the models used. Needs `ShowCost` |
 | `{{duration.run}}`, `{{duration.iteration}}` | Time since the run, and this iteration, started (`45s`, `3m12s`, `1h02m`) |
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
-| `{{decisions.escalations}}` | Section slot reserved for decision escalations (GitHub #104, not built). It renders **Escalations · Unavailable** |
+| `{{decisions.escalations}}` | GitHub #132. Section slot: each decision answer a later chain entry gave (GitHub #104 traces), with its stage, question, the providers it was handed off from and the model that answered, or **None**. `CostLayout` picks a list or a table. It shows no per-escalation cost; the `ShowCost` footer gives the escalated calls' extra cost when they were stored (GitHub #128). Needs `ShowCost` |
 
 The usage slots (GitHub #114) are filled by the server from the usage already stored on the run's
 node executions. Rendering them never calls a model. Publish runs before route and decide, so the
 figures are the cost **up to publish**, and the breakdown headings say so. Amounts have 2 decimal
 places, or 4 under 0.01, behind `Review:Policy:CostCurrencySymbol` (amounts are USD). The
-`cost.*`, `tokens.*`, `calls` and `models` slots render only when `Review:Policy:ShowCost` is
+`cost.*`, `tokens.*`, `calls`, `models` and `decisions.escalations` slots render only when `Review:Policy:ShowCost` is
 `summary` or `footer` for the repo. While it is `off` they render empty, and the execution records
 a warning. All the new slots pass template validation either way.
 

@@ -53,10 +53,23 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                         !db.ReviewOutboxEvents.Local.Any(row => row.RunId == run.Id && row.Type == "review.needs_human.decided"
                             && db.Entry(row).State == EntityState.Added))
                         Enqueue(db, run.Id, "review.needs_human.decided", new { needed });
+                    if (Changed(nameof(run.WorkflowRevisionId)) && run.WorkflowRevisionId is { } revisionId)
+                        Enqueue(db, run.Id, "review.workflow.revision_activated",
+                            new { id = revisionId, name = run.WorkflowName, hash = run.WorkflowHash, scope = "NextRound", run.Round });
                     // The list is append-only. Bodies and host request payloads stay in the review store.
                     var recorded = added ? 0 : ((List<string>)entry.OriginalValues[nameof(run.DryRunWrites)]!).Count;
                     for (var index = recorded; index < run.DryRunWrites.Count; index++)
                         Enqueue(db, run.Id, "review.run.dry_run_recorded", new { index });
+                    break;
+                case ReviewWorkflowRevision revision when added && revision.Scope is ReviewWorkflowScope.Instance or ReviewWorkflowScope.Repository:
+                    Enqueue(db, Guid.Empty, "review.workflow.revision_activated",
+                        new { revision.Id, revision.Name, revision.Hash, scope = revision.Scope.ToString(), revision.AuthorLogin },
+                        revision.RepositoryKey is { } key ? "repo:" + key : "review:instance");
+                    break;
+                case ReviewSourcePinEvent pin when added && pin.Action == "Accepted":
+                    Enqueue(db, Guid.Empty, "review.source.pin_moved",
+                        new { pin.Id, pin.SourceName, pin.FromSha, pin.ToSha, pin.ConfigSha, pin.Actor },
+                        "review:source:" + pin.SourceName);
                     break;
                 case ReviewIteration iteration when added:
                     Enqueue(db, iteration.RunId, "review.run.round_started",
@@ -200,17 +213,19 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
         }
     }
 
-    internal static void Enqueue(AppDbContext db, Guid runId, string type, object data)
+    internal static void Enqueue(AppDbContext db, Guid runId, string type, object data,
+        string? partitionKey = null, string? repo = null, int? prNumber = null)
     {
         var payload = JsonSerializer.Serialize(data, Json);
         // A failed SaveChanges can leave its outbox inserts pending in this context.
-        if (db.ReviewOutboxEvents.Local.Any(row => row.RunId == runId && row.Type == type && row.Data == payload
+        if (db.ReviewOutboxEvents.Local.Any(row => row.RunId == runId && row.PartitionKey == partitionKey && row.Type == type && row.Data == payload
             && db.Entry(row).State == EntityState.Added))
             return;
 
         db.ReviewOutboxEvents.Add(new ReviewOutboxEvent
         {
             RunId = runId, Type = type, Data = payload, OccurredAt = DateTime.UtcNow,
+            PartitionKey = partitionKey, Repo = repo, PrNumber = prNumber,
         });
     }
 }

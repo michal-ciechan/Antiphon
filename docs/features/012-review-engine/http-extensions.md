@@ -99,3 +99,40 @@ This is process isolation, not a security sandbox. The program runs with the ser
 Direct template and policy calls, resolver integration, findings and decision outputs, and registry discovery and testing are follow-up work.
 
 Agents authoring an extension can use the [Antiphon review extensions skill](../../../.claude/skills/antiphon-review-extensions/SKILL.md).
+# Direct calls and typed review evidence
+
+Pinned state templates can render a registered extension with a JSON object of named arguments.
+For example, `{{ ext.catalog({"service":"billing","includeInactive":false}) }}` calls `catalog`.
+A top-level argument such as `{"$ref":"pr.title"}` reads the current review value. The available
+references are `pr.title`, `pr.author`, `pr.number` and `run.round`. Responses render as bounded
+untrusted data. A failed call fails the template's workflow step and records its status.
+
+Set `Review:Policy:ApprovalExtensionCalls` to an array of up to eight calls using the same syntax.
+A boolean `true` asks for human approval and `false` leaves the other policy rules in effect.
+Failed calls and unexpected response types require a human. A typed `block` fails the approval
+step, `needs-human` requires the human path, and `approve` leaves the existing approval checks in
+effect. Direct calls use the workflow registry's repository allowlist and record the name,
+argument hash, latency, status and cache hit on their workflow execution. Identical calls share
+an in-memory result within the current review iteration while the executor retains its cache.
+
+Set an extension's `ResultContract` to `review` for an object with `findings`, `decision`, or
+both. Each finding needs `severity` (`nit`, `minor`, `major`, or `blocker`), `file`, a
+one-based `line`, `message` and `ruleId`. An extension workflow node upstream of collation
+contributes those findings to normal anchor validation, deduplication, verification and
+publishing. An unavailable line is recorded among the dropped findings. An upstream workflow
+decision reaches the approval checks. Invalid evidence fails the call and follows the workflow
+node's failure policy. Configure `InputSchema` and `Schema` as JSON strings for additional
+validation of the named argument object and result.
+
+The Extensions dialog on Review Runs lists the same metadata as `GET /api/review-extensions`.
+Both registry actions require instance-wide review access. Set `AllowTest` on a specific
+extension to enable `POST /api/review-extensions/{name}/test` with an `arguments` object and
+`context.repositoryKey`. Test calls use the configured backend and leave review records untouched.
+Enable this button only for tools safe to call with sample inputs.
+
+For MCP, `Review:McpBearerSecrets:<server>` names a configuration key holding that server's bearer
+credential. `Review:McpToolListCacheSeconds` enables bounded tool discovery and caches the
+advertised tool names per server. Set an MCP extension's `Idempotent` to true and `CacheSeconds`
+to a positive TTL to reuse its successful results. Cache keys include server identity and
+credential, and result keys also include the extension, tool, arguments and review context.
+Both TTLs default to zero and accept up to 3600 seconds.

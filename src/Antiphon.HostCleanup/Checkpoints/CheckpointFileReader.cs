@@ -111,7 +111,7 @@ public static class CheckpointFileReader
         afterVerification?.Invoke();
         using var stream = handle.OpenStream();
         long total = 0;
-        var buffer = new byte[ReadChunk];
+        var buffer = new byte[(int)Math.Min((ulong)ReadChunk, metadata.Size + 1)];
         var zeroStallRetried = false;
         budget.BindHolder(() => context.Io is ICheckpointReadHolders holders ? holders.Holder(path) : null);
         budget.BeginRead();
@@ -139,6 +139,10 @@ public static class CheckpointFileReader
                     sink(buffer.AsSpan(0, count));
                     total += count;
                     budget.Progress(count);
+                    // Continue in full chunks if a file grows after inspection. The size and
+                    // EOF checks below still decide whether the read can be accepted.
+                    if ((ulong)total > metadata.Size && buffer.Length < ReadChunk)
+                        buffer = new byte[ReadChunk];
                     continue;
                 }
                 var observed = handle.Inspect().Size;
