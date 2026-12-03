@@ -61,12 +61,17 @@ public static class SessionContextUsage
         string? fallbackModelId,
         ContextWindowSettings settings,
         ILogger? logger = null,
-        ContextWindowUsageContract? contract = null)
+        ContextWindowUsageContract? contract = null,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
         var accounting = contract?.UsageAccounting ?? ProviderUsageAccounting.AdditiveCache;
-        var occupancy = rows.Where(r => IsOccupancyBearing(r, accounting));
+        var occupancy = rows.Where(r =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return IsOccupancyBearing(r, accounting);
+        });
         var usage = accounting == ProviderUsageAccounting.TurnSumInclusiveCache
             ? occupancy
                 .OrderByDescending(r => r.Timestamp ?? DateTime.MinValue)
@@ -106,8 +111,16 @@ public static class SessionContextUsage
                 fullness.Value, modelId ?? "(none)", ceiling);
         }
 
-        var later = rows.Where(r => IsLaterThan(r, usage, accounting)).ToList();
-        var laterAutoBoundary = later.FirstOrDefault(IsAutoCompactBoundary);
+        var later = rows.Where(r =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return IsLaterThan(r, usage, accounting);
+        }).ToList();
+        var laterAutoBoundary = later.FirstOrDefault(r =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return IsAutoCompactBoundary(r);
+        });
         if (laterAutoBoundary is not null && fullness is < AutoCompactHeadroomThreshold)
         {
             // Claude semantics: an (auto) boundary after a usage row whose computed fullness is
@@ -119,7 +132,7 @@ public static class SessionContextUsage
                 fullness.Value, modelId ?? "(none)", ceiling);
         }
 
-        var newestInvalidator = NewestInvalidator(later, accounting);
+        var newestInvalidator = NewestInvalidator(later, accounting, ct);
         if (newestInvalidator is not null)
         {
             var state = IsClearCommand(newestInvalidator)
@@ -179,22 +192,28 @@ public static class SessionContextUsage
             })
             .ToListAsync(ct);
 
+        var rowsBySession = new Dictionary<Guid, List<TranscriptContextRow>>(ids.Count);
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!rowsBySession.TryGetValue(row.AgentSessionId, out var sessionRows))
+                rowsBySession.Add(row.AgentSessionId, sessionRows = []);
+            sessionRows.Add(new TranscriptContextRow(
+                row.Sequence, row.Kind, row.Text,
+                row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens,
+                row.Model, row.IsApiError, row.ModelCalls, row.Timestamp));
+        }
+
         var result = new Dictionary<Guid, (double? Fullness, ContextFullnessState State)>(ids.Count);
         foreach (var id in ids)
         {
-            var sessionRows = rows
-                .Where(r => r.AgentSessionId == id)
-                .Select(r => new TranscriptContextRow(
-                    r.Sequence, r.Kind, r.Text,
-                    r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheCreationTokens,
-                    r.Model, r.IsApiError, r.ModelCalls, r.Timestamp))
-                .ToList();
+            ct.ThrowIfCancellationRequested();
             var meta = fallbacks.GetValueOrDefault(id);
             var contract = meta == default
                 ? null
                 : ProviderContractCatalog.For(meta.Kind).ContextWindowUsage;
             var computed = Compute(
-                sessionRows, meta.EffectiveModelId, settings, logger, contract);
+                rowsBySession.GetValueOrDefault(id) ?? [], meta.EffectiveModelId, settings, logger, contract, ct);
             result[id] = (computed.Fullness, computed.State);
         }
 
@@ -337,9 +356,13 @@ public static class SessionContextUsage
             StringComparison.Ordinal);
 
     private static TranscriptContextRow? NewestInvalidator(
-        List<TranscriptContextRow> later, ProviderUsageAccounting accounting)
+        List<TranscriptContextRow> later, ProviderUsageAccounting accounting, CancellationToken ct)
     {
-        var invalidators = later.Where(IsInvalidator);
+        var invalidators = later.Where(r =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return IsInvalidator(r);
+        });
         return accounting == ProviderUsageAccounting.TurnSumInclusiveCache
             ? invalidators
                 .OrderByDescending(r => r.Timestamp ?? DateTime.MinValue)
