@@ -43,7 +43,15 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     var state = new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun };
                     if (added)
                         Enqueue(db, run.Id, "review.run.created", state);
-                    if (Changed(nameof(run.Status)) || Changed(nameof(run.Stage)))
+                    var pollingRequeue = run.Status == ReviewRunStatus.Queued
+                        && Equals(entry.OriginalValues[nameof(run.Status)], ReviewRunStatus.Running)
+                        && !Changed(nameof(run.Round))
+                        && entries.Any(nodeEntry => nodeEntry.Entity is ReviewNodeExecution
+                            { Kind: ReviewNodeKind.FanOut, Status: ReviewNodeStatus.Waiting, ItemKey: null } fanOut
+                            && fanOut.RunId == run.Id
+                            && nodeEntry.Property(nameof(fanOut.Status)).IsModified
+                            && Equals(nodeEntry.OriginalValues[nameof(fanOut.Status)], ReviewNodeStatus.Running));
+                    if (Changed(nameof(run.Stage)) || (Changed(nameof(run.Status)) && !pollingRequeue))
                     {
                         Enqueue(db, run.Id, "review.run.status_changed", state);
                         if (Changed(nameof(run.Status)) && run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Failed)
@@ -76,6 +84,10 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                         new { iteration.Id, iteration.Iteration, iteration.Round, iteration.Trigger, iteration.HeadSha });
                     break;
                 case ReviewNodeExecution node when added || Changed(nameof(node.Status)):
+                    // StartedAt survives polling and shutdown release for this execution ID.
+                    if (node.Status == ReviewNodeStatus.Running && !added
+                        && entry.OriginalValues[nameof(node.StartedAt)] is not null)
+                        break;
                     CaptureNode(db, node, added || Changed(nameof(node.OutputJson)));
                     break;
                 case ReviewFinding finding:

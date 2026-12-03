@@ -47,6 +47,11 @@ including on replay.
 
 The outbox records these persisted changes:
 
+Each node execution emits `review.node.started` on its first transition to
+Running. Internal requeue and reclaim transitions while a fan-out waits for
+reviewers are omitted from `review.run.status_changed`. Stage changes still
+emit an event.
+
 | Type | Fields in `data.change` |
 | --- | --- |
 | `review.run.created`, `review.run.status_changed`, `review.run.finished` | Status, stage, round and dry-run flag. Finished covers Closed, Merged and Failed. |

@@ -206,6 +206,59 @@ public sealed class ReviewOutboxNodeEffectsTests
         payload.RootElement.GetProperty("postingMode").GetString().ShouldBe(mode);
     }
 
+    [Test]
+    [Arguments(ReviewNodeStatus.Waiting)]
+    [Arguments(ReviewNodeStatus.Pending)]
+    public void Node_start_is_captured_only_on_first_start(ReviewNodeStatus pausedStatus)
+    {
+        using var db = CreateContext();
+        var node = new ReviewNodeExecution { Id = Guid.NewGuid(), RunId = Guid.NewGuid(), NodeId = "reviewer" };
+        var capture = new ReviewOutboxCapture();
+        db.Attach(node);
+
+        node.StartedAt = DateTime.UtcNow;
+        node.Status = ReviewNodeStatus.Running;
+        capture.Capture(db);
+        db.ReviewOutboxEvents.Local.ShouldHaveSingleItem().Type.ShouldBe("review.node.started");
+
+        db.ChangeTracker.Clear();
+        node.Status = pausedStatus;
+        db.Attach(node);
+        node.Status = ReviewNodeStatus.Running;
+        capture.Capture(db);
+        db.ReviewOutboxEvents.Local.ShouldBeEmpty();
+
+        node.Status = ReviewNodeStatus.Succeeded;
+        capture.Capture(db);
+        db.ReviewOutboxEvents.Local.ShouldHaveSingleItem().Type.ShouldBe("review.node.completed");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void Internal_fan_out_requeue_preserves_stage_events(bool stageChanges)
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid(), Status = ReviewRunStatus.Running, Stage = ReviewStage.Review };
+        var fanOut = new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, NodeId = "review", Kind = ReviewNodeKind.FanOut,
+            Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
+        };
+        db.Attach(run);
+        db.Attach(fanOut);
+        run.Status = ReviewRunStatus.Queued;
+        fanOut.Status = ReviewNodeStatus.Waiting;
+        if (stageChanges)
+            run.Stage = ReviewStage.Intake;
+        new ReviewOutboxCapture().Capture(db);
+
+        if (stageChanges)
+            db.ReviewOutboxEvents.Local.ShouldHaveSingleItem().Type.ShouldBe("review.run.status_changed");
+        else
+            db.ReviewOutboxEvents.Local.ShouldBeEmpty();
+    }
+
     private static AppDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql().Options);
 

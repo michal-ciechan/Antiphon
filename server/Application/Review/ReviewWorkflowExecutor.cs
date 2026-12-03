@@ -211,10 +211,23 @@ public sealed class ReviewWorkflowExecutor(
             return reclaimed;
         }
 
-        var run = await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == runId, ct);
-        ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
-            new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun });
-        await db.SaveChangesAsync(ct);
+        var claim = await db.ReviewRuns.Where(r => r.Id == runId).Select(r => new
+        {
+            r.Status, r.Stage, r.Round, r.DryRun,
+            // Use the same frontier ordering as the walk, excluding reviewer children.
+            ResumingPoll = r.Nodes
+                .Where(n => n.ItemKey == null && !r.Iterations.Any(i => i.Iteration > n.Iteration))
+                .OrderByDescending(n => n.Sequence)
+                .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
+                .Select(n => n.Kind == ReviewNodeKind.FanOut && n.Status == ReviewNodeStatus.Waiting)
+                .FirstOrDefault(),
+        }).SingleAsync(ct);
+        if (!claim.ResumingPoll)
+        {
+            ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
+                new { status = claim.Status.ToString(), stage = claim.Stage.ToString(), claim.Round, claim.DryRun });
+            await db.SaveChangesAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         return queued;
     }
@@ -301,9 +314,9 @@ public sealed class ReviewWorkflowExecutor(
     {
         var now = Now();
         execution.Kind = node.Kind;
+        execution.StartedAt ??= now;
         if (execution.Status != ReviewNodeStatus.Waiting)
         {
-            execution.StartedAt = now;
             execution.CompletedAt = null;
             execution.Outcome = null;
             execution.Summary = null;
@@ -695,7 +708,6 @@ public sealed class ReviewWorkflowExecutor(
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             execution.Status = ReviewNodeStatus.Pending;
-            execution.StartedAt = null;
             walk.Run.Status = ReviewRunStatus.Queued;
             await walk.SaveIfOpenAsync(budget.Token);
         }
