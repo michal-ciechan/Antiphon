@@ -103,7 +103,7 @@ public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
                 DryRun = dryRun,
                 AllowOutsideRepository = false,
                 GitExecutable = gitExecutable,
-            }, beforeDelete, () => new CheckpointOutputLedger(context).Check(full));
+            }, beforeDelete, inventoryCheck: dryRun ? () => new CheckpointOutputLedger(context).Check(full) : null);
             if (result.Disposition == DeleteDisposition.Refused)
                 refusals.Add(result.Reason ?? "refused");
             else if (result.Disposition is DeleteDisposition.Deleted or DeleteDisposition.DryRun)

@@ -1,3 +1,5 @@
+using Antiphon.GitInProcess;
+
 namespace Antiphon.HostCleanup.Checkpoints;
 
 public sealed class CheckpointCleanupContext
@@ -14,6 +16,7 @@ public sealed class CheckpointCleanupContext
     public ICheckpointGitRunner Git { get; }
     public TimeProvider Time { get; }
     public CheckpointCreationRegistry Registry { get; }
+    internal InProcessGitStatus.IndexPathLookup IndexPaths { get; } = new();
     public StringComparison PathComparison => Io.Platform == CheckpointPlatform.Windows
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
