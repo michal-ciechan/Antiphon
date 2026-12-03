@@ -116,6 +116,10 @@ public static class RealCliStubEnv
         return new LaunchOverlay(env, args);
     }
 
+    internal static LaunchOverlay ForCodex(
+        string baseUrl, string syntheticKey, string codexHome, CodexTestHomeInputs inputs)
+        => ForCodex(baseUrl, syntheticKey, codexHome);
+
     private static void SeedCodexHome(string codexHome)
     {
         Directory.CreateDirectory(codexHome);

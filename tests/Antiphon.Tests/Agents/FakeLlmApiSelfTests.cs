@@ -190,6 +190,35 @@ public class FakeLlmApiSelfTests
     }
 
     [Test]
+    public void ForCodex_refuses_protected_home_before_seeding()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var profile = Path.Combine(root.FullName, "profile");
+            var codexHome = Directory.CreateDirectory(Path.Combine(profile, ".codex")).FullName;
+            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), profile);
+            Exception? refusal = null;
+            try
+            {
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", codexHome, inputs);
+            }
+            catch (InvalidOperationException error)
+            {
+                refusal = error;
+            }
+
+            Directory.GetFileSystemEntries(codexHome).Length.ShouldBe(0,
+                "refusal must precede creation of either fixture seed file");
+            refusal.ShouldNotBeNull("the protected fixture home must be refused");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public void ForCodex_emits_five_c_args_and_openai_api_key()
     {
         var codexHome = Path.Combine(Path.GetTempPath(), $"codex-home-{Guid.NewGuid():N}");
