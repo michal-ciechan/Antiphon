@@ -28,7 +28,8 @@ public sealed record RunnerLaunchRequest(
     VerificationExecutionBinding? VerificationBinding = null,
     DateTime? AcceptedStartedAt = null,
     // CARD-0710. Canonical windows/linux, or null for Any and for older servers.
-    string? RequiredPlatform = null)
+    string? RequiredPlatform = null,
+    RunnerTaskLaunch? TaskLaunch = null)
 {
     // Set only by the runner after materialization, never trusted from a caller.
     [System.Text.Json.Serialization.JsonIgnore]
@@ -247,6 +248,18 @@ public sealed record RunnerInputRequest(string Input);
 
 public sealed record RunnerResizeRequest(int Cols, int Rows);
 
+/// <summary>Server-authoritative task identity for a process launch.</summary>
+public sealed record RunnerTaskLaunch(Guid TaskId, int Attempt);
+
+/// <summary>A task launch and a native conversation observed during that launch.</summary>
+public sealed record RunnerTaskConversation(
+    Guid TaskId,
+    int Attempt,
+    DateTime LaunchGeneration,
+    string Format,
+    string? NativeConversationId = null,
+    string? TranscriptPath = null);
+
 public sealed record RunnerSessionDto(
     Guid SessionId,
     int? Pid,
@@ -289,7 +302,8 @@ public sealed record RunnerSessionDto(
     DateTime? AcceptedStartedAt = null,
     HerdrLabelObservation? LabelObservation = null,
     int? ExitSignal = null,
-    ProcessStopIntentDto? ExitStopIntent = null);
+    ProcessStopIntentDto? ExitStopIntent = null,
+    IReadOnlyList<RunnerTaskConversation>? TaskConversations = null);
 
 public sealed record RunnerBufferDto(
     Guid SessionId,

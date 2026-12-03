@@ -1,5 +1,19 @@
 # Session runtime invariants
 
+## Task conversation identity (GitHub #111)
+
+For task launches with native transcript tailing, the server sends the task ID and attempt
+as runner launch metadata. The runner adds the accepted launch generation to its transcript
+sidecar and records each native conversation once per generation when the existing tailer binds
+it. Grok uses its deterministic transcript path. The runner session read exposes this history
+through the server's runner client. A resumed process gets a distinct generation even when it
+continues writing the same native file. Consumers must scope evidence by task, attempt and
+generation. A history entry identifies a file and does not copy or authorize access to its contents.
+
+An already-running warm seat can take work without a process launch. Attributing that work
+requires a task handoff and transcript boundary at input delivery. The launch binding does not
+establish that later ownership.
+
 ## Input uncertainty (CARD-1892)
 
 A missing Input reply, cancellation or transport failure after readiness is not a

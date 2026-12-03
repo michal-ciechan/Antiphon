@@ -136,6 +136,7 @@ public interface ISessionRunnerClient : IRunnerHostPollClient
         Task.FromResult<string?>(null);
 
     Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct);
+    /// <summary>Reads runner session status and its recorded task conversation history, when available.</summary>
     Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct);
     Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct);
     Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct);

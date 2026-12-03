@@ -755,7 +755,7 @@ public sealed partial class SessionRunnerRuntime
                 // front and none of the Claude discovery/claim machinery runs.
                 var updatesPath = GrokTranscriptTailer.ResolveUpdatesPath(
                     request.Env, request.Cwd, _sessionId);
-                SaveSidecar(new TranscriptSidecar
+                SaveLaunchSidecar(new TranscriptSidecar
                 {
                     SessionId = _sessionId,
                     Cwd = request.Cwd,
@@ -764,7 +764,7 @@ public sealed partial class SessionRunnerRuntime
                     TranscriptPath = updatesPath,
                     How = TranscriptBindMethods.Deterministic,
                     Format = TranscriptFormats.Grok,
-                });
+                }, request);
 
                 Tailer = new GrokTranscriptTailer(
                     _sessionId, updatesPath, _events, _logger, inputLog: _inputLog);
@@ -772,7 +772,7 @@ public sealed partial class SessionRunnerRuntime
             }
             else if (transcriptTailer == TranscriptTailerKind.Codex)
             {
-                SaveSidecar(new TranscriptSidecar
+                SaveLaunchSidecar(new TranscriptSidecar
                 {
                     SessionId = _sessionId,
                     Cwd = request.Cwd,
@@ -782,7 +782,7 @@ public sealed partial class SessionRunnerRuntime
                     How = null,
                     Format = TranscriptFormats.Codex,
                     ApiErrorTimeZoneId = CodexTranscriptTailer.ResolveApiErrorTimeZoneId(request.Env),
-                });
+                }, request);
 
                 Tailer = new CodexTranscriptTailer(
                     _sessionId, request.Cwd, _events, _logger,
@@ -801,7 +801,7 @@ public sealed partial class SessionRunnerRuntime
             {
                 var agentName = FindArgValue(request.Args, "--name");
                 var resumeLaunch = IsResumeLaunch(request.Args);
-                SaveSidecar(new TranscriptSidecar
+                SaveLaunchSidecar(new TranscriptSidecar
                 {
                     SessionId = _sessionId,
                     Cwd = request.Cwd,
@@ -810,7 +810,7 @@ public sealed partial class SessionRunnerRuntime
                     ResumeLaunch = resumeLaunch,
                     TranscriptPath = null,
                     How = null,
-                });
+                }, request);
 
                 Tailer = new TranscriptTailer(
                     _sessionId, request.Cwd, _events, _logger,
@@ -1149,23 +1149,45 @@ public sealed partial class SessionRunnerRuntime
         /// <summary>Persists the transcript binding so the next runner re-tails it without guessing.</summary>
         internal void RecordTranscriptBinding(string transcriptPath, string how)
         {
-            lock (_gate) { ClearDeliveryEvidence(preserveComposer: true); _submittedInput.Clear(); }
-            var current = _sidecar ?? new TranscriptSidecar { SessionId = _sessionId, ChildStartUtc = _startedAt };
-            var persistedHow = how == TranscriptBindMethods.Sidecar
-                && current.TranscriptPath is { } existing
-                && string.Equals(existing, transcriptPath, StringComparison.OrdinalIgnoreCase)
-                && current.How is not null
-                    ? current.How
-                    : how;
-            SaveSidecar(current with { TranscriptPath = transcriptPath, How = persistedHow });
+            lock (_gate)
+            {
+                ClearDeliveryEvidence(preserveComposer: true);
+                _submittedInput.Clear();
+                var current = _sidecar ?? new TranscriptSidecar { SessionId = _sessionId, ChildStartUtc = _startedAt };
+                var persistedHow = how == TranscriptBindMethods.Sidecar
+                    && current.TranscriptPath is { } existing
+                    && string.Equals(existing, transcriptPath, StringComparison.OrdinalIgnoreCase)
+                    && current.How is not null
+                        ? current.How
+                        : how;
+                var bound = current with { TranscriptPath = transcriptPath, How = persistedHow };
+                SaveSidecar(bound.WithNativeConversation(_acceptedStartedAt ?? _startedAt));
+            }
         }
 
         internal void RecordTranscriptUnbinding()
         {
-            lock (_gate) { ClearDeliveryEvidence(preserveComposer: true); _submittedInput.Clear(); }
-            var current = _sidecar ?? new TranscriptSidecar { SessionId = _sessionId, ChildStartUtc = _startedAt };
-            SaveSidecar(current with { TranscriptPath = null, How = null });
+            lock (_gate)
+            {
+                ClearDeliveryEvidence(preserveComposer: true);
+                _submittedInput.Clear();
+                var current = _sidecar ?? new TranscriptSidecar { SessionId = _sessionId, ChildStartUtc = _startedAt };
+                SaveSidecar(current with { TranscriptPath = null, How = null });
+            }
         }
+
+        internal void SaveLaunchSidecar(TranscriptSidecar sidecar, RunnerLaunchRequest request)
+        {
+            lock (_gate)
+            {
+                var previous = _sidecar ?? ReadTranscriptSidecar(_settings, _sessionId);
+                var launch = sidecar with { TaskConversations = previous?.TaskConversations };
+                SaveSidecar(launch.WithTaskLaunch(request, _acceptedStartedAt ?? _startedAt));
+            }
+        }
+
+        private static TranscriptSidecar? ReadTranscriptSidecar(SessionRunnerSettings settings, Guid sessionId) =>
+            TranscriptSidecar.TryLoad(TranscriptSidecar.PathFor(settings.SessionLogPath, sessionId));
 
         private void SaveSidecar(TranscriptSidecar sidecar)
         {
@@ -1225,6 +1247,7 @@ public sealed partial class SessionRunnerRuntime
         {
             var session = new RunnerSession(manifest.SessionId, settings, events, logger)
             {
+                _sidecar = ReadTranscriptSidecar(settings, manifest.SessionId),
                 CheckoutPath = RunnerWorkspaceService.TryResolveFinal(manifest.Cwd ?? TranscriptSidecar.TryLoad(TranscriptSidecar.PathFor(settings.SessionLogPath, manifest.SessionId))?.Cwd ?? ""),
                 _hostPid = manifest.HostPid,
                 _childPid = manifest.ChildPid,
@@ -1262,6 +1285,7 @@ public sealed partial class SessionRunnerRuntime
         {
             var session = new RunnerSession(manifest.SessionId, settings, events, logger)
             {
+                _sidecar = ReadTranscriptSidecar(settings, manifest.SessionId),
                 CheckoutPath = RunnerWorkspaceService.TryResolveFinal(manifest.Cwd ?? ""),
                 _hostPid = manifest.HostPid, _childPid = manifest.ChildPid,
                 _hostStartTimeUtc = manifest.HostStartTimeUtc,
@@ -1285,6 +1309,7 @@ public sealed partial class SessionRunnerRuntime
         {
             var session = new RunnerSession(sidecar.SessionId, settings, events, logger)
             {
+                _sidecar = ReadTranscriptSidecar(settings, sidecar.SessionId),
                 CheckoutPath = RunnerWorkspaceService.TryResolveFinal(sidecar.Cwd ?? ""),
                 _childPid = sidecar.ChildPid,
                 _startedAt = sidecar.LaunchedAtUtc,
@@ -1321,6 +1346,7 @@ public sealed partial class SessionRunnerRuntime
         {
             return new RunnerSession(sidecar.SessionId, settings, events, logger, processLiveness: processLiveness)
             {
+                _sidecar = ReadTranscriptSidecar(settings, sidecar.SessionId),
                 CheckoutPath = RunnerWorkspaceService.TryResolveFinal(sidecar.Cwd ?? ""),
                 _childPid = sidecar.ChildPid,
                 _startedAt = sidecar.LaunchedAtUtc,
@@ -1703,7 +1729,8 @@ public sealed partial class SessionRunnerRuntime
                         GrokRulesReceipt: GrokRulesReceipt,
                         VerificationBinding: VerificationBinding,
                         AcceptedStartedAt: _acceptedStartedAt,
-                        ExitSignal: _exitSignal, ExitStopIntent: _exitStopIntent);
+                        ExitSignal: _exitSignal, ExitStopIntent: _exitStopIntent,
+                        TaskConversations: _sidecar?.TaskConversations);
             }
         }
 

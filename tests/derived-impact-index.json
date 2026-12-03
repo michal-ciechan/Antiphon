@@ -14062,9 +14062,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 455,
+      "classes": 456,
       "reason": "cap",
-      "owed": 430,
+      "owed": 431,
       "first": [
         "C0824WorkspaceSlotCustodyTests",
         "HerdrPlacementCheckRouteTests",
@@ -14411,6 +14411,7 @@
         "RunnerSlotEndpointTests",
         "RunnerStartupDiagnosticsTests",
         "RunnerStartupReadinessTests",
+        "RunnerTaskConversationTests",
         "RunnerTaskSettlementTests",
         "RunnerWorkspaceBindingTests",
         "ScheduleSweepTests",
@@ -14573,20 +14574,21 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
+        "CodexLaunchRefusalTests",
         "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
         "HerdrAttachWorkspaceGuardTests",
         "HerdrPaneDisposalIdentityTests",
-        "HerdrPlacementCheckRouteTests",
-        "HerdrRunnerBoundaryGuardTests"
+        "HerdrPlacementCheckRouteTests"
       ],
       "owedClasses": [
+        "CodexLaunchRefusalTests",
         "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
@@ -14716,9 +14718,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.DecisionPaths.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -14777,6 +14779,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
+        "RunnerTaskConversationTests",
         "RunnerWorkspaceServiceTests",
         "SessionCpuWatchdogTests",
         "SessionGenerationExitTests",
@@ -14790,9 +14793,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.HerdrHost.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -14851,6 +14854,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
+        "RunnerTaskConversationTests",
         "RunnerWorkspaceServiceTests",
         "SessionCpuWatchdogTests",
         "SessionGenerationExitTests",
@@ -14864,9 +14868,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
-      "classes": 87,
+      "classes": 88,
       "reason": "cap",
-      "owed": 62,
+      "owed": 63,
       "first": [
         "C1022BackendLaunchTests",
         "GrokRulesRunnerRefusalTests",
@@ -14933,6 +14937,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
+        "RunnerTaskConversationTests",
         "RunnerWorkspaceServiceTests",
         "SessionCpuWatchdogTests",
         "SessionGenerationExitTests",
@@ -14944,9 +14949,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.TempSweep.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -15005,6 +15010,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
+        "RunnerTaskConversationTests",
         "RunnerWorkspaceServiceTests",
         "SessionCpuWatchdogTests",
         "SessionGenerationExitTests",
@@ -15018,9 +15024,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "SessionBufferBoundsTests",
         "SessionRunnerEventHubTests",
@@ -15086,6 +15092,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
+        "RunnerTaskConversationTests",
         "RunnerWorkspaceServiceTests",
         "SessionBufferBoundsTests",
         "SessionCpuWatchdogTests",
@@ -38283,7 +38290,6 @@
         "Card1619LinuxStopIntentTests",
         "ClaudeHerdrRealCliStubProxyCanaryTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
-        "CodexLaunchRefusalTests",
         "CompletedCardWorkspaceRemovalTests",
         "GrokRulesFileLaunchTests",
         "HerdrAdoptionSweepTests",
@@ -38303,6 +38309,7 @@
         "RunnerAbsenceEvidenceRuntimeTests",
         "RunnerSessionGenerationTests",
         "RunnerStartupReadinessTests",
+        "RunnerTaskConversationTests",
         "TerminalSeatReleaseTests"
       ]
     },
@@ -39618,6 +39625,7 @@
         "HerdrAttachTests",
         "HerdrRunnerSessionTests",
         "QuotaEvidenceWireTests",
+        "RunnerTaskConversationTests",
         "TerminalSeatReleaseTests",
         "TranscriptAdoptionSafetyTests"
       ]

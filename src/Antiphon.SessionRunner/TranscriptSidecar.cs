@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
@@ -53,6 +54,55 @@ public sealed record TranscriptSidecar
     public string? How { get; init; }
 
     public DateTime UpdatedAtUtc { get; init; }
+
+    public IReadOnlyList<RunnerTaskConversation>? TaskConversations { get; init; }
+
+    internal TranscriptSidecar WithTaskLaunch(RunnerLaunchRequest request, DateTime generation)
+    {
+        if (request.TaskLaunch is not { Attempt: > 0 } task || task.TaskId == Guid.Empty)
+        {
+            return this;
+        }
+
+        var launch = new RunnerTaskConversation(task.TaskId, task.Attempt, generation, Format ?? TranscriptFormats.Claude);
+        var history = TaskConversations ?? [];
+        if (!history.Any(row => row.LaunchGeneration == generation))
+            history = [.. history, launch];
+        return (this with { TaskConversations = history }).WithNativeConversation(generation);
+    }
+
+    internal TranscriptSidecar WithNativeConversation(DateTime generation)
+    {
+        if (TranscriptPath is not { } path || TaskConversations is not { Count: > 0 } history
+            || history[^1].LaunchGeneration != generation)
+        {
+            return this;
+        }
+
+        var launch = history[^1];
+        if (history.Any(row => row.LaunchGeneration == generation && row.TranscriptPath == path))
+            return this;
+
+        string? nativeId;
+        if (launch.Format == TranscriptFormats.Codex)
+        {
+            var probe = new CodexRolloutProbe(path);
+            probe.Refresh(null, CodexRolloutProbe.LeadScanBytes);
+            nativeId = probe.RolloutSessionId;
+        }
+        else
+        {
+            nativeId = launch.Format == TranscriptFormats.Grok
+                ? Path.GetFileName(Path.GetDirectoryName(path))
+                : Path.GetFileNameWithoutExtension(path);
+        }
+
+        var bound = launch with { NativeConversationId = nativeId, TranscriptPath = path };
+        IReadOnlyList<RunnerTaskConversation> conversations = launch.TranscriptPath is null
+            ? [.. history.Take(history.Count - 1), bound]
+            : [.. history, bound];
+        return this with { TaskConversations = conversations };
+    }
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
