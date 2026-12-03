@@ -393,6 +393,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ITaskWorkspaceContextReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
         builder.Services.AddScoped<CardWorktreeCleanupService>();
+        builder.Services.AddScoped<IRefOnlyPreparationStore, RefOnlyPreparationStore>();
         builder.Services.AddScoped<RefOnlyDesktopProvisioner>();
         builder.Services.AddScoped<RemoteWorkspaceService>();
         // CARD-0657 D-1: the pre-attribution sync the completion evaluator prepares through.
@@ -760,6 +761,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IAlertStore, AlertStore>();
         builder.Services.AddScoped<IAlertService, AlertService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertRouter, ChannelAlertRouter>();
+        builder.Services.AddScoped<IChannelAlertStore, ChannelAlertStore>();
         builder.Services.AddScoped<AlertDigestFlusher>();
         builder.Services.AddSingleton<AlertThrottle>();
         builder.Services.AddSingleton<RunnerReachabilityState>();

@@ -109,6 +109,7 @@ internal static class DelegationTestServices
         services.TryAddScoped<TaskWorkspaceContextResolver>();
         services.AddOptions<RefOnlyDesktopSettings>();
         services.TryAddSingleton<RefOnlyDesktopGate>();
+        services.TryAddScoped<IRefOnlyPreparationStore, RefOnlyPreparationStore>();
         services.TryAddScoped<RefOnlyDesktopProvisioner>();
         services.TryAddSingleton<GitProcessGate>();
         services.TryAddSingleton(TimeProvider.System);
