@@ -30,7 +30,7 @@ const GROK_ALIASES: Record<AgentModelLevel, string> = {
 }
 
 /**
- * Codex's ladder — byte for byte `ModelLevelAliases.ForCodex` (CARD-0099 S3 / CARD-0301 /
+ * Codex's ladder — byte for byte `CodexModelLadder.ModelFor` (CARD-0099 S3 / CARD-0301 /
  * CARD-0396 / CARD-0611 / CARD-0903). Frontier is `gpt-6.2-astra`; High and Medium are
  * `gpt-6.2-sol` (codex-cli 0.169.1+), distinguished by reasoning effort; Low is
  * `gpt-5.6-luna`. There is no unversioned Codex launch alias (bare `astra` 400s).
