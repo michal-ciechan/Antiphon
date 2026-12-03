@@ -22777,7 +22777,8 @@
         "ReviewIntakeResolverTests",
         "ReviewModelCacheTests",
         "ReviewPromptNodeTests",
-        "ReviewSourceConversionTests"
+        "ReviewSourceConversionTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {

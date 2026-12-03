@@ -448,6 +448,57 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Verify_scores_later_answers_and_reports_missing_facts(bool includeSecondPair)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100);
+        var walk = world.CreateWalk(secondFinding: true);
+        var firstPair = $"""
+            @abf 1 decision-response/1.0
+            === response verify-{walk.Run.Id:N}-1
+            === answer facts_c1
+            value: 0.9
+            confidence: 0.8
+            === answer worth_c1
+            value: 0.8
+            confidence: 0.8
+            === end
+            """;
+        const string secondPair = """
+            === answer facts_c2
+            value: 0.1
+            confidence: 0.8
+            === answer worth_c2
+            value: 0.8
+            confidence: 0.8
+            === end
+            """;
+        var answer = includeSecondPair ? firstPair + "\n\n" + secondPair : firstPair;
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(new(
+            answer, new DecisionUsage(10, 10), 0m, "actual", new DecisionServedBy(options.ProviderId, "Http", "fixture")));
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBe(includeSecondPair);
+        output.Decisions.ShouldNotBeNull().Select(decision => decision.Outcome)
+            .ShouldBe(["kept", includeSecondPair ? "dropped" : "unverified"]);
+        if (includeSecondPair)
+        {
+            output.Kept.ShouldBe(["C1"]);
+            output.Assessments.ShouldNotBeNull()["C2"].ShouldBe(new ReviewVerification(0.1, 0.8, null, null));
+            result.Degraded.ShouldBeNull();
+        }
+        else
+        {
+            output.Kept.ShouldBe(["C1", "C2"]);
+            result.Degraded.ShouldBe("Verifier answered 1 of 2 findings");
+            result.Summary.ShouldContain(result.Degraded!);
+        }
+    }
+
+    [Test]
     public async Task Verify_without_a_chain_records_pass_through_as_unverified_for_evals()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, configureChain: false);
@@ -697,7 +748,7 @@ public class ReviewVerifyUnitsTests
             return result.Output.ShouldBeOfType<VerifyOutput>();
         }
 
-        public ReviewWalk CreateWalk(FindingCandidate? candidate = null)
+        public ReviewWalk CreateWalk(FindingCandidate? candidate = null, bool secondFinding = false)
         {
             var workflow = ReviewWorkflowYaml.LoadDefault();
             candidate ??= new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
@@ -706,7 +757,8 @@ public class ReviewVerifyUnitsTests
             {
                 NodeId = workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.CollateFindings).Id,
                 Sequence = 1, Iteration = 1, Status = ReviewNodeStatus.Succeeded,
-                OutputJson = ReviewWalk.ToJson(new CollateOutput([candidate], [], [])),
+                OutputJson = ReviewWalk.ToJson(new CollateOutput(secondFinding
+                    ? [candidate, candidate with { Cid = "C2", Line = 3 }] : [candidate], [], [])),
             };
             var run = new ReviewRun
             {

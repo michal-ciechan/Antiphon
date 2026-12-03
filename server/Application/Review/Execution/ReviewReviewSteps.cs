@@ -488,7 +488,7 @@ public static class ReviewReviewSteps
 
         var usage = NodeUsage.Add(NodeUsage.From(answered.Calls, answered.CostUsd), selectionUsage);
         var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
-        var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc);
+        var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc, allowAnswerContinuation: true);
         if (parsed.Value is null)
         {
             var codes = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error).Select(d => d.Code).Distinct());
@@ -500,14 +500,17 @@ public static class ReviewReviewSteps
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var decisions = new List<VerifyDecision>();
+        var unverifiedCount = 0;
         foreach (var candidate in candidates)
         {
             var facts = parsed.Value.Answer(FactsName(candidate.Cid));
             var worth = parsed.Value.Answer(WorthName(candidate.Cid));
             var assessment = new ReviewVerification(facts is { Refused: false } ? facts.Probability : null,
                 worth is { Refused: false } ? worth.Probability : null, facts?.Reason, worth?.Reason);
-            if (facts is not null || worth is not null)
+            if (assessment is not { Facts: null, Worth: null, FactsReason: null, WorthReason: null })
                 assessments.Add(candidate.Cid, assessment);
+            if (assessment.Facts is null)
+                unverifiedCount++;
             var bypass = ReviewRoundsPolicy.IsBypass(candidate.Flags, policy);
             var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy);
             decisions.Add(new VerifyDecision(candidate.File, candidate.Line, candidate.Title, outcome));
@@ -522,9 +525,17 @@ public static class ReviewReviewSteps
             keptIds.Add(candidate.Cid);
         }
 
-        return NodeResult.Ok(null, $"{keptIds.Count} kept, {dropped.Count} disproved; saw {description}",
-            new VerifyOutput(keptIds, dropped, true)
-            { ContextSelections = selections, Assessments = assessments, Decisions = decisions }, usage);
+        var summary = $"{keptIds.Count - unverifiedCount} kept, {dropped.Count} disproved; saw {description}";
+        var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
+        var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
+            { ContextSelections = selections, Assessments = assessments, Decisions = decisions };
+        if (degradation is null)
+            return NodeResult.Ok(null, summary, verification, usage);
+
+        summary = $"{summary}; {degradation}";
+        return walk.ContinuesOnFailure(node)
+            ? NodeResult.Ok(null, summary, verification, usage).AsDegraded(degradation)
+            : NodeResult.Fail(summary, usage, verification);
     }
 
     /// <summary>

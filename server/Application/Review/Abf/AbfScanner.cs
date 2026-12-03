@@ -41,7 +41,7 @@ internal sealed class AbfRawDocument
 internal static class AbfScanner
 {
     /// <summary>Every document that has a header line, wrapped or not, in source order.</summary>
-    public static List<AbfRawDocument> FindHeaderDocuments(string[] lines)
+    public static List<AbfRawDocument> FindHeaderDocuments(string[] lines, bool allowAnswerContinuation = false)
     {
         var documents = new List<AbfRawDocument>();
         AbfFence? outsideFence = null;
@@ -60,7 +60,8 @@ internal static class AbfScanner
                 };
                 if (document.Wrapped)
                     document.Diagnostics.Add(new(i + 1, AbfCodes.WrappedDocument, AbfSeverity.Warning));
-                i = ParseBody(lines, i + 1, document, outsideFence);
+                i = ParseBody(lines, i + 1, document, outsideFence,
+                    allowAnswerContinuation && header.Type == "decision-response");
                 documents.Add(document);
                 continue;
             }
@@ -85,7 +86,7 @@ internal static class AbfScanner
     /// A headerless document at the first record line (spec 2). Only called when the text has no
     /// header line and the consumer expects a type.
     /// </summary>
-    public static AbfRawDocument? FindHeaderless(string[] lines)
+    public static AbfRawDocument? FindHeaderless(string[] lines, bool allowAnswerContinuation)
     {
         for (var i = 0; i < lines.Length; i++)
         {
@@ -93,7 +94,7 @@ internal static class AbfScanner
                 continue;
             var document = new AbfRawDocument { HeaderLine = i + 1, Headerless = true, Wrapped = false };
             document.Diagnostics.Add(new(i + 1, AbfCodes.MissingHeader, AbfSeverity.Warning));
-            ParseBody(lines, i, document, wrapper: null);
+            ParseBody(lines, i, document, wrapper: null, allowAnswerContinuation);
             return document;
         }
 
@@ -101,7 +102,8 @@ internal static class AbfScanner
     }
 
     /// <summary>Lexes a document body from <paramref name="start"/>. Returns the index where scanning resumes.</summary>
-    private static int ParseBody(string[] lines, int start, AbfRawDocument document, AbfFence? wrapper)
+    private static int ParseBody(string[] lines, int start, AbfRawDocument document, AbfFence? wrapper,
+        bool allowAnswerContinuation)
     {
         document.SpanStart = document.HeaderLine - 1;
         AbfRawRecord? record = null;
@@ -183,7 +185,24 @@ internal static class AbfScanner
             if (AbfLines.TryRecord(line, out var recordLine))
             {
                 if (recordLine.IsEnd)
+                {
+                    // Some verifiers close each answer pair. Continue only into an adjacent answer.
+                    if (allowAnswerContinuation && recordLine.Stray is null && record is not null
+                        && AbfNames.Fold(record.WrittenType) == "answer")
+                    {
+                        var next = i + 1;
+                        while (next < lines.Length && AbfLines.IsBlank(lines[next]))
+                            next++;
+                        if (next < lines.Length && AbfLines.TryRecord(lines[next], out var answer)
+                            && AbfNames.Fold(answer.Type) == "answer" && answer.Id is not null)
+                        {
+                            CloseField();
+                            i = next - 1;
+                            continue;
+                        }
+                    }
                     return EndDocument(i, recordLine);
+                }
                 CloseField();
                 record = new AbfRawRecord(recordLine.Type, recordLine.Id, number);
                 document.Records.Add(record);
