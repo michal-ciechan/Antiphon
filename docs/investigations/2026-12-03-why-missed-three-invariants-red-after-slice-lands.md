@@ -46,6 +46,10 @@ The managed-home changes starting at `765a962a222635b93a5856f76a19e813e90301ac` 
 
 The repository-invariant sweep is the pre-cut gate. Run it against the intended master cut SHA after the lands are in, including invariants that still run in `Antiphon.Tests` and the other owning projects. Hold the cut on any failure and run the sweep on the repaired tip.
 
+## Review artifact route documentation
+
+GitHub #110 added the node artifact aliases in `deb1a993ce2c425efeffd60f0f323130fc9e356a` and the ZIP endpoint in `e1e57a6e897a2b4ee7f479c624e85d826ef83aaa`. Their API table rows landed later in `16be49cd55a47b72a54edc56ffc90d2de6c9fbdd`, after the pin for rc thirteen (`0d35e335`). The compile-only Merge ran no route documentation check, and `ReviewEngineRouteDocumentationTests` was in ordinary group 98, outside the pre-cut invariant sweep. Add `/*/Antiphon.Tests.Application/ReviewEngineRouteDocumentationTests/*` from `Antiphon.Tests` to the whole-invariant sweep's class list. The guard starts the test host and compares its registered routes against both API tables, so `server/Api/Endpoints/Review*Endpoints.cs` and the two API documents are also direct inputs for impact selection.
+
 ## Script-model spawn lane overlap
 
 Pre-cut sweep `609130a6` at `2592ccc824f04dd85f71396fff02b23b4704f893` found both probes failed after entering the lane 1.8424047 seconds apart. The isolated replay on the same build satisfied the one-second assertion and missed the scheduling delay seen under sweep load. Both probes had met while holding their permits in the sweep. The test now uses that rendezvous as its overlap witness, with the existing 120-second watchdog bounding a missing peer.
