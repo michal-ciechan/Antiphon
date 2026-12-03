@@ -935,7 +935,9 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `LargeSizes` | L, XL | Change sizes that need a person |
 | `HumanRequiredConcededDisputesAtLeast` | 2 | Conceded disputes that need a person |
 | `HumanRequiredWhenUnverifiedHighSeverity` | true | A selected major or blocker check whose findings could not be verified needs a person |
-| `SelectThreshold`, `VerifyDropBelow` | 0.5, 0.5 | The probability needed to select a check, and the probability below which verification drops a finding |
+| `SelectThreshold` | 0.5 | The probability needed to select a check |
+| `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except in a bypass category |
+| `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Production code comes first, then tests and docs, then generated files and lockfiles, and each file gets a share. Verify sees only the files its findings are in, plus each finding's hunk. Each step's summary says what was cut. |
@@ -1600,6 +1602,25 @@ expect:
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
 are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
 before an activation, and importing labelled outcomes from past runs.
+
+#### Calibrating verifier thresholds (GitHub #108)
+
+Use Local eval cases with pinned base and head commits, labelled with `expect.verify`. Include
+unsupported findings, supported findings with low worth at both minor and major severity, and
+supported findings that should remain eligible for inline posting. Local cases can use
+`mustFind` with `posted: false`. Use a posting-capable dry run to check final placement
+and `mustNotPost` expectations.
+
+Keep the workflow and verifier model fixed while comparing thresholds. Set `FactsDropBelow` and
+`WorthSummaryBelow` independently under `Review:Policy:Repos` on the eval instance, using the
+repository named by the case as the entry key.
+Both accept values from 0 to 1 inclusive. Each unset threshold inherits the instance value using
+the existing exact-key and glob selection rules. The facts threshold continues to fall back to
+`VerifyDropBelow` if it is unset at both levels.
+
+Run the same suite at each setting and compare the results against the baseline eval. Check the
+stored facts and worth scores and reasons when a decision changes. Start with the existing 0.5
+defaults and use labelled replay evidence to justify any change.
 
 ### Model-call cache for replays and A/B evals (GitHub #118)
 

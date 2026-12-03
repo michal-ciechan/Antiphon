@@ -23,15 +23,25 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         var problems = new List<string>();
         var root = ReviewPolicySettings.SectionName;
         Check(problems, root, options.SimpleChange, options.Facts, options.NoHuman);
+        VerifyThresholds(problems, root, options.FactsDropBelow, options.WorthSummaryBelow);
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
         foreach (var (repo, entry) in options.Repos)
         {
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
+            VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
         }
         return problems;
+    }
+
+    private static void VerifyThresholds(List<string> problems, string prefix, double? facts, double? worth)
+    {
+        if (facts is { } f && (double.IsNaN(f) || f is < 0 or > 1))
+            problems.Add($"{prefix}:FactsDropBelow must be between 0 and 1.");
+        if (worth is { } w && (double.IsNaN(w) || w is < 0 or > 1))
+            problems.Add($"{prefix}:WorthSummaryBelow must be between 0 and 1.");
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>

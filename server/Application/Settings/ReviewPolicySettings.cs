@@ -237,6 +237,8 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
         policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
+        policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
+        policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
@@ -308,6 +310,10 @@ public sealed class ReviewRepoPolicySettings
     public int? HumanRequiredConcededDisputesAtLeast { get; set; }
 
     public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
+
+    public double? FactsDropBelow { get; set; }
+
+    public double? WorthSummaryBelow { get; set; }
 
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 

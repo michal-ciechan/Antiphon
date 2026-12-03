@@ -23445,7 +23445,8 @@
       "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
       "classes": [
         "ReviewApprovalRationaleTests",
-        "ReviewCostSummaryTests"
+        "ReviewCostSummaryTests",
+        "ReviewVerificationTests"
       ]
     },
     {
