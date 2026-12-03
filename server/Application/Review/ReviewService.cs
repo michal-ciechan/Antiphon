@@ -220,6 +220,12 @@ public sealed class ReviewService(
         var intakeNode = PendingIntake(run.Id, 1, 1);
         ReviewIntake.Apply(subject, iteration, intakeNode, snapshot, now);
         run.BaseTipSha = pr.BaseSha;
+        if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
+        {
+            intakeNode.Outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
+            intakeNode.Summary = $"PR is {intakeNode.Outcome}.";
+            ReviewWorkflowExecutor.Finish(run, ended, now);
+        }
         run.Iterations.Add(iteration);
         run.Nodes.Add(intakeNode);
         for (var conflicts = 0; ; conflicts++)

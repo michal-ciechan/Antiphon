@@ -26,6 +26,11 @@ public static class ReviewIntakeSteps
             walk.Run.Subject.Title = snapshot.PullRequest.Title;
         ReviewIntake.Apply(walk.Run.Subject, walk.Iteration, execution, snapshot, execution.StartedAt ?? walk.Now());
         walk.Run.BaseTipSha = snapshot.PullRequest.BaseSha;
+        if (ReviewIntake.EndedStatus(snapshot.PullRequest) is { } ended && walk.Run.Subject.PrNumber is not null)
+        {
+            var outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
+            return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");
+        }
         return NodeResult.Ok(null, execution.Summary ?? "");
     }
 

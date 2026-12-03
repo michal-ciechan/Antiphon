@@ -341,6 +341,11 @@ public sealed class ReviewWorkflowExecutor(
                     : result.Kind == NodeResultKind.Succeeded ? ReviewNodeStatus.Succeeded
                     : ReviewNodeStatus.Skipped;
                 execution.CompletedAt = now;
+                if (result.FinalStatus is { } finalStatus)
+                {
+                    Finish(walk.Run, finalStatus, now);
+                    break;
+                }
                 if (walk.Run.Status is not (ReviewRunStatus.Running or ReviewRunStatus.Approved))
                     walk.Run.Status = ReviewRunStatus.Running;
                 proceed = true;
@@ -387,6 +392,10 @@ public sealed class ReviewWorkflowExecutor(
 
     private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (walk.Run.DryRun && StageOf(node, ReviewStage.Done) == ReviewStage.BranchMaintenance)
+            return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "dry-run-complete",
+                $"Dry run: stopped before branch maintenance at {node.Id}."));
+
         if (ReviewPublishConfiguration.HasInvalidKind(node))
             return Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError));
 
@@ -427,12 +436,21 @@ public sealed class ReviewWorkflowExecutor(
         string? overflowReason = null;
         if (edge.MaxIterations is { } max)
         {
-            var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded
+            var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.FailedContinued
                 && (edge.Labels.Count == 0 || (n.Outcome is not null && edge.Labels.Contains(n.Outcome))));
             if (traversals > max)
             {
-                target = edge.Overflow ?? throw new InvalidOperationException($"Edge {edge.From} -> {edge.To} has no overflow gate.");
                 overflowReason = $"{edge.From} -> {edge.To} passed its limit of {max} iterations (D-2)";
+                if (walk.Run.DryRun)
+                {
+                    execution.Outcome = "loop-limit";
+                    execution.Summary = $"{execution.Summary}\nDry run stopped: {overflowReason}.".Trim();
+                    Finish(walk.Run, ReviewRunStatus.Closed, Now());
+                    await SaveAndPublishAsync(walk, ct);
+                    return false;
+                }
+
+                target = edge.Overflow ?? throw new InvalidOperationException($"Edge {edge.From} -> {edge.To} has no overflow gate.");
             }
         }
 
