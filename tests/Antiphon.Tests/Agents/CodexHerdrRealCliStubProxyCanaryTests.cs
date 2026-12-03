@@ -50,7 +50,6 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         var logs = Path.Combine(tempRoot, "logs");
         Directory.CreateDirectory(logs);
         var codexHome = Path.Combine(tempRoot, "codex-home");
-        Directory.CreateDirectory(codexHome);
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
@@ -214,7 +213,6 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         var logs = Path.Combine(tempRoot, "logs");
         Directory.CreateDirectory(logs);
         var codexHome = Path.Combine(tempRoot, "codex-home");
-        Directory.CreateDirectory(codexHome);
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));

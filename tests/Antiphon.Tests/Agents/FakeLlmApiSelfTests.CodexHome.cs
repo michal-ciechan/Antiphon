@@ -1,0 +1,175 @@
+using Antiphon.FakeLlmApi;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Agents;
+
+public partial class FakeLlmApiSelfTests
+{
+    [Test]
+    public void ForCodex_refuses_protected_home_before_seeding()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var profile = Path.Combine(root.FullName, "profile");
+            var codexHome = Directory.CreateDirectory(Path.Combine(profile, ".codex")).FullName;
+            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), profile);
+            inputs.ParentCodexHome.ShouldBeNull();
+            inputs.UserCodexHome.ShouldBeNull();
+            Exception? refusal = null;
+            try
+            {
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", codexHome, inputs);
+            }
+            catch (InvalidOperationException error)
+            {
+                refusal = error;
+            }
+
+            Directory.GetFileSystemEntries(codexHome).Length.ShouldBe(0,
+                "refusal must precede creation of either fixture seed file");
+            refusal.ShouldNotBeNull("the protected fixture home must be refused");
+            refusal!.Message.ShouldContain("protected directory");
+
+            var inherited = Directory.CreateDirectory(Path.Combine(root.FullName, "inherited")).FullName;
+            AssertCodexHomeRefused(inherited, inputs with { ParentCodexHome = inherited }, "protected directory");
+            AssertCodexHomeRefused(inherited, inputs with { UserCodexHome = inherited }, "protected directory");
+            Directory.GetFileSystemEntries(inherited).Length.ShouldBe(0);
+
+            var environmentProfile = Path.Combine(root.FullName, "override");
+            var environmentCodex = Path.Combine(environmentProfile, ".codex");
+            AssertCodexHomeRefused(environmentCodex, inputs with { EnvironmentHome = environmentProfile }, "protected directory");
+            Directory.Exists(environmentProfile).ShouldBeFalse();
+
+            var headed = Path.Combine(inputs.LocalAppData, "Antiphon", "codex-test-home");
+            AssertCodexHomeRefused(Path.Combine(headed, "child"), inputs, "protected directory");
+            Directory.Exists(inputs.LocalAppData).ShouldBeFalse();
+
+            var descendant = Path.Combine(codexHome, "missing", "child");
+            AssertCodexHomeRefused(descendant, inputs, "protected directory");
+            Directory.Exists(Path.Combine(codexHome, "missing")).ShouldBeFalse();
+
+            using var leaf = CreateCodexHomeLink(Path.Combine(root.FullName, "leaf-alias"), codexHome);
+            using var ancestor = CreateCodexHomeLink(Path.Combine(root.FullName, "ancestor-alias"), profile);
+            AssertCodexHomeRefused(leaf.Path, inputs, "protected directory");
+            AssertCodexHomeRefused(Path.Combine(ancestor.Path, ".codex", "missing"), inputs, "protected directory");
+
+            if (OperatingSystem.IsWindows())
+            {
+                var mixedPath = ancestor.Path + "/.CoDeX\\MiSsInG";
+                Directory.Exists(ancestor.Path + "/.CoDeX").ShouldBeTrue();
+                AssertCodexHomeRefused(mixedPath, inputs, "protected directory");
+            }
+
+            var removedTarget = Directory.CreateDirectory(Path.Combine(root.FullName, "removed-target"));
+            using var dangling = CreateCodexHomeLink(Path.Combine(root.FullName, "dangling"), removedTarget.FullName);
+            removedTarget.Delete();
+            DirectoryLink.IsLink(dangling.Path).ShouldBeTrue();
+            new DirectoryInfo(dangling.Path).LinkTarget.ShouldBe(removedTarget.FullName);
+            Directory.Exists(removedTarget.FullName).ShouldBeFalse();
+            AssertCodexHomeRefused(Path.Combine(dangling.Path, "missing"), inputs, "could not be resolved");
+            Directory.Exists(removedTarget.FullName).ShouldBeFalse();
+            Directory.GetFileSystemEntries(codexHome).Length.ShouldBe(0);
+
+            AssertCodexHomeRefused(root.FullName, inputs, "below the fixture temp root");
+            var outsideFixture = Path.Combine(root.FullName, "outside-fixture");
+            var smallerTemp = Directory.CreateDirectory(Path.Combine(root.FullName, "fixture-temp")).FullName;
+            AssertCodexHomeRefused(outsideFixture, inputs with { TempRoot = smallerTemp }, "below the fixture temp root");
+            Directory.Exists(outsideFixture).ShouldBeFalse();
+
+            CodexTestHome.IsAtOrBelow(@"c:/USERS/Example/.CODEX/Sessions", @"C:\Users\example\.codex", windows: true)
+                .ShouldBeTrue();
+            CodexTestHome.IsAtOrBelow(@"c:\users\example\.codex-stub", @"C:/Users/example/.codex", windows: true)
+                .ShouldBeFalse();
+            CodexTestHome.IsAtOrBelow("/home/example/.codex/sessions", "/home/example/.codex", windows: false)
+                .ShouldBeTrue();
+            CodexTestHome.IsAtOrBelow("/home/example/.CODEX/sessions", "/home/example/.codex", windows: false)
+                .ShouldBeFalse();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void ForCodex_emits_five_c_args_and_openai_api_key()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var profile = Directory.CreateDirectory(Path.Combine(root.FullName, "profile")).FullName;
+            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), profile,
+                ParentCodexHome: "", UserCodexHome: "");
+            using var alias = CreateCodexHomeLink(Path.Combine(root.FullName, "fixture-alias"), profile);
+            var codexHome = Path.Combine(profile, ".codex-stub");
+            Directory.Exists(codexHome).ShouldBeFalse();
+
+            var overlay = RealCliStubEnv.ForCodex(
+                "http://127.0.0.1:9/", "stub-codex-key", Path.Combine(alias.Path, ".codex-stub"), inputs);
+            overlay.Env["OPENAI_API_KEY"].ShouldBe("stub-codex-key");
+            var launchHome = overlay.Env["CODEX_HOME"];
+            Path.GetFileName(launchHome).ShouldBe(".codex-stub");
+            Path.GetFileName(Path.GetDirectoryName(launchHome)).ShouldBe("profile");
+            File.Exists(Path.Combine(launchHome, "auth.json")).ShouldBeTrue();
+            File.Exists(Path.Combine(codexHome, "auth.json")).ShouldBeTrue();
+            File.Exists(Path.Combine(codexHome, "config.toml")).ShouldBeTrue();
+            Directory.Exists(Path.Combine(profile, ".codex")).ShouldBeFalse();
+
+            overlay.Args.Count.ShouldBe(10); // five (-c, value) pairs
+            overlay.Args.Where((_, i) => i % 2 == 0).ShouldAllBe(arg => arg == "-c");
+            var values = overlay.Args.Where((_, i) => i % 2 == 1).ToArray();
+            values[0].ShouldBe("model_providers.stub.name=\"Stub\"");
+            values[1].ShouldBe("model_providers.stub.base_url=\"http://127.0.0.1:9/v1\"");
+            values[2].ShouldBe("model_providers.stub.env_key=\"OPENAI_API_KEY\"");
+            values[3].ShouldBe("model_providers.stub.wire_api=\"responses\"");
+            values[4].ShouldBe("model_provider=stub");
+
+            var occupiedConfigHome = Directory.CreateDirectory(Path.Combine(root.FullName, "occupied-config")).FullName;
+            var config = Path.Combine(occupiedConfigHome, "config.toml");
+            File.WriteAllText(config, "# existing fixture config");
+            AssertCodexHomeRefused(occupiedConfigHome, inputs, "seed destination already exists");
+            File.Exists(Path.Combine(occupiedConfigHome, "auth.json")).ShouldBeFalse();
+            File.ReadAllText(config).ShouldBe("# existing fixture config");
+
+            var occupiedAuthHome = Directory.CreateDirectory(Path.Combine(root.FullName, "occupied-auth")).FullName;
+            var auth = Path.Combine(occupiedAuthHome, "auth.json");
+            using (File.Create(auth)) { }
+            AssertCodexHomeRefused(occupiedAuthHome, inputs, "seed destination already exists");
+            new FileInfo(auth).Length.ShouldBe(0);
+            File.Exists(Path.Combine(occupiedAuthHome, "config.toml")).ShouldBeFalse();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static void AssertCodexHomeRefused(string home, CodexTestHomeInputs inputs, string reason)
+    {
+        var error = Should.Throw<InvalidOperationException>(
+            () => RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", home, inputs));
+        error.Message.ShouldContain(reason);
+        error.Message.ShouldNotContain(home);
+    }
+
+    private static DirectoryLink CreateCodexHomeLink(string path, string target)
+    {
+        var link = DirectoryLink.TryCreate(path, target)
+            ?? throw new IOException("Could not create the owned directory link for the Codex home test.");
+        try
+        {
+            DirectoryLink.IsLink(path).ShouldBeTrue();
+            new DirectoryInfo(path).LinkTarget.ShouldBe(target);
+            Directory.Exists(path).ShouldBeTrue();
+            return link;
+        }
+        catch
+        {
+            link.Dispose();
+            throw;
+        }
+    }
+}

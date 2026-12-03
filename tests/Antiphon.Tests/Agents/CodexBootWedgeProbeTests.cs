@@ -42,7 +42,6 @@ public sealed class CodexBootWedgeProbeTests
         var cwd = Path.Combine(root, "cwd");
         var home = Path.Combine(root, "codex-home");
         Directory.CreateDirectory(cwd);
-        Directory.CreateDirectory(home);
         var evidence = Path.GetFullPath(Path.Combine(".antiphon", "evidence", "card-1521", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(evidence);
         var id = Guid.NewGuid();
@@ -272,7 +271,6 @@ public sealed class CodexBootWedgeProbeTests
         var codexHome = Path.Combine(tempRoot, "codex-home");
         Directory.CreateDirectory(cwd);
         Directory.CreateDirectory(logs);
-        Directory.CreateDirectory(codexHome);
         var sessionId = Guid.NewGuid();
         var marker = $"CARD0133-{Guid.NewGuid():N}";
         var body = BuildPointerBody(marker);

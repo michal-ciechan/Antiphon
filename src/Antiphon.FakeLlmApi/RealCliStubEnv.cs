@@ -80,6 +80,10 @@ public static class RealCliStubEnv
     /// <c>/v1/responses</c> relative to that.
     /// </summary>
     public static LaunchOverlay ForCodex(string baseUrl, string syntheticKey, string codexHome)
+        => ForCodex(baseUrl, syntheticKey, codexHome, inputs: null);
+
+    internal static LaunchOverlay ForCodex(
+        string baseUrl, string syntheticKey, string codexHome, CodexTestHomeInputs? inputs)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
@@ -92,7 +96,15 @@ public static class RealCliStubEnv
         // Codex only refreshes a custom provider's /models endpoint when its local auth state
         // identifies a ChatGPT account. A disposable, unsigned fixture token enables that code
         // path; the provider's Authorization header still comes from OPENAI_API_KEY below.
-        SeedCodexHome(codexHome);
+        var validatedHome = CodexTestHome.ValidateDisposable(codexHome, inputs ?? CodexTestHome.RuntimeInputs());
+        try
+        {
+            SeedCodexHome(validatedHome);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Could not exclusively seed the disposable test CODEX_HOME.");
+        }
 
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -100,7 +112,7 @@ public static class RealCliStubEnv
             // A real Codex CLI persists every exec run under CODEX_HOME. Stub-proxy tests must
             // never inherit the operator's home, which would put synthetic test threads in the
             // Codex Desktop sidebar.
-            ["CODEX_HOME"] = Path.GetFullPath(codexHome),
+            ["CODEX_HOME"] = validatedHome,
         };
 
         // Five -c overrides. Quoted values match the probe-confirmed launch line.
@@ -116,16 +128,17 @@ public static class RealCliStubEnv
         return new LaunchOverlay(env, args);
     }
 
-    internal static LaunchOverlay ForCodex(
-        string baseUrl, string syntheticKey, string codexHome, CodexTestHomeInputs inputs)
-        => ForCodex(baseUrl, syntheticKey, codexHome);
-
     private static void SeedCodexHome(string codexHome)
     {
+        var auth = Path.Combine(codexHome, "auth.json");
+        var config = Path.Combine(codexHome, "config.toml");
+        if (SeedDestinationExists(auth) || SeedDestinationExists(config))
+            throw new InvalidOperationException("A disposable CODEX_HOME seed destination already exists.");
+
         Directory.CreateDirectory(codexHome);
         // This is intentionally synthetic and unsigned: it is only local bootstrap metadata for
         // a throwaway CODEX_HOME, never a credential or a token capable of authenticating.
-        File.WriteAllText(Path.Combine(codexHome, "auth.json"), """
+        WriteNewSeed(auth, """
             {
               "auth_mode": "chatgpt",
               "tokens": {
@@ -155,13 +168,23 @@ public static class RealCliStubEnv
         //
         // Codex edits this file in place when the trust prompt is accepted (adds [projects.*]);
         // the keys below survive that.
-        File.WriteAllText(Path.Combine(codexHome, "config.toml"), """
+        WriteNewSeed(config, """
             [windows]
             sandbox = "unelevated"
 
             [features]
             apps = false
             """);
+    }
+
+    private static bool SeedDestinationExists(string path)
+        => CodexTestHome.GetAttributesIfPresent(path) is not null || new FileInfo(path).LinkTarget is not null;
+
+    private static void WriteNewSeed(string path, string content)
+    {
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var writer = new StreamWriter(stream);
+        writer.Write(content);
     }
 
     private static string TrimTrailingSlash(string url)

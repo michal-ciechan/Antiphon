@@ -18,7 +18,7 @@ namespace Antiphon.Tests.Agents;
 /// Un-gated FakeLlmApi self-tests (CARD-0168 S1). No real CLI is spawned — CI-safe.
 /// </summary>
 [Category("Unit")]
-public class FakeLlmApiSelfTests
+public partial class FakeLlmApiSelfTests
 {
     [Test]
     public async Task WaitForAsync_returns_matching_request_and_times_out_otherwise()
@@ -187,63 +187,6 @@ public class FakeLlmApiSelfTests
         overlay.Env["GROK_TELEMETRY_ENABLED"].ShouldBe("0");
         overlay.Env.ShouldNotContainKey("GROK_AUTH_PATH");
         overlay.Args.ShouldBeEmpty();
-    }
-
-    [Test]
-    public void ForCodex_refuses_protected_home_before_seeding()
-    {
-        var root = Directory.CreateTempSubdirectory("codex-guard-");
-        try
-        {
-            var profile = Path.Combine(root.FullName, "profile");
-            var codexHome = Directory.CreateDirectory(Path.Combine(profile, ".codex")).FullName;
-            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), profile);
-            Exception? refusal = null;
-            try
-            {
-                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", codexHome, inputs);
-            }
-            catch (InvalidOperationException error)
-            {
-                refusal = error;
-            }
-
-            Directory.GetFileSystemEntries(codexHome).Length.ShouldBe(0,
-                "refusal must precede creation of either fixture seed file");
-            refusal.ShouldNotBeNull("the protected fixture home must be refused");
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
-    }
-
-    [Test]
-    public void ForCodex_emits_five_c_args_and_openai_api_key()
-    {
-        var codexHome = Path.Combine(Path.GetTempPath(), $"codex-home-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(codexHome);
-        try
-        {
-            var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", codexHome);
-            overlay.Env["OPENAI_API_KEY"].ShouldBe("stub-codex-key");
-            overlay.Env["CODEX_HOME"].ShouldBe(Path.GetFullPath(codexHome));
-            var auth = File.ReadAllText(Path.Combine(codexHome, "auth.json"));
-            auth.ShouldContain("\"auth_mode\": \"chatgpt\"");
-            auth.ShouldContain("stub-account");
-            auth.ShouldNotContain("stub-codex-key");
-            overlay.Args.Count.ShouldBe(10); // five (-c, value) pairs
-            var values = overlay.Args.Where((_, i) => i % 2 == 1).ToArray();
-            values[0].ShouldBe("model_providers.stub.name=\"Stub\"");
-            values[1].ShouldBe("model_providers.stub.base_url=\"http://127.0.0.1:9/v1\"");
-            values[2].ShouldBe("model_providers.stub.env_key=\"OPENAI_API_KEY\"");
-            values[3].ShouldBe("model_providers.stub.wire_api=\"responses\"");
-            values[4].ShouldBe("model_provider=stub");
-        }
-        finally
-        {
-            try { Directory.Delete(codexHome, recursive: true); } catch { /* best effort */ }
-        }
     }
 
     [Test]
