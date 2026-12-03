@@ -1631,6 +1631,12 @@ layout beneath the configured prefix. Use a prefix dedicated to Antiphon review 
 The S3 sweeper requires conditional delete support on the endpoint. On a versioned bucket,
 configure lifecycle rules for noncurrent object versions.
 
+Set `Review:Artifacts:Store` to `Postgres` to keep small artifacts in the server's application
+database. The store caps each part at the smaller of `Review:Artifacts:MaxBytes` and 256 KiB
+before gzip compression. It uses the same run, execution, iteration, attempt and part identity
+as the file store. The store selection applies to new writes and reads. Switching stores does
+not copy existing artifacts.
+
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.
 

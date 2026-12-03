@@ -156,7 +156,7 @@ try
 
     builder.AddAntiphonWorkspaces();
 
-    builder.AddAntiphonIntegrations();
+    builder.AddAntiphonIntegrations(applicationPostgres);
 
     var hangfirePostgres = builder.AddAntiphonHost(rawConnectionString, postgresConnectionSettings);
 

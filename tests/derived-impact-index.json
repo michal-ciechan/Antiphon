@@ -10622,9 +10622,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 649,
+      "classes": 650,
       "reason": "cap",
-      "owed": 624,
+      "owed": 625,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11110,6 +11110,7 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
+        "ReviewArtifactBlobSchemaTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -11264,9 +11265,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 648,
+      "classes": 649,
       "reason": "cap",
-      "owed": 623,
+      "owed": 624,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11751,6 +11752,7 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
+        "ReviewArtifactBlobSchemaTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -11990,9 +11992,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 648,
+      "classes": 649,
       "reason": "cap",
-      "owed": 623,
+      "owed": 624,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -12477,6 +12479,7 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
+        "ReviewArtifactBlobSchemaTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -12665,9 +12668,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 649,
+      "classes": 650,
       "reason": "cap",
-      "owed": 624,
+      "owed": 625,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -13153,6 +13156,7 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
+        "ReviewArtifactBlobSchemaTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -17678,9 +17682,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 551,
+      "classes": 552,
       "reason": "cap",
-      "owed": 526,
+      "owed": 527,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -18094,6 +18098,7 @@
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
+        "ReviewArtifactBlobSchemaTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceResettlementTests",
@@ -21031,6 +21036,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/ReviewArtifactFormat.cs",
+      "classes": [
+        "ReviewArtifactBlobSchemaTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/RunnerAbsenceEvidenceValidator.cs",
       "classes": [
         "DelegationDispatchRecoveryBoundaryTests",
@@ -23306,6 +23317,12 @@
       "path": "server/Application/Review/ReviewApprovalRationale.cs",
       "classes": [
         "ReviewApprovalRationaleTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewArtifactSweeper.cs",
+      "classes": [
+        "FileReviewArtifactStoreTests"
       ]
     },
     {
@@ -30336,7 +30353,9 @@
       "path": "server/Application/Settings/ReviewArtifactSettings.cs",
       "classes": [
         "ClaudeCliTransportTests",
-        "FileReviewArtifactStoreTests"
+        "FileReviewArtifactStoreTests",
+        "ReviewArtifactBlobSchemaTests",
+        "S3ReviewArtifactStoreTests"
       ]
     },
     {
@@ -32039,6 +32058,12 @@
         "OrchestratorServiceIntegrationTests",
         "OrchestratorStateProjectionTests",
         "SmokeTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/ReviewArtifactBlob.cs",
+      "classes": [
+        "ReviewArtifactBlobSchemaTests"
       ]
     },
     {
@@ -36893,6 +36918,18 @@
       "path": "src/Antiphon.Resilience/ResilienceTelemetry.cs",
       "classes": [
         "ResilienceOptionsAndTelemetryTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Artifacts.Postgres/PostgresReviewArtifactStore.cs",
+      "classes": [
+        "ReviewArtifactBlobSchemaTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Artifacts.S3/S3ReviewArtifactStore.cs",
+      "classes": [
+        "S3ReviewArtifactStoreTests"
       ]
     },
     {

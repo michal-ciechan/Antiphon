@@ -8047,6 +8047,41 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("RetrySchedules", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewArtifactBlob", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Iteration")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Part")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<byte[]>("Body")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastWrittenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("RunId", "ExecutionId", "Iteration", "Attempt", "Part");
+
+                    b.HasIndex("LastWrittenAt");
+
+                    b.ToTable("ReviewArtifactBlobs", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewComment", b =>
                 {
                     b.Property<Guid>("Id")

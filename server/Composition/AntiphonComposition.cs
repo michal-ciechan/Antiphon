@@ -1,4 +1,5 @@
 using Antiphon.Review.Artifacts.S3;
+using Antiphon.Review.Artifacts.Postgres;
 using Microsoft.Extensions.Logging;
 using Antiphon.Observability;
 using Antiphon.Postgres;
@@ -1138,7 +1139,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<FeatureStatusService>();
     }
 
-    public static void AddAntiphonIntegrations(this WebApplicationBuilder builder)
+    public static void AddAntiphonIntegrations(this WebApplicationBuilder builder, PostgresConnection applicationPostgres)
     {
         // GitHub integration (FR59-FR64) — feature-flagged per project
         builder.Services.AddHttpClient<IGitHubService, GitHubService>();
@@ -1189,8 +1190,13 @@ internal static class AntiphonComposition
                     services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
                     services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<S3ReviewArtifactStore>>()));
                 break;
+            case "POSTGRES":
+                builder.Services.AddSingleton<IReviewArtifactStore>(services => new PostgresReviewArtifactStore(
+                    applicationPostgres.CreateConnection, services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
+                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<PostgresReviewArtifactStore>>()));
+                break;
             default:
-                throw new InvalidOperationException("Review:Artifacts:Store must be File or S3.");
+                throw new InvalidOperationException("Review:Artifacts:Store must be File, S3, or Postgres.");
         }
         if (builder.Configuration.GetValue<bool>($"{ReviewArtifactSettings.Section}:SweepEnabled"))
             builder.Services.AddHostedService<ReviewArtifactSweeper>();
