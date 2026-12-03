@@ -23700,6 +23700,7 @@
       "classes": [
         "HostedPumpCancellationGuardTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewWorkflowApiTests"
