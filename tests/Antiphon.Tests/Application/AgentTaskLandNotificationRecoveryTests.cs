@@ -123,7 +123,10 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), Options.Create(new DelegationSettings()),
             new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance);
         await tasks.GetAsync(note.TaskId, CancellationToken.None, h.SessionId); await tasks.MarkReadAsync(note.TaskId, CancellationToken.None);
-        await new OutputDistillationService(db, null!, Options.Create(new DelegationSettings()), TimeProvider.System, NullLogger<OutputDistillationService>.Instance)
+        await new OutputDistillationService(new OutputDistillationStore(db), new EfUnitOfWork(db),
+            new EfSetBasedWriter(db), null!, Options.Create(new DelegationSettings()), TimeProvider.System,
+            NullLogger<OutputDistillationService>.Instance,
+            new SpecialistTaskRunner(db, TimeProvider.System, NullLogger<OutputDistillationService>.Instance))
             .ReleaseHoldAsync(row.Id, CancellationToken.None);
         await db.Entry(row).ReloadAsync(); await db.Entry(note).ReloadAsync();
         row.Body.ShouldBe(body); row.ContentDigest.ShouldBe(digest); row.HoldUntil.ShouldBe(hold); note.ConfirmedAt.ShouldBeNull();

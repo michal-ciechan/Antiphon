@@ -164,6 +164,8 @@ internal static class CheckCompactionCrashWorker
         services.AddSingleton(boundary);
         services.AddSingleton<CheckCompactionContinuationGate>();
         services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<LegacyCheckNotePublicationService>();
         return services.BuildServiceProvider();
     }
@@ -189,6 +191,8 @@ internal static class CheckCompactionCrashWorker
                 services.AddSingleton<SpecialistFailureQueue>();
                 services.AddSingleton<LandDeliveryBoundary>(new ScanBoundary(request));
                 services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<LegacyCheckNotePublicationService>();
             },
         });

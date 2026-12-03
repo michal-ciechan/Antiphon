@@ -2701,7 +2701,7 @@ public class DataRetentionServiceTests
 
         await using var replay = new AppDbContext(options);
         var subject = await replay.AgentTasks.SingleAsync(t => t.Id == seeded.CheckedTaskId);
-        var publisher = new LegacyCheckNotePublicationService(replay, TimeProvider.System);
+        var publisher = new LegacyCheckNotePublicationService(new LegacyCheckNotePublicationStore(replay), new EfUnitOfWork(replay), TimeProvider.System);
         await publisher.TryPublishAsync(subject, seeded.CheckNumber, "replayed body", "event", seeded.RunId, false, null, CancellationToken.None);
 
         await using var verify = new AppDbContext(options);

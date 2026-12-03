@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Antiphon.Observability;
 using Antiphon.Postgres;
 using Serilog.Extensions.Logging;
@@ -646,6 +647,11 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OutputDistillationQueue>();
         builder.Services.AddSingleton<CompletionNoteFlushQueue>();
         builder.Services.AddSingleton<SpecialistFailureQueue>();
+        builder.Services.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+        builder.Services.AddScoped(sp => new SpecialistTaskRunner(
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
+            sp.GetService<IModelAvailability>()));
         builder.Services.AddScoped<OutputDistillationService>();
         builder.Services.AddScoped<DiagnoseService>();
         builder.Services.AddScoped<CardDiagnosisSweep>();
@@ -711,6 +717,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CheckCompactionBoundary>();
         builder.Services.AddScoped<ICompactionContinuationResume>(sp => sp.GetRequiredService<AgentControlService>());
         builder.Services.AddScoped<CheckCompactionContinuationService>();
+        builder.Services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
         builder.Services.AddScoped<LegacyCheckNotePublicationService>();
         // The CLAUDE.md floor every agent's working directory carries (CARD-0059). Singleton: it holds no
         // state, touches no database and its only dependency is a logger. Idempotent and never-clobbering,
