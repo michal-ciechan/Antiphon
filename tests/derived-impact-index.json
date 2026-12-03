@@ -21756,6 +21756,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IMasterCiRunReader.cs",
+      "classes": [
+        "MasterCiRunReaderTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IRcBridgeProbe.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
@@ -32794,6 +32800,12 @@
         "LandingRemovalPolicyControlTests",
         "SettledWorktreeRemovalTests",
         "WorktreeGuardedCleanupTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/GitHub/GhMasterCiRunReader.cs",
+      "classes": [
+        "MasterCiRunReaderTests"
       ]
     },
     {
