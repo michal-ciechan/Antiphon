@@ -17,6 +17,7 @@ namespace Antiphon.Tests.Byoa;
 /// <c>Authorization: Bearer byoa_...</c>, never an identity-provider bearer token), the key id a key principal's review
 /// viewer carries, the "via BYOA" attribution on the code host, and the guide search.
 /// </summary>
+[Category("Unit")]
 public sealed class ByoaBearerAndHistoryTests
 {
     private const string Key = "byoa_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
