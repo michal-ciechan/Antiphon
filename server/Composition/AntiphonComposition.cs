@@ -193,9 +193,17 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<ReviewContextSelectionSettings>()
             .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
             .Validate(s => Enum.IsDefined(s.Verify.Mode)
+                && Enum.IsDefined(s.Verify.Pool)
                 && s.Verify.BudgetTokens is > 0 and <= int.MaxValue / 4
-                && s.Splitters.MaxUnitTokens is > 0 and <= int.MaxValue / 4,
-                "Review context selection requires a known verify mode and positive token budgets.")
+                && s.Splitters.MaxUnitTokens is > 0 and <= int.MaxValue / 4
+                && s.Verify.Scorers.All(scorer => Enum.IsDefined(scorer.Kind)
+                    && (scorer.Kind == ReviewContextScorerKind.Heuristic ||
+                        (Enum.IsDefined(scorer.Question) && Enum.IsDefined(scorer.ScoreReading)
+                            && !string.IsNullOrWhiteSpace(scorer.Chain) && !string.IsNullOrWhiteSpace(scorer.Instructions)
+                            && scorer.MaxStateTokens is >= 64 and <= 30_000 && scorer.MaxQuestionChars is > 0 and <= 150_000
+                            && (scorer.Question != ReviewContextQuestionKind.Score || scorer.LevelDescriptions is null ||
+                                (scorer.LevelDescriptions.Length == 5 && scorer.LevelDescriptions.All(level => !string.IsNullOrWhiteSpace(level))))))),
+                "Review context selection requires known modes, valid scorers and positive token budgets.")
             .ValidateOnStart();
         builder.Services.AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));

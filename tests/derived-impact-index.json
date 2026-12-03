@@ -22348,7 +22348,8 @@
         "ReviewCheckCatalogueInstanceTests",
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
-        "ReviewSourceConversionTests"
+        "ReviewSourceConversionTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -22427,7 +22428,8 @@
         "CompletionModelTests",
         "DecisionChainTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewModelCacheTests"
+        "ReviewModelCacheTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {

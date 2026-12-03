@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
@@ -43,6 +44,63 @@ public class ReviewVerifyUnitsTests
         selection.Units[1].Score.ShouldBeGreaterThan(0);
         context.Length.ShouldBeLessThanOrEqualTo(52 * 4);
         output.Verified.ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments(ReviewContextPool.ChangedFiles, false)]
+    [Arguments(ReviewContextPool.ChangedAndRelated, true)]
+    public async Task Verify_can_include_related_files_declared_at_base(ReviewContextPool pool, bool includesRelated)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 200, pool: pool);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Support.cs")] = "class Support { void Persist() { Release(); } }";
+        world.Host.FileContents[("base", "Support.cs")] = "old support";
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            relatedFiles: [Support.cs]
+            ---
+            # @model: Check
+            Check the release timing.
+            """;
+
+        var (request, output) = await world.VerifyAsync();
+        output.ContextSelections.ShouldNotBeNull().Single().Units.Any(unit => unit.Path == "Support.cs").ShouldBe(includesRelated);
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldNotContain("old support");
+    }
+
+    [Test]
+    [Arguments(true, true, "decision-model:context-relevance")]
+    [Arguments(false, true, "heuristic")]
+    [Arguments(false, false, null)]
+    public async Task Verify_uses_the_first_scorer_with_complete_answers(bool complete, bool heuristicFallback, string? scorer)
+    {
+        var decisions = new ScriptedDecisions().Yes("unit_0", 0.95);
+        if (complete)
+            decisions.Yes("unit_1", 0.1).Yes("unit_2", 0.5).Yes("unit_3", 0.8);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, decisions: decisions,
+            scorers: heuristicFallback
+                ? [new() { Kind = ReviewContextScorerKind.DecisionModel }, new()]
+                : [new() { Kind = ReviewContextScorerKind.DecisionModel }]);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "Fallback evidence";
+
+        var (request, output) = await world.VerifyAsync();
+        var relevance = decisions.Requests.Single();
+        relevance.State.ShouldContain("Release timing");
+        relevance.State.ShouldNotContain("Fallback evidence");
+        relevance.Questions[0].Instructions.ShouldContain("Fallback evidence");
+        (output.ContextSelections?.Single().Scorer).ShouldBe(scorer);
+        request.Inputs.Any(input => input.Name == "diff").ShouldBe(scorer is null);
+        if (complete)
+        {
+            var units = output.ContextSelections.ShouldNotBeNull().Single().Units;
+            units[0].Name.ShouldBe("Lease.Release");
+            units[1].Path.ShouldBe("Caller.cs");
+            units[1].Score.ShouldBe(950);
+        }
     }
 
     [Test]
@@ -100,7 +158,9 @@ public class ReviewVerifyUnitsTests
         private readonly ScriptedCompletions _model = new();
         public ScriptedCodeHost Host { get; } = new();
 
-        public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null)
+        public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
+            ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
+            ReviewContextPool pool = ReviewContextPool.ChangedFiles)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             Host.Open(1, "Title", "author", "base", "moved",
@@ -112,15 +172,23 @@ public class ReviewVerifyUnitsTests
             var completions = new ReviewCompletionSettings();
             completions.Providers["fake"] = new() { Dialect = "scripted" };
             completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+            var decisionSettings = new ReviewDecisionSettings
+            {
+                StateTemplates = template is null ? new() : new() { ["verify"] = template },
+            };
+            decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
+            decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
 
             _services = new ServiceCollection()
                 .AddSingleton(new CompletionChain([_model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
-                .AddSingleton(Options.Create(new ReviewDecisionSettings
-                {
-                    StateTemplates = template is null ? new() : new() { ["verify"] = template },
-                }))
+                .AddSingleton(Options.Create(decisionSettings))
+                .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
+                    TimeProvider.System, NullLogger<DecisionChain>.Instance))
                 .AddSingleton(Options.Create(new ReviewPolicySettings()))
-                .AddSingleton(Options.Create(new ReviewContextSelectionSettings { Verify = new() { Mode = mode, BudgetTokens = budget } }))
+                .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
+                    NullLogger<ReviewCheckCatalogue>.Instance))
+                .AddSingleton(Options.Create(new ReviewContextSelectionSettings
+                    { Verify = new() { Mode = mode, BudgetTokens = budget, Scorers = scorers ?? [], Pool = pool } }))
                 .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))
                 .AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>()
                 .BuildServiceProvider();
