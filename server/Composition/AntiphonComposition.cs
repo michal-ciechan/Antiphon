@@ -201,6 +201,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewModelCacheSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewModelCacheSettings>, ReviewModelCacheSettingsValidator>();
+        // GitHub #129: reviewer trace propagation (off by default); a bad OtlpEndpoint stops startup with its key.
+        builder.Services.AddOptions<ReviewTracePropagationSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewTracePropagationSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewTracePropagationSettings>, ReviewTracePropagationSettingsValidator>();
         // GitHub #117: a bad rationale template, facts path pattern, change-ticket pattern or RequireFacts entry stops startup with its key.
         builder.Services.AddOptions<ReviewPolicySettings>()
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))

@@ -204,7 +204,7 @@ public static class ReviewTraceDiffMapper
         long? duration = node.StartedAt is { } started && node.CompletedAt is { } completed
             ? Math.Max(0, (long)(ReviewTraceMapper.Utc(completed) - ReviewTraceMapper.Utc(started)).TotalMilliseconds)
             : null;
-        return new ReviewTraceDiffSide(node.Id, ReviewTraceMapper.SpanId(runId, $"node:{node.Id:D}"), node.Status, node.Outcome,
+        return new ReviewTraceDiffSide(node.Id, ReviewTraceIds.Node(runId, node.Id), node.Status, node.Outcome,
             provider, model, input, output, cost, duration, executions);
     }
 }

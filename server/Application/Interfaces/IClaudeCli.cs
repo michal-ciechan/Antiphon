@@ -43,6 +43,12 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
 {
     public Action<ClaudeCliRawOutput>? CaptureOutput { get; init; }
     public Func<string, Task>? CaptureEventLineAsync { get; init; }
+
+    /// <summary>
+    /// GitHub #129: variables for the child beyond the profile's own (a null value removes one), such as a reviewer's
+    /// <c>TRACEPARENT</c>. The profile's own changes win on a clash. Null or empty: the profile's environment alone, as before.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?>? LaunchEnvironment { get; init; }
 }
 
 public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);

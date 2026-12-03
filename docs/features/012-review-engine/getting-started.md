@@ -250,6 +250,18 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
 
+**`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
+
+| Key | Meaning |
+|---|---|
+| `Enabled` (false) | Launch each reviewer with `TRACEPARENT` = `00-<trace id>-<span id>-01`, where the trace id is the run id and the span is the reviewer's `invoke_agent` span, with the same ids as `GET /api/review-runs/{id}/trace` (GitHub #112). Off: the reviewer's command line and environment are exactly as before. A `cli` reviewer gets it in its process environment, whatever its CLI profile. A `delegation` reviewer gets it in its task's launch overlay (`LaunchEnvOverride`, next to `REVIEW_PACK_ACCESS`). Like any overlay, that makes the task start a fresh process instead of reusing a warm one. |
+| `OtlpEndpoint` (none) | The OTLP/HTTP receiver (for example an OpenTelemetry Collector, `http://collector:4318`) for the CLI's own spans. It must be an absolute `http` or `https` URL with no user name or password, or the server stops at startup naming the key. No headers are sent, so use a receiver that needs no credential. |
+| `CliTelemetry` (false) | Also turn on Claude Code's own beta trace export for Claude Code reviewers (a `cli` reviewer on the `claude-code` profile, or a `delegation` reviewer with `Kind` ClaudeCode): `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` = `OtlpEndpoint` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Only traces are exported: `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` are set to `none`, and inherited OTLP headers, per-signal endpoints and headers, and TLS client settings are cleared (`ReviewTracePropagation.InheritedOtlpSettings`), so the server's own collector settings and credentials do not reach this endpoint. `OtlpEndpoint` may not carry user information, a query or a fragment, and the startup error never repeats its value. Its spans (`claude_code.interaction`, `claude_code.llm_request`, `claude_code.tool`, ...) then nest under the reviewer's span. Requires `Enabled` and `OtlpEndpoint`; `CliTelemetry` without an endpoint stops startup. Codex reads its trace exporter only from an `[otel]` section in its `config.toml`, which Antiphon does not write, so a Codex reviewer gets `TRACEPARENT` alone. |
+| `IncludeContent` (false) | With `CliTelemetry`, set `OTEL_LOG_USER_PROMPTS=1` and `OTEL_LOG_TOOL_DETAILS=1`, so prompts and tool details reach the endpoint. Off: both are cleared, including any inherited value. |
+
+Nothing in Antiphon exports spans to `OtlpEndpoint` yet (the OTLP exporter is GitHub #125). Until then, load the run's own
+spans from `GET /api/review-runs/{id}/trace` into the same backend: the CLI's spans then hang off the reviewer span by id.
+
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 
 **`Review:Polling`**

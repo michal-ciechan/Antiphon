@@ -29,7 +29,8 @@ public sealed class DelegationReviewAgentRunner(
     IReviewTaskGateway tasks,
     IOptions<ReviewAgentSettings> settings,
     TimeProvider time,
-    ILogger<DelegationReviewAgentRunner> logger) : IReviewAgentRunner
+    ILogger<DelegationReviewAgentRunner> logger,
+    IOptions<ReviewTracePropagationSettings>? propagation = null) : IReviewAgentRunner
 {
     /// <summary>The task goal limit (<c>AgentTaskService</c>).</summary>
     public const int MaxGoalChars = 20_000;
@@ -50,7 +51,7 @@ public sealed class DelegationReviewAgentRunner(
         var options = settings.Value;
         var (project, repoPath) = await ResolveProjectAsync(request, options, ct);
         await tasks.EnsureHeadAsync(repoPath, request.Host, request.PrNumber, request.HeadSha, ct);
-        var create = BuildCreateRequest(request, options);
+        var create = BuildCreateRequest(request, options, propagation?.Value);
         Guid taskId;
         try
         {
@@ -75,10 +76,22 @@ public sealed class DelegationReviewAgentRunner(
     /// <summary>
     /// The task to create: Worker, the configured role (Review), a fresh worktree cut at the head SHA,
     /// never committed on settle, the kind and the level of the group's tier, the configured runner.
+    /// GitHub #129: with <c>Review:Trace:Propagation</c> on, the launch overlay also carries <c>TRACEPARENT</c> for the
+    /// reviewer's <c>invoke_agent</c> span (and, for a Claude Code seat with <c>CliTelemetry</c>, its own trace export).
+    /// Like any overlay it makes the task launch a fresh process. Off or null, the request is exactly what it was before.
     /// </summary>
-    public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options)
+    public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options,
+        ReviewTracePropagationSettings? propagation = null)
     {
         var (brief, fetchPack) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        var launchEnv = fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null;
+        if (ReviewTracePropagation.ForDelegate(propagation, request.RunId, request.NodeExecutionId,
+                claudeCode: options.Kind == AgentKind.ClaudeCode) is { } trace)
+        {
+            launchEnv ??= new Dictionary<string, string>();
+            foreach (var (name, value) in trace)
+                launchEnv[name] = value;
+        }
         return new CreateAgentTaskRequest(
             Goal: brief,
             Title: Title(request),
@@ -89,7 +102,7 @@ public sealed class DelegationReviewAgentRunner(
             Workspace: WorkspaceMode.Worktree,
             // A warm process would retain the previous task's token. A launch environment
             // override requires a fresh process and carries no credential itself.
-            LaunchEnvOverride: fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null,
+            LaunchEnvOverride: launchEnv,
             ExpectedMinutes: Math.Clamp(options.ExpectedMinutes, 1, 1440),
             AutoContinue: false,
             CommitOnSettle: "Never",

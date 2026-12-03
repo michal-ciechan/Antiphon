@@ -138,7 +138,7 @@ All of them read a local `~/.claude` or `~/.codex` tree. None has multi-user aut
   - Content is redacted unless `OTEL_LOG_USER_PROMPTS` or `OTEL_LOG_TOOL_DETAILS` is set (https://code.claude.com/docs/en/monitoring-usage).
   - The span names are not GenAI semconv; whether it also sets `gen_ai.*` attributes is **UNVERIFIED**.
 - **Codex:** an `[otel]` section in `config.toml` sets separate log, trace and metric exporters. The exact syntax is **UNVERIFIED** against OpenAI's own reference.
-- **Consequence:** an Antiphon-launched CLI could be given `TRACEPARENT` and an OTLP endpoint so its spans nest under the reviewer span. That is a follow-up below.
+- **Consequence:** an Antiphon-launched CLI could be given `TRACEPARENT` and an OTLP endpoint so its spans nest under the reviewer span. Done for reviewers in GitHub #129 (follow-up 6 below).
 
 ### Built into the Antiphon client
 
@@ -357,10 +357,15 @@ Not created; these are drafts.
    - Decision and Completion executions keep only aggregated usage and a summary string today, so the trace cannot show escalations (#104) call by call.
    - Store the bounded call list (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency, start time) in `OutputJson`, as Prompt nodes already do.
    - The mapper then emits one `chat` span per call.
-6. **Propagate `TRACEPARENT` and an OTLP endpoint into CLI reviewers and delegate sessions.**
-   - When the exporter is on, launch one-shot and seat reviewers with `TRACEPARENT` set to their `invoke_agent` span.
-   - Optionally set Claude Code's beta trace export (`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`, `OTEL_TRACES_EXPORTER=otlp`) and Codex's `[otel]` trace exporter to the same Collector, so the CLIs' own spans nest under the run.
-   - Content flags stay off unless `IncludeContent` is set.
+6. **Propagate `TRACEPARENT` and an OTLP endpoint into CLI reviewers and delegate sessions.** Done in GitHub #129, ahead of the exporter (#125), under its own switch.
+   - Settings: `Review:Trace:Propagation` with `Enabled` (false), `OtlpEndpoint` (none; an absolute http(s) URL without user information, checked at startup), `CliTelemetry` (false; needs `OtlpEndpoint`) and `IncludeContent` (false). Reference: the review engine's getting-started settings tables.
+   - With `Enabled`, every reviewer is launched with `TRACEPARENT` = `00-{run id as 32 hex}-{invoke_agent span id}-01`. The ids come from `ReviewTraceIds`, the same function `ReviewTraceMapper` uses, so the CLI's spans nest under the exported reviewer span.
+     - One-shot (`cli`) reviewers, any profile: in the child process environment (`ClaudeCliRequest.LaunchEnvironment`, merged under the profile adapter's own changes).
+     - Delegated (seat) reviewers: in the task's existing launch overlay (`LaunchEnvOverride`), the same channel `REVIEW_PACK_ACCESS` uses. No session runner change. As with any overlay, the task then gets a fresh process instead of a warm one.
+   - With `CliTelemetry`, Claude Code reviewers (one-shot `claude-code` profile, or delegation `Kind` ClaudeCode) also get `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Inherited OTLP headers and trace-specific endpoint and headers are cleared, so the server's own collector credential does not reach the reviewer's endpoint.
+   - Content flags (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`) are cleared unless `IncludeContent` is set.
+   - **Not done: Codex's own spans.** Codex reads its exporter only from an `[otel]` section in `config.toml`, not from the environment, and Antiphon does not write a reviewer's Codex configuration. A Codex reviewer gets `TRACEPARENT` alone. A later option is a `-c otel.…` argument override, once the `[otel]` syntax is verified.
+   - Off (the default), the launched command line and environment, and the delegate's create request, are exactly as before (`ReviewTracePropagationTests`).
 7. **Trace diff for eval replays (#94).**
    - Add `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=` that aligns two runs' spans by (iteration, node id, item key) and reports changes in outcome, model, tokens, cost and latency per node, plus nodes only in one run.
    - Render it next to the eval score. In an external backend, use its experiment comparison on the exported traces.

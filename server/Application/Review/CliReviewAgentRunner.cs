@@ -49,10 +49,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
     private readonly string _root;
     private readonly IReviewArtifactStore? _artifacts;
+    private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
+    /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
-        ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null)
+        ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
+        IOptions<ReviewTracePropagationSettings>? propagation = null)
     {
         _cli = cli;
         _checkout = checkout;
@@ -60,6 +63,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         _time = time;
         _logger = logger;
         _artifacts = artifacts;
+        _propagation = propagation;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
     }
@@ -163,7 +167,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             try
             {
                 var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
-                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested), profile, run, stopping);
+                // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
+                var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
+                    claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
+                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
+                    profile, run, stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
                     ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);

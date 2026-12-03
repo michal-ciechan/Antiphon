@@ -53,7 +53,7 @@ public sealed class ReviewTraceDiffMapperTests
         row.OutputTokensDelta.ShouldBe(0L);
         row.CostUsdDelta.ShouldBe(0.25m);
         row.DurationMsDelta.ShouldBe(40_000L);
-        row.Run!.SpanId.ShouldBe(ReviewTraceMapper.SpanId(run.Id, $"node:{after.Id:D}"), "the side links to its span in the run's trace");
+        row.Run!.SpanId.ShouldBe(ReviewTraceIds.Node(run.Id, after.Id), "the side links to its span in the run's trace");
         row.Baseline!.ExecutionId.ShouldBe(before.Id);
     }
 

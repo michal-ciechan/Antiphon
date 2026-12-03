@@ -98,7 +98,7 @@ public static class ReviewTraceMapper
         var runStart = Utc(run.StartedAt);
         var lastNodeEnd = nodes.Select(n => n.CompletedAt).Where(t => t is not null).Select(t => Utc(t!.Value)).DefaultIfEmpty(runStart).Max();
         var runEnd = finished ? Max(Max(Utc(run.UpdatedAt), lastNodeEnd), runStart) : Max(now, runStart);
-        var rootId = SpanId(run.Id, "run");
+        var rootId = ReviewTraceIds.Run(run.Id);
 
         // Iterations: each ends where its last node ends, else where the next one starts, else with the run.
         var iterationSpans = new Dictionary<int, (string Id, DateTime Start)>();
@@ -110,7 +110,7 @@ public static class ReviewTraceMapper
             var end = own.Count > 0
                 ? own.Select(n => NodeEnd(n, start, now)).Max()
                 : index + 1 < iterations.Count ? Utc(iterations[index + 1].StartedAt) : runEnd;
-            var id = SpanId(run.Id, $"iteration:{iteration.Iteration}");
+            var id = ReviewTraceIds.Iteration(run.Id, iteration.Iteration);
             iterationSpans[iteration.Iteration] = (id, start);
             spans.Add(new ReviewTraceSpan(id, rootId, $"iteration {iteration.Iteration} ({iteration.Trigger})", KindInternal, start,
                 Max(end, start), StatusUnset, null,
@@ -132,7 +132,7 @@ public static class ReviewTraceMapper
         }
 
         spans.Insert(0, RootSpan(run, rootId, runStart, runEnd, finished, nodes));
-        return new ReviewTrace(run.Id, run.Id.ToString("N"), now, spans);
+        return new ReviewTrace(run.Id, ReviewTraceIds.TraceId(run.Id), now, spans);
     }
 
     private static ReviewTraceSpan RootSpan(ReviewRun run, string rootId, DateTime start, DateTime end, bool finished,
@@ -205,7 +205,7 @@ public static class ReviewTraceMapper
         {
             var fanOut = nodes.LastOrDefault(n => n.Iteration == node.Iteration && n.Kind == ReviewNodeKind.FanOut && n.Sequence < node.Sequence);
             if (fanOut is not null)
-                return SpanId(runId, $"node:{fanOut.Id:D}");
+                return ReviewTraceIds.Node(runId, fanOut.Id);
         }
         return iterations.TryGetValue(node.Iteration, out var iteration) ? iteration.Id : rootId;
     }
@@ -215,7 +215,7 @@ public static class ReviewTraceMapper
     {
         var start = node.StartedAt is { } started ? Utc(started) : fallbackStart;
         var end = NodeEnd(node, start, now);
-        var id = SpanId(runId, $"node:{node.Id:D}");
+        var id = ReviewTraceIds.Node(runId, node.Id);
         var name = node.ItemKey is null ? node.NodeId : $"{node.NodeId} {node.ItemKey}";
         var prompt = NodePromptFields.Read(node);
         var calls = prompt?.Attempts ?? [];
@@ -298,7 +298,7 @@ public static class ReviewTraceMapper
             var call = calls[index];
             var callEnd = cursor.AddMilliseconds(Math.Max(0, call.LatencyMs));
             var ok = call.Outcome == "ok";
-            yield return new ReviewTraceSpan(SpanId(runId, $"call:{node.Id:D}:{index}"), id, $"chat {call.Model ?? call.Provider}", KindClient,
+            yield return new ReviewTraceSpan(ReviewTraceIds.Call(runId, node.Id, index), id, $"chat {call.Model ?? call.Provider}", KindClient,
                 cursor, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome,
                 [
                     new("gen_ai.operation.name", "chat"),
@@ -390,15 +390,6 @@ public static class ReviewTraceMapper
         return line.Length > SummaryLimit ? line[..SummaryLimit] : line.Length > 0 ? line : null;
     }
 
-    /// <summary>A stable, non-zero 8-byte span id from the run id and a key, as 16 lower-case hex characters.</summary>
-    internal static string SpanId(Guid runId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"antiphon:review-trace:v1:{runId:D}:{key}"));
-        if (hash.AsSpan(0, 8).IndexOfAnyExcept((byte)0) < 0)
-            hash[7] = 1;
-        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
-    }
-
     private static IEnumerable<KeyValuePair<string, object>> Optional(string key, string? value)
     {
         if (!string.IsNullOrEmpty(value))
@@ -415,6 +406,44 @@ public static class ReviewTraceMapper
         DateTimeKind.Local => value.ToUniversalTime(),
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
+}
+
+/// <summary>
+/// The deterministic trace and span ids of a review run trace (GitHub #112), shared by the export
+/// (<see cref="ReviewTraceMapper"/>) and the reviewer launch's <c>TRACEPARENT</c> (GitHub #129), so a CLI's own spans
+/// nest under the same <c>invoke_agent</c> span the export writes. The trace id is the run id as 32 lower-case hex
+/// characters; a span id is the first 8 bytes of <c>SHA-256("antiphon:review-trace:v1:{runId}:{key}")</c>.
+/// </summary>
+public static class ReviewTraceIds
+{
+    /// <summary>The run's trace id: the run id without hyphens, lower case.</summary>
+    public static string TraceId(Guid runId) => runId.ToString("N");
+
+    /// <summary>The root span (the run).</summary>
+    public static string Run(Guid runId) => SpanId(runId, "run");
+
+    public static string Iteration(Guid runId, int iteration) => SpanId(runId, $"iteration:{iteration}");
+
+    /// <summary>A node execution's span; for an Agent execution, the reviewer's <c>invoke_agent</c> span.</summary>
+    public static string Node(Guid runId, Guid executionId) => SpanId(runId, $"node:{executionId:D}");
+
+    /// <summary>A Prompt execution's completion-chain call.</summary>
+    public static string Call(Guid runId, Guid executionId, int index) => SpanId(runId, $"call:{executionId:D}:{index}");
+
+    /// <summary>
+    /// GitHub #129: the W3C trace context value for a reviewer started by the node execution <paramref name="executionId"/>,
+    /// <c>00-{trace id}-{invoke_agent span id}-01</c> (version 00, sampled).
+    /// </summary>
+    public static string TraceParent(Guid runId, Guid executionId) => $"00-{TraceId(runId)}-{Node(runId, executionId)}-01";
+
+    /// <summary>A stable, non-zero 8-byte span id from the run id and a key, as 16 lower-case hex characters.</summary>
+    public static string SpanId(Guid runId, string key)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"antiphon:review-trace:v1:{runId:D}:{key}"));
+        if (hash.AsSpan(0, 8).IndexOfAnyExcept((byte)0) < 0)
+            hash[7] = 1;
+        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
 }
 
 /// <summary>Writes a <see cref="ReviewTrace"/> as OTLP/JSON or as JSONL (one header line, then one line per span).</summary>
