@@ -327,6 +327,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   }
 
   function rawText(execution: NodeExecutionDto, part: ExecutionArtifactPart, attempt: number | null): string | null {
+    if (part === 'transcript') return null
     if (noRawReason(execution) || (attempt !== null && (part === 'pack' || attempt !== 1))) return null
     const group = execution.itemKey ?? ''
     if (part === 'pack') return `# Context pack: ${group}\n\nThe changed files and the checks for the ${group} reviewer.\n`

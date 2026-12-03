@@ -177,7 +177,7 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
         return db.ReviewNodeExecutions.AsNoTracking()
             .Where(execution => execution.Id == executionId && execution.RunId == runId && runIds.Contains(execution.RunId))
             .Select(execution => new ReviewExecutionRef(execution.Id, execution.RunId, execution.Iteration, execution.Kind,
-                execution.ItemKey, execution.Transport, execution.OutputJson))
+                execution.ItemKey, execution.Transport, execution.OutputJson, execution.StartedAt))
             .SingleOrDefaultAsync(ct);
     }
 

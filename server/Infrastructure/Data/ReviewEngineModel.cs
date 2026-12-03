@@ -23,8 +23,19 @@ public partial class AppDbContext
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
 
+    public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewOutboxEvent>(e =>
+        {
+            e.HasKey(row => row.Sequence);
+            e.HasIndex(row => row.Id).IsUnique();
+            e.HasIndex(row => row.Sequence, "IX_ReviewOutboxEvents_Pending")
+                .HasFilter("\"PublishedAt\" IS NULL");
+            e.Property(row => row.Data).HasColumnType("jsonb");
+        });
+
         model.Entity<ReviewSourcePinEvent>(e =>
         {
             e.ToTable("ReviewSourcePinEvents");

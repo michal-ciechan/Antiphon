@@ -1,5 +1,6 @@
 import type { ReviewRunStatus, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import type { RunsFilters } from '../useReviewUiStore'
+import { displayedRunStatus } from '../reviewMeta'
 
 export const IN_REVIEW_STATUSES: ReviewRunStatus[] = ['Queued', 'Running']
 
@@ -28,7 +29,7 @@ export function toggleStatuses(filters: RunsFilters, statuses: ReviewRunStatus[]
 /** The client-side filters (search and repo go to the server as `q` and `repo`). */
 export function applyRunFilters(runs: ReviewRunSummaryDto[], filters: RunsFilters): ReviewRunSummaryDto[] {
   return runs
-    .filter((r) => filters.statuses.length === 0 || filters.statuses.includes(r.status))
+    .filter((r) => filters.statuses.length === 0 || filters.statuses.includes(displayedRunStatus(r)))
     .filter((r) => !filters.humans || r.waitingOn === 'Humans')
     .filter((r) => !filters.deepRounds || r.round >= 3)
     .filter((r) => filters.models.length === 0 || r.models.some((m) => filters.models.includes(m)))

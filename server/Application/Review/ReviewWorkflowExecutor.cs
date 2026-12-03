@@ -112,10 +112,8 @@ public sealed class ReviewWorkflowExecutor(
             ct.ThrowIfCancellationRequested();
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var now = Now();
-            var claimed = await Claimable(db.ReviewRuns, now - Lease)
-                .Where(r => r.Id == runId)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
+            var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+            var claimed = await ClaimAsync(db, runId, emitEvents, ct);
             if (claimed != 1)
                 continue;
             try
@@ -174,6 +172,33 @@ public sealed class ReviewWorkflowExecutor(
     /// <summary>Runs that are queued, or running under a lapsed lease. Parked and finished runs wait for an event.</summary>
     private static IQueryable<ReviewRun> Claimable(IQueryable<ReviewRun> runs, DateTime staleBefore) =>
         runs.Where(r => r.Status == ReviewRunStatus.Queued || (r.Status == ReviewRunStatus.Running && r.UpdatedAt < staleBefore));
+
+    private async Task<int> ClaimAsync(AppDbContext db, Guid runId, bool emitEvents, CancellationToken ct)
+    {
+        var now = Now();
+        var claimable = Claimable(db.ReviewRuns, now - Lease).Where(r => r.Id == runId);
+        if (!emitEvents)
+            return await claimable.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running)
+                .SetProperty(r => r.UpdatedAt, now), ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var queued = await claimable.Where(r => r.Status == ReviewRunStatus.Queued)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
+        if (queued == 0)
+        {
+            var reclaimed = await claimable.Where(r => r.Status == ReviewRunStatus.Running)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UpdatedAt, now), ct);
+            await transaction.CommitAsync(ct);
+            return reclaimed;
+        }
+
+        var run = await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == runId, ct);
+        ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
+            new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return queued;
+    }
 
     private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
     {
@@ -341,6 +366,11 @@ public sealed class ReviewWorkflowExecutor(
                     : result.Kind == NodeResultKind.Succeeded ? ReviewNodeStatus.Succeeded
                     : ReviewNodeStatus.Skipped;
                 execution.CompletedAt = now;
+                if (result.FinalStatus is { } finalStatus)
+                {
+                    Finish(walk.Run, finalStatus, now);
+                    break;
+                }
                 if (walk.Run.Status is not (ReviewRunStatus.Running or ReviewRunStatus.Approved))
                     walk.Run.Status = ReviewRunStatus.Running;
                 proceed = true;
@@ -387,6 +417,10 @@ public sealed class ReviewWorkflowExecutor(
 
     private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (walk.Run.DryRun && StageOf(node, ReviewStage.Done) == ReviewStage.BranchMaintenance)
+            return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "dry-run-complete",
+                $"Dry run: stopped before branch maintenance at {node.Id}."));
+
         if (ReviewPublishConfiguration.HasInvalidKind(node))
             return Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError));
 
@@ -427,12 +461,21 @@ public sealed class ReviewWorkflowExecutor(
         string? overflowReason = null;
         if (edge.MaxIterations is { } max)
         {
-            var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded
+            var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.FailedContinued
                 && (edge.Labels.Count == 0 || (n.Outcome is not null && edge.Labels.Contains(n.Outcome))));
             if (traversals > max)
             {
-                target = edge.Overflow ?? throw new InvalidOperationException($"Edge {edge.From} -> {edge.To} has no overflow gate.");
                 overflowReason = $"{edge.From} -> {edge.To} passed its limit of {max} iterations (D-2)";
+                if (walk.Run.DryRun)
+                {
+                    execution.Outcome = "loop-limit";
+                    execution.Summary = $"{execution.Summary}\nDry run stopped: {overflowReason}.".Trim();
+                    Finish(walk.Run, ReviewRunStatus.Closed, Now());
+                    await SaveAndPublishAsync(walk, ct);
+                    return false;
+                }
+
+                target = edge.Overflow ?? throw new InvalidOperationException($"Edge {edge.From} -> {edge.To} has no overflow gate.");
             }
         }
 

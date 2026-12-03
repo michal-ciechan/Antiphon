@@ -32,6 +32,7 @@ public sealed record ReviewEvalImported(string Suite, string Case, int MustFind,
 public sealed class ReviewEvalService(
     AppDbContext db,
     ReviewService reviews,
+    ReviewWorkflowService workflows,
     ReviewViewer viewer,
     ReviewReadScope reads,
     IOptions<ReviewSettings> settings)
@@ -179,6 +180,20 @@ public sealed class ReviewEvalService(
                 state = new ReviewEvalRunState(run.Id, run.Status, run.Categories, selects.GetValueOrDefault(run.Id) ?? [],
                     findings[run.Id].Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)).ToList(),
                     run.CostUsd, saved.GetValueOrDefault(run.Id));
+                if (c.Expect.Verify.Count > 0)
+                {
+                    var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+                    var verifyIds = workflow.Nodes.Where(n => n.Run == "VerifyFindings").Select(n => n.Id).ToList();
+                    var rows = await db.ReviewNodeExecutions.AsNoTracking()
+                        .Where(n => n.RunId == runId && verifyIds.Contains(n.NodeId) && n.ItemKey == null
+                            && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                        .ToListAsync(ct);
+                    state = state with
+                    {
+                        VerifyDecisions = rows.GroupBy(n => (n.NodeId, n.Iteration))
+                            .SelectMany(g => ReviewWalk.Output<VerifyOutput>(g.MaxBy(n => n.Sequence))?.Decisions ?? []).ToList(),
+                    };
+                }
             }
 
             scores.Add(ReviewEvals.Score(c, state));

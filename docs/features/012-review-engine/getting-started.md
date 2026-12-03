@@ -307,7 +307,7 @@ The engine makes three kinds of model call:
 | Call | What it is | Used by | Settings | Options |
 |---|---|---|---|---|
 | Reviewers | Agents that can read the repo at the PR's head | The review step, one reviewer per group of checks | `Review:Agents` | `cli` or `delegation` |
-| Decisions | Typed questions (yes/no, choice, score) with a probability per answer | Delta, categorise, select checks, base drift | `Review:Decisions` | Jev, `claude-cli` |
+| Decisions | Typed questions (yes/no, choice, score) with a probability per answer | Delta, categorise, select checks, base drift | `Review:Decisions` | Jev, `claude-cli`, `openai-chat`, `anthropic-messages` |
 | Completions | One structured answer per question | Verifying findings | `Review:Completions` | `anthropic`, `openai-chat` (any OpenAI-compatible endpoint), `claude-cli`, `delegation` |
 
 When nothing can answer, the default workflow carries on rather than stopping:
@@ -435,6 +435,25 @@ built-in providers are always present, and `completions-cheap` is built from whi
 | `haiku-delegate`, `luna-delegate` | A session runner is available. These are seats, so put them in a chain with `Transport: Seat`. | Claude Haiku, Codex Luna |
 
 So the shortest path to verification without the CLI is to set `Review:Secrets:AnthropicApiKey`.
+
+**HTTP decisions.** Set a provider under `Review:Decisions:Providers` to dialect `openai-chat`
+or `anthropic-messages`. Set `Model` and `ApiKeyConfigKey`, then add its ID to your decision chain
+with `Transport` set to `Http`. OpenAI-compatible endpoints require `BaseUrl`. Anthropic Messages
+defaults to the Anthropic API. These dialects use the same typed JSON answer as `claude-cli`.
+Confidence comes from the model's reported probability.
+
+**Categorise settings.** Under `Review:Decisions:Categorise`, set `Preamble` to add repository
+context for the instance or `SectionOrder` to reorder the state sections. The default order is
+`title`, `description`, `scope`, `files`, `diff`. Any omitted sections follow in default order.
+Set `Questions:<question-id>:Instructions` to replace a question's text and
+`Questions:<question-id>:LevelDescriptions:<label>` to describe a level without renaming it.
+For example, use `reversal_after_months` as the question ID and `Hard` as the label.
+
+Set `ScoreReading` to `round-mean` (default), `mode`, or `tail`. Mode takes the highest-probability
+level, breaking ties toward higher risk. Tail takes the highest level whose probability of reaching
+that level or higher meets `TailProbability` (default `0.5`). The level feeds the existing gate rules.
+Set either option on an individual question to override the instance value. Answers without a
+distribution keep the provider's selected level.
 
 **`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
 and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For
@@ -1271,6 +1290,31 @@ two layers conflict, the later one wins:
 The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
 records the section's hash.
 
+### Categorise and select state templates (GitHub #102)
+
+Set `Review:Decisions:StateTemplates:categorise` or `Review:Decisions:StateTemplates:select`
+on the instance, or commit `.antiphon/review/prompts/categorise.tpl` or
+`.antiphon/review/prompts/select.tpl` to the repository's base branch. The file at the run's
+recorded base revision takes precedence. With neither override, the existing state builder
+supplies the state. Decision questions and check triggers keep their existing configuration.
+
+Templates are plain text with named placeholders.
+
+```text
+Assess the change using the following inputs.
+Title: {{ pr.title }}
+Changed files: {{ files.changed() }}
+Patch for the current review scope: {{ diff.scope() }}
+```
+
+The available inputs are `pr.title`, `pr.description`, `run.round`, `run.iteration`,
+`run.categories`, `files.changed()`, `diff.scope()` (the current full or incremental scope), and
+`diff.base()` (the whole PR diff). Referenced inputs are resolved once per render. Diffs also
+use the walk's diff cache. PR text, file lists and patch data are labeled and JSON-quoted.
+The input limits are measured in characters. Diff windows retain the existing file priority.
+Invalid or oversized templates fail the node under its existing failure policy. An override
+records its source, SHA-256 and input sizes in the node summary.
+
 ### Importing an external review prompt or skill (GitHub #70)
 
 A team often has review guidance already: a prompt, a coding-agent skill, or a checklist. Antiphon
@@ -1396,6 +1440,22 @@ Keep each finding short: what is wrong, why it matters, how to fix it.
 The agent skill `.claude/skills/antiphon-review-checks` walks an agent through these steps.
 
 
+### One-shot reviewer artifacts (GitHub #110)
+
+Set `Review:Artifacts:Path` to a directory writable by the server, on local disk or a mounted share.
+The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answer, and call
+metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
+The scoped API lists the same parts at
+`GET /api/review-runs/{id}/nodes/{executionId}/artifacts`.
+
+Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
+start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults
+to 1 MiB. `Review:Artifacts:RetentionDays` defaults to 30 and controls API availability. Configure the
+share's lifecycle policy to remove expired files from disk.
+
+Artifacts are opt-in because prompts can include PR text and repository content. The server applies
+best-effort token redaction before writing. Restrict access to the storage directory.
+
 ### Regression evals (GitHub #94)
 
 Before you change checks, policy, the workflow, models or the Antiphon version, replay a standing set of PRs and score the
@@ -1418,6 +1478,10 @@ expect:
   mustNotPost:               # known false positives
     - file: src/Sync.cs
       phrases: [naming]
+  verify:
+    - file: src/Sync.cs      # file suffix and title substring identify the candidate
+      title: aborts the loop
+      outcome: summary-only # kept, dropped, summary-only, or unverified
   categories: [reliability]  # categorise must assign these
   selectIncludes: [SEED-0001]
   selectExcludes: [SEED-0006]

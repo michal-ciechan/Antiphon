@@ -6,7 +6,7 @@ import type { DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisi
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
-import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
+import { NODE_KIND_META, tolerant } from '../../reviewMeta'
 import { fmtCostExact, fmtDuration, fmtTokens } from '../../reviewFormat'
 import { reviewApi } from '../../reviewApi'
 import { CopyOutputButton } from './CopyOutputButton'
@@ -14,6 +14,7 @@ import { ExecutionRawArtifacts } from './ExecutionRawArtifacts'
 import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
 import { ServerPagedText } from './ServerPagedText'
 import classes from './NodeSidePanel.module.css'
+import { workflowStatusMeta } from './overlay'
 
 const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const
 
@@ -30,7 +31,7 @@ function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cache
 }
 
 function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionDto; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
-  const meta = NODE_STATUS_META[e.status]
+  const meta = workflowStatusMeta(e.status, e.kind)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
@@ -72,7 +73,7 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
       </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" ff="monospace" c="dimmed">
-          {e.inputTokens ? `${fmtTokens(e.inputTokens)}/${fmtTokens(e.outputTokens)}` : '—'}
+          {e.inputTokens || e.outputTokens ? `${fmtTokens(e.inputTokens)}/${fmtTokens(e.outputTokens)}` : '—'}
         </Text>
       </Table.Td>
       <Table.Td ta="right">

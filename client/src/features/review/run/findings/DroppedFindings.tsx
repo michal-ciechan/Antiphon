@@ -1,5 +1,6 @@
 import { Accordion, Anchor, Badge, Group, Paper, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
+import { VerificationDetails } from './VerificationDetails'
 import { useDroppedFindings } from '../../useReview'
 
 /**
@@ -69,6 +70,7 @@ export function DroppedFindings({ runId }: { runId: string }) {
                       {d.severity ? ` · ${d.severity}` : ''}
                       {d.confidence != null ? ` · reviewer ${d.confidence.toFixed(2)}` : ''} · {d.reason}
                     </Text>
+                    <VerificationDetails verification={d.verification} />
                   </Stack>
                 ))}
               </Stack>

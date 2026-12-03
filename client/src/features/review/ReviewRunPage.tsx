@@ -13,6 +13,7 @@ import { CloseRunModal } from './run/CloseRunModal'
 import { openGate, viewerBlockReason } from './run/gateRules'
 import { RequestRoundModal } from './run/RequestRoundModal'
 import { RunHeader } from './run/RunHeader'
+import { RunActivity } from './components/RunActivity'
 import { TimelineTab } from './run/TimelineTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
 import { useNow } from './useNow'
@@ -118,6 +119,7 @@ export function ReviewRunPage() {
       <FakeApiBanner />
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending} onRequestRound={() => setRoundOpen(true)} onCloseRun={() => setCloseOpen(true)} />
+      <RunActivity run={r} now={now} />
       <RequestRoundModal runId={r.id} opened={roundOpen} onClose={() => setRoundOpen(false)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
       {gate && tab !== 'findings' && (

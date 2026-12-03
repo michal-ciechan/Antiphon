@@ -209,18 +209,20 @@ public static class ReviewDecideSteps
             return NodeResult.Ok(ApproveOutcome, $"Gate off for {repo} (Review:Policy:GatesOff:{node.Id}): passed without a person", new GateSkipped(node.Id, repo));
 
         var kind = GateKindOf(node);
-        if (walk.Run.DryRun)
-            return NodeResult.Ok(ApproveOutcome, $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", GateReasons(walk, execution))}; passed without one (GitHub #88)",
-                new GateSkipped(node.Id, repo));
         if (CanSkipMergeGate(kind) && (!walk.Host.Capabilities.CanMerge || walk.Run.Subject.PrNumber is null))
             return NodeResult.Ok(ApproveOutcome, "Nothing for Antiphon to merge here (no PR, or the code host cannot merge): passed, the merge is left to the author",
                 new GateSkipped(node.Id, repo));
 
-        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
-            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
         IReadOnlyList<string> reasons = kind == ReviewGateKind.MergeGate
             ? ["approved: a person confirms the merge here, or merges on the code host"]
             : GateReasons(walk, execution);
+        if (walk.Run.DryRun)
+            return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
+                $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", reasons)}",
+                new GateOutput(Guid.Empty, reasons));
+
+        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
+            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
         if (gate is null)
         {
             gate = new ReviewGate

@@ -84,6 +84,12 @@ internal sealed class OutputDistillationHarness : IDisposable
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
+        services.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+        services.AddScoped(sp => new SpecialistTaskRunner(
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
+            sp.GetService<IModelAvailability>()));
+        services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<OutputDistillationService>();
 
         servicesOverride?.Invoke(services);

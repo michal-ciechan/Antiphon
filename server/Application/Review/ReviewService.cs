@@ -99,7 +99,9 @@ public sealed class ReviewService(
         var gateSubject = run.Gates.Count == 0
             ? GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin)
             : await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
-        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, others);
+        var iteration = run.Iterations.MaxBy(i => i.Iteration)?.Iteration;
+        var live = await ReadLiveExecutionsAsync(IsExecuting(run) ? run.Nodes.Where(n => n.Iteration == iteration) : [], includeUsage: true, ct);
+        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others);
     }
 
     /// <summary>
@@ -220,6 +222,12 @@ public sealed class ReviewService(
         var intakeNode = PendingIntake(run.Id, 1, 1);
         ReviewIntake.Apply(subject, iteration, intakeNode, snapshot, now);
         run.BaseTipSha = pr.BaseSha;
+        if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
+        {
+            intakeNode.Outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
+            intakeNode.Summary = $"PR is {intakeNode.Outcome}.";
+            ReviewWorkflowExecutor.Finish(run, ended, now);
+        }
         run.Iterations.Add(iteration);
         run.Nodes.Add(intakeNode);
         for (var conflicts = 0; ; conflicts++)
@@ -1236,7 +1244,27 @@ public sealed class ReviewService(
     {
         await reads.RequireRunAsync(runId, viewer, ct);
         var findings = await store.FindingsAsync(Scope, runId, status, ct);
-        var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal).Select(ToDto).ToList();
+        var verification = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
+        if (findings.Count != 0)
+        {
+            var revision = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.WorkflowRevisionId).SingleAsync(ct);
+            var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
+            var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
+            var publishes = await db.ReviewNodeExecutions.AsNoTracking()
+                .Where(n => n.RunId == runId && publishIds.Contains(n.NodeId) && n.ItemKey == null
+                    && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).ToListAsync(ct);
+            foreach (var execution in publishes)
+            {
+                if (ReviewWalk.Output<PublishOutput>(execution)?.VerificationByFinding is not { } assessments)
+                    continue;
+                foreach (var (key, assessment) in assessments)
+                    verification.TryAdd(key, assessment);
+            }
+        }
+
+        var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
+            .Select(f => ToDto(f) with { Verification = verification.GetValueOrDefault(f.Key) }).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -1270,7 +1298,7 @@ public sealed class ReviewService(
                 : ReviewWalk.Output<VerifyOutput>(execution)?.Dropped;
             foreach (var d in dropped ?? [])
                 items.Add(new DroppedFindingDto(execution.Iteration, stage, d.Group, d.Check, d.File, d.Line, d.Anchor, d.Title,
-                    d.Severity, d.Confidence, d.VerifierProbability, d.Reason));
+                    d.Severity, d.Confidence, d.VerifierProbability, d.Reason, d.Verification));
         }
 
         return new ReviewItemsDto<DroppedFindingDto>(items);
@@ -1780,12 +1808,90 @@ public sealed class ReviewService(
             gates[run.Id] = ReviewOpenGateDto.From(open[run.Id], workflow);
         }
 
+        var executingIds = runs.Where(IsExecuting).Select(r => r.Id).ToList();
+        var liveNodes = executingIds.Count == 0 ? [] : await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => executingIds.Contains(n.RunId) && (n.Status == ReviewNodeStatus.Running
+                || (n.ItemKey != null && n.Status == ReviewNodeStatus.Waiting)))
+            .Where(n => !db.Set<ReviewIteration>().Any(i => i.RunId == n.RunId && i.Iteration > n.Iteration))
+            .ToListAsync(ct);
+        var activity = (await ReadLiveExecutionsAsync(liveNodes, includeUsage: false, ct)).Values.ToLookup(n => n.RunId);
         return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
-                gates.GetValueOrDefault(r.Id)))
+                gates.GetValueOrDefault(r.Id), ActiveExecutions(activity[r.Id])))
             .ToList();
     }
 
-    private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models, ReviewOpenGateDto? openGate = null) => new()
+    private static bool IsExecuting(ReviewRun run) => run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running;
+
+    private sealed record LiveExecution(Guid RunId, NodeExecutionDto Execution);
+
+    // The executor parks between polls. Resolve reviewer handles against task telemetry for the read model.
+    private async Task<Dictionary<Guid, LiveExecution>> ReadLiveExecutionsAsync(
+        IEnumerable<ReviewNodeExecution> nodes, bool includeUsage, CancellationToken ct)
+    {
+        var candidates = nodes.Where(n => n.Status == ReviewNodeStatus.Running
+            || (n.ItemKey != null && n.Status == ReviewNodeStatus.Waiting))
+            .ToList();
+        var handles = candidates.Where(n => n.ItemKey != null)
+            .ToDictionary(n => n.Id, n => ReviewWalk.Output<ReviewerOutput>(n)?.Handle);
+        var taskIds = handles.Values.Select(h => Guid.TryParse(h, out var id) ? id : (Guid?)null)
+            .OfType<Guid>().Distinct().ToList();
+        var tasks = taskIds.Count == 0 ? [] : await db.AgentTasks.AsNoTracking()
+            .Where(t => taskIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Status, t.DispatchedAt, t.AgentSessionId, t.RequestedModelAlias, t.AgentKind, t.ModelLevel,
+                InputTokens = t.TokensIn + t.CacheReadTokens + t.CacheCreationTokens, OutputTokens = t.TokensOut })
+            .ToListAsync(ct);
+        var tasksById = tasks.ToDictionary(t => t.Id);
+        var result = new Dictionary<Guid, LiveExecution>();
+        var usage = new TranscriptUsageReader(db);
+        var now = time.GetUtcNow().UtcDateTime;
+        foreach (var n in candidates)
+        {
+            var execution = ToDto(n);
+            var handle = handles.GetValueOrDefault(n.Id);
+            if (Guid.TryParse(handle, out var taskId) && tasksById.TryGetValue(taskId, out var task))
+            {
+                execution = execution with
+                {
+                    Status = task.Status switch
+                    {
+                        AgentTaskStatus.Working => ReviewNodeStatus.Running,
+                        AgentTaskStatus.Queued or AgentTaskStatus.Dispatched => ReviewNodeStatus.Pending,
+                        _ => ReviewNodeStatus.Waiting,
+                    },
+                    StartedAt = task.DispatchedAt,
+                    Model = task.RequestedModelAlias ?? $"{task.AgentKind} {task.ModelLevel}",
+                    InputTokens = task.InputTokens,
+                    OutputTokens = task.OutputTokens,
+                };
+                if (includeUsage && task.Status == AgentTaskStatus.Working
+                    && task.AgentSessionId is { } sessionId && task.DispatchedAt is { } dispatchedAt)
+                {
+                    var spend = await usage.ForSessionAsync(sessionId, dispatchedAt, now, ct);
+                    execution = execution with
+                    {
+                        InputTokens = spend.InputTokens + spend.CacheReadTokens + spend.CacheCreationTokens,
+                        OutputTokens = spend.OutputTokens,
+                    };
+                }
+            }
+            else if (handle?.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal) == true)
+                execution = execution with { Status = ReviewNodeStatus.Running };
+            else if (handle is null && n.ItemKey != null && n.Status == ReviewNodeStatus.Waiting)
+                execution = execution with { Status = ReviewNodeStatus.Pending };
+
+            result.Add(n.Id, new LiveExecution(n.RunId, execution));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<ReviewActiveExecutionDto> ActiveExecutions(IEnumerable<LiveExecution> live) =>
+        live.Select(n => n.Execution).Where(n => n.Status == ReviewNodeStatus.Running)
+            .DistinctBy(n => (n.NodeId, n.ItemKey))
+            .OrderBy(n => n.StartedAt).ThenBy(n => n.NodeId, StringComparer.Ordinal).ThenBy(n => n.ItemKey, StringComparer.Ordinal)
+            .Select(n => new ReviewActiveExecutionDto(n.NodeId, n.ItemKey, n.StartedAt)).ToList();
+
+    private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models,
+        ReviewOpenGateDto? openGate, IReadOnlyList<ReviewActiveExecutionDto> activeExecutions) => new()
     {
         Id = run.Id,
         Subject = ToDto(run.Subject) with { OwnersSource = ReviewIntake.OwnersSource(run.Nodes) },
@@ -1808,16 +1914,17 @@ public sealed class ReviewService(
         UpdatedAt = run.UpdatedAt,
         WaitingOn = run.WaitingOn,
         OpenGate = openGate,
+        ActiveExecutions = activeExecutions,
         DryRun = run.DryRun,
         ModelCache = run.ModelCache,
     };
 
     private ReviewRunDetailDto ToDetail(
         ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, GateSubject gateSubject,
-        int foundByOthers = 0)
+        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
-        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow));
+        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values));
         return new ReviewRunDetailDto
         {
             Id = summary.Id,
@@ -1838,6 +1945,7 @@ public sealed class ReviewService(
             UpdatedAt = summary.UpdatedAt,
             WaitingOn = summary.WaitingOn,
             OpenGate = summary.OpenGate,
+            ActiveExecutions = summary.ActiveExecutions,
             DryRun = summary.DryRun,
             ModelCache = summary.ModelCache,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
@@ -1851,7 +1959,7 @@ public sealed class ReviewService(
                 .Select(i => new ReviewIterationDto(i.Iteration, i.Round, i.Trigger, i.StartedAt, i.BaseSha, i.HeadSha)).ToList(),
             Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
                 .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
-                .Select(ToDto).ToList(),
+                .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList(),
             Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),
         };
     }

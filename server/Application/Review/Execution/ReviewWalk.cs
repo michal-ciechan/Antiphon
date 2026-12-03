@@ -55,6 +55,11 @@ public sealed record NodeResult(NodeResultKind Kind, string? Outcome, string Sum
 
     public static NodeResult Skip(string summary, object? output = null) => new(NodeResultKind.Skipped, null, summary, output);
 
+    public ReviewRunStatus? FinalStatus { get; init; }
+
+    public static NodeResult Stop(ReviewRunStatus status, string outcome, string summary, object? output = null) =>
+        Ok(outcome, summary, output) with { FinalStatus = status };
+
     public static NodeResult Poll(string summary) => new(NodeResultKind.Polling, null, summary);
 }
 

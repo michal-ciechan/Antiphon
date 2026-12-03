@@ -46,6 +46,9 @@ public sealed class ReviewEvalExpectations
     public List<string> SelectIncludes { get; set; } = [];
     public List<string> SelectExcludes { get; set; } = [];
 
+    /// <summary>Verifier outcomes for candidates identified by file suffix and title substring.</summary>
+    public List<ReviewEvalVerifyExpectation> Verify { get; set; } = [];
+
     public int? MaxPosted { get; set; }
     public decimal? MaxCostUsd { get; set; }
 }
@@ -68,6 +71,13 @@ public sealed class ReviewEvalFindingExpectation
         $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}{(Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")}";
 }
 
+public sealed class ReviewEvalVerifyExpectation
+{
+    public string File { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Outcome { get; set; } = "";
+}
+
 /// <summary>What the scorer reads of one finding.</summary>
 public sealed record ReviewEvalFinding(string Key, string File, int Line, ReviewSeverity Severity, string Title, string Body, bool Posted);
 
@@ -79,7 +89,10 @@ public sealed record ReviewEvalRunState(
     IReadOnlyList<string> Selected,
     IReadOnlyList<ReviewEvalFinding> Findings,
     decimal CostUsd,
-    decimal SavedUsd = 0m);
+    decimal SavedUsd = 0m)
+{
+    public IReadOnlyList<Execution.VerifyDecision> VerifyDecisions { get; init; } = [];
+}
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
 
@@ -286,6 +299,17 @@ public static partial class ReviewEvals
             checks.Add(new($"select includes {check}", run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
         foreach (var check in @case.Expect.SelectExcludes)
             checks.Add(new($"select excludes {check}", !run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
+
+        foreach (var expected in @case.Expect.Verify)
+        {
+            var outcomes = run.VerifyDecisions.Where(d =>
+                    !string.IsNullOrWhiteSpace(expected.File) && d.File.EndsWith(expected.File, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(expected.Title) && d.Title.Contains(expected.Title, StringComparison.OrdinalIgnoreCase))
+                .Select(d => d.Outcome).Distinct(StringComparer.Ordinal).ToList();
+            checks.Add(new($"verify {expected.File} \"{expected.Title}\" as {expected.Outcome}",
+                outcomes.Count == 1 && outcomes[0] == expected.Outcome,
+                outcomes.Count == 0 ? "no matching verifier decision" : string.Join(", ", outcomes)));
+        }
 
         var posted = run.Findings.Where(f => f.Posted).ToList();
         if (@case.Expect.MaxPosted is { } maxPosted)

@@ -57,6 +57,8 @@ public sealed class ReviewPolicySettings
 
     /// <summary>The verifier drops a finding when p(holds) is below this (never a bypass finding alone).</summary>
     public double VerifyDropBelow { get; set; } = 0.5;
+    public double? FactsDropBelow { get; set; }
+    public double WorthSummaryBelow { get; set; } = 0.5;
 
     /// <summary>The group suffix budget: the selected checks' <c>@model</c> sections, in estimated tokens.</summary>
     public int GroupTokenBudget { get; set; } = 6000;

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -231,6 +232,8 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         services.AddSingleton(boundary);
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<LegacyCheckNotePublicationService>();
         services.AddSingleton(harness.Queue);
         services.AddSingleton(harness.Runtime);

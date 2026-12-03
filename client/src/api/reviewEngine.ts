@@ -139,6 +139,7 @@ export interface ReviewRunSummaryDto {
   startedAt: string
   updatedAt: string
   waitingOn: WaitingOn | null
+  activeExecutions?: { nodeId: string; itemKey: string | null; startedAt: string | null }[]
   /** GitHub #90: the gate the run is parked on, or null */
   openGate?: ReviewOpenGateDto | null
   /** GitHub #88: a dry run sends nothing to the code host */
@@ -229,7 +230,7 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output'
+export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript'
 
 export interface ExecutionArtifactDto {
   part: ExecutionArtifactPart
@@ -382,7 +383,15 @@ export interface FindingEventDto {
   createdAt: string
 }
 
+export interface ReviewVerification {
+  facts: number | null
+  worth: number | null
+  factsReason: string | null
+  worthReason: string | null
+}
+
 export interface ReviewFindingDto {
+  verification?: ReviewVerification | null
   id: string
   runId: string
   /** F1 */
@@ -414,6 +423,7 @@ export interface ReviewFindingDto {
 
 /** A candidate dropped before publishing (GitHub #79): by collate (duplicate, anchor not found) or the verifier. */
 export interface DroppedFindingDto {
+  verification?: ReviewVerification | null
   iteration: number
   stage: 'collate' | 'verify' | (string & {})
   group: string

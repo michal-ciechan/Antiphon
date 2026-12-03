@@ -15,8 +15,10 @@ import {
   TbUserCheck,
 } from 'react-icons/tb'
 import type { NodeExecutionDto, NodeKind, NodeStatus, WorkflowDiagnosticDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
-import { NODE_KIND_META, NODE_STATUS_META, modelColor, modelShort } from '../../reviewMeta'
-import { fmtTokens } from '../../reviewFormat'
+import { NODE_KIND_META, modelColor, modelShort } from '../../reviewMeta'
+import { fmtDuration, fmtTokens } from '../../reviewFormat'
+import { workflowStatusMeta } from './overlay'
+import type { graphExecution } from './executionOutput'
 import { NODE_H, NODE_W, type Dir } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
 
@@ -71,9 +73,10 @@ export type StepData = {
   def: WorkflowNodeDto
   diagnostics: readonly WorkflowDiagnosticDto[]
   status: NodeStatus
-  execs: Array<Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & { preview: string }>
-  /** a fan-out child's executions grouped by `itemKey` (e.g. reviewer groups); empty otherwise */
-  items: { itemKey: string | null; model: string | null; status: NodeStatus }[]
+  execs: ReturnType<typeof graphExecution>[]
+  /** One execution per reviewer group on the fan-out and its child step. */
+  items: NodeExecutionDto[]
+  now: number
   /** how many iterations ran this node */
   iterationsRun: number
   dir: Dir
@@ -113,8 +116,8 @@ function ExpandToggle({ expanded, count, step, onToggle }: { expanded: boolean; 
 }
 
 export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepNode>) {
-  const { def, status, execs, items, dir, selected, iterationsRun, item, expandable, expanded, onToggleExpand } = data
-  const meta = NODE_STATUS_META[status]
+  const { def, status, execs, items, dir, selected, iterationsRun, item, expandable, expanded, onToggleExpand, now } = data
+  const meta = workflowStatusMeta(status, def.kind)
   const kind = NODE_KIND_META[def.kind]
   const dashed = status === 'NotReached' || status === 'Pending' || status === 'Skipped'
   const side = `${selected ? 2 : 1.5}px ${dashed ? 'dashed' : 'solid'} ${selected ? '#fff' : meta.hex}`
@@ -122,7 +125,10 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
   const units = items.length > 0 ? items : execs
   const done = units.filter((u) => u.status === 'Succeeded').length
   const model = execs.find((e) => e.model)?.model ?? null
-  const tokens = execs.reduce((s, e) => s + e.inputTokens, 0)
+  const tokens = execs.reduce((s, e) => s + e.inputTokens + e.outputTokens, 0)
+  const working = units.filter((u) => u.status === 'Running')
+  const runningSince = working.reduce<string | null>((earliest, u) =>
+    u.startedAt && (!earliest || Date.parse(u.startedAt) < Date.parse(earliest)) ? u.startedAt : earliest, null)
   const badge = OUTCOME_BADGES[status]
   const routes = badge && status !== 'Failed'
     ? [...new Set(execs.filter((e) => e.status === status && e.outcome).map((e) => e.outcome))]
@@ -181,31 +187,38 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
             {badge.label}
           </Badge>
         ) : (
-          <Text size="10px" fw={600} c={status === 'Running' ? 'active.3' : 'dimmed'}>{meta.label}</Text>
+          <Text size="10px" fw={600} style={{ color: meta.hex }}>{meta.label}</Text>
         )}
         {outcome && <Text size="10px" c="blue.3" truncate title={routes.length > 0 ? outcome : undefined}>{outcome}</Text>}
       </Group>
       {item ? (
         <Text size="10px" c="dimmed" truncate>
-          agent of {def.id}
+          {execs[0]?.startedAt ? fmtDuration(execs[0].startedAt, execs[0].completedAt, now) : `agent of ${def.id}`}
         </Text>
       ) : items.length > 0 ? (
         <Group gap={3} wrap="nowrap" mt={3} mb={1} style={{ overflow: 'hidden' }}>
-          {items.map((it) => (
-            <Tooltip key={it.itemKey ?? '-'} label={`${it.itemKey} · ${NODE_STATUS_META[it.status].label}${it.model ? ` · ${modelShort(it.model)}` : ''}`} openDelay={100}>
-              <Box
-                h={9}
-                style={{
-                  flex: '1 1 0',
-                  maxWidth: 34,
-                  borderRadius: 2,
-                  background: it.status === 'NotReached' ? 'transparent' : NODE_STATUS_META[it.status].hex,
-                  border: '1px solid #5c5f66',
-                  animation: it.status === 'Running' ? 'reviewPulse 1.6s infinite' : undefined,
-                }}
-              />
-            </Tooltip>
-          ))}
+          {items.map((it) => {
+            const child = workflowStatusMeta(it.status, it.kind)
+            const label = `${it.itemKey} · ${child.label} · ${fmtDuration(it.startedAt, it.completedAt, now)} · ${fmtTokens(it.inputTokens + it.outputTokens)} tokens${it.model ? ` · ${it.model}` : ''}`
+            return (
+              <Tooltip key={it.itemKey ?? '-'} label={label} openDelay={100} events={{ hover: true, focus: true, touch: false }}>
+                <Box
+                  role="img"
+                  aria-label={label}
+                  tabIndex={0}
+                  h={9}
+                  style={{
+                    flex: '1 1 0',
+                    maxWidth: 34,
+                    borderRadius: 2,
+                    background: child.hex,
+                    border: '1px solid #5c5f66',
+                    animation: it.status === 'Running' ? 'reviewPulse 1.6s infinite' : undefined,
+                  }}
+                />
+              </Tooltip>
+            )
+          })}
         </Group>
       ) : (
         <Text size="10px" c="dimmed" truncate>
@@ -216,7 +229,9 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
         <Group gap={4} wrap="nowrap" mt={2}>
           {fan && (
             <Text size="10px" fw={600} c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-              ×{units.length} · {done}/{units.length} done
+              {working.length > 0
+                ? `${working.length}/${units.length} working${runningSince ? ` · ${fmtDuration(runningSince, null, now)}` : ''}`
+                : `×${units.length} · ${done}/${units.length} done`}
             </Text>
           )}
           {model && (
@@ -238,18 +253,20 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
 export type SectionData = {
   title: string
   collapsed: boolean
-  members: { id: string; status: NodeStatus }[]
+  members: { id: string; status: NodeStatus; kind?: NodeKind }[]
   diagnostics: readonly WorkflowDiagnosticDto[]
   dir: Dir
   onToggle: () => void
 }
 export type SectionNode = Node<SectionData, 'section'>
 
-function rollupText(members: SectionData['members']): { text: string; status: NodeStatus } {
+function rollupText(members: SectionData['members']): { text: string; status: NodeStatus; kind?: NodeKind } {
   const count = (s: NodeStatus) => members.filter((m) => m.status === s).length
   if (count('Running') > 0) return { text: `${count('Running')}/${members.length} running`, status: 'Running' }
   if (count('Failed') > 0) return { text: `${count('Failed')} failed`, status: 'Failed' }
-  if (count('Waiting') > 0) return { text: 'parked', status: 'Waiting' }
+  const waiting = members.find((m) => m.status === 'Waiting')
+  if (waiting) return { text: workflowStatusMeta(waiting.status, waiting.kind).label, status: waiting.status, kind: waiting.kind }
+  if (count('Pending') > 0) return { text: 'queued', status: 'Pending' }
   const done = count('Succeeded')
   if (done === 0) return { text: 'not reached', status: 'NotReached' }
   return { text: `${done}/${members.length} done`, status: 'Succeeded' }
@@ -282,7 +299,7 @@ export function SectionNodeView({ data }: NodeProps<SectionNode>) {
         </UnstyledButton>
       </Box>
     )
-  const hex = NODE_STATUS_META[r.status].hex
+  const hex = workflowStatusMeta(r.status, r.kind).hex
   return (
     <Box
       w="100%"
@@ -324,8 +341,8 @@ export function SectionNodeView({ data }: NodeProps<SectionNode>) {
       </Group>
       <Group gap={3} mt={6} wrap="nowrap">
         {data.members.map((m) => (
-          <Tooltip key={m.id} label={`${m.id} · ${NODE_STATUS_META[m.status].label}`} openDelay={150}>
-            <Box w={16} h={8} style={{ borderRadius: 2, background: m.status === 'NotReached' ? 'transparent' : NODE_STATUS_META[m.status].hex, border: '1px solid #5c5f66' }} />
+          <Tooltip key={m.id} label={`${m.id} · ${workflowStatusMeta(m.status, m.kind).label}`} openDelay={150}>
+            <Box w={16} h={8} style={{ borderRadius: 2, background: m.status === 'NotReached' ? 'transparent' : workflowStatusMeta(m.status, m.kind).hex, border: '1px solid #5c5f66' }} />
           </Tooltip>
         ))}
       </Group>

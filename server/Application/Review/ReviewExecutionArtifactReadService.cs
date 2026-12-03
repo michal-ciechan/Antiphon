@@ -14,12 +14,10 @@ public sealed record ReviewExecutionArtifactDto(string Part, int? Attempt, Guid?
 public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKind Kind, IReadOnlyList<ReviewExecutionArtifactDto> Items);
 
 /// <summary>
-/// GH-61 S-RAW: the raw input and output kept for one execution, by run and execution id. Only a reviewer
-/// (Agent) run through delegation keeps them: its brief is its task's goal and its answer the task's result.
-/// The task id is derived from the execution, never taken from the caller. Brief and answer are redacted
-/// (best effort) before paging; the pack is served as the pack route serves it.
+/// Lists and pages stored one-shot artifacts or delegated reviewer task text by scoped execution id.
 /// </summary>
-public sealed class ReviewExecutionArtifactReadService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer)
+public sealed class ReviewExecutionArtifactReadService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer,
+    IReviewArtifactStore artifacts)
 {
     public const string Pack = "pack";
     public const string Input = "input";
@@ -32,6 +30,20 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     public async Task<ReviewExecutionArtifactsDto> ListAsync(Guid runId, Guid executionId, CancellationToken ct)
     {
         var execution = await FindAsync(runId, executionId, ct);
+        if (Location(execution) is { } location)
+        {
+            var inputs = artifacts.Attempts(location, Input);
+            var outputs = artifacts.Attempts(location, Output);
+            var transcripts = artifacts.Attempts(location, ReviewCliTranscript.Part);
+            var retained = inputs.Union(outputs).Order().SelectMany(attempt => new ReviewExecutionArtifactDto[]
+            {
+                new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
+                new(Output, attempt, null, outputs.Contains(attempt), outputs.Contains(attempt) ? null : Pending),
+            }).Concat(transcripts.Select(attempt => new ReviewExecutionArtifactDto(
+                ReviewCliTranscript.Part, attempt, null, true, null))).ToArray();
+            if (retained.Length > 0)
+                return new(executionId, execution.Kind, retained);
+        }
         if (NoRawReason(execution) is { } none)
             return new(executionId, execution.Kind, [new(Input, null, null, false, none), new(Output, null, null, false, none)]);
 
@@ -57,7 +69,15 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     {
         var pageBytes = ReviewExecutionSummaryReadService.PageBytes(offset, limit);
         var execution = await FindAsync(runId, executionId, ct);
-        var text = NoRawReason(execution) is null ? await ReadAsync(execution, part, attempt, ct) : null;
+        string? text = null;
+        if (Location(execution) is { } location && part is Input or Output or ReviewCliTranscript.Part)
+        {
+            var selected = attempt ?? artifacts.Attempts(location, part).LastOrDefault();
+            if (selected > 0)
+                text = await artifacts.ReadAsync(location, selected, part, ct);
+        }
+        if (text is null && NoRawReason(execution) is null)
+            text = await ReadAsync(execution, part, attempt, ct);
         return Page(text ?? throw reads.NotFound("Review execution artifact", $"{executionId}/{part}"), offset, pageBytes);
     }
 
@@ -99,10 +119,15 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             ?? throw reads.NotFound("Review execution", executionId);
     }
 
+    private static ReviewArtifactLocation? Location(ReviewExecutionRef execution) =>
+        execution is { Kind: ReviewNodeKind.Agent, StartedAt: { } started }
+            ? new(execution.RunId, execution.Id, execution.Iteration, started)
+            : null;
+
     private static string? NoRawReason(ReviewExecutionRef execution) => execution switch
     {
         { Kind: ReviewNodeKind.Agent, Transport: ReviewTransport.OneShot } =>
-            "A one-shot CLI reviewer keeps no raw input or output.",
+            "No one-shot CLI artifacts are available for this execution.",
         { Kind: ReviewNodeKind.Agent, ItemKey: not null } => null,
         _ => $"A {execution.Kind} step keeps no raw input or output.",
     };

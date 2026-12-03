@@ -41,7 +41,8 @@ public sealed record ReviewAgentRequest(
     ReviewHost Host = ReviewHost.GitHub,
     string? LocalPath = null,
     Guid? NodeExecutionId = null,
-    string? CliProfile = null);
+    string? CliProfile = null,
+    DateTime? NodeStartedAt = null);
 
 public enum ReviewAgentStatus
 {

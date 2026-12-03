@@ -10,6 +10,7 @@ import { validateWorkflowGraph } from '../../fake/validateWorkflow'
 import { DEFAULT_WORKFLOW } from '../../fake/workflowSeed'
 import { forceReviewApiMode } from '../../reviewApi'
 import { useReviewUiStore } from '../../useReviewUiStore'
+import { RunActivity } from '../../components/RunActivity'
 import { WorkflowRevisions } from './WorkflowRevisions'
 import { WorkflowTab } from './WorkflowTab'
 
@@ -107,6 +108,7 @@ function FixtureRoute({ runs }: { runs: ReviewRunDetailDto[] }) {
   return (
     <>
       {other && <Link to={workflowRoute(other)}>Open other run</Link>}
+      <RunActivity run={run} now={now} />
       <WorkflowTab run={run} now={now} />
     </>
   )
@@ -141,6 +143,38 @@ beforeEach(() => {
 afterEach(() => {
   forceReviewApiMode(null)
   useReviewUiStore.setState({ sectionCollapse: {}, workflowDrafts: {} })
+})
+
+test('shows working reviewers on a parked fan-out and distinguishes capacity, people and events', async () => {
+  const iteration = Math.max(...first.iterations.map((row) => row.iteration))
+  const base = first.nodes[0]
+  const startedAt = new Date(now - 25_000).toISOString()
+  const run: ReviewRunDetailDto = {
+    ...first,
+    status: 'Queued',
+    activeExecutions: [{ nodeId: 'reviewer', itemKey: 'security', startedAt }],
+    nodes: [
+      { ...base, iteration, id: 'fan', nodeId: 'review', kind: 'FanOut', status: 'Waiting', itemKey: null },
+      { ...base, iteration, id: 'working', nodeId: 'reviewer', kind: 'Agent', status: 'Running', itemKey: 'security',
+        startedAt, completedAt: null, model: 'sonnet', inputTokens: 100, outputTokens: 25 },
+      { ...base, iteration, id: 'queued', nodeId: 'reviewer', kind: 'Agent', status: 'Pending', itemKey: 'correctness',
+        startedAt: null, completedAt: null, model: null, inputTokens: 0, outputTokens: 0 },
+      { ...base, iteration, id: 'gate', nodeId: 'human-approve', kind: 'Gate', status: 'Waiting', itemKey: null },
+      { ...base, iteration, id: 'wait', nodeId: 'await-fixes', kind: 'Wait', status: 'Waiting', itemKey: null },
+    ],
+  }
+  renderWorkflow(run)
+
+  const fan = within(await screen.findByTestId('graph-node-review'))
+  expect(screen.getByText('Now running')).toBeInTheDocument()
+  expect(screen.getByText('Waiting for reviewer results')).toBeInTheDocument()
+  expect(screen.getByText('25s').closest('time')).toHaveAttribute('datetime', startedAt)
+  expect(fan.getByText('running')).toBeInTheDocument()
+  expect(fan.getByText('1/2 working · 25s')).toBeInTheDocument()
+  expect(fan.getByLabelText('security · running · 25s · 125 tokens · sonnet')).toBeInTheDocument()
+  expect(fan.getByLabelText(/correctness · queued/)).toBeInTheDocument()
+  expect(within(screen.getByTestId('graph-node-human-approve')).getByText('waiting on a person')).toBeInTheDocument()
+  expect(within(screen.getByTestId('graph-node-await-fixes')).getByText('waiting on an event')).toBeInTheDocument()
 })
 
 test('C2109_S1_diagnostic_focus', async () => {
