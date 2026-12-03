@@ -194,7 +194,12 @@ user-secrets, and are JSON arrays in appsettings.
 | `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `ReviewerInstructionsPath` (none) | GitHub #72. An instance reviewer instructions file for rules that apply to every check: "do not flag" rules, the comment shape (location, impact, recommendation), severity wording and writing style. Every reviewer pack ends with a "Reviewer instructions" section: this file first, then the repo's `.antiphon/review/prompts/reviewer.md` at the base SHA when the code host can read files. Where they conflict, the repo layer wins. The packs step's summary and output record the section's hash and layers. |
+| `RepoReviewerInstructions:<n>` (empty) | GitHub #119. Reviewer instructions kept on the instance for some repos: `{ name, repos[], path }`, where each of `repos` is `owner/name`, `owner/*` or `*` (case-insensitive) and `path` is a file on the server. A team's guidance is one entry listing the team's repos. See "Reviewer instructions: layers and precedence" in section 9. An entry without a path or repos refuses to start. |
+| `Sources:<n>` (empty) | GitHub #67, #68, #119. Pinned external sources `{ name, host, repo, path, sha, ref, mode, outputs }`; `mode` is `checks` (the default), `instructions` or `watch`, and any other value refuses to start, naming the key (`Review:Sources:<n>:Mode`). See section 9. |
+| `SourceWatchMinutes` (0) | GitHub #68. How often to compare each watched source's pin with its ref; 0 checks only on request. |
+| `SourceDraftChain` (none) | GitHub #119. The completion chain (`Review:Completions:Chains`) that drafts the conversion when a watched source with declared `outputs` moves. None: no draft, and the gate works on the diff alone. |
 | `EvalSuitesPath` (none) | GitHub #94. The folder of regression eval suites, one subfolder per suite with one YAML case per file. See "Regression evals". |
+| `ModelCache:Mode` (`off`) | GitHub #118. The model-call cache: `off`, `eval` (dry runs and eval runs only) or `always`; any other value refuses to start, naming the key. With `ModelCache:Epoch` (`1`), `TtlDays` (30), `MaxEntries` (20000), `MaxMegabytes` (512) and `PruneIntervalMinutes` (10). See "Model-call cache for replays and A/B evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
@@ -1063,7 +1068,44 @@ server reads checks from four places:
    the source's effective pin moves there while its configured `sha` is unchanged, and new runs read it. Rejecting the
    commit (`.../reject`) shows it as `rejected` until a newer one arrives. `GET .../history` is the audit trail: who
    decided, when, from which commit to which, the changed paths and the note. Editing the configured `sha` starts
-   afresh. Drafting the merge with an agent and auto-applying it are not built yet.
+   afresh. Auto-applying a move is not built.
+
+   **Modes** (GitHub #119). A source's `mode` is one of these; any other value refuses to start with an error naming
+   the key, for example `Review:Sources:2:Mode 'wach' (source 'skill') is not one of checks, instructions, watch.`
+
+   | Mode | What reaches a review | Use it for |
+   |---|---|---|
+   | `checks` (default) | Every `*.md` under `path`, as check files | A repo of checks already in Antiphon's format |
+   | `instructions` | The file at `path`, as a reviewer instructions layer | A short file of rules that every reviewer should read as it is |
+   | `watch` | Nothing | An upstream prompt or skill the instance has converted into its own checks and instructions. Only the pin is tracked, and upstream moves are reported. A `watch` source needs both `sha` and `ref`, or the server refuses to start. |
+
+   **Converted outputs and provenance** (GitHub #119). A source can declare what was converted from it:
+   `outputs: { checks: [ "ACME-0001", ... ], instructions: [ "review/reviewer.md", ... ] }`. The check ids are
+   matched case-insensitively against the catalogue, in whichever layer the check lives. Instruction files are names
+   for people and the drafting agent: a path on the server is read, and any other path is shown as it is. Each declared
+   check carries its provenance: the select step's decision field `derivedFrom` (`skill@c0ffee00c0ff`, with `; upstream
+   moved to <sha12>` while the source has moved), its summary (`SEED-0001 (seed, from skill@c0ffee00c0ff)`), and the
+   Workflow tab's selected checks list. When the source moves, its status `flagged` lists exactly its declared outputs,
+   and checks from other sources are not flagged.
+
+   **The conversion gate** (GitHub #119). A `moved` source is an open gate. The person reads `diff` (the upstream
+   change since the pin under the source's path) and `flagged` in `GET /api/review-sources`. Optionally, an agent
+   drafts the matching changes to the converted checks and instructions: set `Review:SourceDraftChain` to a completion
+   chain and call `POST /api/review-sources/<name>/draft`. With `SourceWatchMinutes` above 0, the watcher also drafts
+   once per upstream commit for every moved source with declared outputs. The draft follows the conversion rules in
+   "Importing an external review prompt or skill" below. It is given the upstream diff, the instance check files of the
+   declared ids (found under `InstanceChecksPath`) and the declared instruction files the server can read. The draft
+   is text on the source's status (`draft`), kept in memory: a restart drops it, and it can be drafted again. Then the
+   person takes one of three actions:
+   - **Accept**: `POST .../accept { toSha }`. The agent's draft is recorded as `proposed`.
+   - **Edit**: `POST .../accept { toSha, draft }` with the edited text. It is recorded as `edited`, or as `manual` when
+     there was no agent draft.
+   - **Reject**: `POST .../reject { toSha }`. The pin stays, and the source shows as `rejected`.
+
+   Accepting moves the effective pin, and the history records the flagged outputs and the draft. Antiphon does not
+   write the converted files, because they live wherever the instance keeps them (a deployment repo, a ConfigMap):
+   apply the accepted draft there. The draft is off by default. Without it, the gate is the diff, the flagged
+   outputs, and accept or reject.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
@@ -1120,6 +1162,31 @@ So you tune a review through checks: what to look for (`@model` sections) and wh
 (`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
+### Reviewer instructions: layers and precedence (GitHub #72, #119)
+
+Every reviewer pack ends with one "Reviewer instructions" section. It is built from these layers, in this order. Where
+two layers conflict, the later one wins:
+
+1. **Pinned sources** in `instructions` mode (`Review:Sources`), in configuration order.
+2. **Instance-wide**: the file at `Review:ReviewerInstructionsPath`.
+3. **Instance per-repo**: the `Review:RepoReviewerInstructions` entries whose `repos` match the reviewed repo. The
+   broadest come first: `*`, then `owner/*`, then the repo by name, and entries of the same breadth keep their
+   configuration order. Each entry is its own layer, titled `Instance, for <name>`. Use one entry per team, listing
+   that team's repos, for guidance scoped to a team.
+4. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+
+```json
+"Review": {
+  "ReviewerInstructionsPath": "/etc/antiphon/review/reviewer.md",
+  "RepoReviewerInstructions": [
+    { "name": "payments team", "repos": [ "acme/payments", "acme/ledger" ], "path": "/etc/antiphon/review/payments.md" },
+    { "name": "acme", "repos": [ "acme/*" ], "path": "/etc/antiphon/review/acme.md" }
+  ]
+}
+```
+
+The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
+records the section's hash.
 
 ### Importing an external review prompt or skill (GitHub #70)
 
@@ -1155,9 +1222,14 @@ becomes one check, and the rules that apply to all of them become the reviewer i
    `sql`, `powershell`, `shell`, `yaml`, `markdown`. Any one trigger that matches makes the check a
    candidate, and then the selector question decides. With no triggers, the selector
    question alone decides.
-4. **Record where it came from.** Until pinned external sources exist (GitHub #67), add an
-   `# @maintainers: Source` section with the source repo, path and commit SHA (or URL and date), and
-   whether you changed the wording. Whoever updates it later can then diff against the source.
+4. **Record where it came from.** Add an `# @maintainers: Source` section with the source repo, path
+   and commit SHA (or URL and date), and whether you changed the wording. When the source is in a
+   repo the code host can read, also pin it as a `Review:Sources` entry with `mode: watch`, a `sha`
+   and a `ref`, and list the check ids and instruction files you made from it under `outputs`
+   (GitHub #119). Each of those checks then shows the source and pin, and an upstream move flags
+   them and opens the conversion gate (see "The conversion gate" above). The rules for every check
+   can go to the instance-wide file, to an instance per-repo entry (`Review:RepoReviewerInstructions`)
+   or to the repo's own file. See "Reviewer instructions: layers and precedence".
 5. **Start in shadow.** Give new checks `status: shadow`. Run a few PRs, or a regression eval suite
    (see "Regression evals" below), then set `status: active`.
 6. **Mind the seeds.** The seven built-in seed checks stay on as a base layer while
@@ -1271,7 +1343,7 @@ expect:
 ```
 
 - `GET /api/review-evals/suites` lists the suites and their cases.
-- `POST /api/review-evals/runs { suite }` starts one dry run (#88) per case and returns the eval id and the run ids. Nothing
+- `POST /api/review-evals/runs { suite, modelCache? }` starts one dry run (#88) per case (`modelCache`: see the model-call cache below) and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
 - `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
@@ -1282,6 +1354,60 @@ expect:
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
 are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
 before an activation, and importing labelled outcomes from past runs.
+
+### Model-call cache for replays and A/B evals (GitHub #118)
+
+Most calls in an A/B replay are identical to the baseline's: the same diff, the same categorise state, the same select
+questions. The model-call cache serves such a call from the earlier answer when every input that can change the answer is
+identical, so variant B pays only for the calls its change actually touched.
+
+```yaml
+Review:
+  ModelCache:
+    Mode: eval          # off (default) | eval | always
+    Epoch: "1"          # bump to invalidate every entry
+    TtlDays: 30         # 0 keeps entries until the size cap evicts them
+    MaxEntries: 20000   # 0 is no entry cap
+    MaxMegabytes: 512   # stored response bytes; 0 is no size cap
+    PruneIntervalMinutes: 10
+```
+
+- **Modes.** `off` reads, writes and records nothing; calls are made exactly as without the cache. `eval` caches dry runs
+  only, which includes every eval case run (#88, #94); live reviews call the model every time. `always` caches every review
+  run. An unknown mode stops startup with `Review:ModelCache:Mode must be one of off, eval, always (got '...')`.
+- **Per run.** `POST /api/review-runs` and `POST /api/review-evals/runs` take `modelCache`: `use` (the default) reads the
+  cache and stores good answers, `refresh` never reads but calls again and replaces the entry (the force re-run), and
+  `bypass` neither reads nor writes. Anything else is a 422 on `modelCache`. The run detail returns it as `modelCache`.
+- **What is cached.** Decision and completion calls through their chains (every dialect: Jev HTTP, OpenAI-compatible
+  chat, Anthropic Messages, seats, delegate seats and one-shot `claude-cli`), and whole reviewer sessions (the `cli` and
+  `delegation` transports), each as one unit keyed on its initial input and the repository commit. Calls outside a review
+  node step (for example intake text resolution) are never cached.
+- **The key** is a SHA-256 over a canonical JSON of: the call kind; the request-builder schema version (a constant in
+  `ReviewModelCacheKey`, bumped when a prompt template, CLI argument template or answer mapping changes); the epoch; the
+  provider id, dialect, transport, endpoint and requested model; for a CLI, the profile, its executable's `--version`, the
+  output mode, the read-only enforcement, the tools and the fixed isolation flags (no setting sources, no session
+  persistence, strict MCP config); the sampling parameters (`MaxOutputTokens`, `Effort`, `ApiVersion`); and the exact
+  request: the decision state and questions, the completion instructions and inputs, or the reviewer's brief (with the run
+  id, iteration, round and attempt blanked), pack, pack hash, assigned checks, group, tier, transport and agent (CLI
+  model, or the delegate's kind, level, role and runner), host, repo, PR number, head commit, and whether the reviewer has
+  a checkout. A reviewer reads a clean detached checkout of the head commit, so the commit stands for the worktree
+  content. Timeouts, prices, confidence thresholds, run ids and timestamps do not enter the key, and neither does any
+  credential: an API key is never hashed or stored.
+- **Correctness.** Only good answers are stored. A provider failure, timeout, rate limit, truncation (`max_tokens`,
+  `finish_reason: length`) or refusal is never cached, and neither is a decision with any refused answer, a completion the
+  chain rejects as the wrong shape, or a reviewer answer that does not parse (a cached answer that is rejected is deleted
+  and not served again). A CLI call whose `--version` cannot be read is not keyed, so it is made and recorded as
+  `bypassed`. An alias model name (`jev-latest`) is keyed by the requested name: when the alias moves, bump the epoch.
+- **Visibility.** Each node execution records `cacheStatus` (`hit`, `miss` or `bypassed`; absent when the cache was not in
+  play), `cacheKey` and `cacheSavedUsd` (what the hits cost when first made). A hit spends nothing, so `costUsd` stays what
+  was actually spent; the run detail adds `cacheSavedUsd` for the run, the node side panel shows
+  `cache hit <key prefix> saved $…`, and an eval score reports `costUsd` (spent) and `savedUsd` per case and in total.
+- **Storage and cleanup.** Entries live in the database table `ReviewModelCacheEntries`. After a step that stored
+  something, at most once per `PruneIntervalMinutes`, the server deletes expired entries, entries of another epoch or
+  schema version, and then the least recently used entries past `MaxEntries` or `MaxMegabytes`.
+- **Not built.** An object-storage backend (#110 artifact storage does not exist yet, so the database is the only store),
+  a variance option that keeps N samples per key, an HTTP proxy mode for external harnesses, and a UI to clear or browse
+  the cache (bump `Epoch` to invalidate).
 
 
 ## 10. Changing the workflow

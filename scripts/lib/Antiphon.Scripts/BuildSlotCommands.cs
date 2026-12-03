@@ -54,6 +54,16 @@ namespace Antiphon.Scripts
             return BuildSlot.Run(options, BuildSlotHost.Production(Console.Out, Console.Error, Platform, cancellation.Token));
         }
 
+        internal static int RunServerTests(string[] args)
+        {
+            using var cancellation = new CancellationTokenSource();
+            using var interrupt = Register(PosixSignal.SIGINT, cancellation);
+            using var terminate = Register(PosixSignal.SIGTERM, cancellation);
+            return ServerTestsCommand.Run(args.Skip(1).ToArray(), Checkout,
+                BuildSlot.Runner(Platform, Console.Out, Console.Error, cancellation.Token),
+                Console.Out, Console.Error, cancellation.Token);
+        }
+
         // Exit 0 accepted; 1 refused (one stderr line), the build failed or the sample was not accepted; usage 2.
         internal static int RunMeasureLinuxSharedCompiler(string[] args)
         {

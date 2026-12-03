@@ -168,6 +168,43 @@ A breach of R1-R4 is a Review defect (Where/Failure/Why/Fix) under the
 [Review rounds](orchestration-loop.md#review-rounds) limits. The `stage-review` bundle reaches this
 checklist through its `#performance-standards` pointer: the bundle is at its size cap.
 
+## Run both server test projects
+
+Use `scripts/antiphon test-server` for an ad hoc run of `Antiphon.Tests` followed
+by `Antiphon.Agents.Pty.Tests`. Each project builds into its default output and
+then runs with `--no-build`. Each build and each test host takes its own build
+slot. Keep separate `test-server`, checkpoint and direct invocations of the pair
+from overlapping on the same host. The sequence applies within one invocation.
+
+Omit both filters to select both full suites. For a focused run, pass a quoted
+TUnit filter for each project.
+
+```sh
+scripts/antiphon test-server --server-filter '/*/*/AttentionServiceTests/*' --pty-filter '/*/*/PtyInputEncodingTests/*'
+```
+
+In PowerShell, use the generated `scripts\antiphon.exe` for filters containing
+`|`. On a fresh checkout, run `scripts/antiphon test-server --help` first to
+bootstrap the launcher without a pipe in its arguments.
+
+The command clears inherited headed opt-ins in both test hosts. Pass `--headed`
+to make Claude headed tests eligible under their existing gates. Codex headed
+tests use their separate opt-in path. The assemblies still own the `Headed`
+group and process limiters. Process settings such as `TUNIT_MAX_PARALLEL_TESTS`
+continue to apply.
+
+The command reports the project, phase and exit code for each failure. If a build
+fails, its test host is skipped and the other project still gets an attempt.
+Each phase joins its process tree and confirms release of any granted lease.
+An unconfirmed grant or cleanup stops the sequence and returns 1 with a phase
+diagnostic. The command budgets five seconds for process cleanup and ten more
+for lease release, renewal shutdown and scratch cleanup.
+With confirmed cleanup, the shell receives the first nonzero phase code,
+including 4 on slot timeout, or 0 when both projects succeed. Cancellation
+returns 130 after confirmed cleanup. Check
+`$?` in a POSIX shell or `$LASTEXITCODE` in PowerShell immediately after the
+command. `--help` returns 0 and invalid arguments return 2.
+
 <!-- CARD-0254 preserved source begins -->
 
 ## CARD-0254 preserved operational detail

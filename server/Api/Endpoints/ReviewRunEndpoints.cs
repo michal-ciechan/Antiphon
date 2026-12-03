@@ -43,7 +43,10 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.AcceptAsync(name, request, ct))).AllowRepositoryReview();
         sourcesGroup.MapPost("/{name}/reject", async (string name, ReviewSourceDecisionRequest request, ReviewSourcePinService service, CancellationToken ct) =>
             Results.Ok(await service.RejectAsync(name, request, ct))).AllowRepositoryReview();
-        sourcesGroup.MapGet("/{name}/history", async (string name, ReviewSourcePinService service, CancellationToken ct) =>
+        // GitHub #119: an agent drafts the conversion of a moved source into its declared outputs (Review:SourceDraftChain).
+        sourcesGroup.MapPost("/{name}/draft", async (string name, ReviewSourcePinService service, CancellationToken ct) =>
+            Results.Ok(await service.DraftAsync(name, ct))).AllowRepositoryReview();
+        sourcesGroup.MapGet("/{name}/history",async (string name, ReviewSourcePinService service, CancellationToken ct) =>
             Results.Ok(await service.HistoryAsync(name, ct))).AllowRepositoryReview();
         sourcesGroup.MapPost("/check", async (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {

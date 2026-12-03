@@ -1,16 +1,20 @@
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>A decision on a source's upstream commit (GitHub #68).</summary>
-public sealed record ReviewSourceDecisionRequest(string ToSha, string? Note = null);
+/// <summary>
+/// A decision on a source's upstream commit (GitHub #68). GitHub #119: <see cref="Draft"/> is the conversion accepted with
+/// it, the agent's draft edited by the person or written by them; absent on accept, the agent's draft is taken as proposed.
+/// </summary>
+public sealed record ReviewSourceDecisionRequest(string ToSha, string? Note = null, string? Draft = null);
 
 public sealed record ReviewSourcePinEventDto(string SourceName, string Action, string FromSha, string ToSha, string ConfigSha, string Actor, string? Note,
-    IReadOnlyList<string> ChangedPaths, DateTime At);
+    IReadOnlyList<string> ChangedPaths, DateTime At, IReadOnlyList<string>? FlaggedOutputs = null, string? Draft = null, string? DraftOrigin = null);
 
 /// <summary>
 /// GitHub #68: a watched source's effective pin and the decisions on its upstream commits. Accepting a moved source's
@@ -22,6 +26,11 @@ public static class ReviewSourcePins
 {
     public const string Accepted = "Accepted";
     public const string Rejected = "Rejected";
+
+    /// <summary>GitHub #119: <see cref="ReviewSourcePinEvent.DraftOrigin"/> values.</summary>
+    public const string DraftProposed = "proposed";
+    public const string DraftEdited = "edited";
+    public const string DraftManual = "manual";
 
     /// <summary>The commit a source is read at: the newest accepted pin for its configured SHA, else the configured SHA.</summary>
     public static string? Effective(ReviewSourceSettings source, IEnumerable<ReviewSourcePinEvent> events) =>
@@ -42,16 +51,38 @@ public static class ReviewSourcePins
         return list.Select(s => (s.Name, Sha: Effective(s, events))).Where(p => p.Sha is not null)
             .ToDictionary(p => p.Name, p => p.Sha!, StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// GitHub #119: the draft an accept records and where it came from: the person's text (edited when it differs from the
+    /// agent's proposal, manual without one), else the agent's proposal as it was.
+    /// </summary>
+    public static (string? Draft, string? Origin) AcceptedDraft(string? submitted, ReviewSourceDraftDto? proposed)
+    {
+        if (!string.IsNullOrWhiteSpace(submitted))
+        {
+            var origin = proposed is null ? DraftManual
+                : string.Equals(submitted.Trim(), proposed.Text.Trim(), StringComparison.Ordinal) ? DraftProposed
+                : DraftEdited;
+            return (submitted, origin);
+        }
+
+        return proposed is null ? (null, null) : (proposed.Text, DraftProposed);
+    }
 }
 
-/// <summary>GitHub #68: accept or reject a watched source's upstream commit, and read the decisions. Instance-wide access.</summary>
+/// <summary>
+/// GitHub #68: accept or reject a watched source's upstream commit, and read the decisions. Instance-wide access.
+/// GitHub #119: a moved source is the open gate; <see cref="DraftAsync"/> has an agent draft the conversion of the move into
+/// the source's declared outputs, and the accept records the draft (as proposed or edited) and the flagged outputs.
+/// </summary>
 public sealed class ReviewSourcePinService(
     IReviewSourcePinStore pins,
     ReviewSourceWatcher watcher,
     IOptions<ReviewSettings> settings,
     ReviewViewer viewer,
     ReviewReadScope reads,
-    TimeProvider time)
+    TimeProvider time,
+    CompletionChain completions)
 {
     public Task<ReviewSourcePinEventDto> AcceptAsync(string name, ReviewSourceDecisionRequest request, CancellationToken ct) =>
         DecideAsync(name, request, ReviewSourcePins.Accepted, ct);
@@ -65,24 +96,49 @@ public sealed class ReviewSourcePinService(
         return (await pins.HistoryAsync(name, ct)).Select(ToDto).ToList();
     }
 
+    /// <summary>
+    /// GitHub #119: drafts, through <c>Review:SourceDraftChain</c>, the conversion of a moved source's upstream diff into its
+    /// declared outputs, and keeps it on the source's status for the gate. 409 <c>review_source_draft_disabled</c> when no
+    /// chain is configured.
+    /// </summary>
+    public async Task<ReviewSourceDraftDto> DraftAsync(string name, CancellationToken ct)
+    {
+        Require();
+        var (source, status) = await MovedAsync(name, null, ct);
+        var chain = settings.Value.SourceDraftChain;
+        if (string.IsNullOrWhiteSpace(chain) || !completions.IsConfigured(chain))
+            throw new ConflictException(
+                string.IsNullOrWhiteSpace(chain)
+                    ? "Conversion drafts are off: set Review:SourceDraftChain to a completion chain to draft them."
+                    : $"Review:SourceDraftChain '{chain}' is not a configured completion chain (Review:Completions:Chains).",
+                "review_source_draft_disabled");
+        try
+        {
+            var draft = await ReviewSourceDrafts.DraftAsync(completions, chain, source, status, settings.Value, time, ct);
+            watcher.KeepDraft(name, draft);
+            return draft;
+        }
+        catch (DecisionChainException ex)
+        {
+            throw new ConflictException($"Drafting the conversion of {name} failed: {ex.Message}", "review_source_draft_failed");
+        }
+    }
+
     private async Task<ReviewSourcePinEventDto> DecideAsync(string name, ReviewSourceDecisionRequest request, string action, CancellationToken ct)
     {
         Require();
-        var source = settings.Value.Sources.FirstOrDefault(s => s.Name == name)
-            ?? throw new NotFoundException("Review source", name);
-        if (string.IsNullOrWhiteSpace(source.Sha) || string.IsNullOrWhiteSpace(source.Ref))
-            throw new ConflictException($"Source {name} is not watched: it needs both Sha and Ref.", "review_source_not_watched");
-        // The decision is on what the watcher last saw, so a person approves the diff they could read.
-        var status = (await watcher.CheckAsync(ct)).FirstOrDefault(s => s.Name == name);
-        if (status is not { State: "moved" or "rejected" } || !string.Equals(status.UpstreamSha, request.ToSha?.Trim(), StringComparison.OrdinalIgnoreCase))
-            throw new ConflictException($"Source {name} has not moved to {request.ToSha}; check GET /api/review-sources for its upstream commit.",
-                "review_source_not_moved");
+        // A decision always names the upstream commit it is on; a missing toSha matches none.
+        var (source, status) = await MovedAsync(name, request.ToSha ?? "", ct);
+        var (draft, origin) = action == ReviewSourcePins.Accepted
+            ? ReviewSourcePins.AcceptedDraft(request.Draft, watcher.DraftFor(name, status.UpstreamSha))
+            : (null, null);
+        var flagged = ReviewSourceOutputsDto.Of(source).Lines();
 
         var row = new ReviewSourcePinEvent
         {
             Id = Guid.NewGuid(),
             SourceName = name,
-            ConfigSha = source.Sha.Trim(),
+            ConfigSha = source.Sha!.Trim(),
             FromSha = status.PinnedSha ?? source.Sha.Trim(),
             ToSha = status.UpstreamSha!,
             Action = action,
@@ -90,10 +146,29 @@ public sealed class ReviewSourcePinService(
             Note = request.Note is { Length: > 2000 } note ? note[..2000] : request.Note,
             ChangedPaths = status.ChangedPaths.ToList(),
             At = time.GetUtcNow().UtcDateTime,
+            FlaggedOutputs = flagged.Count == 0 ? null : flagged.ToList(),
+            Draft = draft is { Length: > ReviewSourceDrafts.MaxDraftChars } ? draft[..ReviewSourceDrafts.MaxDraftChars] : draft,
+            DraftOrigin = origin,
         };
         await pins.AddAsync(row, ct);
         await watcher.CheckAsync(ct);
         return ToDto(row);
+    }
+
+    /// <summary>The source and its status, which must be moved (or rejected) and, with <paramref name="toSha"/>, at that upstream commit.</summary>
+    private async Task<(ReviewSourceSettings Source, ReviewSourceStatusDto Status)> MovedAsync(string name, string? toSha, CancellationToken ct)
+    {
+        var source = settings.Value.Sources.FirstOrDefault(s => s.Name == name)
+            ?? throw new NotFoundException("Review source", name);
+        if (string.IsNullOrWhiteSpace(source.Sha) || string.IsNullOrWhiteSpace(source.Ref))
+            throw new ConflictException($"Source {name} is not watched: it needs both Sha and Ref.", "review_source_not_watched");
+        // The decision is on what the watcher last saw, so a person approves the diff they could read.
+        var status = (await watcher.CheckAsync(ct)).FirstOrDefault(s => s.Name == name);
+        if (status is not { State: "moved" or "rejected" }
+            || (toSha is not null && !string.Equals(status.UpstreamSha, toSha.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new ConflictException($"Source {name} has not moved{(toSha is null ? "" : " to " + toSha)}; check GET /api/review-sources for its upstream commit.",
+                "review_source_not_moved");
+        return (source, status);
     }
 
     private void Require()
@@ -103,5 +178,5 @@ public sealed class ReviewSourcePinService(
     }
 
     private static ReviewSourcePinEventDto ToDto(ReviewSourcePinEvent e) =>
-        new(e.SourceName, e.Action, e.FromSha, e.ToSha, e.ConfigSha, e.Actor, e.Note, e.ChangedPaths, e.At);
+        new(e.SourceName, e.Action, e.FromSha, e.ToSha, e.ConfigSha, e.Actor, e.Note, e.ChangedPaths, e.At, e.FlaggedOutputs, e.Draft, e.DraftOrigin);
 }

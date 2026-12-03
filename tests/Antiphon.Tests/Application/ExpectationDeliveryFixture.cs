@@ -79,7 +79,7 @@ internal sealed class ExpectationDeliveryFixture : IAsyncDisposable
     public async Task<ExpectationDeliveryResult> DeliverAsync(Guid nudgeId)
     {
         await using var db = Db();
-        var service = new ExpectationNudgeDeliveryService(db, Sender, TimeProvider.System, CatchUp);
+        var service = new ExpectationNudgeDeliveryService(new ExpectationNudgeDeliveryStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Sender, TimeProvider.System, CatchUp);
         return await service.DeliverAsync(World.Directive, nudgeId, CancellationToken.None);
     }
 

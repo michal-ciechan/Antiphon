@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -12,17 +13,24 @@ public sealed record ReviewerInstructions(string Section, IReadOnlyList<string> 
 
 /// <summary>
 /// GitHub #72: a reviewer instructions layer for global rules that would otherwise be copied into every check:
-/// "do not flag" rules, the comment shape, severity wording and writing style. The instance layer is the file at
-/// <c>Review:ReviewerInstructionsPath</c>; the repo layer is <c>.antiphon/review/prompts/reviewer.md</c> at the base
-/// SHA. Both are added, instance first, as one section at the end of every reviewer pack, so every runner sees them.
+/// "do not flag" rules, the comment shape, severity wording and writing style. The layers, in order, each winning over the
+/// ones before it where they conflict: pinned sources in <c>instructions</c> mode (#67), the instance-wide file at
+/// <c>Review:ReviewerInstructionsPath</c>, the instance's per-repo files (<c>Review:RepoReviewerInstructions</c>, #119; the
+/// broadest match first: a <c>*</c> entry, then <c>owner/*</c>, then the repo by name), and the repo's own
+/// <c>.antiphon/review/prompts/reviewer.md</c> at the base SHA. They are added as one section at the end of every
+/// reviewer pack, so every runner sees them.
 /// </summary>
 public static class ReviewReviewerInstructions
 {
     public const string RepoPath = ".antiphon/review/prompts/reviewer.md";
     public const string Heading = "# Reviewer instructions";
 
+    /// <summary>The layer name of an instance per-repo entry (GitHub #119): this prefix and the entry's name.</summary>
+    public const string InstanceRepoPrefix = "instance for ";
+
     public static async Task<ReviewerInstructions> LoadAsync(string? instancePath, ICodeHost host, CodeHostTarget target, string baseSha,
-        CancellationToken ct, IReadOnlyList<(string Name, string Text)>? sourceLayers = null)
+        CancellationToken ct, IReadOnlyList<(string Name, string Text)>? sourceLayers = null,
+        IReadOnlyList<ReviewRepoInstructionsSettings>? repoInstructions = null)
     {
         // GitHub #67: instructions from pinned external sources come first, under the instance and repo layers.
         var layers = new List<(string Name, string Text)>(sourceLayers ?? []);
@@ -31,6 +39,16 @@ public static class ReviewReviewerInstructions
             var text = await File.ReadAllTextAsync(instancePath, ct);
             if (!string.IsNullOrWhiteSpace(text))
                 layers.Add(("instance", text));
+        }
+
+        // GitHub #119: repo- or team-scoped guidance kept on the instance, after the instance-wide file.
+        foreach (var entry in ForRepo(repoInstructions ?? [], target.Repo))
+        {
+            if (string.IsNullOrWhiteSpace(entry.Path) || !File.Exists(entry.Path))
+                continue;
+            var text = await File.ReadAllTextAsync(entry.Path, ct);
+            if (!string.IsNullOrWhiteSpace(text))
+                layers.Add((InstanceRepoPrefix + (string.IsNullOrWhiteSpace(entry.Name) ? target.Repo : entry.Name.Trim()), text));
         }
 
         if (host.Capabilities.CanReadFiles && baseSha.Length > 0)
@@ -49,16 +67,32 @@ public static class ReviewReviewerInstructions
         return Compose(layers);
     }
 
+    /// <summary>
+    /// GitHub #119: the per-repo entries that apply to <paramref name="repo"/>, broadest first (<c>*</c>, then <c>owner/*</c>,
+    /// then the repo by name; configuration order within each), so the most specific comes last and wins on conflict.
+    /// </summary>
+    public static IReadOnlyList<ReviewRepoInstructionsSettings> ForRepo(IReadOnlyList<ReviewRepoInstructionsSettings> entries, string repo) =>
+        entries.Select((entry, index) => (Entry: entry, Index: index, Rank: entry.Specificity(repo)))
+            .Where(e => e.Rank >= 0)
+            .OrderBy(e => e.Rank).ThenBy(e => e.Index)
+            .Select(e => e.Entry).ToList();
+
     public static ReviewerInstructions Compose(IReadOnlyList<(string Name, string Text)> layers)
     {
         if (layers.Count == 0)
             return ReviewerInstructions.None;
         var section = new StringBuilder().Append('\n').AppendLine(Heading)
-            .AppendLine("These apply to every check above. Where they conflict, the repo layer wins over the instance layer.");
+            .AppendLine("These apply to every check above. Where they conflict, a later layer wins: the repo layer over the instance layers.");
         foreach (var (name, text) in layers)
-            section.AppendLine().Append("## ").Append(name == "repo" ? $"Repo ({RepoPath})" : name == "instance" ? "Instance" : name).AppendLine().AppendLine(text.Trim());
+            section.AppendLine().Append("## ").Append(Title(name)).AppendLine().AppendLine(text.Trim());
         var content = section.ToString();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
         return new ReviewerInstructions(content, layers.Select(l => l.Name).ToList(), hash);
     }
+
+    private static string Title(string name) =>
+        name == "repo" ? $"Repo ({RepoPath})"
+        : name == "instance" ? "Instance"
+        : name.StartsWith(InstanceRepoPrefix, StringComparison.Ordinal) ? "Instance, for " + name[InstanceRepoPrefix.Length..]
+        : name;
 }

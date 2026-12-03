@@ -7,7 +7,7 @@ import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
 import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
-import { fmtDuration, fmtTokens } from '../../reviewFormat'
+import { fmtCostExact, fmtDuration, fmtTokens } from '../../reviewFormat'
 import { reviewApi } from '../../reviewApi'
 import { CopyOutputButton } from './CopyOutputButton'
 import { ExecutionRawArtifacts } from './ExecutionRawArtifacts'
@@ -20,6 +20,13 @@ const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as cons
 function paramText(v: unknown): string {
   if (typeof v === 'string') return v
   return JSON.stringify(v)
+}
+
+/** GitHub #118: 'cache hit 1a2b3c4d5e6f saved $0.0007', 'cache miss 1a2b…', 'cache bypassed'. */
+function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cacheSavedUsd'>): string {
+  const key = e.cacheKey ? ` ${e.cacheKey.slice(0, 12)}` : ''
+  const saved = e.cacheSavedUsd ? ` saved ${fmtCostExact(e.cacheSavedUsd)}` : ''
+  return `cache ${e.cacheStatus}${key}${saved}`
 }
 
 function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionDto; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
@@ -55,6 +62,11 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
         {e.cliName && (
           <Text size="xs" ff="monospace" c="dimmed" title="The one-shot CLI that ran this execution (GitHub #120)">
             {`cli ${e.cliName}${e.cliVersion ? ` ${e.cliVersion}` : ''}`}
+          </Text>
+        )}
+        {e.cacheStatus && (
+          <Text size="xs" ff="monospace" c="dimmed" title={e.cacheKey ? `Model-call cache key ${e.cacheKey} (GitHub #118)` : 'Model-call cache (GitHub #118)'}>
+            {cacheText(e)}
           </Text>
         )}
       </Table.Td>
@@ -187,6 +199,7 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
               <li key={index}>
                 {check.title ? `${check.id} · ${check.title}` : check.id}
                 {check.layer ? ` (${check.layer})` : ''}
+                {check.derivedFrom ? ` · from ${check.derivedFrom}` : ''}
               </li>
             ))}
           </Text>

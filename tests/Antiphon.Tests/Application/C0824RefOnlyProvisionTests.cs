@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
@@ -261,6 +262,7 @@ public sealed class C0824RefOnlyProvisionTests
     {
         var settings = new GitSettings { WorktreeBasePath = f.Git.Root };
         var graph = DelegationTestServices.CreateGitGraph(settings, f.Db);
-        return new(f.Db, f.Contexts, graph.Worktrees, f.Git.Git, f.Git.Git, f.Git.Leases, Options.Create(settings));
+        return new(new RefOnlyPreparationStore(f.Db), new EfUnitOfWork(f.Db), new EfRowLocks(f.Db),
+            f.Contexts, graph.Worktrees, f.Git.Git, f.Git.Git, f.Git.Leases, Options.Create(settings));
     }
 }
