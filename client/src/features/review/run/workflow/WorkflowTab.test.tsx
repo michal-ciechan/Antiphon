@@ -883,7 +883,7 @@ test('GH62_S3_adds_relabels_rewires_and_removes_a_route_from_the_inspector', asy
   await waitFor(() => expect(screen.getByText('valid')).toBeVisible())
 })
 
-test('GH62_S3_limits_a_back_edge_with_an_overflow_gate_and_clearing_the_gate_shows_missing_overflow', async () => {
+test('a limited back edge accepts an optional overflow gate', async () => {
   const submitted = validateWithMirror()
   const { queryClient } = renderWorkflow(first)
   const user = userEvent.setup()
@@ -903,10 +903,8 @@ test('GH62_S3_limits_a_back_edge_with_an_overflow_gate_and_clearing_the_gate_sho
   await waitFor(() => expect(screen.getByText('valid')).toBeVisible())
 
   await user.selectOptions(route(1).getByRole('combobox', { name: 'Overflow gate' }), '')
-  await waitFor(() => expect(screen.getByText('missing-overflow')).toBeVisible())
+  await waitFor(() => expect(screen.getByText('valid')).toBeVisible())
   expect(routesFrom(submitted.mock.lastCall?.[0], 'record-drift')).toEqual([{ to: 'await-fixes', label: null, maxIterations: 3, overflow: null }])
-  // the diagnostic marks the limited edge on the draft canvas
-  expect(screen.getByText('↺ 3 · 1 error')).toBeInTheDocument()
 })
 
 test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
@@ -923,7 +921,7 @@ test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
   await user.click(route(1).getByRole('button', { name: 'Remove route' }))
   await waitFor(() => expect(screen.getByText('missing-successor')).toBeVisible())
   expect(screen.getByText(/Node 'base-drift' needs a route for 'unaffected'\./)).toBeVisible()
-  expect(routesFrom(submitted.mock.lastCall?.[0], 'base-drift')).toEqual([{ to: 'intake', label: 'affected', maxIterations: 10, overflow: 'human-review' }])
+  expect(routesFrom(submitted.mock.lastCall?.[0], 'base-drift')).toEqual([{ to: 'intake', label: 'affected', maxIterations: 10, overflow: null }])
 })
 
 test('C2110 S3 adds a Prompt step and saves its fields and the Publish template into the draft', async () => {

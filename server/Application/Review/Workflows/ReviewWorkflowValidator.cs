@@ -476,12 +476,9 @@ public static class ReviewWorkflowValidator
             {
                 if (max < 1)
                     diagnostics.Add(Error(Codes.MaxIterations, $"Edge {edge.From} -> {edge.To} maxIterations must be at least 1.", [edge.From, edge.To], edge));
-                if (edge.Overflow is null)
-                {
-                    diagnostics.Add(Error(Codes.MissingOverflow,
-                        $"Edge {edge.From} -> {edge.To} has maxIterations but no overflow gate to open over the limit (D-2).", [edge.From, edge.To], edge));
-                }
-                else if (graph.Node(edge.Overflow) is not { } overflow)
+                if (edge.Overflow is not { } overflowId)
+                    continue;
+                if (graph.Node(overflowId) is not { } overflow)
                 {
                     diagnostics.Add(Error(Codes.UnknownNode, $"Edge {edge.From} -> {edge.To} overflows to unknown node '{edge.Overflow}'.", [edge.Overflow], edge));
                 }

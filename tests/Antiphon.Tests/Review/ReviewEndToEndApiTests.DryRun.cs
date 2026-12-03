@@ -8,7 +8,7 @@ namespace Antiphon.Tests.Review;
 
 public partial class ReviewEndToEndApiTests
 {
-    /// <summary>GitHub #88: a dry run reads the real PR and runs every step, but records its writes instead of sending them.</summary>
+    /// <summary>GitHub #88: a dry run reads the real PR and runs through the first wait, but records its writes instead of sending them.</summary>
     [Test]
     public async Task A_dry_run_posts_nothing_and_records_the_review_and_statuses_it_would_have_sent()
     {
@@ -24,8 +24,11 @@ public partial class ReviewEndToEndApiTests
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-        var run = await WaitForAsync(client, id, "AwaitingFixes");
+        var run = await WaitForAsync(client, id, "Closed");
 
+        var wait = Node(run, 1, "await-fixes");
+        wait.GetProperty("outcome").GetString().ShouldBe("would-wait");
+        wait.GetProperty("summary").GetString()!.ShouldContain("would wait at await-fixes for push");
         run.GetProperty("dryRun").GetBoolean().ShouldBeTrue();
         pr.Read(p => p.Reviews.Count).ShouldBe(0, "a dry run posts no review");
         pr.Read(p => p.Statuses.Count).ShouldBe(0, "a dry run sets no status");

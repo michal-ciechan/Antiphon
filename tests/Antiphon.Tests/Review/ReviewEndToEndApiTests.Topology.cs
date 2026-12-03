@@ -69,8 +69,42 @@ public partial class ReviewEndToEndApiTests
         (await WaitForIterationAsync(client, id, 2)).GetProperty("trigger").GetString().ShouldBe("recheck");
     }
 
+    [Test]
+    [Arguments(623, false, "Closed")]
+    [Arguments(624, true, "AtGate")]
+    public async Task A_live_run_at_the_edge_limit_stops_or_opens_its_configured_gate(int number, bool overflow, string status)
+    {
+        factory.Host.Open(number, "Bounded author wait", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Reviewer.Script(number, 2, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The lock is released before the flush completes",
+                "The release runs while the save's flush is still pending."));
+        using var client = factory.CreateClient();
+        var overlay = NewWaitOverlay.Replace("maxIterations: 20, overflow: human-review",
+            overflow ? "maxIterations: 1, overflow: human-review" : "maxIterations: 1");
+        var id = await WalkToNewWaitAsync(client, number, overlay);
+
+        using var first = await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { steerPrompt = (string?)null });
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        await WaitForIterationAsync(client, id, 2);
+        await WaitForAsync(client, id, "AwaitingFixes");
+        using var second = await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { steerPrompt = (string?)null });
+        second.StatusCode.ShouldBe(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
+
+        var run = await WaitForAsync(client, id, status);
+        run.GetProperty("iterations").GetArrayLength().ShouldBe(2);
+        if (overflow)
+            Node(run, 2, "human-review").GetProperty("summary").GetString()!.ShouldContain("await-author -> intake");
+        else
+        {
+            var terminal = Node(run, 2, "await-author");
+            terminal.GetProperty("outcome").GetString().ShouldBe("loop-limit");
+            terminal.GetProperty("summary").GetString()!.ShouldContain("await-author -> intake passed its limit of 1");
+            run.GetProperty("stage").GetString().ShouldBe("Done");
+        }
+    }
+
     /// <summary>Creates the run under the overlay and walks round 1 to findings, parked on <c>await-author</c>.</summary>
-    private async Task<string> WalkToNewWaitAsync(HttpClient client, int number)
+    private async Task<string> WalkToNewWaitAsync(HttpClient client, int number, string yaml = NewWaitOverlay)
     {
         factory.Decisions.Categorise(externalContract: 0.2);
         Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
@@ -83,7 +117,7 @@ public partial class ReviewEndToEndApiTests
         string id;
         try
         {
-            File.WriteAllText(overlay, NewWaitOverlay);
+            File.WriteAllText(overlay, yaml);
             settings.WorkflowOverlayPath = overlay;
             using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
             created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());

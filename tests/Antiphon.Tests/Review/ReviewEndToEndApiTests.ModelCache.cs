@@ -80,6 +80,6 @@ public partial class ReviewEndToEndApiTests
             new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, modelCache });
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-        return await WaitForAsync(client, id, "AwaitingFixes");
+        return await WaitForAsync(client, id, "Closed");
     }
 }

@@ -1,6 +1,6 @@
 # The default pr-review workflow (docs/features/012-review-engine/design.md 3.3).
 # A repo overrides it with .antiphon/review/workflow.yaml, layered like the prompts (design 10).
-# Edges: "a -> b", "a[output] -> b", or a mapping that adds maxIterations, the overflow gate that
+# Edges: "a -> b", "a[output] -> b", or a mapping that adds maxIterations, an optional overflow gate that
 # opens over the limit (D-2), and a description.
 # onFailure: continue lets the run go on when the step fails (it shows failed-continued, and takes
 # its fallback output, else its unlabelled edge); the default is stop. Review:Policy:OnFailure:<node>
@@ -57,11 +57,11 @@ edges:
   - update-branch[approved] -> merge
   - { edge: "merge -> await-merge", description: "Merged or left to the author, the run closes on the code host's merged event." }
   - { edge: "update-branch[open] -> await-fixes", description: "After an author opt-in; its own push is base-only." }
-  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, overflow: human-review, description: "Delta re-runs the drift check if a drift is recorded." }
-  - { edge: "await-merge[push] -> intake", maxIterations: 20, overflow: human-review, description: "Revokes the approval." }
+  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, description: "Delta re-runs the drift check if a drift is recorded." }
+  - { edge: "await-merge[push] -> intake", maxIterations: 20, description: "Revokes the approval." }
   - { edge: "await-fixes[base-moved] -> record-drift", description: "D-19: no branch update while fixes are awaited." }
   - record-drift -> await-fixes
   - { edge: "await-fixes[update-requested] -> update-branch", description: "The author opts in (D-19)." }
   - await-merge[base-moved] -> base-drift
-  - { edge: "base-drift[affected] -> intake", maxIterations: 10, overflow: human-review, description: "Carries a rebase steer." }
+  - { edge: "base-drift[affected] -> intake", maxIterations: 10, description: "Carries a rebase steer." }
   - { edge: "base-drift[unaffected] -> update-branch", description: "Approval carried forward (patch ids unchanged)." }
