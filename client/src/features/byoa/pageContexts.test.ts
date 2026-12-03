@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentSummaryDto } from '../../api/agents'
-import { agentFilesContribution } from './pageContexts'
+import type { NodeExecutionDto } from '../../api/reviewEngine'
+import { agentFilesContribution, workflowNodeSelection } from './pageContexts'
 
 /**
  * GitHub #133: the full-screen agent files page (`/agents/:id/files`) has no app header, so it carries its own BYOA
@@ -42,5 +43,45 @@ describe('agentFilesContribution', () => {
     expect(page.filters).toBeUndefined()
     expect(page.selection).toEqual([])
     expect((page.apiRoutes ?? []).some((r) => r.path.includes('/files/content'))).toBe(false)
+  })
+})
+
+/**
+ * GitHub #136: the Workflow tab's node selection tells an agent the latest execution's model-call cache status and the
+ * reason it kept, with the route that explains it in full; an execution the cache never saw adds neither.
+ */
+describe('workflowNodeSelection model-call cache', () => {
+  function exec(overrides: Partial<NodeExecutionDto>): NodeExecutionDto {
+    return {
+      id: 'exec-1', nodeId: 'categorise', iteration: 1, kind: 'Decision', status: 'Succeeded', itemKey: null, outcome: 'feature',
+      provider: 'jev', model: 'm1', transport: 'Http', inputTokens: 10, outputTokens: 2, costUsd: 0, startedAt: null, completedAt: null,
+      summary: 'categorised', ...overrides,
+    }
+  }
+
+  it('adds the cache status, reason and saving, and the cache route, for an execution the cache saw', () => {
+    const reason = 'miss: cli.version 2.1.327 → 2.1.330; everything else equal'
+    const selection = workflowNodeSelection('run-1', 'categorise', null, [
+      exec({ id: 'exec-0' }),
+      exec({ id: 'exec-1', iteration: 2, cacheStatus: 'miss', cacheKey: 'a'.repeat(64), cacheReason: reason, cacheSavedUsd: 0 }),
+    ])
+
+    const execution = selection.items.find((i) => i.kind === 'execution')!
+    expect(execution.id).toBe('exec-1')
+    expect(execution.fields).toMatchObject({ cacheStatus: 'miss', cacheReason: reason, cacheSavedUsd: 0 })
+    expect((selection.apiRoutes ?? []).map((r) => r.path)).toEqual([
+      '/api/review-runs/run-1/executions/exec-1/summary',
+      '/api/review-runs/run-1/nodes/exec-1/cache',
+    ])
+    expect((selection.apiRoutes ?? []).every((r) => r.method === 'GET' && r.scope === 'reviews.read')).toBe(true)
+  })
+
+  it('adds no cache fields or route when the cache was not in play', () => {
+    const selection = workflowNodeSelection('run-1', 'categorise', null, [exec({})])
+
+    const execution = selection.items.find((i) => i.kind === 'execution')!
+    expect(Object.keys(execution.fields)).not.toContain('cacheStatus')
+    expect(Object.keys(execution.fields)).not.toContain('cacheReason')
+    expect((selection.apiRoutes ?? []).map((r) => r.path)).toEqual(['/api/review-runs/run-1/executions/exec-1/summary'])
   })
 })

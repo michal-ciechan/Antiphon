@@ -1972,6 +1972,20 @@ Review:
   play), `cacheKey` and `cacheSavedUsd` (what the hits cost when first made). A hit spends nothing, so `costUsd` stays what
   was actually spent; the run detail adds `cacheSavedUsd` for the run, the node side panel shows
   `cache hit <key prefix> saved $…`, and an eval score reports `costUsd` (spent) and `savedUsd` per case and in total.
+- **Why a miss missed (GitHub #136).** Every keyed call has a key manifest: the named components the key was hashed from
+  (`kind`, `schema`, `epoch`, `provider.id`, `provider.dialect`, `provider.transport`, `provider.endpoint`,
+  `provider.model`, `cli.name`, `cli.version`, `cli.flags`, `cli.tools`, `sampling.*`, `request.state`,
+  `request.questions`, `request.instructions`, `request.expect`, `input.<name>`, `request.brief`, `pack.prefix`,
+  `pack.suffix`, `repository.*`, `agent.*`), each with a 12-hex hash and a label (the value for a setting, only the size
+  for a text). The manifest and the origin (run and execution) are stored in a cache entry's response JSON, and the step's
+  lookups beside the execution's output (`modelCache`). When a step misses, the server compares the miss with the nearest
+  of the newest 5 earlier executions of the same node and item on the same repository and PR (the newest 20 runs
+  searched) and keeps a one-line reason: `miss: cli.version 2.1.327 → 2.1.330; pack.suffix changed; everything else equal`,
+  `miss: no prior entry for this call`, or `miss: the same key was cached … but is no longer usable`. The node side panel
+  shows the reason with a details link to `GET /api/review-runs/{id}/nodes/{executionId}/cache` (the manifest, a hit's
+  origin run, node and date, a miss's nearest entries and differing components); the eval score and trace diff report
+  `cacheMisses` (`38 misses: 30 pack.suffix, 8 cli.version`); the BYOA page context of a node and the node events carry
+  the status and reason. An execution with no output keeps no manifest.
 - **Storage and cleanup.** Entries live in the database table `ReviewModelCacheEntries`. After a step that stored
   something, at most once per `PruneIntervalMinutes`, the server deletes expired entries, entries of another epoch or
   schema version, and then the least recently used entries past `MaxEntries` or `MaxMegabytes`.

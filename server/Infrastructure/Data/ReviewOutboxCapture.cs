@@ -171,6 +171,11 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                 node.Iteration, node.Outcome, node.Provider, node.Model, node.InputTokens, node.OutputTokens,
                 node.CostUsd, durationMs = (node.CompletedAt - node.StartedAt)?.TotalMilliseconds,
                 decisionAnswers = includeDecisionAnswers ? DecisionAnswers(node.OutputJson) : null,
+                // GitHub #136: the model-call cache status and the reason the step kept (optional, additive).
+                cache = node.CacheStatus is null ? null : new
+                {
+                    status = node.CacheStatus, key = node.CacheKey, savedUsd = node.CacheSavedUsd, reason = CacheReason(node.OutputJson),
+                },
                 artifactsUrl = node.Kind is ReviewNodeKind.Agent or ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt
                     ? $"/api/review-runs/{node.RunId}/nodes/{node.Id}/artifacts" : null,
             });
@@ -216,6 +221,27 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
             return doc.RootElement.ValueKind == JsonValueKind.Object &&
                 doc.RootElement.TryGetProperty("decisionAnswers", out var answers) && answers.ValueKind == JsonValueKind.Array
                     ? answers.Clone()
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>GitHub #136: <c>modelCache.reason</c> of a node's output (written by <c>ReviewModelCacheRecord</c>); null when absent.</summary>
+    internal static string? CacheReason(string? output)
+    {
+        if (output is null || !output.Contains("\"modelCache\"", StringComparison.Ordinal))
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(output);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("modelCache", out var cache) && cache.ValueKind == JsonValueKind.Object
+                && cache.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String
+                    ? CapText(reason.GetString())
                     : null;
         }
         catch (JsonException)

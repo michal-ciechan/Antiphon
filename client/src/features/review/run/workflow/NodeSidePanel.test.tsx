@@ -1,4 +1,5 @@
 import { MantineProvider } from '@mantine/core'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { NodeExecutionDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
@@ -253,5 +254,44 @@ describe('NodeSidePanel model-call cache (GitHub #118)', () => {
     expect(screen.getByText('cache miss 1a2b3c4d5e6f')).toBeTruthy()
     expect(screen.getByText('cache bypassed')).toBeTruthy()
     expect(screen.getAllByText(/^cache /)).toHaveLength(3)
+  })
+})
+
+describe('NodeSidePanel model-call cache reason (GitHub #136)', () => {
+  function renderWithRun(...execs: NodeExecutionDto[]) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={client}>
+        <MantineProvider forceColorScheme="dark">
+          <NodeSidePanel def={def} runId="run-1" execs={execs} iteration={1} now={0} policyPending={false} policyUnavailable={false} />
+        </MantineProvider>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('shows the kept one-line reason with a details link to the cache route, and nothing without a reason', () => {
+    const reason = 'miss: cli.version 2.1.327 → 2.1.330; pack.suffix changed; everything else equal'
+    renderWithRun(
+      execution({ id: 'missed', cacheStatus: 'miss', cacheKey: 'a'.repeat(64), cacheReason: reason }),
+      execution({ id: 'quiet', iteration: 2, cacheStatus: 'miss', cacheKey: 'b'.repeat(64) }),
+      execution({ id: 'plain', iteration: 3 }),
+    )
+
+    const line = screen.getByTestId('cache-reason-missed')
+    expect(line.textContent).toBe(reason)
+    expect(line.getAttribute('title')).toBe(reason)
+    const link = screen.getByRole('link', { name: 'Model-call cache details for categorise iteration 1' })
+    expect(link.getAttribute('href')).toBe('/api/review-runs/run-1/nodes/missed/cache')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(screen.queryByTestId('cache-reason-quiet')).toBeNull()
+    expect(screen.queryByTestId('cache-reason-plain')).toBeNull()
+    expect(screen.getAllByRole('link', { name: /^Model-call cache details/ })).toHaveLength(1)
+  })
+
+  it('shows the reason without a link when the run is not known', () => {
+    renderFor(def, execution({ id: 'hit', cacheStatus: 'hit', cacheKey: 'c'.repeat(64), cacheReason: 'hit: served from an entry cached 2026-12-03 10:15 UTC' }))
+
+    expect(screen.getByTestId('cache-reason-hit').textContent).toBe('hit: served from an entry cached 2026-12-03 10:15 UTC')
+    expect(screen.queryByRole('link', { name: /^Model-call cache details/ })).toBeNull()
   })
 })

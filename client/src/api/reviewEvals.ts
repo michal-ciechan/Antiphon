@@ -31,6 +31,19 @@ export interface ReviewEvalCaseDiffDto {
   improvements: string[]
 }
 
+/** GitHub #136: one miss reason (a key component such as `pack.suffix`, or `no-prior-entry`, `entry-gone`, `no-manifest`, `unexplained`) and its count. */
+export interface ReviewEvalCacheMissReasonDto {
+  reason: string
+  count: number
+}
+
+/** GitHub #136: an eval's model-cache misses by reason. A miss counts once under each component it differed in. */
+export interface ReviewEvalCacheMissesDto {
+  misses: number
+  reasons: ReviewEvalCacheMissReasonDto[]
+  summary: string
+}
+
 export interface ReviewEvalScoreDto {
   evalId: string
   suite: string
@@ -44,6 +57,8 @@ export interface ReviewEvalScoreDto {
   savedUsd: number
   baselineEvalId: string | null
   diff: ReviewEvalCaseDiffDto[] | null
+  /** GitHub #136: the eval's model-cache misses by reason ("38 misses: 30 pack.suffix, 8 cli.version") */
+  cacheMisses?: ReviewEvalCacheMissesDto | null
 }
 
 export type ReviewTraceDiffChange = 'Same' | 'Changed' | 'RunOnly' | 'BaselineOnly'
@@ -118,6 +133,10 @@ export interface ReviewEvalTraceDiffDto {
   baselineEvalId: string
   suite: string
   cases: ReviewEvalTraceDiffCaseDto[]
+  /** GitHub #136: the eval's cache misses by reason */
+  cacheMisses?: ReviewEvalCacheMissesDto | null
+  /** GitHub #136: the baseline eval's cache misses by reason */
+  baselineCacheMisses?: ReviewEvalCacheMissesDto | null
 }
 
 const enc = encodeURIComponent

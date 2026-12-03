@@ -89,6 +89,7 @@ public static class ByoaGuides
             | The run's findings | `GET {{BASE_URL}}/api/review-runs/{id}/findings` | reviews.read |
             | Dropped findings and why | `GET {{BASE_URL}}/api/review-runs/{id}/findings/dropped` | reviews.read |
             | One execution's whole summary | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/summary` | reviews.read |
+            | Why an execution hit or missed the model-call cache (key manifest, nearest earlier entries) | `GET {{BASE_URL}}/api/review-runs/{id}/nodes/{executionId}/cache` | reviews.read |
             | The review queue (scope Mine, Teams, All) | `GET {{BASE_URL}}/api/review-queue?scope=Mine` | reviews.read |
             | Who the key acts as | `GET {{BASE_URL}}/api/review-me` | reviews.read |
             | What agents did on a run | `GET {{BASE_URL}}/api/byoa/activity?reviewRunId={id}` | reviews.read |

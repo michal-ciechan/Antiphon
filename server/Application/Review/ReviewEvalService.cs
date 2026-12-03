@@ -230,7 +230,12 @@ public sealed class ReviewEvalService(
                     : new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.Compared, ReviewTraceDiffMapper.Diff(run, baseline)));
         }
 
-        return new ReviewEvalTraceDiff(evalId, baselineEvalId, suite, cases);
+        // GitHub #136: each side's cache misses by reason, read from what each miss kept when its step ran.
+        return new ReviewEvalTraceDiff(evalId, baselineEvalId, suite, cases)
+        {
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, tagged.Select(t => t.RunId).ToList(), ct),
+            BaselineCacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, baselineTagged.Select(t => t.RunId).ToList(), ct),
+        };
     }
 
     private static Dictionary<string, Guid> CaseRuns(IReadOnlyList<(Guid RunId, string Case)> tagged)
@@ -325,7 +330,8 @@ public sealed class ReviewEvalService(
             scores.Add(ReviewEvals.Score(c, state));
         }
 
-        return ReviewEvals.Summarise(evalId, suite, scores);
+        // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).
+        return ReviewEvals.Summarise(evalId, suite, scores) with { CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, runIds, ct) };
     }
 
     private IReadOnlyList<ReviewEvalCase> LoadSuite(string suite)

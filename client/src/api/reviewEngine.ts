@@ -198,6 +198,8 @@ export interface NodeExecutionDto {
   cacheKey?: string | null
   /** GitHub #118: what the calls served from the cache cost when first made. */
   cacheSavedUsd?: number
+  /** GitHub #136: the one-line reason for the cache status ("miss: cli.version 2.1.327 → 2.1.330; everything else equal"). */
+  cacheReason?: string | null
   inputTokens: number
   outputTokens: number
   costUsd: number

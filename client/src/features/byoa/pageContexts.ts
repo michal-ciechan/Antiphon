@@ -181,11 +181,27 @@ export function workflowNodeSelection(runId: string, stepId: string, item: strin
     },
   ]
   if (latest) items.push(executionItem(latest))
+  const apiRoutes: ByoaApiRoute[] = latest
+    ? [{ method: 'GET', path: `/api/review-runs/${runId}/executions/${latest.id}/summary`, description: 'the whole execution summary, paged', scope: 'reviews.read' }]
+    : []
+  // GitHub #136: why the latest execution hit or missed the model-call cache.
+  if (latest?.cacheStatus)
+    apiRoutes.push({
+      method: 'GET',
+      path: `/api/review-runs/${runId}/nodes/${latest.id}/cache`,
+      description: "why this execution hit or missed the model-call cache: key manifest, nearest earlier entries, a hit's origin",
+      scope: 'reviews.read',
+    })
+  return { items, apiRoutes }
+}
+
+/** GitHub #118/#136: the cache status and its one-line reason, only when the model-call cache was in play. */
+function cacheFields(e: NodeExecutionDto): ByoaItem['fields'] {
+  if (!e.cacheStatus) return {}
   return {
-    items,
-    apiRoutes: latest
-      ? [{ method: 'GET', path: `/api/review-runs/${runId}/executions/${latest.id}/summary`, description: 'the whole execution summary, paged', scope: 'reviews.read' }]
-      : [],
+    cacheStatus: e.cacheStatus,
+    cacheReason: e.cacheReason ?? null,
+    cacheSavedUsd: Number((e.cacheSavedUsd ?? 0).toFixed(4)),
   }
 }
 
@@ -207,6 +223,7 @@ function executionItem(e: NodeExecutionDto): ByoaItem {
       startedAt: e.startedAt,
       completedAt: e.completedAt,
       warnings: e.warnings ?? [],
+      ...cacheFields(e),
     },
     body: e.summary,
   }

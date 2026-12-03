@@ -131,6 +131,9 @@ public sealed record ReviewEvalScore(
 {
     /// <summary>GitHub #118: what the eval's model-cache hits saved across its cases; <see cref="CostUsd"/> is what it spent.</summary>
     public decimal SavedUsd { get; init; }
+
+    /// <summary>GitHub #136: the eval's model-cache misses by reason (<c>38 misses: 30 pack.suffix, 8 cli.version</c>).</summary>
+    public Cache.ReviewEvalCacheMisses? CacheMisses { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>

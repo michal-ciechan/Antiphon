@@ -334,7 +334,9 @@ public sealed class ReviewWorkflowExecutor(
         walk.Warnings.Clear();
         walk.TemplateRender = null;
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
-        var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache);
+        // GitHub #136: the execution is the origin stamped on the answers this step stores.
+        var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache, execution.Id, execution.NodeId,
+            execution.ItemKey, execution.Iteration);
         var runId = walk.Run.Id;
         try
         {
@@ -404,6 +406,9 @@ public sealed class ReviewWorkflowExecutor(
         // GitHub #104 answer traces and GitHub #128 chain calls (Decision and Completion only) ride beside the step's output.
         if (NodeDecisionFields.StoredOutput(execution.Kind, result.Output, result.Usage) is { } stored)
             execution.OutputJson = stored;
+        // GitHub #136: the step's cache lookups (key manifests) and the reason for a miss or hit ride beside the output too.
+        if (cacheContext.Lookups is { Count: > 0 } lookups)
+            await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, walk.Run.Subject, execution, lookups, now, logger, ct);
         if (result.Usage is { } usage)
         {
             execution.Provider = usage.Provider;

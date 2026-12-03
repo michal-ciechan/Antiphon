@@ -77,7 +77,14 @@ public sealed record ReviewTraceRunDiff(
 public sealed record ReviewEvalTraceDiffCase(string Case, Guid? RunId, Guid? BaselineRunId, string State, ReviewTraceRunDiff? Diff);
 
 /// <summary>GitHub #130: an eval's runs against a baseline eval's runs, case by case.</summary>
-public sealed record ReviewEvalTraceDiff(string EvalId, string BaselineEvalId, string Suite, IReadOnlyList<ReviewEvalTraceDiffCase> Cases);
+public sealed record ReviewEvalTraceDiff(string EvalId, string BaselineEvalId, string Suite, IReadOnlyList<ReviewEvalTraceDiffCase> Cases)
+{
+    /// <summary>GitHub #136: the eval's model-cache misses by reason, so a variant's real cost driver shows beside its diff.</summary>
+    public Cache.ReviewEvalCacheMisses? CacheMisses { get; init; }
+
+    /// <summary>GitHub #136: the baseline eval's model-cache misses by reason.</summary>
+    public Cache.ReviewEvalCacheMisses? BaselineCacheMisses { get; init; }
+}
 
 /// <summary>
 /// GitHub #130: aligns two stored review runs' node executions, the node spans of their traces (#112), by

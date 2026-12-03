@@ -176,7 +176,14 @@ public sealed record NodeExecutionDto(
     string? CacheKey = null,
     decimal CacheSavedUsd = 0m,
     NodeApprovalDto? Approval = null,
-    Guid? ReviewerTaskId = null);
+    Guid? ReviewerTaskId = null)
+{
+    /// <summary>
+    /// GitHub #136: the one-line reason for the cache status (<c>miss: cli.version 2.1.327 → 2.1.330; everything else
+    /// equal</c>, <c>hit: served from an entry cached …</c>), as worked out when the step ran; null when none was kept.
+    /// </summary>
+    public string? CacheReason { get; init; }
+}
 
 /// <summary>
 /// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.

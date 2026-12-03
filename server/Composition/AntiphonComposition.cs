@@ -1203,6 +1203,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewFactsResolver>();
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
+        // GitHub #136: why an execution hit or missed the model-call cache.
+        builder.Services.AddScoped<ReviewModelCacheReadService>();
         builder.Services.Configure<ReviewArtifactSettings>(builder.Configuration.GetSection(ReviewArtifactSettings.Section));
         var artifactStore = builder.Configuration[$"{ReviewArtifactSettings.Section}:Store"]?.Trim();
         switch (artifactStore?.ToUpperInvariant())

@@ -10,17 +10,24 @@ namespace Antiphon.Server.Application.Review.Cache;
 /// decorators read it to decide whether to use the cache, record what they did for the execution, and queue the good
 /// answers they made. The executor commits the queue after the step, so an answer a caller rejected
 /// (<see cref="Discard"/>: a completion that failed its schema, a reviewer answer that did not parse) is never stored.
+/// GitHub #136: the step's execution identity is stamped on the entries it stores as their origin, and each keyed call's
+/// key manifest is kept (<see cref="RecordLookup"/>) for the execution.
 /// </summary>
-public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? directive)
+public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? directive, Guid? executionId = null, string? nodeId = null,
+    string? itemKey = null, int? iteration = null)
 {
     private readonly object _gate = new();
     private readonly List<ReviewModelCacheOutcome> _outcomes = [];
+    private readonly List<ReviewModelCacheLookup> _lookups = [];
     private readonly List<PendingEntry> _pending = [];
     private readonly Dictionary<string, string?> _hits = new(StringComparer.Ordinal);
     private readonly HashSet<string> _rejected = new(StringComparer.Ordinal);
 
     public Guid RunId { get; } = runId;
     public bool DryRun { get; } = dryRun;
+
+    /// <summary>GitHub #136: where an answer stored in this step was made (the run, and the step's execution when known).</summary>
+    public ReviewModelCacheOrigin Origin { get; } = new(runId, executionId, nodeId, itemKey, iteration);
 
     /// <summary><c>use</c>, <c>refresh</c> or <c>bypass</c>; an absent or unknown directive is <c>use</c>.</summary>
     public string Directive { get; } = ReviewModelCacheDirectives.All.Contains((directive ?? "").Trim().ToLowerInvariant())
@@ -31,6 +38,22 @@ public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? dir
     {
         lock (_gate)
             _outcomes.Add(outcome);
+    }
+
+    /// <summary>GitHub #136: a keyed call's kind, status, key and key manifest.</summary>
+    public void RecordLookup(ReviewModelCacheLookup lookup)
+    {
+        lock (_gate)
+            _lookups.Add(lookup);
+    }
+
+    public IReadOnlyList<ReviewModelCacheLookup> Lookups
+    {
+        get
+        {
+            lock (_gate)
+                return _lookups.ToList();
+        }
     }
 
     /// <summary>Queues a good answer for the commit after the step. <paramref name="answerText"/> is what a caller may reject.</summary>

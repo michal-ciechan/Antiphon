@@ -272,6 +272,14 @@ public static class ReviewRunEndpoints
             return Results.Ok(await artifacts.ReadTranscriptEventsAsync(id, executionId, part, attempt, taskId, offset ?? 0, ct));
         }).AllowRepositoryReview();
 
+        // GitHub #136: an execution's model-call cache lookup: the key manifest, a hit's origin, a miss's nearest earlier entries.
+        runs.MapGet("/{id:guid}/nodes/{executionId:guid}/cache", async (Guid id, Guid executionId, HttpContext http,
+            ReviewModelCacheReadService cache, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await cache.GetAsync(id, executionId, ct));
+        }).AllowRepositoryReview();
+
         // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
         // GitHub #127: ?sessions=true adds each delegated reviewer's session transcript as chat and execute_tool spans.
         runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, bool? sessions, HttpContext http, ReviewTraceExportService traces,

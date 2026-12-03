@@ -31,7 +31,30 @@ function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cache
   return `cache ${e.cacheStatus}${key}${saved}`
 }
 
-function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionDto; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
+/** GitHub #136: where an execution's cache details (key manifest, nearest entries, a hit's origin) are read. */
+function cacheDetailsPath(runId: string, executionId: string): string {
+  return `/api/review-runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(executionId)}/cache`
+}
+
+/** GitHub #136: the one-line reason for the cache status, with a link to the details when the run is known. */
+function CacheReason({ e, runId }: { e: NodeExecutionDto; runId?: string }) {
+  if (!e.cacheStatus || !e.cacheReason) return null
+  return (
+    <Group gap={4} wrap="nowrap" maw={360}>
+      <Text size="xs" c="dimmed" truncate="end" title={e.cacheReason} data-testid={`cache-reason-${e.id}`}>
+        {e.cacheReason}
+      </Text>
+      {runId && (
+        <Anchor size="xs" href={cacheDetailsPath(runId, e.id)} target="_blank" rel="noreferrer"
+          aria-label={`Model-call cache details for ${e.nodeId}${e.itemKey ? ` ${e.itemKey}` : ''} iteration ${e.iteration}`}>
+          details
+        </Anchor>
+      )}
+    </Group>
+  )
+}
+
+function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExecutionDto; runId?: string; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
   const meta = workflowStatusMeta(e.status, e.kind)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
@@ -76,6 +99,7 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
             {cacheText(e)}
           </Text>
         )}
+        <CacheReason e={e} runId={runId} />
       </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" ff="monospace" c="dimmed">
@@ -541,7 +565,7 @@ export function NodeSidePanel({
                 </Table.Thead>
                 <Table.Tbody>
                   {rows.map((e) => (
-                    <ExecRow key={e.id} e={e} current={e.iteration === iteration} now={now} showItem={showItem} showOutcome={showOutcome} />
+                    <ExecRow key={e.id} e={e} runId={runId} current={e.iteration === iteration} now={now} showItem={showItem} showOutcome={showOutcome} />
                   ))}
                 </Table.Tbody>
               </Table>

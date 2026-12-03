@@ -138,6 +138,7 @@ public static class ReviewReviewSteps
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
+            ReviewModelCacheLookup? cacheLookup = null;
             try
             {
                 while (true)
@@ -149,6 +150,7 @@ public static class ReviewReviewSteps
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans), ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
+                    cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
                     {
                         const string retrySummary = "reviewer creation waiting for workspace admission";
@@ -206,6 +208,10 @@ public static class ReviewReviewSteps
             {
                 Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
             }
+
+            // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
+            if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
+                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
 
             if (!await walk.SaveReviewerIfCurrentAsync(ct))
                 return NodeResult.Poll("The reviewer iteration ended.");

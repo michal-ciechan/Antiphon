@@ -71,6 +71,9 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
 
     /// <summary>GitHub #118: the model-call cache's part in a completed answer; null when the cache was not in play.</summary>
     public ReviewModelCacheOutcome? Cache { get; init; }
+
+    /// <summary>GitHub #136: the keyed lookup behind <see cref="Cache"/>, with its key manifest; null when the answer was not keyed.</summary>
+    public ReviewModelCacheLookup? CacheLookup { get; init; }
 }
 
 /// <summary>
@@ -99,5 +102,16 @@ public sealed record ReviewModelCacheOutcome(string Status, string? Key, decimal
     public const string Miss = "miss";
     public const string Bypassed = "bypassed";
 }
+
+/// <summary>
+/// GitHub #136: one named input of a model-call cache key. <see cref="Hash"/> is the first 12 hex characters of the
+/// SHA-256 of the component's canonical JSON; <see cref="Label"/> is a short human reading of it: the value for a setting
+/// (<c>2.1.330</c>, <c>claude-sonnet-5</c>), and only a size or count for a text (a prompt, a diff, a pack), so no prompt
+/// text, diff text or credential is ever stored.
+/// </summary>
+public sealed record ReviewModelCacheComponent(string Name, string Hash, string? Label);
+
+/// <summary>GitHub #136: one keyed model call of a step: its kind, what the cache did, its key and its key manifest.</summary>
+public sealed record ReviewModelCacheLookup(string Kind, string Status, string Key, IReadOnlyList<ReviewModelCacheComponent> Manifest);
 
 public sealed class ReviewAgentRunnerException(string message) : Exception(message);

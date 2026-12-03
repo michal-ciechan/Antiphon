@@ -115,6 +115,16 @@ export function ReviewEvalPage() {
               {data.noise} · {fmtCost(data.costUsd)}
             </Text>
           )}
+          {data?.cacheMisses && data.cacheMisses.misses > 0 && (
+            <Text size="xs" c="dimmed" data-testid="eval-cache-misses" title="Model-call cache misses by the key component that differed from the nearest earlier entry (GitHub #136)">
+              cache {data.cacheMisses.summary}
+            </Text>
+          )}
+          {traceDiff.data?.baselineCacheMisses && traceDiff.data.baselineCacheMisses.misses > 0 && (
+            <Text size="xs" c="dimmed" data-testid="eval-baseline-cache-misses">
+              baseline cache {traceDiff.data.baselineCacheMisses.summary}
+            </Text>
+          )}
         </Stack>
         <Group gap="xs" align="flex-end">
           <TextInput

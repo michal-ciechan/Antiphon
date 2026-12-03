@@ -2088,8 +2088,19 @@ public sealed class ReviewService(
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
             NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd,
-            NodeApprovalFields.Read(n));
+            NodeApprovalFields.Read(n))
+        {
+            CacheReason = CacheReason(n),
+        };
     }
+
+    /// <summary>GitHub #136: the reason the step kept, else a fixed one for a bypass; null when the cache was not in play.</summary>
+    public static string? CacheReason(ReviewNodeExecution n) => n.CacheStatus switch
+    {
+        null => null,
+        ReviewModelCacheOutcome.Bypassed => Cache.ReviewModelCacheExplainer.BypassedReason,
+        _ => Cache.ReviewModelCacheRecord.Reason(n.OutputJson),
+    };
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>
     private ReviewGateDto ToDto(ReviewGate g, GateSubject subject, WorkflowDefinition workflow)
