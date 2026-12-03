@@ -73,6 +73,26 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
       .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02', 'ACME-0001 (instance) · from review-skill@111111111111'])
   })
 
+  it('shows the final answer and the confidence that triggered escalation', () => {
+    renderPanel(execution({
+      summary: null,
+      decision: {
+        changeKind: null, scores: null, categories: null, selectedChecks: null,
+        answers: [{
+          question: 'reach', value: 'A few', confidence: 0.9, probabilities: { 'A few': 0.9 },
+          provider: 'strong', model: 'strong-v1', refused: false, threshold: 0.8, escalated: true,
+          escalations: [{ fromProvider: 'cheap', toProvider: 'strong', confidence: 0.55, threshold: 0.7 }],
+        }],
+      },
+    }))
+
+    const answers = within(screen.getByRole('list', { name: 'Decision answers' }))
+    expect(answers.getByText('reach')).toBeTruthy()
+    expect(answers.getByText('strong / strong-v1')).toBeTruthy()
+    expect(answers.getByText('A few 90%')).toBeTruthy()
+    expect(answers.getByText('cheap → strong · Confidence 55% · Threshold 70%')).toBeTruthy()
+  })
+
   it('renders nothing extra for executions without decision fields', () => {
     renderPanel(
       execution({ decision: null }),

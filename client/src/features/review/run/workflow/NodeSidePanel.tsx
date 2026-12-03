@@ -155,12 +155,16 @@ const SCORE_LABELS: ReadonlyArray<readonly [keyof DecisionScoresDto, string]> = 
 /** The decision fields worth showing: null when the execution recorded none (other kinds, older rows). */
 function decisionFields(decision: NodeDecisionDto | null | undefined): NodeDecisionDto | null {
   if (!decision) return null
-  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length)
+  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length) || Boolean(decision.answers?.length)
   return shown ? decision : null
 }
 
+function formatProbability(value: number | null | undefined): string {
+  return value == null ? 'unavailable' : value.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 })
+}
+
 function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
-  const { changeKind, scores, categories, selectedChecks } = decision
+  const { changeKind, scores, categories, selectedChecks, answers } = decision
   return (
     <Stack gap={4} role="group" aria-label="Decision fields">
       {changeKind && (
@@ -189,6 +193,29 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
           <Text size="xs" c="dimmed">Categories</Text>
           <Text component="ul" aria-label="Categories" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
             {categories.map((category, index) => <li key={index}>{category}</li>)}
+          </Text>
+        </Box>
+      )}
+      {answers && answers.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Decision answers</Text>
+          <Text component="ul" aria-label="Decision answers" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {answers.map((answer, index) => (
+              <li key={index}>
+                <strong>{answer.question}</strong>{' — '}{answer.refused ? 'Refused' : answer.value ?? 'No value'}
+                {answer.provider && <div>{[answer.provider, answer.model].filter(Boolean).join(' / ')}</div>}
+                <div>Confidence {formatProbability(answer.confidence)} · Threshold {formatProbability(answer.threshold)}</div>
+                {answer.probabilities && (
+                  <div>{Object.entries(answer.probabilities).map(([label, p]) => `${label} ${formatProbability(p)}`).join(' · ')}</div>
+                )}
+                {answer.escalated && <div>Escalated</div>}
+                {answer.escalations.map((step, stepIndex) => (
+                  <div key={stepIndex}>
+                    {step.fromProvider} → {step.toProvider} · Confidence {formatProbability(step.confidence)} · Threshold {formatProbability(step.threshold)}
+                  </div>
+                ))}
+              </li>
+            ))}
           </Text>
         </Box>
       )}

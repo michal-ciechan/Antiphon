@@ -342,7 +342,9 @@ public sealed class ReviewWorkflowExecutor(
         // Already-open browser bundles read refused statuses from the summary.
         if (execution.Warnings is { } warnings)
             execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
-        if (result.Output is not null)
+        if (result.Usage?.AnswerTraces is { Count: > 0 } answers)
+            execution.OutputJson = NodeDecisionFields.Write(result.Output, answers);
+        else if (result.Output is not null)
             execution.OutputJson = ReviewWalk.ToJson(result.Output);
         if (result.Usage is { } usage)
         {

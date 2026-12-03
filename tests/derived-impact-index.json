@@ -10246,10 +10246,11 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "ReviewOpenGateDtoTests",
         "ReviewRoundsPolicyTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
@@ -10258,6 +10259,7 @@
       ],
       "owedClasses": [
         "AppDbContextModelTests",
+        "ReviewOpenGateDtoTests",
         "ReviewRoundsPolicyTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
@@ -22509,6 +22511,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/NodeDecisionFields.cs",
+      "classes": [
+        "DecisionChainTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewApprovalRationale.cs",
       "classes": [
         "ReviewApprovalRationaleTests"
@@ -31145,6 +31153,7 @@
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
       "classes": [
+        "DecisionChainTests",
         "LegacyMigrationChainTests",
         "ReviewApprovalBarTests",
         "ReviewCliFailureWorkflowTests",
@@ -31154,7 +31163,6 @@
         "ReviewExecutionSummaryApiTests",
         "ReviewExtensionTests",
         "ReviewModelCacheTests",
-        "ReviewOpenGateDtoTests",
         "ReviewOutboxSchemaTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",

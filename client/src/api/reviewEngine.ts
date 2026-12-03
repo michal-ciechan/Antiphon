@@ -273,6 +273,25 @@ export interface NodeDecisionDto {
   scores: DecisionScoresDto | null
   categories: string[] | null
   selectedChecks: DecisionCheckDto[] | null
+  answers?: DecisionAnswerTrace[] | null
+}
+
+export interface DecisionAnswerTrace {
+  question: string
+  value?: string | null
+  confidence?: number | null
+  probabilities?: Record<string, number> | null
+  refused: boolean
+  provider?: string | null
+  model?: string | null
+  threshold?: number | null
+  escalated: boolean
+  escalations: {
+    fromProvider: string
+    toProvider: string
+    confidence?: number | null
+    threshold: number
+  }[]
 }
 
 /** One completion-chain call a Prompt execution made: which entry, its outcome code and its spend. */

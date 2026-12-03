@@ -25,10 +25,18 @@ public sealed record DecisionCall(
     internal string? PublicDiagnostic { get; init; }
 }
 
+public sealed record DecisionEscalation(string FromProvider, string ToProvider, double? Confidence, double Threshold);
+
+public sealed record DecisionAnswerTrace(
+    string Question, string? Value, double? Confidence, IReadOnlyDictionary<string, double>? Probabilities,
+    bool Refused, string? Provider, string? Model, double? Threshold, bool Escalated,
+    IReadOnlyList<DecisionEscalation> Escalations);
+
 /// <summary>The merged answers of a chain, one per question, and every call it made.</summary>
 public sealed record DecisionChainResult(IReadOnlyDictionary<string, DecisionAnswer> Answers, IReadOnlyList<DecisionCall> Calls)
 {
     public decimal CostUsd => Calls.Sum(c => c.CostUsd);
+    public IReadOnlyList<DecisionAnswerTrace> AnswerTraces { get; init; } = [];
 }
 
 /// <summary>
@@ -68,8 +76,10 @@ public sealed class DecisionChain(
             throw new DecisionChainException($"Decision chain '{chain}' is not configured.", [], DecisionFailureKind.NotConfigured);
 
         var calls = new List<DecisionCall>();
-        var accepted = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
-        var fallback = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
+        var accepted = new Dictionary<string, (DecisionAnswer Answer, double? Threshold, int Entry)>(StringComparer.Ordinal);
+        var fallback = new Dictionary<string, (DecisionAnswer Answer, double? Threshold, int Entry)>(StringComparer.Ordinal);
+        var pending = new Dictionary<string, (string Provider, double? Confidence, double Threshold)>(StringComparer.Ordinal);
+        var escalations = new Dictionary<string, List<DecisionEscalation>>(StringComparer.Ordinal);
         var remaining = request.Questions.ToList();
 
         for (var index = 0; index < entries.Count && remaining.Count > 0; index++)
@@ -93,23 +103,39 @@ public sealed class DecisionChain(
             if (result is null)
                 continue;
 
+            foreach (var question in remaining)
+            {
+                if (!pending.Remove(question.Name, out var source))
+                    continue;
+
+                if (!escalations.TryGetValue(question.Name, out var history))
+                    escalations[question.Name] = history = [];
+                history.Add(new DecisionEscalation(source.Provider, entry.Provider, source.Confidence, source.Threshold));
+                logger.LogInformation(
+                    "Decision chain {Chain} escalated {Question} from {FromProvider} to {ToProvider} at confidence {Confidence} and threshold {Threshold}",
+                    chain, question.Name, source.Provider, entry.Provider, source.Confidence, source.Threshold);
+            }
+
             var escalate = new List<DecisionQuestion>();
             foreach (var question in remaining)
             {
                 if (!result.Answers.TryGetValue(question.Name, out var answer))
                     answer = new DecisionAnswer(question.Name, question.Kind, null, null, null, Refused: true);
                 answer = answer with { ServedBy = result.ServedBy };
-                var confident = !answer.Refused && (answer.Confidence ?? 0) >= provider.ConfidenceThreshold;
+                var threshold = provider.ConfidenceThreshold;
+                var trace = (answer, threshold, index);
+                var confident = !answer.Refused && (answer.Confidence ?? 0) >= threshold;
                 if (confident)
                 {
-                    accepted[question.Name] = answer;
+                    accepted[question.Name] = trace;
                     continue;
                 }
 
                 // Keep the most confident non-refused answer as the fallback for the end of the chain.
-                if (!fallback.TryGetValue(question.Name, out var kept) || kept.Refused
-                    || (!answer.Refused && (answer.Confidence ?? 0) > (kept.Confidence ?? 0)))
-                    fallback[question.Name] = answer;
+                if (!fallback.TryGetValue(question.Name, out var kept) || kept.Answer.Refused
+                    || (!answer.Refused && (answer.Confidence ?? 0) > (kept.Answer.Confidence ?? 0)))
+                    fallback[question.Name] = trace;
+                pending[question.Name] = (entry.Provider, answer.Confidence, threshold);
                 escalate.Add(question);
             }
 
@@ -128,10 +154,21 @@ public sealed class DecisionChain(
         {
             accepted[question.Name] = fallback.TryGetValue(question.Name, out var best)
                 ? best
-                : new DecisionAnswer(question.Name, question.Kind, null, null, null, Refused: true);
+                : (new DecisionAnswer(question.Name, question.Kind, null, null, null, Refused: true), null, 0);
         }
 
-        return new DecisionChainResult(accepted, calls);
+        var traces = request.Questions.Select(question =>
+        {
+            var (answer, threshold, entry) = accepted[question.Name];
+            escalations.TryGetValue(question.Name, out var history);
+            return new DecisionAnswerTrace(question.Name, answer.Value, answer.Confidence, answer.Probabilities,
+                answer.Refused, answer.ServedBy?.Provider, answer.ServedBy?.ResolvedModel, threshold,
+                entry > 0 || history is { Count: > 0 }, history ?? []);
+        }).ToList();
+        return new DecisionChainResult(accepted.ToDictionary(pair => pair.Key, pair => pair.Value.Answer, StringComparer.Ordinal), calls)
+        {
+            AnswerTraces = traces,
+        };
     }
 
     private async Task<DecisionResult?> TryEntryAsync(
