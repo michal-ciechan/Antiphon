@@ -362,6 +362,8 @@ export interface ReviewGateDto {
   viewerCannotDecideReason: string | null
   /** "not me" passes, oldest first; passers are excluded from the next random pick */
   passes: GatePassDto[]
+  /** GitHub #133: decidedBy decided through a BYOA key ("via BYOA") */
+  decidedViaByoa?: boolean
 }
 
 export interface ReviewIterationDto {
@@ -401,6 +403,8 @@ export interface FindingEventDto {
   text: string | null
   syncState: SyncState
   createdAt: string
+  /** GitHub #133: the actor responded through a BYOA key ("via BYOA") */
+  viaByoa?: boolean
 }
 
 export interface ReviewVerification {

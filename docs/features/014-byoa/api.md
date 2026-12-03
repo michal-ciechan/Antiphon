@@ -12,7 +12,7 @@ DTOs: `server/Application/Dtos/ByoaDtos.cs`.
 
 | | |
 |---|---|
-| Header | `X-Antiphon-Api-Key: byoa_<43 base64url characters>` |
+| Header | `X-Antiphon-Api-Key: byoa_<43 base64url characters>`, or (GitHub #133) `Authorization: Bearer byoa_<...>`; not both |
 | Acts as | the review viewer who made the key: their login, identity and the repositories they could reach then |
 | Scopes | checked per request against [the route table](#which-scope-each-route-needs); a route no row names is refused |
 | Rate limit | the key's `rateLimitPerMinute`, one-minute windows, per server process |
@@ -20,7 +20,7 @@ DTOs: `server/Application/Dtos/ByoaDtos.cs`.
 
 | Status | `code` | When |
 |---|---|---|
-| 401 | `byoa_key_invalid` | the header is not a key, there is more than one, or no key matches |
+| 401 | `byoa_key_invalid` | the header is not a key, there is more than one, both headers carry one, or no key matches |
 | 401 | `byoa_key_revoked` | the key was revoked |
 | 401 | `byoa_key_expired` | the key's `expiresAt` has passed |
 | 401 | `byoa_key_issuer_mismatch` | GitHub sign-in is on and the key was made under another issuer, or before sign-in was on |
@@ -29,13 +29,39 @@ DTOs: `server/Application/Dtos/ByoaDtos.cs`.
 | 429 | `byoa_rate_limited` | over the key's limit; `Retry-After` says how many seconds to wait |
 
 A bad key is always refused, even on a route that needs no sign-in: a request never falls back to the
-default or header viewer because its key failed.
+default or header viewer because its key failed. An `Authorization: Bearer` token that does not start
+`byoa_` (an identity provider's token read by a gateway) is not a key and leaves the request alone; one that
+starts `byoa_` but is not a valid key is 401 `byoa_key_invalid`.
+
+**Behind a proxy that authenticates with `Authorization` (GitHub #133).** When a company proxy in front of
+Antiphon authenticates every request with `Authorization` (`Negotiate`, `Basic`, an SSO `Bearer` token), the
+agent sends that same header, obtained the way the person obtains it, and the key only in
+`X-Antiphon-Api-Key`, never in `Authorization`. `GET /api/byoa/auth` reports the scheme of a non-key
+`Authorization` header on the page's own request as `proxyAuthorizationScheme`, and the copied prompt then
+says so. Only the scheme is reported; the credential never is.
+
+**`X-Antiphon-Agent` (GitHub #133).** Optional. An agent names itself (`codex`, `claude-code`). On a key
+request the value is recorded as the request's `agent` when it is one header value of at most 64 printable
+ASCII characters after trimming; otherwise it is dropped. It is a label and grants nothing. On a request
+without a key it is ignored.
+
+### "Via BYOA" and the approval hint (GitHub #133)
+
+- A finding response or a gate decision made with a key stores the key's id with the action. The run's
+  DTOs show it as `FindingEventDto.viaByoa` and `ReviewGateDto.decidedViaByoa`; the run page shows "via BYOA"
+  beside the person, and the code-host reply ("Alice via BYOA will fix this.") and the `antiphon/approval`
+  status ("Approved by alice via BYOA") say so too. The actor is still the key's owner.
+- `POST /api/review-gates/{id}/decision`, and a finding response with `Dismiss` or `NotABlocker`
+  (single or in `POST /api/review-runs/{id}/responses`), made with a key answer with the usual body plus
+  `hint` (string): *Done as the key's owner and recorded via BYOA. Do not approve, decide a gate, dismiss a
+  blocker or merge unless the person asked for that action or gave you standing permission for it. When
+  unsure, say what you would approve and why, and wait.* A request without a key gets no `hint`.
 
 ## Routes
 
 | Method | Route | Request | Response |
 |---|---|---|---|
-| GET | `/api/byoa` | — | `ByoaIndexDto` |
+| GET | `/api/byoa` | `?q=` (optional) | `ByoaIndexDto` |
 | GET | `/api/byoa/guides/{area}` | `?baseUrl=` | `text/markdown; charset=utf-8` |
 | GET | `/api/byoa/scopes` | — | `ByoaScopeDto[]` |
 | GET | `/api/byoa/auth` | — | `ByoaAuthModeDto` |
@@ -56,6 +82,11 @@ default or header viewer because its key failed.
   sign-in, also with GitHub sign-in on. An unknown area is 404.
 - `?baseUrl=` on a guide is used only when it is an absolute `http`/`https` URL, and only its scheme, host
   and port are kept. Otherwise `{{BASE_URL}}` is `Review:PublicBaseUrl`, else the request's own address.
+- `GET /api/byoa?q=<words>` (GitHub #133) searches the area guides' action tables: `query` echoes the words
+  and `hits` lists every action whose guide title, action, request or scope contains all of them, ignoring
+  case (`{ area, guideTitle, action, request, scope, markdownUrl }`, `request` with the address filled).
+  Without `?q=`, `query` and `hits` are null. For example `?q=decide gate` finds
+  `POST .../api/review-gates/{id}/decision` (`reviews.approve`).
 
 ### `CreateByoaKeyRequest`
 
@@ -86,7 +117,8 @@ carries the key or its hash.
 
 `id`, `keyId`, `keyName`, `keyPrefix`, `ownerLogin`, `method`, `path` (no query string), `statusCode`,
 `scope` (the scope the route needed; null for any-key routes), `outcome` (`allowed`, `scope_denied`,
-`rate_limited`), `reviewRunId` (set for `/api/review-runs/{id}/...`), `at`, `durationMs`.
+`rate_limited`), `reviewRunId` (set for `/api/review-runs/{id}/...`), `at`, `durationMs`, `agent` (GitHub
+#133: the request's `X-Antiphon-Agent`, sanitised; null when absent or refused).
 
 ### `ByoaAuthModeDto`
 
@@ -94,11 +126,12 @@ carries the key or its hash.
 |---|---|
 | `mode` | `direct`, `sign-in` (GitHub sign-in) or `header-identity` (a trusted gateway names the viewer, GitHub #96). `Byoa:Gateway:Mode` overrides detection. |
 | `keysReachApp` | False only for `header-identity` without `Byoa:Gateway:PassesApiKeyHeader`. |
-| `deviceFlowCommand` | `Byoa:Gateway:DeviceFlowCommand` when keys do not reach the app; otherwise null. |
+| `deviceFlowCommand` | `Byoa:Gateway:DeviceFlowCommand` when keys do not reach the app or `proxyAuthorizationScheme` is set; otherwise null. |
 | `keyHeader`, `keyEnvironmentVariable` | `X-Antiphon-Api-Key`, `ANTIPHON_API_KEY` |
 | `tokenHeader`, `tokenEnvironmentVariable` | `Byoa:Gateway:TokenHeader` (default `Authorization`), `ANTIPHON_TOKEN` |
 | `baseUrl` | `Review:PublicBaseUrl`, or null |
 | `viewerLogin`, `keyAuthenticated` | who is asking, and whether they used a key |
+| `proxyAuthorizationScheme` | GitHub #133: the scheme (first token: `Bearer`, `Negotiate`, `Basic`) of a non-key `Authorization` header on this request, such as a company proxy's; null when absent, when it carries a `byoa_` key, or when it is a lone token with no credential after it. Never the credential. |
 
 ### `ByoaWhoAmIDto`
 

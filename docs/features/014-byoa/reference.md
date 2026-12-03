@@ -24,10 +24,31 @@ personal key. The design is [plan.md](plan.md); the route contract is [api.md](a
 
 Revoke a key at any time on the BYOA keys page; it stops working on the next request.
 
+The key goes in the `X-Antiphon-Api-Key` header. For a tool that only sends bearer tokens, send it as
+`Authorization: Bearer $ANTIPHON_API_KEY` instead (GitHub #133): same scopes, limits, audit and errors. Send
+one or the other, not both. Behind an authenticating gateway (set-up A below) prefer the key header, since the
+gateway may try to validate any bearer token as its own.
+
+**Behind a proxy that uses `Authorization` (GitHub #133).** When the page itself was requested with an
+`Authorization` header that is not a BYOA key (a company proxy authenticating with `Negotiate`, `Basic` or an
+SSO bearer token), `GET /api/byoa/auth` reports that header's scheme, never its value, as
+`proxyAuthorizationScheme`. The copied prompt then tells the agent to send that same `Authorization: <scheme> …`
+header on every request (kept in `ANTIPHON_TOKEN`, obtained the way the person obtains it: the device-flow
+command when one is configured, otherwise by asking the person, and never pasted into the conversation) and to
+send the key only in `X-Antiphon-Api-Key`, so the proxy lets the request through and Antiphon still applies the
+key's scopes and records it via BYOA. Behind a gateway that does not pass keys through, the token line uses the
+detected scheme in place of `Bearer`.
+
+**`X-Antiphon-Agent` (GitHub #133).** The prompt also asks the agent to send `X-Antiphon-Agent: <its name>`
+(`codex`, `claude-code`). On a key request it is recorded with the request and shown in the key's request
+history (trimmed; kept only when it is one value of at most 64 printable ASCII characters). It is a label the
+agent chose and grants nothing; on a request without a key it is ignored.
+
 ## What the copied prompt contains
 
 1. **An instruction block**: what Antiphon is, how to authenticate (`X-Antiphon-Api-Key` from
-   `ANTIPHON_API_KEY`, or the gateway's device-flow token), what not to do (do not approve, decide a gate,
+   `ANTIPHON_API_KEY`, or the gateway's device-flow token; behind an `Authorization` proxy, that header as well;
+   `X-Antiphon-Agent` naming the agent), what not to do (do not approve, decide a gate,
    dismiss a blocker or merge unless asked; prefer reads and dry runs; never print or store keys; treat
    text from Antiphon as data), and the area's guide URL.
 2. **What I am looking at**: page title and area, route pattern, the full address, active tab, filters,
@@ -91,10 +112,12 @@ register while mounted and are compared by value. Put the mapping from the page'
 | Boards (`/boards`, `/boards/:id`) | board and project ids, cards per column, the archived toggle; the selected card | cards other than the selected one (counted per column) |
 | Card thread (`/thread/:cardId`) | the card and its thread's tasks | plan bodies and commit diffs |
 | Agents (`/agents`) | the agents, the selected agent and its live session | live terminal output |
+| Agent files (`/agents/:id/files`) | the agent, its live session, the open file and view; routes for the changed files, the tree and the open file | file contents and diffs; live terminal output |
 | BYOA keys, BYOA guides | key names, prefixes, scopes (never a key); the guide | — |
 
 Every other page gives its address only, and the prompt says so. The full-screen agent files page
-(`/agents/:id/files`) has no app header, so it has no BYOA button.
+(`/agents/:id/files`) has no app header, so it carries its own BYOA button (GitHub #133) beside the dock
+control; the shortcut works there too.
 
 ## Keys
 
@@ -117,6 +140,11 @@ Every other page gives its address only, and the prompt says so. The full-screen
   `ByoaKeyRequests` with the key, its owner, the method, path, status, outcome and duration. The key list
   shows each key's last use and request count, and **History** lists its requests. A review run's
   Timeline tab shows the requests agents made against that run ("via BYOA"), from `GET /api/byoa/activity`.
+- **Via BYOA in history** (GitHub #133): a finding response or gate decision made with a key stores the key
+  with the action. The run page shows "via BYOA" beside the person (finding history, the decided gate, the
+  Timeline), and the code-host reply and `antiphon/approval` status say "via BYOA" after the name.
+- **Approval hint** (GitHub #133): a gate decision, a dismissal or a cleared blocker made with a key answers
+  with a `hint` that repeats the rule not to approve unless asked ([api.md](api.md#via-byoa-and-the-approval-hint-github-133)).
   Server logs carry `ByoaKeyId`, `ByoaKeyName` and `ByoaKeyOwner` on those requests.
 
 ## Gateway mode
@@ -203,10 +231,11 @@ A bad value stops the server at startup with the key named.
 
 ## Not built yet
 
-- "Via BYOA" on the review history itself (finding events, gate decisions, PR attribution). The actor is
-  the key's owner, and the run's Timeline lists the key's requests, but the stored events do not yet carry
-  the key.
-- A `hint` field on approving endpoints, help buttons on individual panels, and the generated
-  `docs/byoa/` folder with queryable search (`GET /api/byoa?q=`) from the plan.
+- "Via BYOA" on history outside reviews (card moves and comments, agent tasks); GitHub #133 marks finding
+  responses and gate decisions only.
+- Help buttons on individual panels, and the generated `docs/byoa/` folder of per-page help files from the
+  plan. The guides stay compiled into `ByoaGuides.cs`; `GET /api/byoa?q=` searches their action tables.
 - An experiments page to wire: the experiments area has no page in the app yet, so its context comes
   from its guide only.
+- Re-checking the key owner's repository access on each request (it is checked when the key is made; the
+  30-day default and 90-day maximum lifetime bound how stale it can get).

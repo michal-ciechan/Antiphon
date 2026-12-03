@@ -217,6 +217,7 @@ public sealed record PromptFieldDto(string Key, string Value);
 public sealed record PromptAttemptDto(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens,
     decimal CostUsd, string CostBasis, long LatencyMs);
 
+/// <param name="ViaByoa">GitHub #133: the actor responded through a BYOA key.</param>
 public sealed record FindingEventDto(
     Guid Id,
     ReviewFindingAction Action,
@@ -226,7 +227,8 @@ public sealed record FindingEventDto(
     ReviewDismissScope? Scope,
     string? Text,
     ReviewSyncState SyncState,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool ViaByoa = false);
 
 public sealed record ReviewFindingDto(
     Guid Id,
@@ -302,6 +304,7 @@ public sealed record BatchFindingResponse(
 
 public sealed record BatchFindingResponsesRequest(IReadOnlyList<BatchFindingResponse> Responses);
 
+/// <param name="DecidedViaByoa">GitHub #133: <c>DecidedBy</c> decided through a BYOA key.</param>
 public sealed record ReviewGateDto(
     Guid Id,
     Guid RunId,
@@ -319,7 +322,8 @@ public sealed record ReviewGateDto(
     IReadOnlyList<ReviewGateDecision> AllowedDecisions,
     bool ViewerCanDecide,
     string? ViewerCannotDecideReason,
-    IReadOnlyList<GatePassDto> Passes);
+    IReadOnlyList<GatePassDto> Passes,
+    bool DecidedViaByoa = false);
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 

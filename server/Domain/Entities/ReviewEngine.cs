@@ -401,6 +401,9 @@ public sealed class ReviewFindingEvent
     public string? Text { get; set; }
     public ReviewSyncState SyncState { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>GitHub #133: the BYOA key the actor responded through ("via BYOA"); null for a response made directly.</summary>
+    public Guid? ViaByoaKeyId { get; set; }
 }
 
 /// <summary>A human gate and its queue item (design 11.3).</summary>
@@ -422,6 +425,10 @@ public sealed class ReviewGate
     public DateTime? DecidedAt { get; set; }
     public ReviewGateDecision? Decision { get; set; }
     public string? DecidedBy { get; set; }
+
+    /// <summary>GitHub #133: the BYOA key <see cref="DecidedBy"/> decided through ("via BYOA"); null for a direct decision.</summary>
+    public Guid? DecidedViaByoaKeyId { get; set; }
+
     public string? SteerPrompt { get; set; }
 
     /// <summary>Why a human is needed (the fired approval rules, design 4.10).</summary>

@@ -1487,14 +1487,17 @@ public sealed class ReviewService(
             Action = request.Action,
             ActorLogin = viewer.Login,
             ActorDisplayName = viewer.DisplayName,
+            ViaByoaKeyId = viewer.ByoaKeyId,
             ReasonCategory = request.ReasonCategory,
             Scope = request.Action is ReviewFindingAction.Dismiss ? request.Scope ?? ReviewDismissScope.Instance : request.Scope,
             Text = string.IsNullOrWhiteSpace(request.Text) ? null : request.Text.Trim(),
             SyncState = ReviewSyncState.Pending,
             CreatedAt = now,
         };
-        db.Add(evt);
+        // The navigation first, then the context: db.Add's fix-up already puts evt into the loaded finding.Events, so
+        // adding it to the list afterwards listed the event twice in the response (GitHub #133). Fix-up skips one already there.
         finding.Events.Add(evt);
+        db.Add(evt);
         finding.SyncState = ReviewSyncState.Pending;
         finding.UpdatedAt = now;
     }
@@ -1689,6 +1692,7 @@ public sealed class ReviewService(
         gate.Decision = request.Decision;
         gate.DecidedAt = now;
         gate.DecidedBy = viewer.Login;
+        gate.DecidedViaByoaKeyId = viewer.ByoaKeyId;
         gate.SteerPrompt = steer;
         if (gate.NodeId is not null)
         {
@@ -1698,7 +1702,7 @@ public sealed class ReviewService(
                 waiting.Status = ReviewNodeStatus.Succeeded;
                 waiting.Outcome = decision.Outcome;
                 waiting.CompletedAt = now;
-                waiting.Summary = $"{request.Decision} by {viewer.Login}";
+                waiting.Summary = $"{request.Decision} by {viewer.Login}{ReviewViewer.Via(viewer.ByoaKeyId)}";
             }
         }
 
@@ -2073,7 +2077,8 @@ public sealed class ReviewService(
         return new ReviewGateDto(
             g.Id, g.RunId, g.Kind, g.Status, g.TeamKey, g.AssigneeLogin, g.AssigneeDisplayName, g.OpenedAt, g.DecidedAt, g.DecidedBy,
             g.Decision, g.SteerPrompt, g.Reasons, allowed.Select(rule => rule.Decision).ToArray(), cannot is null, cannot,
-            g.Passes.OrderBy(p => p.At).Select(p => new GatePassDto(p.Login, p.Reason, p.At)).ToList());
+            g.Passes.OrderBy(p => p.At).Select(p => new GatePassDto(p.Login, p.Reason, p.At)).ToList(),
+            g.DecidedViaByoaKeyId is not null);
     }
 
     public static ReviewFindingDto ToDto(ReviewFinding f) => new(
@@ -2081,7 +2086,7 @@ public sealed class ReviewService(
         f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
         f.ExternalThreadUrl,
         f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
-            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt)).ToList());
+            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList());
 
     private static ReviewNodeExecution PendingIntake(Guid runId, int iteration, int sequence) => new()
     {

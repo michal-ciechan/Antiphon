@@ -47,7 +47,8 @@ public sealed record ByoaKeyRequestDto(
     string Outcome,
     Guid? ReviewRunId,
     DateTime At,
-    long DurationMs);
+    long DurationMs,
+    string? Agent = null);
 
 public sealed record ByoaScopeDto(string Name, string Area, string Description, IReadOnlyList<string> Routes);
 
@@ -64,7 +65,8 @@ public sealed record ByoaAuthModeDto(
     string TokenEnvironmentVariable,
     string? BaseUrl,
     string? ViewerLogin,
-    bool KeyAuthenticated);
+    bool KeyAuthenticated,
+    string? ProxyAuthorizationScheme = null);
 
 /// <summary><c>GET /api/byoa/me</c> for a key-authenticated caller: which key it is and what it may do.</summary>
 public sealed record ByoaWhoAmIDto(
@@ -78,10 +80,18 @@ public sealed record ByoaWhoAmIDto(
 
 public sealed record ByoaGuideSummaryDto(string Area, string Title, string Summary, IReadOnlyList<string> Scopes, string MarkdownUrl, string PageUrl);
 
-/// <summary><c>GET /api/byoa</c>: the guide index.</summary>
+/// <summary>
+/// <c>GET /api/byoa</c>: the guide index. With <c>?q=</c> (GitHub #133), <see cref="Query"/> echoes the words and
+/// <see cref="Hits"/> lists the guide actions that match all of them; both are null without <c>?q=</c>.
+/// </summary>
 public sealed record ByoaIndexDto(
     string KeyHeader,
     string KeyEnvironmentVariable,
     string ScopesUrl,
     string AuthUrl,
-    IReadOnlyList<ByoaGuideSummaryDto> Guides);
+    IReadOnlyList<ByoaGuideSummaryDto> Guides,
+    string? Query = null,
+    IReadOnlyList<ByoaSearchHitDto>? Hits = null);
+
+/// <summary>GitHub #133: one guide action that matched <c>GET /api/byoa?q=</c>.</summary>
+public sealed record ByoaSearchHitDto(string Area, string GuideTitle, string Action, string Request, string Scope, string MarkdownUrl);

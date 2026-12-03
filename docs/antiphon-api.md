@@ -19,7 +19,8 @@ In the default `Review:Auth:Mode=None`, the review sign-in gate lets requests th
 401 `{ error: "sign_in_required", title, signInUrl }` with `signInUrl` set to
 `/api/review-auth/login`. [GitHub sign-in setup](features/012-review-engine/getting-started.md#71-signing-in-and-who-is-acting)
 
-**BYOA keys (GitHub #113).** A request may instead carry a personal BYOA key in `X-Antiphon-Api-Key`.
+**BYOA keys (GitHub #113).** A request may instead carry a personal BYOA key in `X-Antiphon-Api-Key`,
+or (GitHub #133) as `Authorization: Bearer byoa_...`; a bearer token that does not start `byoa_` is not a key.
 It then runs as the key's owner, in every sign-in mode, limited to the key's scopes. A missing,
 malformed, unknown, revoked or expired key is 401 (`byoa_key_*`) and never falls back to the default
 viewer. A route the key's scopes do not open, or one never open to keys (keys, secrets, settings,
@@ -1369,7 +1370,7 @@ refuse a key-authenticated caller (403 `byoa_route_not_allowed`).
 
 | Method | Route | Request | Response |
 |---|---|---|---|
-| GET | `/api/byoa` | — | `ByoaIndexDto`: the key header, the environment variable, and one entry per guide |
+| GET | `/api/byoa` | `?q=` (optional words) | `ByoaIndexDto`: the key header, the environment variable, and one entry per guide; with `?q=` (GitHub #133), `hits`: the guide actions (action, request, scope) matching every word |
 | GET | `/api/byoa/guides/{area}` | `?baseUrl=` (optional, absolute http(s)) | `text/markdown`: the guide with `{{BASE_URL}}` filled |
 | GET | `/api/byoa/scopes` | — | `ByoaScopeDto[]`: each scope, its area and the routes it opens |
 | GET | `/api/byoa/auth` | — | `ByoaAuthModeDto`: `direct`, `sign-in` or `header-identity`, whether keys reach the app, the device-flow command |

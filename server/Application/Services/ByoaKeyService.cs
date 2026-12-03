@@ -36,7 +36,11 @@ public sealed record ByoaKeyAuthResult(ByoaKeyIdentity? Key, string? FailureCode
     public static ByoaKeyAuthResult Fail(string code, string message) => new(null, code, message);
 }
 
-/// <summary>One request to record against a key (GitHub #113 audit).</summary>
+/// <summary>
+/// One request to record against a key (GitHub #113 audit). <see cref="Agent"/> (GitHub #133) is the raw
+/// <c>X-Antiphon-Agent</c> header; <see cref="ByoaKeyService.RecordRequestAsync"/> keeps it only when
+/// <see cref="ByoaAuth.SanitizeAgent"/> accepts it.
+/// </summary>
 public sealed record ByoaKeyRequestRecord(
     Guid KeyId,
     string OwnerLogin,
@@ -47,7 +51,8 @@ public sealed record ByoaKeyRequestRecord(
     string Outcome,
     Guid? ReviewRunId,
     DateTime At,
-    long DurationMs);
+    long DurationMs,
+    IReadOnlyList<string?>? Agent = null);
 
 /// <summary>
 /// GitHub #113: personal BYOA keys. A signed-in person makes keys for themselves (never with a key), lists and revokes
@@ -191,7 +196,7 @@ public sealed class ByoaKeyService
     {
         var prefix = ByoaKeyFormat.PrefixOf(presented);
         if (prefix is null)
-            return ByoaKeyAuthResult.Fail(FailureInvalid, "The X-Antiphon-Api-Key header does not hold a BYOA key.");
+            return ByoaKeyAuthResult.Fail(FailureInvalid, "The request's key (X-Antiphon-Api-Key or Authorization: Bearer) is not a BYOA key.");
 
         var candidates = await _db.ByoaKeys.AsNoTracking().Where(k => k.Prefix == prefix).ToListAsync(ct);
         ByoaKey? match = null;
@@ -231,6 +236,7 @@ public sealed class ByoaKeyService
             ReviewRunId = record.ReviewRunId,
             At = record.At,
             DurationMs = record.DurationMs,
+            Agent = ByoaAuth.SanitizeAgent(record.Agent),
         });
         await _db.SaveChangesAsync(ct);
         await _db.ByoaKeys.Where(k => k.Id == record.KeyId)
@@ -324,7 +330,8 @@ public sealed class ByoaKeyService
         row.Outcome,
         row.ReviewRunId,
         row.At,
-        row.DurationMs);
+        row.DurationMs,
+        row.Agent);
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 

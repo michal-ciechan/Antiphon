@@ -143,7 +143,7 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
 
         <Tabs.Panel value="agent" pt="sm">
           <Stack gap="xs">
-            <AuthLine mode={auth.data?.mode ?? null} keysReachApp={keysReachApp} deviceFlowCommand={auth.data?.deviceFlowCommand ?? null} loading={auth.isLoading} />
+            <AuthLine mode={auth.data?.mode ?? null} keysReachApp={keysReachApp} deviceFlowCommand={auth.data?.deviceFlowCommand ?? null} proxyScheme={auth.data?.proxyAuthorizationScheme ?? null} loading={auth.isLoading} />
             <Group gap="lg" wrap="wrap">
               <Switch size="xs" checked={includeBodies} onChange={(e) => setIncludeBodies(e.currentTarget.checked)} label="Bodies" data-testid="byoa-toggle-bodies" />
               <Switch size="xs" checked={includeDiffs} onChange={(e) => setIncludeDiffs(e.currentTarget.checked)} label="Diffs" data-testid="byoa-toggle-diffs" />
@@ -244,11 +244,13 @@ function AuthLine({
   mode,
   keysReachApp,
   deviceFlowCommand,
+  proxyScheme,
   loading,
 }: {
   mode: string | null
   keysReachApp: boolean
   deviceFlowCommand: string | null
+  proxyScheme: string | null
   loading: boolean
 }) {
   if (loading) return <Text size="xs" c="dimmed">Checking how agents sign in here…</Text>
@@ -273,6 +275,12 @@ function AuthLine({
     <Text size="xs" c="dimmed" data-testid="byoa-auth-key">
       {mode === 'sign-in' ? 'Sign-in is on here; a BYOA key stands in for it. ' : ''}The agent sends <Code fz={10}>{BYOA_KEY_HEADER}</Code> with the key from{' '}
       <Code fz={10}>{BYOA_KEY_ENV}</Code>.
+      {proxyScheme && (
+        <>
+          {' '}This page came through a proxy that authenticates with <Code fz={10}>Authorization: {proxyScheme}</Code>; the agent sends that
+          header too, obtained the way you obtain it, and keeps the key in <Code fz={10}>{BYOA_KEY_HEADER}</Code>.
+        </>
+      )}
     </Text>
   )
 }

@@ -25,6 +25,11 @@ first when the contract changes. Owner design: [design.md](design.md).
   `reviews.write` for other BYOA-enabled writes (including a run that is not a dry run), and `reviews.approve` for
   `POST /api/review-gates/{id}/decision`. Otherwise 403 `byoa_scope_required`. The BYOA requests made
   against a run are `GET /api/byoa/activity?reviewRunId=`. Contract: [BYOA API](../014-byoa/api.md).
+- GitHub #133: the key may also be sent as `Authorization: Bearer byoa_...`. A finding response or gate
+  decision made with a key is stored "via BYOA" (`FindingEventDto.viaByoa`, `ReviewGateDto.decidedViaByoa`),
+  and the code-host reply and `antiphon/approval` status say "via BYOA" after the person's name. A gate
+  decision, or a response that dismisses a finding or clears a blocker (`Dismiss`, `NotABlocker`), made with
+  a key answers with the usual body plus `hint`: the rule not to approve unless asked.
 
 ## Enums
 
@@ -128,6 +133,7 @@ interface FindingEventDto {
   id: string; action: FindingAction; actorLogin: string; actorDisplayName: string | null
   reasonCategory: ReasonCategory | null; scope: DismissScope | null; text: string | null
   syncState: SyncState; createdAt: string
+  viaByoa: boolean /* GitHub #133: responded through a BYOA key */
 }
 
 interface ReviewFindingDto {
@@ -152,6 +158,7 @@ interface ReviewGateDto {
   allowedDecisions: GateDecision[]
   viewerCanDecide: boolean; viewerCannotDecideReason: string | null /* e.g. 'You are the author' */
   passes: { login: string; reason: string; at: string }[]
+  decidedViaByoa: boolean /* GitHub #133: decidedBy decided through a BYOA key */
 }
 
 interface GateDecisionRequest { decision: GateDecision; steerPrompt?: string }
