@@ -525,6 +525,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TaskParkPublicationService>();
         builder.Services.AddScoped<IBlockedTaskSyncRecoveryStore, BlockedTaskSyncRecoveryStore>();
         builder.Services.AddScoped<BlockedTaskSyncRecoveryService>();
+        builder.Services.AddScoped<ISettlementSyncRecoveryStore, SettlementSyncRecoveryStore>();
+        builder.Services.AddScoped<ICardWorktreeMirrorCleanupStore, CardWorktreeMirrorCleanupStore>();
         builder.Services.AddScoped<SettlementSyncRecoveryService>();
         builder.Services.AddScoped<AgentTaskInputService>();
         builder.Services.AddScoped<AgentTaskDecisionQuestionService>();
