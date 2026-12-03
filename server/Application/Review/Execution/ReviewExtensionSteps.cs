@@ -66,7 +66,8 @@ internal static class ReviewExtensionSteps
         if (result.Status == "ok")
             return NodeResult.Ok(null, "Extension completed.", output);
         if (node.StringParam("onFailure") == "default" && ReviewWalk.OnFailure(walk.Policy, node) == "default"
-            && result.Status is "timeout" or "http-error" or "transport-error" or "invalid-output" or "response-too-large" or "schema-mismatch"
+            && result.Status is "timeout" or "http-error" or "transport-error" or "invalid-output" or "response-too-large"
+                or "schema-mismatch" or "tool-error"
             && TryReadDefault(node, out var value))
             return NodeResult.Ok(null, "Extension failed and supplied its configured default.", output with { Value = value, UsedDefault = true });
         return NodeResult.Fail($"Extension failed ({result.Status}).", output: output);

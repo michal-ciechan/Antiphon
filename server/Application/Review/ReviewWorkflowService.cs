@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -20,6 +21,7 @@ public sealed class ReviewWorkflowService
     private readonly IOptions<ReviewCompletionSettings> _completions;
     private readonly IOptions<ReviewPolicySettings> _policy;
     private readonly IOptions<ReviewSettings> _settings;
+    private readonly IReviewExtensionRegistry? _extensions;
     private readonly Microsoft.Extensions.Logging.ILogger<ReviewWorkflowService> _logger;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _reported = new(StringComparer.Ordinal);
 
@@ -28,10 +30,12 @@ public sealed class ReviewWorkflowService
         IOptions<ReviewCompletionSettings> completions,
         IOptions<ReviewPolicySettings> policy,
         IOptions<ReviewSettings> settings,
-        Microsoft.Extensions.Logging.ILogger<ReviewWorkflowService> logger)
+        Microsoft.Extensions.Logging.ILogger<ReviewWorkflowService> logger,
+        IReviewExtensionRegistry? extensions = null)
     {
         _settings = settings;
         _logger = logger;
+        _extensions = extensions;
         _decisions = decisions;
         _completions = completions;
         _policy = policy;
@@ -226,9 +230,10 @@ public sealed class ReviewWorkflowService
         // VerifyFindings can skip when its built-in completion chain has no provider.
         completionNames.Add(ReviewCompletionSettings.DefaultChain);
         var chains = new ReviewWorkflowChainNames(decisions.Keys.ToHashSet(decisions.Comparer), completionNames);
+        Func<string, string?>? resolveExtensionKind = _extensions is null ? null : _extensions.ResolveKind;
         var validation = ReviewWorkflowValidator.Validate(definition,
             name => ReviewWorkflowSteps.Find(name)?.Contract, chains,
-            node => ReviewWorkflowPolicy.OnFailure(_policy.Value, node).Value == "continue");
+            node => ReviewWorkflowPolicy.OnFailure(_policy.Value, node).Value == "continue", resolveExtensionKind);
 
         var edgeIndices = new Dictionary<WorkflowEdge, int>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < definition.Edges.Count; index++)

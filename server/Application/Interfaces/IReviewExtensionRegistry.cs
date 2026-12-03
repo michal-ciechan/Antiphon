@@ -4,6 +4,8 @@ namespace Antiphon.Server.Application.Interfaces;
 
 public interface IReviewExtensionRegistry
 {
+    string? ResolveKind(string name);
+
     Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct);
 }
 

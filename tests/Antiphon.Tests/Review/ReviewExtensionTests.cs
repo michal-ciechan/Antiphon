@@ -161,6 +161,34 @@ public sealed class ReviewExtensionTests
         new(new Dictionary<string, JsonElement>(), new(repositoryKey, null, null, null, 1));
 
     [Test]
+    public async Task Registered_backend_is_resolved_and_uses_repository_and_schema_checks()
+    {
+        var workflow = ReviewWorkflowYaml.Parse("""
+            workflow: extensions
+            version: 1
+            nodes:
+              catalog:
+                kind: extension
+                run: ext.catalog
+            """);
+        var backend = new FakeBackend();
+        using var registry = Registry("{}", out var http, schema: """{"type":"string"}""",
+            kind: backend.Kind, backend: backend);
+        using var disabled = Registry("{}", out _, kind: backend.Kind);
+        registry.ResolveKind("catalog").ShouldBe("mcp");
+        disabled.ResolveKind("catalog").ShouldBeNull();
+
+        var validation = ReviewWorkflowValidator.Validate(workflow, name => ReviewWorkflowSteps.Find(name)?.Contract,
+            resolveExtensionKind: disabled.ResolveKind);
+        validation.Diagnostics.ShouldContain(diagnostic => diagnostic.Field == "run");
+        (await registry.InvokeAsync("catalog", Request("other-repo"), CancellationToken.None)).Status.ShouldBe("not-enabled");
+        backend.Calls.ShouldBe(0);
+        (await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("schema-mismatch");
+        backend.Calls.ShouldBe(1);
+        http.Calls.ShouldBe(0);
+    }
+
+    [Test]
     [Arguments("""{"owners":["team"]}""", "ok", 1)]
     [Arguments("""{"owners":[42]}""", "schema-mismatch", 2)]
     [Arguments("""{"owners":["team"],"extra":true}""", "schema-mismatch", 2)]
@@ -193,20 +221,32 @@ public sealed class ReviewExtensionTests
 
     private static HttpReviewExtensionRegistry Registry(string response, out FakeClient client,
         string allowedHost = "catalog.example.invalid", string method = "GET", string cacheSeconds = "0",
-        string? schema = null)
+        string? schema = null, string kind = "http", IReviewExtensionBackend? backend = null)
     {
         client = new FakeClient(response, method);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Review:ExtensionAllowedHosts:0"] = allowedHost,
-            ["Review:Extensions:catalog:Kind"] = "http",
+            ["Review:Extensions:catalog:Kind"] = kind,
             ["Review:Extensions:catalog:Method"] = method,
             ["Review:Extensions:catalog:CacheSeconds"] = cacheSeconds,
             ["Review:Extensions:catalog:Schema"] = schema,
             ["Review:Extensions:catalog:Url"] = "https://catalog.example.invalid/team",
             ["Review:Extensions:catalog:Repositories:0"] = "repo-1",
         }).Build();
-        return new(configuration, client);
+        return new(configuration, client, backend is null ? [] : [backend]);
+    }
+
+    private sealed class FakeBackend : IReviewExtensionBackend
+    {
+        public string Kind => "mcp";
+        public int Calls { get; private set; }
+
+        public Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new ReviewExtensionResult("ok", JsonSerializer.SerializeToElement(42)));
+        }
     }
 
     private sealed class FakeClient(string response, string method) : HttpMessageHandler, IHttpClientFactory

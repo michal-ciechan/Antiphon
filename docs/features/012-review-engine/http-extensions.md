@@ -61,6 +61,33 @@ Set `Schema` to a JSON-encoded string in instance configuration. For example, a 
 
 The local [JSON Schema](https://json-schema.org/draft/2020-12/json-schema-validation) subset supports boolean schemas, single primitive `type` values (`object`, `array`, `string`, `number`, `boolean`, `null`), `properties`, `required`, `additionalProperties`, and `items`. Invalid schemas and unsupported keywords fail configuration before dispatch. Text output is evaluated as a JSON string. A schema mismatch records `schema-mismatch`, discards the response, and follows the node's failure policy. The workflow's authored `defaultValue` remains an independent fallback. Only accepted responses are cached, and changing the configured schema invalidates reuse.
 
-Direct template and policy calls, resolver integration, findings and decision outputs, MCP and script backends, and registry discovery and testing are follow-up work.
+## MCP tool extensions
+
+Enable MCP at server startup with `Review:McpExtensionsEnabled`. It defaults to false. Register a named Streamable HTTP server and an extension bound to a single tool.
+
+```json
+{
+  "Review": {
+    "McpExtensionsEnabled": true,
+    "McpAllowedHosts": ["catalog.example.invalid"],
+    "McpServers": { "catalog": "https://catalog.example.invalid/mcp" },
+    "Extensions": {
+      "owners": {
+        "Kind": "mcp",
+        "Server": "catalog",
+        "Tool": "get_owner",
+        "Repositories": ["<provider repository key>"],
+        "TimeoutSeconds": 10
+      }
+    }
+  }
+}
+```
+
+Use `run: ext.owners` and declare upstream `inputs` as for HTTP. Workflow validation resolves the configured extension kind. Runtime checks the repository and exact HTTPS host allowlists, then sends the named evidence arguments to the configured tool. Use a tool safe to call on dry runs. The MCP SDK uses the 2025-11-25 handshake over Streamable HTTP, with redirects, cookies, proxies, and standalone GET streams disabled. The endpoint must return a finite response to each request. The call uses one deadline from 1 to 30 seconds.
+
+The backend admits up to 16 KiB of named arguments and 16 KiB of output, with a 32 KiB cap per MCP wire response. It returns structured content when available and otherwise returns the JSON content-block array. The registry applies the optional `Schema` and the workflow records the same extension name, arguments hash, latency, and status as for HTTP. Tool errors record `tool-error` and can use the existing failure routes. MCP calls currently have no response caching or bearer configuration.
+
+Direct template and policy calls, resolver integration, findings and decision outputs, script backends, and registry discovery and testing are follow-up work.
 
 Agents authoring an extension can use the [Antiphon review extensions skill](../../../.claude/skills/antiphon-review-extensions/SKILL.md).
