@@ -70,7 +70,7 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
 /// Maps a stored review run onto OpenTelemetry GenAI semantic conventions (development status) with the
 /// OpenInference equivalents beside them, so Langfuse, Phoenix and Opik each read the same spans. Hierarchy:
 /// run, iteration, node execution (a fan-out item under the fan-out that started it), and for a Prompt node
-/// one client span per completion-chain call. Token and cost attributes sit only on model-call spans
+/// one client span per completion-chain call, as for a Decision or Completion node that stored its chain calls (GitHub #128). Token and cost attributes sit only on model-call spans
 /// (leaves), so a backend that sums usage up the tree does not count it twice.
 /// </summary>
 public static class ReviewTraceMapper
@@ -217,8 +217,7 @@ public static class ReviewTraceMapper
         var end = NodeEnd(node, start, now);
         var id = ReviewTraceIds.Node(runId, node.Id);
         var name = node.ItemKey is null ? node.NodeId : $"{node.NodeId} {node.ItemKey}";
-        var prompt = NodePromptFields.Read(node);
-        var calls = prompt?.Attempts ?? [];
+        var (calls, omitted) = StoredCalls(node);
         var modelLeaf = calls.Count == 0 && IsModelCall(node);
 
         var attributes = new List<KeyValuePair<string, object>>
@@ -291,27 +290,77 @@ public static class ReviewTraceMapper
         var (status, message) = Status(node);
         yield return new ReviewTraceSpan(id, parentId, name, KindInternal, start, end, status, message, attributes, events);
 
-        // A Prompt node keeps each chain call's metadata (GH-63); latency is real, start offsets are reconstructed.
+        // A Prompt node keeps each chain call's metadata (GH-63), and so do Decision and Completion nodes (GitHub #128); latency
+        // is real. A call that recorded its start inside the node's span starts there ("recorded"); otherwise start offsets
+        // are reconstructed back to back from the node's start ("derived").
         var cursor = start;
         for (var index = 0; index < calls.Count; index++)
         {
             var call = calls[index];
-            var callEnd = cursor.AddMilliseconds(Math.Max(0, call.LatencyMs));
+            var recorded = call.StartedAt is { } began && Utc(began) >= start && Utc(began) <= end;
+            var callStart = recorded ? Utc(call.StartedAt!.Value) : cursor;
+            var callEnd = callStart.AddMilliseconds(Math.Max(0, call.LatencyMs));
             var ok = call.Outcome == "ok";
+            List<KeyValuePair<string, object>> callAttributes =
+            [
+                new("gen_ai.operation.name", "chat"),
+                new("openinference.span.kind", "LLM"),
+                new("antiphon.call.index", (long)index),
+                new("antiphon.call.outcome", call.Outcome),
+                new("antiphon.call.latency_ms", call.LatencyMs),
+                new("antiphon.timing", recorded ? "recorded" : "derived"),
+                .. Optional("error.type", ok ? null : call.Outcome),
+            ];
+            if (call.Chain is not null)
+            {
+                callAttributes.Add(new("antiphon.call.chain", call.Chain));
+                callAttributes.Add(new("antiphon.call.entry", (long)call.Entry!.Value));
+                callAttributes.AddRange(Optional("antiphon.transport", call.Transport));
+                if (call.Questions is { Count: > 0 } questions)
+                    callAttributes.Add(new("antiphon.call.questions", questions.ToArray()));
+                callAttributes.Add(new("antiphon.call.question_count", (long)call.QuestionCount));
+            }
+            callAttributes.AddRange(Usage(providers, call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis));
             yield return new ReviewTraceSpan(ReviewTraceIds.Call(runId, node.Id, index), id, $"chat {call.Model ?? call.Provider}", KindClient,
-                cursor, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome,
+                callStart, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome, callAttributes, []);
+            cursor = Max(cursor, callEnd);
+        }
+
+        // GitHub #128: calls past the stored cap are one span holding the rest of the node's usage, so totals still add up.
+        if (omitted > 0)
+        {
+            var input = Math.Max(0, node.InputTokens - calls.Sum(c => c.InputTokens));
+            var output = Math.Max(0, node.OutputTokens - calls.Sum(c => c.OutputTokens));
+            var cost = Math.Max(0m, node.CostUsd - calls.Sum(c => c.CostUsd));
+            yield return new ReviewTraceSpan(ReviewTraceIds.SpanId(runId, $"call:{node.Id:D}:omitted"), id, $"chat ({omitted} more calls)", KindClient,
+                cursor, Max(cursor, end), StatusUnset, null,
                 [
                     new("gen_ai.operation.name", "chat"),
                     new("openinference.span.kind", "LLM"),
-                    new("antiphon.call.index", (long)index),
-                    new("antiphon.call.outcome", call.Outcome),
-                    new("antiphon.call.latency_ms", call.LatencyMs),
+                    new("antiphon.calls.omitted", (long)omitted),
                     new("antiphon.timing", "derived"),
-                    .. Optional("error.type", ok ? null : call.Outcome),
-                    .. Usage(providers, call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis),
+                    .. Usage(providers, null, null, input, output, cost, node.CostBasis),
                 ], []);
-            cursor = callEnd;
         }
+    }
+
+    /// <summary>
+    /// One stored chain call, from a Prompt node's attempts (GH-63) or a Decision or Completion node's <c>decisionCalls</c>
+    /// (GitHub #128); the chain, entry, questions and start time are known only for the latter.
+    /// </summary>
+    private sealed record TraceCall(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens, decimal CostUsd,
+        string CostBasis, long LatencyMs, string? Chain = null, int? Entry = null, string? Transport = null,
+        IReadOnlyList<string>? Questions = null, int QuestionCount = 0, DateTime? StartedAt = null);
+
+    private static (IReadOnlyList<TraceCall> Calls, int Omitted) StoredCalls(ReviewNodeExecution node)
+    {
+        if (NodePromptFields.Read(node)?.Attempts is { Count: > 0 } attempts)
+            return (attempts.Select(a => new TraceCall(a.Provider, a.Outcome, a.Model, a.InputTokens, a.OutputTokens, a.CostUsd, a.CostBasis,
+                a.LatencyMs)).ToList(), 0);
+
+        var (calls, omitted) = NodeDecisionFields.ReadCalls(node);
+        return (calls.Select(c => new TraceCall(c.Provider, c.Outcome, c.Model, c.InputTokens, c.OutputTokens, c.CostUsd, c.CostBasis,
+            c.LatencyMs, c.Chain ?? "", c.Entry, c.Transport, c.Questions, c.QuestionCount, c.StartedAt)).ToList(), calls.Count > 0 ? omitted : 0);
     }
 
     private static bool IsModelCall(ReviewNodeExecution node) =>

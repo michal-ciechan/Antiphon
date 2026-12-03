@@ -275,6 +275,28 @@ export interface NodeDecisionDto {
   categories: string[] | null
   selectedChecks: DecisionCheckDto[] | null
   answers?: DecisionAnswerTrace[] | null
+  /** GitHub #128: every chain call a Decision or Completion execution stored (bounded); absent or null for older rows. */
+  calls?: DecisionCallTrace[] | null
+  /** GitHub #128: calls left out by the stored-call cap. */
+  callsOmitted?: number
+}
+
+/** GitHub #128: one decision- or completion-chain call. `questions` is capped; `questionCount` is the full count. */
+export interface DecisionCallTrace {
+  chain: string
+  entry: number
+  provider: string
+  transport: string
+  model?: string | null
+  outcome: string
+  questions: string[]
+  questionCount: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  costBasis: string
+  latencyMs: number
+  startedAt?: string | null
 }
 
 export interface DecisionAnswerTrace {

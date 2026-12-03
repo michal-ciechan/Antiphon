@@ -190,13 +190,17 @@ public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, strin
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
 /// categories, and select's chosen checks. Null for other executions and for output it cannot read.
+/// GitHub #128: <see cref="Calls"/> is every chain call a Decision or Completion execution stored (bounded, null for older
+/// rows), like a Prompt execution's attempts; <see cref="CallsOmitted"/> counts calls left out by the cap.
 /// </summary>
 public sealed record NodeDecisionDto(
     string? ChangeKind,
     DecisionScoresDto? Scores,
     IReadOnlyList<string>? Categories,
     IReadOnlyList<DecisionCheckDto>? SelectedChecks,
-    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null);
+    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null,
+    IReadOnlyList<Decisions.DecisionCallTrace>? Calls = null,
+    int CallsOmitted = 0);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);

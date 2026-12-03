@@ -208,6 +208,55 @@ public class ReviewCostSummaryTests
         hidden.Warnings.ShouldBe(["Review:Policy:ShowCost is off, so the summary template's cost and usage slots are empty."]);
     }
 
+    /// <summary>
+    /// GitHub #128: with each escalated execution's chain calls stored, the footer adds what the escalated calls cost beyond the
+    /// first answer. An execution without stored calls (an older row) or with calls left out at the cap keeps the #132 text.
+    /// </summary>
+    [Test]
+    public void Escalated_decision_answers_show_the_extra_cost_of_the_escalated_calls_when_the_calls_are_stored()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = WithStoredCalls(Walk(policy));
+
+        ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldNotBeNull().ShouldContain(
+            " · 2 escalated decision answers (+&#36;0.0042), answered by claude&#45;sonnet, jev&#45;http · round 2",
+            Case.Sensitive, "only the second categorise call re-asked an answered question; a skipped first entry costs nothing extra");
+        ReviewRunUsage.From(walk).EscalationCostUsd.ShouldBe(0.0042m);
+
+        var older = WithStoredCalls(Walk(policy));
+        older.Run.Nodes.Add(Traces("categorise", 9, Trace("reach", ["jev-http"], "claude-cli", "claude-sonnet")));
+        ReviewRunUsage.FooterFor(older, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 3 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2", Case.Sensitive,
+                "one escalated execution without stored calls keeps the line without a partial figure");
+
+        var capped = Walk(policy);
+        var many = Enumerable.Range(0, NodeDecisionFields.MaxStoredCalls + 1)
+            .Select(i => Call("categorise", i % 2, "jev-http", "ok", 0.001m, "changeKind")).ToArray();
+        capped.Run.Nodes.Add(WithCalls("categorise", 7, [Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")], many));
+        ReviewRunUsage.From(capped).EscalationCostUsd.ShouldBeNull("calls past the cap are not stored, so the figure would be partial");
+        ReviewRunUsage.FooterFor(capped, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · round 2");
+
+        ReviewRunUsage.From(Walk(policy)).EscalationCostUsd.ShouldBeNull("no answer escalated");
+    }
+
+    /// <summary>GitHub #128: escalation spend is every call after the first answered call of one chain run, in the order made.</summary>
+    [Test]
+    public void Escalated_call_cost_counts_the_calls_after_a_chain_run_first_answered()
+    {
+        decimal Cost(params DecisionCall[] calls) => ReviewRunUsage.EscalatedCallCost(NodeDecisionFields.Bound(calls));
+
+        Cost(Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.02m)).ShouldBe(0.02m);
+        Cost(Call("c", 0, "a", "ok", 0.01m), Call("c", 0, "a", "ok", 0.01m)).ShouldBe(0m, "the same entry answering again is a new chain run");
+        Cost(Call("c", 0, "a", "rate-limited", 0m), Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.03m))
+            .ShouldBe(0.03m, "a retry follows a failure, not an answer");
+        Cost(Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.02m), Call("c", 0, "a", "ok", 0.01m), Call("c", 1, "b", "ok", 0.04m))
+            .ShouldBe(0.06m, "two chain runs (select batches), each escalating once");
+        Cost(Call("c", 0, "a", "SchemaFailure", 0.05m), Call("c", 1, "b", "ok", 0.02m))
+            .ShouldBe(0m, "a paid wrong-shaped answer before the first answer is a fallback, not an escalation");
+        Cost(Call("units", 0, "a", "ok", 0.01m), Call("verify", 1, "b", "ok", 0.02m)).ShouldBe(0m, "another chain is another run");
+    }
+
     [Test]
     public void A_repo_entry_overrides_ShowCost_and_its_display_settings()
     {
@@ -312,6 +361,32 @@ public class ReviewCostSummaryTests
             new DecisionAnswerTrace("humanApproval", "no", 0.8, null, false, "jev-http", null, 0.7, true, [])));
         return walk;
     }
+
+    /// <summary>
+    /// GitHub #128: categorise escalated changeKind from jev-http to openai-http (the second call re-asked it at $0.0042), and
+    /// needs-human-approval took humanApproval from its second entry after the first was not configured (no extra spend).
+    /// </summary>
+    private static ReviewWalk WithStoredCalls(ReviewWalk walk)
+    {
+        walk.Run.Nodes.Add(WithCalls("categorise", 7, [Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")],
+            Call("categorise", 0, "jev-http", "ok", 0.0001m, "changeKind", "reach"),
+            Call("categorise", 1, "openai-http", "ok", 0.0042m, "changeKind")));
+        walk.Run.Nodes.Add(WithCalls("needs-human-approval", 8,
+            [new DecisionAnswerTrace("humanApproval", "no", 0.8, null, false, "jev-http", null, 0.7, true, [])],
+            Call("approval", 0, "seat", "not-configured", 0m, "humanApproval"),
+            Call("approval", 1, "jev-http", "ok", 0.0003m, "humanApproval")));
+        return walk;
+    }
+
+    private static DecisionCall Call(string chain, int entry, string provider, string outcome, decimal cost, params string[] questions) =>
+        new(chain, entry, provider, "Http", outcome == "ok" ? $"{provider}-1" : null, outcome, questions, 100, 10, cost, "actual",
+            TimeSpan.FromMilliseconds(50));
+
+    private static ReviewNodeExecution WithCalls(string nodeId, int sequence, DecisionAnswerTrace[] answers, params DecisionCall[] calls) => new()
+    {
+        Id = Guid.NewGuid(), NodeId = nodeId, Iteration = 3, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
+        Kind = ReviewNodeKind.Decision, OutputJson = NodeDecisionFields.Write(null, answers, calls),
+    };
 
     private static DecisionAnswerTrace Trace(string question, string[] from, string provider, string model) =>
         new(question, "feature", 0.95, null, false, provider, model, 0.7, true,

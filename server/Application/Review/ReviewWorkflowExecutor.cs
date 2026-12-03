@@ -355,10 +355,9 @@ public sealed class ReviewWorkflowExecutor(
         // Already-open browser bundles read refused statuses from the summary.
         if (execution.Warnings is { } warnings)
             execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
-        if (result.Usage?.AnswerTraces is { Count: > 0 } answers)
-            execution.OutputJson = NodeDecisionFields.Write(result.Output, answers);
-        else if (result.Output is not null)
-            execution.OutputJson = ReviewWalk.ToJson(result.Output);
+        // GitHub #104 answer traces and GitHub #128 chain calls (Decision and Completion only) ride beside the step's output.
+        if (NodeDecisionFields.StoredOutput(execution.Kind, result.Output, result.Usage) is { } stored)
+            execution.OutputJson = stored;
         if (result.Usage is { } usage)
         {
             execution.Provider = usage.Provider;

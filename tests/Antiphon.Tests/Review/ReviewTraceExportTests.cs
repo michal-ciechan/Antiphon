@@ -2,6 +2,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -110,6 +111,100 @@ public sealed class ReviewTraceExportTests
         span.StatusCode.ShouldBe(ReviewTraceMapper.StatusError);
         span.StatusMessage.ShouldBe("token ghp_*** rejected");
         ((string)Attr(span, "antiphon.summary")).ShouldNotContain("aaaaaaaa");
+    }
+
+    /// <summary>
+    /// GitHub #128: a Decision execution that stored its chain calls gets one chat span per call under its node span, with the
+    /// call-span id scheme Prompt calls use; the usage moves to the calls, and a recorded start places each call.
+    /// </summary>
+    [Test]
+    public void Stored_decision_calls_map_to_one_chat_span_each_with_the_usage_on_the_calls()
+    {
+        var (run, nodes) = SampleRun();
+        var categorise = nodes.Categorise;
+        var began = categorise.StartedAt!.Value;
+        categorise.OutputJson = NodeDecisionFields.Write(new { changeKind = "feature", categories = new[] { "api" } }, [],
+        [
+            new DecisionCall("categorise", 0, "jev-http", "Http", "jev-1", "ok", ["changeKind", "reach"], 100, 10, 0.002m, "actual",
+                TimeSpan.FromSeconds(1)) { StartedAt = began.AddSeconds(5) },
+            new DecisionCall("categorise", 1, "openai", "Http", "gpt-mini", "ok", ["changeKind"], 200, 30, 0.008m, "actual",
+                TimeSpan.FromSeconds(3)) { StartedAt = began.AddSeconds(7) },
+        ]);
+
+        var trace = ReviewTraceMapper.Map(run, Now);
+
+        var node = SpanOf(trace, categorise);
+        Attr(node, "openinference.span.kind").ShouldBe("CHAIN");
+        Has(node, "gen_ai.usage.input_tokens").ShouldBeFalse("the chain calls carry the Decision node's usage");
+        Attr(node, "antiphon.decision.change_kind").ShouldBe("feature", "the decision fields still read beside the calls");
+        var calls = trace.Spans.Where(s => s.ParentSpanId == node.SpanId).ToList();
+        calls.Select(c => c.Name).ShouldBe(["chat jev-1", "chat gpt-mini"]);
+        calls.Select(c => c.SpanId).ShouldBe([
+            ReviewTraceIds.Call(run.Id, categorise.Id, 0),
+            ReviewTraceIds.Call(run.Id, categorise.Id, 1),
+        ]);
+        calls.ShouldAllBe(c => c.Kind == ReviewTraceMapper.KindClient && c.StatusCode == ReviewTraceMapper.StatusOk);
+        calls[0].Start.ShouldBe(began.AddSeconds(5));
+        calls[0].End.ShouldBe(began.AddSeconds(6));
+        calls[1].Start.ShouldBe(began.AddSeconds(7));
+        calls[1].End.ShouldBe(began.AddSeconds(10));
+        Attr(calls[1], "antiphon.timing").ShouldBe("recorded");
+        Attr(calls[1], "gen_ai.operation.name").ShouldBe("chat");
+        Attr(calls[1], "antiphon.call.chain").ShouldBe("categorise");
+        Attr(calls[1], "antiphon.call.entry").ShouldBe(1L);
+        Attr(calls[1], "antiphon.call.outcome").ShouldBe("ok");
+        ((string[])Attr(calls[1], "antiphon.call.questions")).ShouldBe(["changeKind"]);
+        Attr(calls[1], "antiphon.call.question_count").ShouldBe(1L);
+        Attr(calls[1], "gen_ai.request.model").ShouldBe("gpt-mini");
+        Attr(calls[1], "antiphon.provider.alias").ShouldBe("openai");
+        Attr(calls[1], "gen_ai.usage.input_tokens").ShouldBe(200L);
+        Attr(calls[1], "antiphon.cost_usd").ShouldBe(0.008d);
+
+        trace.Spans.Sum(s => Has(s, "gen_ai.usage.input_tokens") ? (long)Attr(s, "gen_ai.usage.input_tokens") : 0L)
+            .ShouldBe(run.Nodes.Sum(n => n.InputTokens), "every token is still counted once");
+        ReviewTraceMapper.Map(run, Now.AddHours(1)).Spans.Select(s => s.SpanId).ShouldBe(trace.Spans.Select(s => s.SpanId));
+    }
+
+    /// <summary>
+    /// GitHub #128: a Completion execution past the stored-call cap gets a span per stored call, placed back to back from the
+    /// node's start when no start was recorded, and one remainder span with the rest of the node's usage.
+    /// </summary>
+    [Test]
+    public void A_completion_node_past_the_call_cap_keeps_the_rest_of_its_usage_on_one_remainder_span()
+    {
+        var (run, nodes) = SampleRun();
+        var verify = nodes.Verify;
+        verify.Status = ReviewNodeStatus.Succeeded;
+        verify.CompletedAt = T0.AddMinutes(14);
+        var made = NodeDecisionFields.MaxStoredCalls + 3;
+        verify.Provider = "luna";
+        verify.Model = "luna-1";
+        verify.InputTokens = made * 10;
+        verify.OutputTokens = made;
+        verify.CostUsd = made * 0.001m;
+        verify.CostBasis = "actual";
+        verify.OutputJson = NodeDecisionFields.Write(new { kept = 1 }, [], Enumerable.Range(0, made)
+            .Select(_ => new DecisionCall("verify", 0, "luna", "Seat", "luna-1", "ok", ["decision-response/1.0"], 10, 1, 0.001m, "actual",
+                TimeSpan.FromMilliseconds(100)))
+            .ToList());
+
+        var trace = ReviewTraceMapper.Map(run, Now);
+
+        var node = SpanOf(trace, verify);
+        Has(node, "gen_ai.usage.input_tokens").ShouldBeFalse();
+        var children = trace.Spans.Where(s => s.ParentSpanId == node.SpanId).ToList();
+        children.Count.ShouldBe(NodeDecisionFields.MaxStoredCalls + 1);
+        children[0].Start.ShouldBe(verify.StartedAt!.Value);
+        children[1].Start.ShouldBe(children[0].End, "no recorded start: offsets are reconstructed");
+        Attr(children[0], "antiphon.timing").ShouldBe("derived");
+        var rest = children[^1];
+        rest.Name.ShouldBe("chat (3 more calls)");
+        rest.SpanId.ShouldBe(ReviewTraceIds.SpanId(run.Id, $"call:{verify.Id:D}:omitted"));
+        Attr(rest, "antiphon.calls.omitted").ShouldBe(3L);
+        Attr(rest, "gen_ai.usage.input_tokens").ShouldBe(30L);
+        Attr(rest, "antiphon.cost_usd").ShouldBe(0.003d);
+        trace.Spans.Sum(s => Has(s, "gen_ai.usage.input_tokens") ? (long)Attr(s, "gen_ai.usage.input_tokens") : 0L)
+            .ShouldBe(run.Nodes.Sum(n => n.InputTokens));
     }
 
     [Test]

@@ -78,10 +78,19 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             ? parsed
             : null;
         return new NodeUsage(first?.Provider, first?.ResolvedModel, transport, calls.Sum(c => c.InputTokens), calls.Sum(c => c.OutputTokens),
-            cost, first?.CostBasis ?? "actual");
+            cost, first?.CostBasis ?? "actual")
+        {
+            Calls = calls,
+        };
     }
 
     public IReadOnlyList<DecisionAnswerTrace> AnswerTraces { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #128: every chain call behind this usage, in the order made. A Decision or Completion execution stores
+    /// them, bounded, as <c>decisionCalls</c> in its output (<see cref="NodeDecisionFields"/>).
+    /// </summary>
+    public IReadOnlyList<DecisionCall> Calls { get; init; } = [];
 
     public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
     {
@@ -101,6 +110,7 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             OutputTokens = a.OutputTokens + b.OutputTokens,
             CostUsd = a.CostUsd + b.CostUsd,
             AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
+            Calls = [.. a.Calls, .. b.Calls],
         },
     };
 }

@@ -23,7 +23,7 @@ The reasoning is in [Recommendation reasoning](#recommendation-reasoning).
 |---|---|---|
 | Run, subject, iterations | `ReviewRun`, `ReviewSubject`, `ReviewIteration` (`server/Domain/Entities/ReviewEngine.cs`) | Yes |
 | Node executions | `ReviewNodeExecution`: `NodeId`, `Iteration`, `Sequence`, `Kind`, `Status`, `ItemKey`, `Outcome`, `Provider`, `Model`, `Transport`, `InputTokens`, `OutputTokens`, `CostUsd`, `CostBasis`, `CliName`, `CliVersion`, `CacheStatus`, `CacheKey`, `CacheSavedUsd`, `InputsHash`, `StartedAt`, `CompletedAt`, `Summary`, `Warnings`, `OutputJson` | Yes |
-| Decision-chain calls (categorise, select, verify, thread verdicts) | `DecisionCall` (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency) | **Only aggregated** into the execution through `NodeUsage.From` and the summary text. A per-call breakdown is not stored. |
+| Decision-chain calls (categorise, select, verify, thread verdicts) | `DecisionCall` (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency) | **Only aggregated** into the execution through `NodeUsage.From` and the summary text. A per-call breakdown is not stored. Since GitHub #128, Decision and Completion executions also store the bounded call list (plus start time) as `decisionCalls` in `OutputJson`; thread verdicts outside a workflow node still keep none. |
 | Prompt-node chain calls (GH-63) | `PromptOutput.Attempts`: `PromptAttempt` (provider, outcome, model, tokens, cost, basis, `LatencyMs`) in `OutputJson` | Yes, metadata only; never the prompt or the response |
 | Delegated reviewer brief and answer | The `AgentTask` with id `ReviewPackTaskIdentity.ForAttempt(run, iteration, group, execution, attempt)`: `Goal` and `Result`/`ResultFilePath` (GH-61 S-RAW, `GET .../artifacts`) | Yes, until task retention (180 days) |
 | Delegated reviewer session | `AgentTask.AgentSessionId` → `AgentSession` → `TranscriptEntry` rows: kind, role, text, thinking, `ToolName`, `ToolInput` (truncated), `ToolUseId`, `ToolIsError`, `ApiCallId`, input, output and cache tokens, `Model`, `StopReason`, API-error stubs; `GET /api/sessions/{id}/transcript` | Yes (normalised). The verbatim JSONL file stays on the runner host. |
@@ -353,7 +353,7 @@ Not created; these are drafts.
    - Map `TranscriptEntry` rows to child spans as specified above: one chat span per `ApiCallId`, tool spans paired by `ToolUseId`, and compaction, thinking and turn-end events.
    - Include them in the trace export and the exporter when the session belongs to a reviewer or delegate task of the run.
    - Codex and Grok rows follow the same mapping where their transcript kinds allow.
-5. **Persist each decision-chain call (`DecisionCall`) on its execution.**
+5. **Persist each decision-chain call (`DecisionCall`) on its execution.** Done in GitHub #128: `decisionCalls` in the execution's output (at most 64 calls, 16 question names each, text cut to 128 characters, `decisionCallsOmitted` past the cap), one `chat` span per stored call, and the escalated calls' extra cost in the `ShowCost` footer.
    - Decision and Completion executions keep only aggregated usage and a summary string today, so the trace cannot show escalations (#104) call by call.
    - Store the bounded call list (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency, start time) in `OutputJson`, as Prompt nodes already do.
    - The mapper then emits one `chat` span per call.

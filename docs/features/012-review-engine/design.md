@@ -672,7 +672,12 @@ Files are included in score order until the budget is spent.
   operation to edit a posted review body. Escalated decision answers (GitHub #132) are read from
   the GitHub #104 answer traces stored in the executions' output: the footer adds their count and
   the models that answered (left out when none escalated), and the `decisions.escalations` section
-  slot lists them. Per-escalation cost is not stored, so their cost stays inside the totals. Exposing the same figures as data functions (#102),
+  slot lists them. When every execution with an escalated answer stored its chain calls (GitHub
+  #128, section 7.4), the footer also gives the extra cost of the escalated calls, as in
+  `2 escalated decision answers (+$0.01), answered by c`: every call in a chain run after its first
+  answered call. Older executions without stored calls, or with calls left out at the cap, keep
+  the line without the figure; the cost is inside the totals either way. The section slot shows no
+  per-escalation cost. Exposing the same figures as data functions (#102),
   events (#106) and per-call records (#110) is not built.
 
 ### 4.10 Needs human approval
@@ -1059,6 +1064,15 @@ level labels. The call record includes the resolved `model`, `usage.input_tokens
   **that question only** to the next entry. A refused answer escalates the same way.
 - **Record every call** in `llm_call`: chain, entry, provider, transport, resolved model, tokens,
   cost and cost basis (`actual` for HTTP, `api-equivalent` for seats, D-20), latency, outcome.
+  Built so far (GitHub #128): there is no `llm_call` table yet. A Decision or Completion execution
+  stores the calls behind its usage in its output as `decisionCalls`, beside the GitHub #104
+  `decisionAnswers`, as a Prompt execution stores its attempts. Each entry holds the chain, entry
+  index, provider alias, transport, resolved model, outcome, the question names asked (at most 16,
+  with `questionCount`), tokens, cost, cost basis, latency in milliseconds and the UTC start time.
+  At most 64 calls are kept, in the order made; `decisionCallsOmitted` counts the rest. Each text
+  value is cut to 128 characters. No prompt, input, response or provider diagnostic is stored, and
+  a step that stored no output keeps no calls. The run trace export gives one `chat` span per
+  stored call, and the cost footer reads the escalated calls' extra cost from them.
 
 ### 7.5 Calibration
 

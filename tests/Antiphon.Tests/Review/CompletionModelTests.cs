@@ -289,6 +289,8 @@ public class CompletionModelTests
             ]);
         result.Calls[0].Latency.ShouldBeGreaterThan(TimeSpan.Zero);
         result.CostUsd.ShouldBe(0.0072m);
+        result.Calls.Select(c => c.StartedAt).ShouldBe([Clock.GetUtcNow().UtcDateTime, Clock.GetUtcNow().UtcDateTime],
+            "GitHub #128: each call records its start from the chain's clock");
     }
 
     [Test]
@@ -448,8 +450,10 @@ public class CompletionModelTests
             s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat };
             s.Chains["completions-cheap"] = [new() { Provider = "primary" }, new() { Provider = "fallback" }];
         });
-        return new CompletionChain([new ScriptedCompletionModel(complete)], settings, NullLogger<CompletionChain>.Instance);
+        return new CompletionChain([new ScriptedCompletionModel(complete)], settings, NullLogger<CompletionChain>.Instance, time: Clock);
     }
+
+    private static readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock = new(new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero));
 
     private sealed class ScriptedCompletionModel(Func<CompletionOptions, CompletionResult> complete) : ICompletionModel
     {
