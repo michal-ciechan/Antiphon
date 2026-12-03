@@ -116,7 +116,7 @@ export function addNode(graph: WorkflowGraphDto, node: WorkflowNodeDto, sectionI
 
 /**
  * Removes a step with its incident edges, section membership and the overflow references to it (the
- * limit stays, so the validator reports `missing-overflow`); a fan-out takes its child agent with it.
+ * limit stays and closes the run when reached); a fan-out takes its child agent with it.
  * `inputs`, join `from` and `fallback` references stay for the validator to flag (D-9).
  */
 export function removeNode(graph: WorkflowGraphDto, id: string): DraftEdit {

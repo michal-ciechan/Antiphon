@@ -279,6 +279,10 @@ public static class ReviewDecideSteps
     public static Task<NodeResult> WaitAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var awaits = WaitOutcomes(node);
+        if (walk.Run.DryRun)
+            return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
+                $"Dry run: would wait at {node.Id} for {string.Join(", ", awaits)}.", new WaitOutput(awaits)));
+
         var park = awaits.Contains("merge")
             ? new ParkState(ReviewRunStatus.AwaitingMerge, ReviewStage.BranchMaintenance, ReviewWaitingOn.Author)
             : new ParkState(ReviewRunStatus.AwaitingFixes, ReviewStage.AwaitingFixes, ReviewWaitingOn.Author);

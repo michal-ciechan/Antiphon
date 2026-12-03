@@ -119,9 +119,9 @@ export const DEFAULT_WORKFLOW: WorkflowGraphDto = {
     edge('base-drift', 'update-branch', 'unaffected'),
     edge('human-approve', 'intake', 'another-round', { max: null }),
     edge('human-review', 'intake', 'another-round', { max: null }),
-    edge('await-fixes', 'intake', 'push | recheck', { max: 20, overflow: 'human-review' }),
-    edge('await-merge', 'intake', 'push', { max: 20, overflow: 'human-review' }),
-    edge('base-drift', 'intake', 'affected', { max: 10, overflow: 'human-review' }),
+    edge('await-fixes', 'intake', 'push | recheck', { max: 20 }),
+    edge('await-merge', 'intake', 'push', { max: 20 }),
+    edge('base-drift', 'intake', 'affected', { max: 10 }),
   ],
 }
 

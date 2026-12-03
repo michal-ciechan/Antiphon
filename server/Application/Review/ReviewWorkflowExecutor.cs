@@ -26,7 +26,7 @@ namespace Antiphon.Server.Application.Review;
 /// a Waiting gate or wait has parked the run. A gate decision (the decision API) or an event
 /// (Refresh: push, base-moved, merge, close) completes the parked execution with the decision or
 /// event as its outcome and queues the run again. An edge back to the entry node starts a new
-/// iteration; an edge with <c>maxIterations</c> opens its overflow gate past the limit (D-2).
+/// iteration; an edge with <c>maxIterations</c> ends the run past the limit unless a live overflow gate is configured.
 /// </para>
 /// <para>
 /// Lease: a run is claimed by one conditional UPDATE that moves it from Queued to Running, or takes
@@ -396,8 +396,42 @@ public sealed class ReviewWorkflowExecutor(
                 break;
         }
 
+        if (walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true)
+            CaptureNodeEffects(walk.Db, execution, result.Output);
+
         await SaveAndPublishAsync(walk, ct);
         return proceed;
+    }
+
+    internal static void CaptureNodeEffects(AppDbContext db, ReviewNodeExecution execution, object? output)
+    {
+        switch (output)
+        {
+            case ApprovalVerdict approval:
+                ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.needs_human.decided",
+                    new { execution.NodeId, execution.Iteration, needed = approval.Required, approval.Reasons, approval.PolicySource });
+                break;
+            case SimpleChangeOutput simple:
+                ReviewOutboxCapture.Enqueue(db, execution.RunId,
+                    simple.Simple ? "review.simple_change.matched" : "review.simple_change.rejected",
+                    new
+                    {
+                        execution.NodeId, execution.Iteration, simple.PolicySource, simple.RuleIds,
+                        simple.Broken,
+                        files = simple.Files.Select(file => new { file.Path, file.RuleId, file.Keys, file.Values }),
+                        mismatches = simple.Mismatches?.Select(m => new { m.RuleId, m.Path, m.Key, m.Value, m.Kind, m.RequiresHuman }),
+                    });
+                break;
+            case VerifyOutput verify:
+                foreach (var (drop, index) in verify.Dropped.Select((drop, index) => (drop, index)))
+                    ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.finding.dropped_by_verifier",
+                        new
+                        {
+                            executionId = execution.Id, execution.NodeId, execution.Iteration, index,
+                            drop.Group, drop.Check, drop.File, drop.Line, drop.Anchor, drop.VerifierProbability,
+                        });
+                break;
+        }
     }
 
     /// <summary>
@@ -433,8 +467,8 @@ public sealed class ReviewWorkflowExecutor(
 
     /// <summary>
     /// Follows the edge for the execution's outcome. A back edge into the entry node starts the next
-    /// iteration; over an edge's <c>maxIterations</c> the overflow gate opens instead. False when the
-    /// walk ends here (no edge: the run fails, or a merge or close event finishes it).
+    /// iteration. Past an edge's <c>maxIterations</c>, a live run may open a configured overflow gate.
+    /// Returns false when the walk ends.
     /// </summary>
     private async Task<bool> FollowAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -464,20 +498,20 @@ public sealed class ReviewWorkflowExecutor(
         if (edge.MaxIterations is { } max)
         {
             var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.FailedContinued
-                && (edge.Labels.Count == 0 || (n.Outcome is not null && edge.Labels.Contains(n.Outcome))));
+                && ReviewWorkflowRouting.NextEdge(edges, n.Outcome) == edge);
             if (traversals > max)
             {
                 overflowReason = $"{edge.From} -> {edge.To} passed its limit of {max} iterations (D-2)";
-                if (walk.Run.DryRun)
+                if (walk.Run.DryRun || edge.Overflow is null)
                 {
                     execution.Outcome = "loop-limit";
-                    execution.Summary = $"{execution.Summary}\nDry run stopped: {overflowReason}.".Trim();
+                    execution.Summary = $"{execution.Summary}\nLoop limit reached: {overflowReason}.".Trim();
                     Finish(walk.Run, ReviewRunStatus.Closed, Now());
                     await SaveAndPublishAsync(walk, ct);
                     return false;
                 }
 
-                target = edge.Overflow ?? throw new InvalidOperationException($"Edge {edge.From} -> {edge.To} has no overflow gate.");
+                target = edge.Overflow;
             }
         }
 
@@ -558,7 +592,7 @@ public sealed class ReviewWorkflowExecutor(
         run.WaitingOn = park.WaitingOn;
     }
 
-    /// <summary>The run ended on the code host: Merged or Closed, stage Done.</summary>
+    /// <summary>Marks a run terminal and clears its waiting state.</summary>
     public static void Finish(ReviewRun run, ReviewRunStatus status, DateTime now)
     {
         run.Status = status;

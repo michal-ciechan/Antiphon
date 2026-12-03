@@ -240,15 +240,14 @@ dismissal, prompt layers), the D-n row wins.
 ### 3.2 Cycle rule
 
 The graph may contain cycles. Saving a revision fails unless **every cycle contains at least one
-`gate` or `wait` node, or is closed by a back edge with `maxIterations`**. Each back edge has
-`maxIterations`; going over it **always** routes to a gate (D-2). An over-limit target that is not a
-gate fails validation. A run is long-lived (one per PR, kept
-open until merge or close). Each pass round a loop is a numbered **iteration** with its own node
+`gate` or `wait` node, or is closed by a back edge with `maxIterations`**. A limited edge closes the run with a
+`loop-limit` outcome naming the edge when its budget is exhausted. A live workflow may configure
+an overflow gate to handle the limit instead (D-2). A configured overflow target must be a gate. Each pass round a loop is a numbered **iteration** with its own node
 executions.
 
 - **Bounded loops without a human.** `bot-approve → base-moved → base-drift[affected] → intake` has
   no gate or wait. It is valid because `base-drift[affected]` carries `maxIterations: 10`, which
-  opens `human-review` when exceeded. Each pass also needs a new base commit (4.12).
+  closes the run when exceeded. Each pass also needs a new base commit (4.12).
 - **Gate automatic passes.** A gate may declare `autoRetries` (0–3, counted per item, such as a
   finding) and an `autoDecision`. The first `autoRetries` arrivals of an item take `autoDecision`
   without opening a queue item; the next arrival opens the gate. A gate breaks a cycle only while
@@ -259,8 +258,7 @@ executions.
   other change and validated again:
   - **Insert gate:** route the closing edge through a new gate, with decisions that go back into the
     loop or leave it.
-  - **Add iteration limit:** put `maxIterations` on the closing edge, so the configured gate opens
-    over the limit.
+  - **Add iteration limit:** put `maxIterations` on the closing edge, so the run can end at the limit or open an optional overflow gate.
 
 ### 3.3 Definition and revisions
 
@@ -338,13 +336,13 @@ edges:
   - base-moved[moved|behind] -> base-drift
   - update-branch[approved] -> await-merge
   - update-branch[open] -> await-fixes          # after an author opt-in; its own push is base-only
-  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, overflow: human-review } # Delta re-runs the drift check if a drift is recorded.
-  - { edge: "await-merge[push] -> intake", maxIterations: 20, overflow: human-review } # Revokes the approval.
+  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20 } # Delta re-runs the drift check if a drift is recorded.
+  - { edge: "await-merge[push] -> intake", maxIterations: 20 } # Revokes the approval.
   - await-fixes[base-moved] -> record-drift     # D-19: no branch update while fixes are awaited
   - record-drift -> await-fixes
   - await-fixes[update-requested] -> update-branch   # the author opts in (D-19)
   - await-merge[base-moved] -> base-drift
-  - { edge: "base-drift[affected] -> intake", maxIterations: 10, overflow: human-review } # Carries a rebase steer.
+  - { edge: "base-drift[affected] -> intake", maxIterations: 10 } # Carries a rebase steer.
   - base-drift[unaffected] -> update-branch     # approval carried forward (patch ids unchanged)
 ```
 

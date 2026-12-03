@@ -83,11 +83,11 @@ edges:
   - update-branch[approved] -> merge
   - { edge: "merge -> await-merge", description: "Merged or left to the author, the run closes on the code host's merged event." }
   - { edge: "update-branch[open] -> await-fixes", description: "After an author opt-in; its own push is base-only." }
-  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, overflow: human-review, description: "Delta re-runs the drift check if a drift is recorded." }
-  - { edge: "await-merge[push] -> intake", maxIterations: 20, overflow: human-review, description: "Revokes the approval." }
+  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, description: "Delta re-runs the drift check if a drift is recorded." }
+  - { edge: "await-merge[push] -> intake", maxIterations: 20, description: "Revokes the approval." }
   - { edge: "await-fixes[base-moved] -> record-drift", description: "D-19: no branch update while fixes are awaited." }
   - record-drift -> await-fixes
   - { edge: "await-fixes[update-requested] -> update-branch", description: "The author opts in (D-19)." }
   - await-merge[base-moved] -> base-drift
-  - { edge: "base-drift[affected] -> intake", maxIterations: 10, overflow: human-review, description: "Carries a rebase steer." }
+  - { edge: "base-drift[affected] -> intake", maxIterations: 10, description: "Carries a rebase steer." }
   - { edge: "base-drift[unaffected] -> update-branch", description: "Approval carried forward (patch ids unchanged)." }

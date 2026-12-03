@@ -13,8 +13,15 @@ internal sealed class ReviewCliTranscript(
     public const string Part = "transcript";
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
     private readonly SemaphoreSlim _gate = new(1);
-    private readonly StringBuilder _events = new();
-    private int _bytes;
+    private readonly StringBuilder _head = new();
+    private readonly Queue<(string Line, int Bytes)> _tail = new();
+    private readonly StringBuilder _tools = new();
+    private readonly int _eventBudget = Math.Max(0, artifacts.MaxBytes - 320);
+    private int _headBytes;
+    private int _tailBytes;
+    private int _toolBytes;
+    private long _omittedToolSummaries;
+    private bool _headClosed;
     private long _offset;
     private long _savedOffset;
     private bool _truncated;
@@ -33,19 +40,8 @@ internal sealed class ReviewCliTranscript(
             if (_sessionId is null && (entry["session_id"] ?? entry["thread_id"]) is JsonValue id
                 && id.TryGetValue<string>(out var text) && Guid.TryParse(text, out var sessionId))
                 _sessionId = sessionId;
-            if (!_truncated)
-            {
-                var redacted = Redact(entry).ToJsonString();
-                var bytes = Encoding.UTF8.GetByteCount(redacted) + 1;
-                // Leave space for the snapshot record, including its counters.
-                if (bytes > artifacts.MaxBytes - 256 - _bytes)
-                    _truncated = true;
-                else
-                {
-                    _bytes += bytes;
-                    _events.Append(redacted).Append('\n');
-                }
-            }
+            RetainEvent(Redact(entry).ToJsonString());
+            RetainToolSummaries(entry);
 
             if (_offset == 1)
                 await SaveAsync("partial", CancellationToken.None);
@@ -55,6 +51,66 @@ internal sealed class ReviewCliTranscript(
             _gate.Release();
         }
     }
+
+    private void RetainEvent(string line)
+    {
+        var bytes = Encoding.UTF8.GetByteCount(line) + 1;
+        if (!_headClosed && bytes <= _eventBudget / 3 - _headBytes)
+        {
+            _head.Append(line).Append('\n');
+            _headBytes += bytes;
+            return;
+        }
+
+        _headClosed = true;
+        if (bytes > _eventBudget - _headBytes - _tailBytes)
+            _truncated = true;
+        var tailBudget = _eventBudget - _headBytes - (_truncated ? _eventBudget / 3 : 0);
+        if (bytes <= tailBudget)
+        {
+            _tail.Enqueue((line, bytes));
+            _tailBytes += bytes;
+        }
+        while (_tailBytes > tailBudget)
+            _tailBytes -= _tail.Dequeue().Bytes;
+    }
+
+    private void RetainToolSummaries(JsonObject entry)
+    {
+        if (Text(entry["type"]) == "assistant" && entry["message"] is JsonObject message
+            && message["content"] is JsonArray content)
+        {
+            foreach (var block in content.OfType<JsonObject>())
+            {
+                var kind = Text(block["type"]);
+                if (kind is "tool_use" or "server_tool_use")
+                    RetainToolSummary(kind);
+            }
+        }
+        else if (Text(entry["type"]) == "item.started" && entry["item"] is JsonObject item)
+        {
+            var kind = Text(item["type"]);
+            if (kind is "command_execution" or "mcp_tool_call" or "web_search" or "file_change" or "collab_tool_call")
+                RetainToolSummary(kind);
+        }
+    }
+
+    private void RetainToolSummary(string kind)
+    {
+        var summary = JsonSerializer.Serialize(new { type = "antiphon_tool_summary", eventOffset = _offset, kind });
+        // Tool summary fields contain only ASCII constants and an event counter.
+        if (summary.Length + 1 > _eventBudget / 3 - _toolBytes)
+        {
+            _omittedToolSummaries++;
+            return;
+        }
+
+        _tools.Append(summary).Append('\n');
+        _toolBytes += summary.Length + 1;
+    }
+
+    private static string? Text(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     public async Task PublishPartialAsync(CancellationToken ct)
     {
@@ -105,12 +161,18 @@ internal sealed class ReviewCliTranscript(
             eventOffset = _offset,
             truncated = _truncated,
             sessionId = _sessionId,
+            omittedToolSummaries = _truncated ? _omittedToolSummaries : 0,
         });
+        var snapshot = new StringBuilder(metadata).Append('\n').Append(_head);
+        if (_truncated)
+            snapshot.Append(_tools);
+        foreach (var entry in _tail)
+            snapshot.Append(entry.Line).Append('\n');
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
-            await artifacts.WriteAsync(location, attempt, Part, metadata + "\n" + _events, deadline.Token);
+            await artifacts.WriteAsync(location, attempt, Part, snapshot.ToString(), deadline.Token);
             _savedOffset = _offset;
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)

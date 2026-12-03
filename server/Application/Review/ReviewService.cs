@@ -35,7 +35,8 @@ public sealed class ReviewService(
     IOptions<ReviewPolicySettings> policy,
     IReviewTaskGateway reviewTasks,
     IReviewRepoAccess? repoAccess = null,
-    Decisions.DecisionChain? decisions = null)
+    Decisions.DecisionChain? decisions = null,
+    CliReviewAgentRunner? cliReviewers = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -1859,6 +1860,7 @@ public sealed class ReviewService(
                         _ => ReviewNodeStatus.Waiting,
                     },
                     StartedAt = task.DispatchedAt,
+                    ReviewerTaskId = task.AgentSessionId is not null ? task.Id : null,
                     Model = task.RequestedModelAlias ?? $"{task.AgentKind} {task.ModelLevel}",
                     InputTokens = task.InputTokens,
                     OutputTokens = task.OutputTokens,
@@ -1875,7 +1877,17 @@ public sealed class ReviewService(
                 }
             }
             else if (handle?.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal) == true)
-                execution = execution with { Status = ReviewNodeStatus.Running };
+            {
+                var activity = cliReviewers?.GetActivity(handle);
+                execution = execution with
+                {
+                    Status = activity?.Status ?? ReviewNodeStatus.Waiting,
+                    StartedAt = activity?.StartedAt,
+                    Model = activity?.Model ?? execution.Model,
+                    InputTokens = activity?.InputTokens ?? execution.InputTokens,
+                    OutputTokens = activity?.OutputTokens ?? execution.OutputTokens,
+                };
+            }
             else if (handle is null && n.ItemKey != null && n.Status == ReviewNodeStatus.Waiting)
                 execution = execution with { Status = ReviewNodeStatus.Pending };
 

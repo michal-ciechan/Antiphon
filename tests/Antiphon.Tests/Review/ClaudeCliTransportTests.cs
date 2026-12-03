@@ -306,6 +306,60 @@ public class ClaudeCliTransportTests
     }
 
     [Test]
+    public async Task One_shot_activity_reports_capacity_and_streamed_usage_without_artifact_storage()
+    {
+        var root = NewRoot();
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cli = new FakeClaudeCli(async call =>
+        {
+            await call.CaptureEventLineAsync!("not JSON");
+            await call.CaptureEventLineAsync("""
+                {"type":"assistant","message":{"id":"msg-1","model":"sonnet-resolved","usage":{"input_tokens":20,"cache_read_input_tokens":80,"output_tokens":3}}}
+                """);
+            await call.CaptureEventLineAsync("""
+                {"type":"assistant","message":{"id":"msg-1","model":"sonnet-resolved","usage":{"input_tokens":20,"cache_read_input_tokens":80,"output_tokens":5}}}
+                """);
+            reported.TrySetResult();
+            await release.Task;
+            return new ClaudeCliResult(Findings, "sonnet-resolved", 123, 7, 0m);
+        });
+        var settings = new ReviewAgentSettings();
+        settings.Cli.MaxParallel = 1;
+        using var runner = new CliReviewAgentRunner(cli, new FakeCheckout(), Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root);
+        var request = Request("## Diff\n+ x");
+        var first = (await runner.RunAsync(request, CancellationToken.None)).Handle!;
+        string? second = null;
+        try
+        {
+            await reported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            second = (await runner.RunAsync(request, CancellationToken.None)).Handle!;
+            runner.GetActivity(second)!.Status.ShouldBe(ReviewNodeStatus.Pending);
+            runner.GetActivity(second)!.StartedAt.ShouldBeNull();
+            var active = runner.GetActivity(first)!;
+            active.Status.ShouldBe(ReviewNodeStatus.Running);
+            active.StartedAt.ShouldNotBeNull();
+            active.Model.ShouldBe("sonnet-resolved");
+            active.InputTokens.ShouldBe(100);
+            active.OutputTokens.ShouldBe(5);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await runner.Completion(first)!.WaitAsync(TimeSpan.FromSeconds(10));
+            if (second is not null)
+                await runner.Completion(second)!.WaitAsync(TimeSpan.FromSeconds(10));
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+
+        runner.GetActivity(first)!.Status.ShouldBe(ReviewNodeStatus.Waiting);
+        runner.GetActivity(first)!.InputTokens.ShouldBe(123);
+        runner.GetActivity("cli:lost").ShouldBeNull();
+    }
+
+    [Test]
     public async Task A_mapped_repo_is_checked_out_at_the_head_and_removed_afterwards_and_a_failure_fails_the_poll()
     {
         var root = NewRoot();

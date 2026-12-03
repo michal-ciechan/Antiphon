@@ -172,7 +172,7 @@ public partial class ReviewEndToEndApiTests
         var pr = OpenMajorPr(number);
         using var client = factory.CreateClient();
         var id = await StartDryRunAsync(client, "acme/widgets", number);
-        await WaitForAsync(client, id, "AwaitingFixes");
+        await WaitForAsync(client, id, "Closed");
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = 0;
@@ -207,7 +207,7 @@ public partial class ReviewEndToEndApiTests
         var pr = OpenMajorPr(number);
         using var client = factory.CreateClient();
         var id = await StartDryRunAsync(client, "acme/widgets", number);
-        await WaitForAsync(client, id, "AwaitingFixes");
+        await WaitForAsync(client, id, "Closed");
 
         var runId = Guid.Parse(id);
         await SetRunStatusAsync(runId, ReviewRunStatus.Running);
@@ -220,7 +220,7 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
-            await SetRunStatusAsync(runId, ReviewRunStatus.AwaitingFixes);
+            await SetRunStatusAsync(runId, ReviewRunStatus.Closed);
         }
     }
 

@@ -105,6 +105,13 @@ public static class ReviewRunEndpoints
             return Results.Ok(await summaries.ReadPageAsync(id, executionId, offset ?? 0, limit, ct));
         }).AllowRepositoryReview();
 
+        runs.MapGet("/{id:guid}/artifacts.zip", async (Guid id, HttpContext http,
+            ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.File(await artifacts.ExportAsync(id, ct), "application/zip", $"review-{id:N}-artifacts.zip");
+        }).AllowRepositoryReview();
+
         foreach (var segment in new[] { "executions", "nodes" })
         {
             var route = "/{id:guid}/" + segment + "/{executionId:guid}/artifacts";

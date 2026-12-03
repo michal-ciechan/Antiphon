@@ -23,18 +23,23 @@ The JSON value uses CloudEvents 1.0. The Kafka key is the run UUID. Headers are 
 }
 ```
 
-The first cut records these persisted changes:
+The outbox records these persisted changes:
 
 | Type | Fields in `data.change` |
 | --- | --- |
 | `review.run.created`, `review.run.status_changed`, `review.run.finished` | Status, stage, round and dry-run flag. Finished covers Closed, Merged and Failed. |
 | `review.run.round_started` | Iteration record ID, iteration, round, trigger and head SHA when available. |
 | `review.run.dry_run_recorded` | Zero-based index into the run's recorded writes. |
-| `review.node.started`, `review.node.completed`, `review.node.failed` | Execution ID, node ID, iteration, kind, status, outcome, provider, model, token counts, cost in USD and duration in milliseconds when available. |
-| `review.needs_human.decided` | The persisted `needed` boolean. |
+| `review.node.started`, `review.node.completed`, `review.node.failed` | Execution ID, node ID, iteration, kind, status, outcome, provider, model, token counts, cost in USD and duration in milliseconds when available. When a transition saves decision output, `decisionAnswers` carries the per-question confidence, refusal, provider, model, threshold and escalation history. |
+| `review.needs_human.decided` | The `needed` boolean. A workflow policy decision also includes the node ID, iteration, reasons and policy source. |
+| `review.simple_change.matched`, `review.simple_change.rejected` | Node ID, iteration, policy source, matched rule IDs and file/key/value details when available. Rejections include the first failure and any structured rule mismatches. |
 | `review.finding.raised`, `review.finding.posted`, `review.finding.status_changed` | Finding ID, key, check ID, severity, status and external comment/thread IDs and URL when available. |
+| `review.finding.dropped_by_verifier` | Execution ID, node ID, iteration, zero-based drop index, group, check, file, line, anchor and verifier probability when available. |
+| `review.finding.reply_received` | Stored reply or question ID, finding ID and key, action, actor login and external thread references when available. |
+| `review.finding.thread_resolved` | Finding ID and key, response ID, thread ID and URL when the response synchronizer resolves a thread. |
 | `review.gate.opened`, `review.gate.assigned`, `review.gate.decided` | Gate ID, node ID, iteration, kind, assignee login, decision and deciding login when available. |
+| `review.gate.superseded` | The same gate fields when an outstanding gate was retired without a decision. |
 
 Events are captured in the same PostgreSQL transaction as tracked changes and the executor's queued-to-running claim. Capture describes the final state written by each save. The drainer processes committed rows in outbox sequence order and retains them after acknowledgement or filtering. It resolves repository, PR and URL from the run at dispatch time. Missing subject metadata is null in the JSON and empty in headers. Kafka failures keep the head row pending and retry with exponential backoff. A successful send followed by an interrupted database acknowledgement can redeliver the same ID. Consumers should deduplicate by `id`.
 
-Further coverage includes other bulk-update paths, decision reasons and escalation metadata, simple-change rules, verifier drops, finding replies and thread resolution, gate supersession, individual code-host writes and config events. MessagePack, per-family topics, optional capped bodies, replay, retention, dead-letter handling and backlog/lag metrics are follow-ups.
+Remaining coverage includes bulk node retirement and executor failure updates, finding posting mode, imported replies classified as other finding actions, resolutions observed during a host refresh, individual code-host writes and config events. MessagePack, per-family topics, optional capped bodies, replay, retention, dead-letter handling and backlog/lag metrics are follow-ups.

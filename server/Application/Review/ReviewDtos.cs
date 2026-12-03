@@ -167,7 +167,8 @@ public sealed record NodeExecutionDto(
     string? CacheStatus = null,
     string? CacheKey = null,
     decimal CacheSavedUsd = 0m,
-    NodeApprovalDto? Approval = null);
+    NodeApprovalDto? Approval = null,
+    Guid? ReviewerTaskId = null);
 
 /// <summary>
 /// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.

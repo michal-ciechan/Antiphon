@@ -338,12 +338,20 @@ public static class ReviewReviewSteps
         var all = candidates.Select(c => c.Cid).ToList();
         if (candidates.Count == 0)
             return NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false));
+
+        VerifyOutput UnverifiedOutput(IReadOnlyList<ReviewFindingContext>? contextSelections = null) =>
+            new(all, [], false)
+            {
+                ContextSelections = contextSelections,
+                Decisions = candidates.Select(c => new VerifyDecision(c.File, c.Line, c.Title, "unverified")).ToList(),
+            };
+
         var chain = ReviewWorkflowSteps.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         if (!completions.IsConfigured(chain))
         {
             return NodeResult.Skip($"No completion chain '{chain}' is configured (Review:Completions); {candidates.Count} findings passed through unverified",
-                new VerifyOutput(all, [], false));
+                UnverifiedOutput());
         }
 
         var requestId = $"verify-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
@@ -357,10 +365,24 @@ public static class ReviewReviewSteps
             ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
         IReadOnlyList<ReviewUnitContext> units = [];
+        NodeUsage? selectionUsage = null;
         if (templateContext is null && settings?.Verify.Mode == ReviewVerifyContextMode.Units)
         {
-            units = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
-                walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>(), ct);
+            var related = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            if (settings.Verify.Pool == ReviewContextPool.ChangedAndRelated)
+            {
+                var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(check => check.Id, StringComparer.OrdinalIgnoreCase);
+                foreach (var candidate in candidates)
+                {
+                    related[candidate.Cid] = (candidate.AlsoChecks ?? []).Prepend(candidate.Check)
+                        .SelectMany(id => checks.GetValueOrDefault(id)?.RelatedFiles ?? [])
+                        .Where(path => path.Split('/').All(segment => segment is not ("" or "." or ".."))
+                            && !path.Contains('\\') && !path.Contains(':') && !path.Any(char.IsControl))
+                        .Distinct(StringComparer.Ordinal).ToArray();
+                }
+            }
+            (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
+                walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
         }
 
         var covered = units.Select(context => context.Selection.CandidateId).ToHashSet(StringComparer.Ordinal);
@@ -370,7 +392,7 @@ public static class ReviewReviewSteps
         var selections = units.Count == 0 ? null : units.Select(context => context.Selection).ToList();
         var description = templateContext is not null ? "the configured verify template"
             : units.Count == 0 ? diff!.Describe() + " of the findings' files"
-            : $"{units.Sum(context => context.Selection.Units.Count)} heuristic-ranked units for {units.Count} findings"
+            : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings"
                 + (diff is null ? "" : $"; diff fallback for {fallback.Count} findings ({diff.Describe()})");
         var evidence = templateContext is not null ? "the supplied review context"
             : units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
@@ -398,7 +420,7 @@ public static class ReviewReviewSteps
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {
-            var output = new VerifyOutput(all, [], false) { ContextSelections = selections };
+            var output = UnverifiedOutput(selections);
             return walk.ContinuesOnFailure(node)
                 ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
                 : NodeResult.Fail(reason, spent, selections is null ? null : output);
@@ -411,10 +433,10 @@ public static class ReviewReviewSteps
         }
         catch (DecisionChainException ex)
         {
-            return Unverified($"No verifier answered: {ex.Message}", null);
+            return Unverified($"No verifier answered: {ex.Message}", selectionUsage);
         }
 
-        var usage = NodeUsage.From(answered.Calls, answered.CostUsd);
+        var usage = NodeUsage.Add(NodeUsage.From(answered.Calls, answered.CostUsd), selectionUsage);
         var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
         var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc);
         if (parsed.Value is null)
@@ -686,13 +708,15 @@ public static class ReviewReviewSteps
 
     public static string VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy)
     {
+        if (assessment.Facts is null)
+            return "unverified";
         if (bypass)
             return "kept";
         if (assessment.Facts < (policy.FactsDropBelow ?? policy.VerifyDropBelow))
             return "dropped";
-        if (assessment.Facts is not null && assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
+        if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
             return "summary-only";
-        return assessment.Facts is null ? "unverified" : "kept";
+        return "kept";
     }
 
     private static string FactsName(string cid) => $"facts_{cid.ToLowerInvariant()}";

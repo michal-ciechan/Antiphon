@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
@@ -43,6 +44,63 @@ public class ReviewVerifyUnitsTests
         selection.Units[1].Score.ShouldBeGreaterThan(0);
         context.Length.ShouldBeLessThanOrEqualTo(52 * 4);
         output.Verified.ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments(ReviewContextPool.ChangedFiles, false)]
+    [Arguments(ReviewContextPool.ChangedAndRelated, true)]
+    public async Task Verify_can_include_related_files_declared_at_base(ReviewContextPool pool, bool includesRelated)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 200, pool: pool);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Support.cs")] = "class Support { void Persist() { Release(); } }";
+        world.Host.FileContents[("base", "Support.cs")] = "old support";
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            relatedFiles: [Support.cs]
+            ---
+            # @model: Check
+            Check the release timing.
+            """;
+
+        var (request, output) = await world.VerifyAsync();
+        output.ContextSelections.ShouldNotBeNull().Single().Units.Any(unit => unit.Path == "Support.cs").ShouldBe(includesRelated);
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldNotContain("old support");
+    }
+
+    [Test]
+    [Arguments(true, true, "decision-model:context-relevance")]
+    [Arguments(false, true, "heuristic")]
+    [Arguments(false, false, null)]
+    public async Task Verify_uses_the_first_scorer_with_complete_answers(bool complete, bool heuristicFallback, string? scorer)
+    {
+        var decisions = new ScriptedDecisions().Yes("unit_0", 0.95);
+        if (complete)
+            decisions.Yes("unit_1", 0.1).Yes("unit_2", 0.5).Yes("unit_3", 0.8);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, decisions: decisions,
+            scorers: heuristicFallback
+                ? [new() { Kind = ReviewContextScorerKind.DecisionModel }, new()]
+                : [new() { Kind = ReviewContextScorerKind.DecisionModel }]);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "Fallback evidence";
+
+        var (request, output) = await world.VerifyAsync();
+        var relevance = decisions.Requests.Single();
+        relevance.State.ShouldContain("Release timing");
+        relevance.State.ShouldNotContain("Fallback evidence");
+        relevance.Questions[0].Instructions.ShouldContain("Fallback evidence");
+        (output.ContextSelections?.Single().Scorer).ShouldBe(scorer);
+        request.Inputs.Any(input => input.Name == "diff").ShouldBe(scorer is null);
+        if (complete)
+        {
+            var units = output.ContextSelections.ShouldNotBeNull().Single().Units;
+            units[0].Name.ShouldBe("Lease.Release");
+            units[1].Path.ShouldBe("Caller.cs");
+            units[1].Score.ShouldBe(950);
+        }
     }
 
     [Test]
@@ -94,13 +152,53 @@ public class ReviewVerifyUnitsTests
         output.Verified.ShouldBeTrue();
     }
 
+    [Test]
+    [Arguments(ReviewSeverity.Major, 0.30, "kept")]
+    [Arguments(ReviewSeverity.Minor, 0.42, "summary-only")]
+    public async Task Verify_preserves_a_factually_supported_stale_alert(ReviewSeverity severity, double worth, string outcome)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 200);
+        world.Host.FileContents[("head", "Lease.cs")] = """
+            class Alerts {
+                void Schedule(int queuedCount) { queue.RunLater(() => PageIfUnhealthy(queuedCount)); }
+            }
+            """;
+        world.Model.Probability = name => name == "facts_c1" ? 0.9 : worth;
+        var candidate = new FindingCandidate("C1", "core", "lease", severity, 0.9, "Lease.cs", 2, null, true,
+            "queue.RunLater", "Deferred alert uses stale counts", "The callback can page after recovery using the queued count.",
+            null, [], null);
+
+        var (request, output) = await world.VerifyAsync(candidate);
+
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldContain("PageIfUnhealthy(queuedCount)");
+        output.Kept.ShouldBe(["C1"]);
+        output.Dropped.ShouldBeEmpty();
+        output.Assessments.ShouldNotBeNull()["C1"].ShouldBe(new ReviewVerification(0.9, worth, "scripted evidence", "scripted evidence"));
+        output.Decisions.ShouldNotBeNull().Single().Outcome.ShouldBe(outcome);
+    }
+
+    [Test]
+    public async Task Verify_without_a_chain_records_pass_through_as_unverified_for_evals()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, configureChain: false);
+
+        var output = await world.RunVerifyAsync();
+
+        world.Model.Requests.ShouldBeEmpty();
+        output.Verified.ShouldBeFalse();
+        output.Kept.ShouldBe(["C1"]);
+        output.Decisions.ShouldNotBeNull().Single().ShouldBe(new VerifyDecision("Lease.cs", 2, "Release timing", "unverified"));
+    }
+
     private sealed class VerifyWorld : IDisposable
     {
         private readonly ServiceProvider _services;
-        private readonly ScriptedCompletions _model = new();
+        public ScriptedCompletions Model { get; } = new();
         public ScriptedCodeHost Host { get; } = new();
 
-        public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null)
+        public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
+            ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
+            ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             Host.Open(1, "Title", "author", "base", "moved",
@@ -111,25 +209,40 @@ public class ReviewVerifyUnitsTests
             hosts.ApplyDefaults();
             var completions = new ReviewCompletionSettings();
             completions.Providers["fake"] = new() { Dialect = "scripted" };
-            completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+            if (configureChain)
+                completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+            var decisionSettings = new ReviewDecisionSettings
+            {
+                StateTemplates = template is null ? new() : new() { ["verify"] = template },
+            };
+            decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
+            decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
 
             _services = new ServiceCollection()
-                .AddSingleton(new CompletionChain([_model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
-                .AddSingleton(Options.Create(new ReviewDecisionSettings
-                {
-                    StateTemplates = template is null ? new() : new() { ["verify"] = template },
-                }))
+                .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
+                .AddSingleton(Options.Create(decisionSettings))
+                .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
+                    TimeProvider.System, NullLogger<DecisionChain>.Instance))
                 .AddSingleton(Options.Create(new ReviewPolicySettings()))
-                .AddSingleton(Options.Create(new ReviewContextSelectionSettings { Verify = new() { Mode = mode, BudgetTokens = budget } }))
+                .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
+                    NullLogger<ReviewCheckCatalogue>.Instance))
+                .AddSingleton(Options.Create(new ReviewContextSelectionSettings
+                    { Verify = new() { Mode = mode, BudgetTokens = budget, Scorers = scorers ?? [], Pool = pool } }))
                 .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))
                 .AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>()
                 .BuildServiceProvider();
         }
 
-        public async Task<(CompletionRequest Request, VerifyOutput Output)> VerifyAsync()
+        public async Task<(CompletionRequest Request, VerifyOutput Output)> VerifyAsync(FindingCandidate? candidate = null)
+        {
+            var output = await RunVerifyAsync(candidate);
+            return (Model.Requests.Single(), output);
+        }
+
+        public async Task<VerifyOutput> RunVerifyAsync(FindingCandidate? candidate = null)
         {
             var workflow = ReviewWorkflowYaml.LoadDefault();
-            var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
+            candidate ??= new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
                 "Unlock()", "Release timing", "Release runs too early.", null, [], "+ finding hunk");
             var collate = new ReviewNodeExecution
             {
@@ -145,7 +258,7 @@ public class ReviewVerifyUnitsTests
             var walk = new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
                 workflow, TimeProvider.System);
             var result = await ReviewReviewSteps.VerifyAsync(walk, workflow.Node("verify")!, new(), CancellationToken.None);
-            return (_model.Requests.Single(), result.Output.ShouldBeOfType<VerifyOutput>());
+            return result.Output.ShouldBeOfType<VerifyOutput>();
         }
 
         public void Dispose() => _services.Dispose();

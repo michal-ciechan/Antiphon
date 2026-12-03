@@ -25,7 +25,7 @@ public partial class ReviewEndToEndApiTests
         using var client = factory.CreateClient();
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-        await WaitForAsync(client, id, "AwaitingFixes");
+        await WaitForAsync(client, id, "Closed");
         pr.Read(p => p.Reviews.Count).ShouldBe(0);
 
         using var published = await client.PostAsync($"/api/review-runs/{id}/publish-dry-run", null);
@@ -44,7 +44,7 @@ public partial class ReviewEndToEndApiTests
         pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
         using var created2 = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });
         var stale = (await created2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-        await WaitForAsync(client, stale, "AwaitingFixes");
+        await WaitForAsync(client, stale, "Closed");
         pr.Push(new string('d', 40), [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
         using var refused = await client.PostAsync($"/api/review-runs/{stale}/publish-dry-run", null);
         refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
