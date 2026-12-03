@@ -487,9 +487,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 239,
+      "classes": 240,
       "reason": "cap",
-      "owed": 214,
+      "owed": 215,
       "first": [
         "StandingSessionSelectionTests",
         "BlockedTaskParkProjectionTests",
@@ -657,6 +657,7 @@
         "RemoteWorkspaceReadinessTests",
         "RepositoryMutationLeaseOwnerTests",
         "ReviewCategorisationTests",
+        "ReviewExtensionTests",
         "ReviewPackDispatchApiTests",
         "ReviewRoundsPolicyTests",
         "ReviewVerifyUnitsTests",
@@ -724,9 +725,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 211,
+      "classes": 212,
       "reason": "cap",
-      "owed": 186,
+      "owed": 187,
       "first": [
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
@@ -870,6 +871,7 @@
         "RemoteWorkspaceReadinessTests",
         "RepositoryMutationLeaseOwnerTests",
         "ReviewCategorisationTests",
+        "ReviewExtensionTests",
         "ReviewPackDispatchApiTests",
         "ReviewVerifyUnitsTests",
         "RolePolicyToolBundleDispatchTests",
@@ -938,9 +940,9 @@
     },
     {
       "path": "README.md",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1036,6 +1038,7 @@
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceDeliveryTests",
         "ReviewEvidenceResettlementTests",
+        "ReviewExtensionTests",
         "ReviewIntakeGitTests",
         "ReviewPollingPathMatchTests",
         "ReviewShippedChangesTests",
@@ -18618,6 +18621,7 @@
       "path": "CONTRIBUTING.md",
       "classes": [
         "ReviewCategorisationTests",
+        "ReviewExtensionTests",
         "ReviewVerifyUnitsTests"
       ]
     },
@@ -23359,6 +23363,7 @@
       "path": "server/Application/Review/Execution/ReviewStateTemplate.cs",
       "classes": [
         "ReviewCategorisationTests",
+        "ReviewExtensionTests",
         "ReviewVerifyUnitsTests"
       ]
     },

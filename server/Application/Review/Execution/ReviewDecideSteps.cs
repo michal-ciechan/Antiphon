@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using System.Text.Json;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -75,6 +76,10 @@ public static class ReviewDecideSteps
         var run = walk.Run;
         var (policy, source) = walk.Policy.ForRepo(run.Subject.Repo);
         var reasons = new List<string>();
+        var extensions = await ApprovalExtensionsAsync(walk, policy.ApprovalExtensionCalls, ct);
+        if (extensions.Blocked)
+            return NodeResult.Fail(string.Join("; ", extensions.Reasons));
+        reasons.AddRange(extensions.Reasons);
         if (run.NeedsHumanApproval == true)
             reasons.Add("an earlier round needed a human approval (sticky)");
         foreach (var category in run.Categories.Where(c => policy.EffectiveHumanRequiredCategories.Contains(c, StringComparer.OrdinalIgnoreCase)))
@@ -152,10 +157,13 @@ public static class ReviewDecideSteps
     public static async Task<NodeResult> BotApproveAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var run = walk.Run;
+        var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
+        var extensions = await ApprovalExtensionsAsync(walk, policy.ApprovalExtensionCalls, ct);
+        if (extensions.Blocked || extensions.Reasons.Count > 0)
+            return NodeResult.Fail($"Bot approval refused: {string.Join("; ", extensions.Reasons)}.");
         var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
         if (findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
-        var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
         if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
             return NodeResult.Fail($"Bot approval refused: finding {open.Key} is open above the bar.");
 
@@ -183,6 +191,56 @@ public static class ReviewDecideSteps
             $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}"
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
+    }
+
+    private static async Task<(bool Blocked, List<string> Reasons)> ApprovalExtensionsAsync(
+        ReviewWalk walk, IReadOnlyList<string> calls, CancellationToken ct)
+    {
+        var blocked = false;
+        var reasons = new List<string>();
+        foreach (var output in ReviewExtensionSteps.Evidence(walk))
+            Apply(output.Extension, output.Evidence!.Decision);
+        foreach (var expression in calls.Take(8))
+        {
+            if (!ReviewExtensionSteps.TryBind(expression, out var name, out var arguments))
+            {
+                reasons.Add("an approval extension call is invalid");
+                continue;
+            }
+            try
+            {
+                ReviewExtensionSteps.ResolveReferences(walk, arguments);
+            }
+            catch (FormatException)
+            {
+                reasons.Add($"extension {name} references an unknown review input");
+                continue;
+            }
+            var output = await ReviewExtensionSteps.CallAsync(walk, name, arguments, ct);
+            ReviewExtensionSteps.Audit(walk, output);
+            if (output.Status != "ok")
+                reasons.Add($"extension {name} failed ({output.Status})");
+            else if (output.Evidence?.Decision is { } decision)
+                Apply(name, decision);
+            else if (output.Value is { ValueKind: JsonValueKind.True })
+                Apply(name, "needs-human");
+            else if (output.Value is not { ValueKind: JsonValueKind.False })
+                reasons.Add($"extension {name} returned no approval condition");
+        }
+        if (calls.Count > 8)
+            reasons.Add("more than eight approval extension calls were configured");
+        return (blocked, reasons);
+
+        void Apply(string name, string? decision)
+        {
+            if (decision == "block")
+            {
+                blocked = true;
+                reasons.Add($"extension {name} blocked approval");
+            }
+            else if (decision == "needs-human")
+                reasons.Add($"extension {name} requires a human");
+        }
     }
 
     /// <summary>

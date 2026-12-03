@@ -28,6 +28,27 @@ public static class ReviewRunEndpoints
         var review = app.MapGroup("").WithTags("Review engine");
         var runs = review.MapGroup("/api/review-runs");
 
+        review.MapGet("/api/review-extensions", (string? repositoryKey, IReviewExtensionRegistry registry,
+            ReviewReadScope reads, ReviewViewer viewer) =>
+        {
+            RequireInstance(reads, viewer, "Review extensions");
+            return Results.Ok(registry.List(repositoryKey));
+        }).AllowRepositoryReview();
+        review.MapPost("/api/review-extensions/{name}/test", async (string name, ReviewExtensionRequest request,
+            IReviewExtensionRegistry registry, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review extensions");
+            if (request.Arguments is null || request.Context?.RepositoryKey is not { Length: > 0 } repositoryKey)
+                return Results.BadRequest();
+            var descriptor = registry.List(repositoryKey).FirstOrDefault(entry =>
+                string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (descriptor is null)
+                return Results.NotFound();
+            if (!descriptor.TestEnabled)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Ok(await registry.InvokeAsync(descriptor.Name, request, ct));
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32 * 1024)).AllowRepositoryReview();
+
         // GitHub #100: the Kafka webhook trigger source's health and counts.
         review.MapGet("/api/review-triggers", (ReviewTriggerHealth health, ReviewReadScope reads, ReviewViewer viewer) =>
         {

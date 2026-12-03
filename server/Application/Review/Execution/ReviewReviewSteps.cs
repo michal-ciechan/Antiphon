@@ -250,6 +250,36 @@ public static class ReviewReviewSteps
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var extensionLocations = new Dictionary<AbfFinding, ReviewAnchorLocation>();
+        var sections = ReviewDiffAnchors.Sections(diff);
+        foreach (var extension in ReviewExtensionSteps.Evidence(walk))
+        {
+            var group = $"ext:{extension.Extension}";
+            var findings = new List<AbfFinding>();
+            foreach (var finding in extension.Evidence!.Findings ?? [])
+            {
+                var location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line);
+                if (location is null && walk.Host.Capabilities.CanReadFiles)
+                {
+                    if (!files.TryGetValue(finding.File, out var text))
+                        files[finding.File] = text = await walk.Host.ReadFileAsync(walk.Binding.Target,
+                            walk.Iteration.HeadSha ?? walk.HeadSha, finding.File, ct);
+                    location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line, text);
+                }
+                if (location is not { } resolved)
+                {
+                    dropped.Add(new(group, finding.RuleId, finding.File, "", "extension line unavailable at the reviewed head",
+                        finding.Severity, 1, FirstLine(finding.Message), finding.Line));
+                    continue;
+                }
+                var row = new AbfFinding($"F{findings.Count + 1}", finding.RuleId, finding.Severity, 1, finding.File,
+                    resolved.Anchor, finding.Message, FirstLine(finding.Message), [], null, null, finding.Line);
+                extensionLocations[row] = resolved.Location;
+                findings.Add(row);
+            }
+            if (findings.Count > 0)
+                outputs.Add((group, new ReviewerOutput(findings, [], null, [])));
+        }
 
         foreach (var (group, output) in outputs)
         {
@@ -269,7 +299,8 @@ public static class ReviewReviewSteps
                 }
 
                 string? fileText = null;
-                var location = ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
+                var location = extensionLocations.GetValueOrDefault(finding)
+                    ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
                 if (location is null && walk.Host.Capabilities.CanReadFiles)
                 {
                     if (!files.TryGetValue(finding.File, out fileText))

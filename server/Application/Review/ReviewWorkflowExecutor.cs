@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,13 @@ public sealed class ReviewWorkflowExecutor(
 {
     private const int MaxRunsPerPass = 20;
     private const int MaxStepsPerWalk = 64;
+    private readonly MemoryCache _extensionCalls = new(new MemoryCacheOptions { SizeLimit = 64 });
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _extensionCalls.Dispose();
+    }
 
     /// <summary>The steps this executor implements, for diagnostics and tests.</summary>
     public static IReadOnlyCollection<string> StepNames => ReviewWorkflowSteps.Names;
@@ -219,7 +227,13 @@ public sealed class ReviewWorkflowExecutor(
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new InvalidOperationException($"Review run {runId} has no iteration.");
         var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-        var walk = new ReviewWalk(services, db, run, iteration, workflow, time);
+        var calls = _extensionCalls.GetOrCreate((runId, iteration.Iteration), entry =>
+        {
+            entry.Size = 1;
+            entry.SlidingExpiration = TimeSpan.FromMinutes(30);
+            return new ReviewExtensionCallCache();
+        });
+        var walk = new ReviewWalk(services, db, run, iteration, workflow, time) { ExtensionCalls = calls! };
 
         try
         {

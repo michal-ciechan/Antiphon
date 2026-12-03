@@ -199,6 +199,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
     /// <summary>Problems this node noted without failing (a refused commit status); the executor adds them to its summary.</summary>
     public List<string> Warnings { get; } = [];
+    internal ReviewExtensionCallCache ExtensionCalls { get; init; } = new();
 
     /// <summary>
     /// Whether a failure of <paramref name="node"/> lets the run go on: <c>Review:Policy:OnFailure:&lt;node&gt;</c>

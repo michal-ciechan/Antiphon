@@ -199,6 +199,16 @@ internal static class ReviewStateTemplate
 
             Func<CancellationToken, Task<string>>? BindCall(string placeholder)
             {
+                if (ReviewExtensionSteps.TryBind(placeholder, out var extension, out var arguments))
+                    return async token =>
+                    {
+                        ReviewExtensionSteps.ResolveReferences(walk, arguments);
+                        var result = await ReviewExtensionSteps.CallAsync(walk, extension, arguments, token);
+                        ReviewExtensionSteps.Audit(walk, result);
+                        if (result.Status != "ok")
+                            throw new FormatException($"Review template extension {extension} failed ({result.Status}).");
+                        return Data("extension", result.Value?.GetRawText(), 2_000);
+                    };
                 var open = placeholder.IndexOf('(');
                 if (open < 0 || !placeholder.EndsWith(')'))
                     return null;
@@ -337,6 +347,17 @@ internal static class ReviewStateTemplate
             }
 
             var end = template.IndexOf("}}", start + 2, StringComparison.Ordinal);
+            if (template.AsSpan(start + 2).TrimStart().StartsWith("ext.", StringComparison.Ordinal))
+            {
+                // A nested JSON object can contain the same closing braces as the placeholder.
+                while (end >= 0 && !ReviewExtensionSteps.TryBind(template[(start + 2)..end].Trim(), out _, out _))
+                {
+                    var next = template.IndexOf("}}", end + 1, StringComparison.Ordinal);
+                    if (next < 0)
+                        break;
+                    end = next;
+                }
+            }
             if (end < 0 || ++count > MaxSections)
                 throw new FormatException("Review state template has an unfinished placeholder or too many placeholders.");
 
