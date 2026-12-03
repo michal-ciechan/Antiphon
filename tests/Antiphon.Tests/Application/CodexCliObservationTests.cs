@@ -42,15 +42,15 @@ public sealed class CodexCliObservationTests
     {
         string? Floor(AgentKind kind, string? model) => ModelLevelAliases.MinimumCodexCliVersion(kind, model)?.ToString();
         foreach (var level in new[] { AgentModelLevel.High, AgentModelLevel.Medium, (AgentModelLevel)999 })
-            (ModelLevelAliases.ForCodexEntry(level).MinimumCliVersion?.ToString())
+            (CodexModelLadder.For(level).MinimumCliVersion?.ToString())
                 .ShouldBe("0.169.1", "C959-pc-124 Sol entry floor " + level);
-        (ModelLevelAliases.ForCodexEntry(AgentModelLevel.Frontier).MinimumCliVersion?.ToString())
+        (CodexModelLadder.For(AgentModelLevel.Frontier).MinimumCliVersion?.ToString())
             .ShouldBe("0.169.1", "C959-pc-125 Frontier entry floor");
-        ModelLevelAliases.ForCodexEntry(AgentModelLevel.Low).MinimumCliVersion
+        CodexModelLadder.For(AgentModelLevel.Low).MinimumCliVersion
             .ShouldBeNull("C1029-pc-264 Low entry floor");
         Floor(AgentKind.Codex, "GPT-6.1-SOL").ShouldBe("0.159.1", "C959-pc-126 exact canonical lookup");
         foreach (var level in new[] { AgentModelLevel.High, AgentModelLevel.Medium })
-            ModelLevelAliases.ForCodex(level).ShouldBe("gpt-6.2-sol", "C959-pc-127 public alias " + level);
+            CodexModelLadder.ModelFor(level).ShouldBe("gpt-6.2-sol", "C959-pc-127 public alias " + level);
         foreach (var (level, model, floor) in new[]
         {
             (AgentModelLevel.High, "gpt-6.2-sol", "0.169.1"),
@@ -60,10 +60,10 @@ public sealed class CodexCliObservationTests
             (AgentModelLevel.Low, "gpt-5.6-luna", (string?)null),
         })
         {
-            var entry = ModelLevelAliases.ForCodexEntry(level);
+            var entry = CodexModelLadder.For(level);
             entry.ModelId.ShouldBe(model, "C959-v14-entry-model " + level);
             (entry.MinimumCliVersion?.ToString()).ShouldBe(floor, "C959-v14-entry-floor " + level);
-            ModelLevelAliases.ForCodex(level).ShouldBe(model, "C959-v14-existing-alias " + level);
+            CodexModelLadder.ModelFor(level).ShouldBe(model, "C959-v14-existing-alias " + level);
             Floor(AgentKind.Codex, model).ShouldBe(floor, "C959-v14-floor " + level);
         }
         Floor(AgentKind.Codex, "GPT-6.1-SOL").ShouldBe("0.159.1", "C959-v14-exact-canonical");

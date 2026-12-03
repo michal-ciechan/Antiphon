@@ -21,6 +21,8 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// <c>Review:Agents:Cli:Command</c> (<c>claude</c>). Never <c>--bare</c>: it disables the subscription
 /// sign-in. The Claude Code nesting markers are removed from the child's environment so a server started
 /// from a Claude session can still run it. The prompt is never logged and never put in an exception.
+/// GitHub #120: that is the <c>claude-code</c> CLI profile; a request may name another profile, whose argument
+/// template and parser are its <see cref="ICliProfileAdapter"/> (<c>codex exec</c>; <c>grok</c> is refused).
 /// </summary>
 public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> settings, ILogger<ClaudeCliProcess> logger) : IClaudeCli
 {
@@ -34,33 +36,80 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         "CLAUDE_CODE_ENTRYPOINT",
     ];
 
+    /// <summary>How long a <c>--version</c> probe may take; a probe that fails records no version.</summary>
+    public static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly ConcurrentDictionary<string, string> _versions = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Runs the request's CLI profile (GitHub #120; null is <c>claude-code</c>). A profile that is unknown or cannot keep
+    /// the call read-only is refused before anything is launched (<see cref="ClaudeCliFailureKind.Refused"/>). After a
+    /// good answer the executable's <c>--version</c> is read once per command and recorded on the result.
+    /// </summary>
     public async Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct)
     {
-        var command = string.IsNullOrWhiteSpace(settings.Value.Cli.Command) ? "claude" : settings.Value.Cli.Command.Trim();
-        var environment = NestingMarkers.ToDictionary(name => name, _ => (string?)null);
+        ReviewCliProfile profile;
+        ICliProfileAdapter adapter;
+        try
+        {
+            profile = ReviewCliProfiles.RequireReadOnly(request.Profile);
+            adapter = CliProfileAdapters.For(profile);
+        }
+        catch (CliProfileRefusedException ex)
+        {
+            throw new ClaudeCliException(ex.Message, ClaudeCliFailureKind.Refused);
+        }
+
+        var command = settings.Value.Cli.CommandFor(profile);
         var started = Stopwatch.GetTimestamp();
         ReviewChildProcess.Outcome outcome;
         try
         {
-            outcome = await ReviewChildProcess.RunAsync(command, Arguments(request), request.Prompt, request.WorkingDirectory, request.Timeout,
-                environment, ct);
+            outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
+                request.Timeout, adapter.Environment, ct);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
         {
             var reason = ex is FileNotFoundException or DirectoryNotFoundException or Win32Exception { NativeErrorCode: 2 or 3 }
                 ? "the executable or its directory was not found"
                 : "the server could not launch the executable";
-            throw new ClaudeCliException($"'{Excerpt(RedactDiagnostic(Path.GetFileName(command)))}' could not be started: {reason}. " +
-                "Set Review:Agents:Cli:Command to the claude executable on the server.", ClaudeCliFailureKind.Start);
+            var setting = profile.Name == ReviewCliProfiles.ClaudeCodeName
+                ? "Set Review:Agents:Cli:Command to the claude executable on the server."
+                : $"Set Review:Agents:Cli:Profiles:{profile.Name}:Command to the {profile.DefaultCommand} executable on the server.";
+            throw new ClaudeCliException($"'{Excerpt(RedactDiagnostic(Path.GetFileName(command)))}' could not be started: {reason}. {setting}",
+                ClaudeCliFailureKind.Start);
         }
 
         if (outcome.TimedOut)
-            throw new ClaudeCliException($"claude -p did not finish within {Describe(request.Timeout)}. Its process tree was killed.",
+            throw new ClaudeCliException($"{profile.Label} did not finish within {Describe(request.Timeout)}. Its process tree was killed.",
                 ClaudeCliFailureKind.Timeout);
-        var result = Parse(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError);
-        logger.LogInformation("claude -p {Model} answered in {Elapsed:0.0}s as {ResolvedModel} ({InputTokens} in, {OutputTokens} out, ${Cost})",
-            request.Model, Stopwatch.GetElapsedTime(started).TotalSeconds, result.Model, result.InputTokens, result.OutputTokens, result.CostUsd);
-        return result;
+        var result = adapter.Parse(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError, request);
+        logger.LogInformation("{Cli} {Model} answered in {Elapsed:0.0}s as {ResolvedModel} ({InputTokens} in, {OutputTokens} out, ${Cost})",
+            profile.Label, request.Model, Stopwatch.GetElapsedTime(started).TotalSeconds, result.Model, result.InputTokens, result.OutputTokens,
+            result.CostUsd);
+        return result with { CliName = profile.Name, CliVersion = await VersionAsync(command, adapter, ct) };
+    }
+
+    /// <summary>The executable's version, read once per command with <c>--version</c>; null when it cannot be read.</summary>
+    private async Task<string?> VersionAsync(string command, ICliProfileAdapter adapter, CancellationToken ct)
+    {
+        if (_versions.TryGetValue(command, out var known))
+            return known;
+        try
+        {
+            var outcome = await ReviewChildProcess.RunAsync(command, adapter.VersionArguments, null, Path.GetTempPath(), VersionTimeout,
+                adapter.Environment, ct);
+            var version = outcome is { TimedOut: false, ExitCode: 0 } ? CliProfileAdapters.ParseVersion(outcome.StandardOutput) : null;
+            if (version is null)
+                return null;
+            _versions[command] = version;
+            return version;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            logger.LogDebug("{Cli} --version could not be read: {Reason}", adapter.Profile.Label, ex.GetType().Name);
+            return null;
+        }
     }
 
     /// <summary>The argument list; an empty tool list is <c>--tools ""</c> (no tools) and sends no <c>--allowedTools</c>.</summary>
@@ -172,7 +221,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
 
     private static bool IsAuthenticationError(string? text) => text is not null && AuthenticationError().IsMatch(AnsiEscape().Replace(text, ""));
 
-    private static string SafeDiagnostic(string? text)
+    internal static string SafeDiagnostic(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return Excerpt(null);

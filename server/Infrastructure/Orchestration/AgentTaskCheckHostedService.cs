@@ -60,7 +60,13 @@ public sealed class AgentTaskCheckHostedService : BackgroundService
                     await using var scope = _scopeFactory.CreateAsyncScope();
                     var checks = scope.ServiceProvider.GetRequiredService<AgentTaskCheckService>();
                     var outcome = await checks.RunCheckAsync(taskId, stoppingToken);
-                    _logger.LogDebug("Check on task {TaskId}: {Outcome}", taskId, outcome);
+                    var publicationOutcome = outcome switch
+                    {
+                        AgentTaskCheckService.CheckOutcome.Delivered => "PublicationRecorded",
+                        AgentTaskCheckService.CheckOutcome.DeliveryFailed => "PublicationError",
+                        _ => outcome.ToString(),
+                    };
+                    _logger.LogDebug("Check on task {TaskId}: {Outcome}", taskId, publicationOutcome);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

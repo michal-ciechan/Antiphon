@@ -90,4 +90,53 @@ public class CodexAgentKindIntegration : IAgentKindIntegration
 
     public bool? CliVersionDisplayStale(RunnerCodexCliVersionDto? sample, DateTimeOffset now) =>
         CodexCliObservation.DisplayStale(sample, now);
+
+    /// <summary>Codex's ladder pins full slugs (<see cref="CodexModelLadder"/>).</summary>
+    public string LevelModel(AgentModelLevel level) => CodexModelLadder.ModelFor(level);
+
+    public CodexCliVersion? MinimumCliVersionForModel(string? model) => CodexModelLadder.MinimumCliVersion(model);
+
+    /// <summary>
+    /// A pre-upgrade Frontier process can survive a server restart, so a Frontier pool launch stamps
+    /// its slug and warm reuse requires it: the new ladder cannot hand work to the previous model or
+    /// an unstamped session.
+    /// </summary>
+    public bool PinsWarmModel(AgentModelLevel level) => level == AgentModelLevel.Frontier;
+
+    /// <summary>
+    /// CARD-0660/CARD-0710 D-10: Codex runs ordinary Worker tasks on a runner (never as a named
+    /// agent), and runner-side SourceLanding custody is not part of its admission.
+    /// </summary>
+    public AgentKindRunnerAdmission RunnerAdmission { get; } =
+        new(AdmitsWorkerTasks: true, WorkerTasksOnly: true, RefusesSourceLanding: true);
+
+    /// <summary>The composed bundle rides a <c>-c developer_instructions=</c> override (<see cref="InstructionArgs"/>).</summary>
+    public bool SupportsPinnedInstructions => true;
+
+    public AgentTuiRunnerProfile TuiRunnerProfile(IReadOnlyList<string>? profileArguments) => new(
+        "Codex",
+        "OpenAI Codex terminal client.",
+        ["gpt-6.2-sol", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
+        [
+            AgentTuiCapabilities.Supported("modelArgument", "Codex accepts an exact model argument."),
+            AgentTuiCapabilities.Unknown("modelDiscovery", "Installed-client model discovery has not been probed."),
+            AgentTuiCapabilities.StructuredActivity(AgentKind.Codex),
+            AgentTuiCapabilities.Unknown("sessionResume", "Installed-client resume support has not been probed."),
+            AgentTuiCapabilities.Unsupported(AgentTuiCapabilities.RemoteControl, "Claude-style remote control is not available."),
+            AgentTuiCapabilities.Unsupported("systemPromptAppend", "Claude-style system-prompt append is not available."),
+            AgentTuiCapabilities.ContainsArgument(profileArguments, "--dangerously-bypass-approvals-and-sandbox")
+                ? AgentTuiCapabilities.Supported("permissionBypass", "The profile explicitly requests Codex permission bypass.")
+                : AgentTuiCapabilities.Unsupported("permissionBypass", "The profile does not request permission bypass."),
+        ],
+        "Use a direct Codex executable or a wrapper that owns authentication.");
+
+    /// <summary>
+    /// A routing candidate and specialist-input kind, but Codex Check execution is pending CARD-0167
+    /// agent-path injection and CARD-0415 certification: every enabled candidate is held at
+    /// PendingDependency and arming a Check launch tool policy is refused.
+    /// </summary>
+    public AgentKindSpecialistSupport Specialist { get; } = new(
+        IsCandidate: true,
+        PendingDependencyReason: "Pending CARD-0167 agent-path injection and CARD-0415 capability certification.",
+        CheckLaunchRefusal: "Codex Check execution is pending CARD-0167 agent-path configuration injection and CARD-0415 no-tools certification.");
 }

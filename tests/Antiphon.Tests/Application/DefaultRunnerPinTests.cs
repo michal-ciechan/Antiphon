@@ -466,6 +466,8 @@ public sealed class DefaultRunnerPinTests
             services.AddSingleton(local);
         services.AddScoped<IVerificationWorkspaceDirectory, VerificationWorkspaceDirectory>();
         services.AddScoped<VerificationExecutionService>();
+        services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
+        services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();

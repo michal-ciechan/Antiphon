@@ -1,12 +1,15 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -87,37 +90,58 @@ public class StandingSpecialistSeatTests
     }
 
     private static StandingSpecialistSeatService Service(BridgeQueueHarness h, AppDbContext db, DelegationSettings settings) =>
-        new(db, Options.Create(settings), TimeProvider.System, h.Runtime,
-            h.Scope.ServiceProvider.GetRequiredService<AgentSessionService>());
+        new(new StandingSpecialistSeatStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db),
+            Options.Create(settings), TimeProvider.System,
+            new StandingSpecialistSeatRuntime(db, h.Runtime, h.Scope.ServiceProvider.GetRequiredService<AgentSessionService>()));
 
     [Test]
-    public async Task Card0415_V25_compatibility_adopts_typed_primary_without_changing_exact_identity()
+    public async Task Owner_reconciliation_waits_for_the_row_before_reading_it()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var settings = new DelegationSettings { CheckInterpreterAgentSlug = "primary-" + Guid.NewGuid().ToString("N") };
         await using var h = await BridgeQueueHarness.CreateAsync(new() { ConnectionString = schema.ConnectionString, Delegation = settings });
-        await using var scope = h.Provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var owner = await OwnerAsync(h, db, settings);
-        owner.ModelId = "claude-opus-4-6";
+        var dbOptions = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var holder = new AppDbContext(dbOptions);
+        var owner = await OwnerAsync(h, holder, settings);
         owner.StandingSpecialistOwnerId = null;
         owner.StandingSpecialistRole = null;
-        await db.SaveChangesAsync();
-        var cwd = owner.WorkingDirectory;
-        var session = owner.PersistentSessionId;
-        await Service(h, db, settings).ReconcileOwnerAsync(owner.Id, CancellationToken.None);
-        await Service(h, db, settings).ReconcileOwnerAsync(owner.Id, CancellationToken.None);
-        owner.StandingSpecialistOwnerId.ShouldBe(owner.Id);
-        owner.ModelId.ShouldBe("claude-opus-4-6");
-        owner.WorkingDirectory.ShouldBe(cwd);
-        owner.PersistentSessionId.ShouldBe(session);
-        (await db.StandingSpecialistRoutings.CountAsync()).ShouldBe(0);
-        var state = await db.StandingSpecialistCandidateStates.SingleAsync();
-        state.PhysicalAgentId.ShouldBe(owner.Id);
-        state.QualifiedAt.ShouldBeNull();
-        state.Fingerprint.ShouldBeNull();
-        state.CapabilityFingerprint.ShouldBeNull();
-        h.Adapter.Inputs.ShouldBeEmpty();
+        await holder.SaveChangesAsync();
+
+        var signal = new OwnerLockObserver();
+        await using var writer = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, signal));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var tx = await holder.Database.BeginTransactionAsync(budget.Token);
+        owner.Slug = "renamed-while-locked";
+        await holder.SaveChangesAsync(budget.Token);
+        var reconcile = Service(h, writer, settings).ReconcileOwnerAsync(owner.Id, budget.Token);
+        try
+        {
+            await signal.Entered.Task.WaitAsync(budget.Token);
+            reconcile.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            await tx.CommitAsync(CancellationToken.None);
+            await reconcile;
+        }
+
+        (await writer.StandingSpecialistCandidateStates.AnyAsync()).ShouldBeFalse();
+        (await writer.Agents.AsNoTracking().SingleAsync(a => a.Id == owner.Id)).StandingSpecialistRole.ShouldBeNull();
+    }
+
+    private sealed class OwnerLockObserver : DbCommandInterceptor
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"Agents\"", StringComparison.Ordinal))
+                Entered.TrySetResult();
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     [Test]

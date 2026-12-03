@@ -178,6 +178,10 @@ export interface NodeExecutionDto {
   provider: string | null
   model: string | null
   transport: Transport | null
+  /** GitHub #120: the one-shot CLI profile that ran this execution ('claude-code', 'codex'). Absent or null otherwise. */
+  cliName?: string | null
+  /** GitHub #120: the version that CLI's executable reported. Absent or null when unknown. */
+  cliVersion?: string | null
   inputTokens: number
   outputTokens: number
   costUsd: number

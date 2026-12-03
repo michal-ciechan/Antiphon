@@ -39,6 +39,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private readonly ILogger _logger;
     private readonly Antiphon.Server.Application.Services.RemoteSpillCourier? _spills;
     private readonly IRunnerEligibilityObserver? _observer;
+    private readonly IAgentKindIntegrations _kindIntegrations;
     public DateTimeOffset CodexCliEvidenceNow => _clock.GetUtcNow();
 
     public PhoneHomeRunnerDirectory(
@@ -50,8 +51,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         Antiphon.Server.Application.Services.RemoteSpillCourier? spills = null,
         ILogger<PhoneHomeRunnerDirectory>? inventoryLogger = null,
         IRunnerEligibilityObserver? observer = null,
-        DesktopRunnerHostPollClient? desktopHostPoll = null)
+        DesktopRunnerHostPollClient? desktopHostPoll = null,
+        IAgentKindIntegrations? kindIntegrations = null)
     {
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _observer = observer;
         _spills = spills;
         _local = local;
@@ -893,8 +896,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             CodexCliVersionCheckedAtUtc: cli?.CodexCliVersionCheckedAtUtc,
             // Display policy belongs to the kind that reports the sample (docs/agent-kinds.md
             // "Codex boundary", group I).
-            CodexCliVersionError: AgentKindIntegrations.Default.For(AgentKind.Codex).CliVersionDisplayError(cli, _clock.GetUtcNow()),
-            CodexCliVersionStale: AgentKindIntegrations.Default.For(AgentKind.Codex).CliVersionDisplayStale(cli, _clock.GetUtcNow()),
+            CodexCliVersionError: _kindIntegrations.For(AgentKind.Codex).CliVersionDisplayError(cli, _clock.GetUtcNow()),
+            CodexCliVersionStale: _kindIntegrations.For(AgentKind.Codex).CliVersionDisplayStale(cli, _clock.GetUtcNow()),
             EventMode: live is null ? null : live.EventWindow is null ? "legacy" : "window-v1",
             RepositoryMaintenance: maintenance);
     }

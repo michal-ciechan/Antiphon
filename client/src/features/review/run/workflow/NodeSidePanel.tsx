@@ -50,7 +50,14 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
           </Text>
         </Table.Td>
       )}
-      <Table.Td>{e.model ? <ModelBadge model={e.model} /> : <Text size="xs" c="dimmed">—</Text>}</Table.Td>
+      <Table.Td>
+        {e.model ? <ModelBadge model={e.model} /> : <Text size="xs" c="dimmed">—</Text>}
+        {e.cliName && (
+          <Text size="xs" ff="monospace" c="dimmed" title="The one-shot CLI that ran this execution (GitHub #120)">
+            {`cli ${e.cliName}${e.cliVersion ? ` ${e.cliVersion}` : ''}`}
+          </Text>
+        )}
+      </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" ff="monospace" c="dimmed">
           {e.inputTokens ? `${fmtTokens(e.inputTokens)}/${fmtTokens(e.outputTokens)}` : '—'}

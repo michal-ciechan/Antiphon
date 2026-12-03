@@ -1499,10 +1499,12 @@ public sealed class AgentTaskService
             // task. Automatic placement uses the same worker set, filtered by the frozen platform.
             if (!PhoneHomeLaunchPolicy.IsExplicitRunnerTaskKind(agentKind))
                 throw new ValidationException(nameof(request.RunnerId), "A runner-bound task must be Grok, Claude Code or Codex.");
-            if (agentKind == AgentKind.Codex && request.Kind != AgentTaskKind.Worker)
-                throw new ValidationException(nameof(request.RunnerId), "A runner-bound Codex task must be a Worker.");
-            if (agentKind == AgentKind.Codex && request.SourceLandingOperationId is not null)
-                throw new ValidationException(nameof(request.RunnerId), "A runner-bound Codex task cannot use SourceLanding.");
+            // A kind admitted as a runner Worker only (Codex) answers through its integration.
+            var runnerAdmission = _kindIntegrations.For(agentKind).RunnerAdmission;
+            if (runnerAdmission.WorkerTasksOnly && request.Kind != AgentTaskKind.Worker)
+                throw new ValidationException(nameof(request.RunnerId), $"A runner-bound {agentKind} task must be a Worker.");
+            if (runnerAdmission.RefusesSourceLanding && request.SourceLandingOperationId is not null)
+                throw new ValidationException(nameof(request.RunnerId), $"A runner-bound {agentKind} task cannot use SourceLanding.");
             if (request.AgentId is not null || !string.IsNullOrWhiteSpace(request.Agent))
                 throw new ValidationException(nameof(request.RunnerId), "A runner-bound task cannot run on a pinned or standing agent.");
             if (!string.IsNullOrWhiteSpace(request.FollowUpOnTask))
