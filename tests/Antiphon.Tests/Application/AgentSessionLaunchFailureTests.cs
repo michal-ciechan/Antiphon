@@ -1765,12 +1765,13 @@ public class AgentSessionLaunchFailureTests
     public async Task Standing_start_retries_readiness_failure_during_enrichment(CancellationToken ct)
     {
         const string retryPrompt = "Retry the standing launch.\nKeep the complete second line.";
+        var launchClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var lookupBarrier = new PauseBarrier();
         var lookup = new ReadinessFullnessRead(async _ =>
         {
             lookupBarrier.SignalPaused();
             await lookupBarrier.Release.Task.WaitAsync(ct);
-        });
+        }, afterRead: true);
         var queueLog = new ReadinessQueueLog();
         var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var failed = new FakeAgentProtocolAdapter { ReadyResult = false };
@@ -1778,6 +1779,7 @@ public class AgentSessionLaunchFailureTests
         await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed, retry]), services =>
         {
             services.AddSingleton<ILogger<AgentSessionLaunchQueue>>(queueLog);
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSessionService>(sp, launchClock));
             services.AddSingleton(Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings
             {
                 VerifyExecutablesOnServer = false,
@@ -1814,7 +1816,7 @@ public class AgentSessionLaunchFailureTests
             var accepted = await sessions.AsNoTracking().SingleAsync(ct);
             accepted.StartedAt.ShouldBeGreaterThan(generation,
                 "Start must accept a new generation while the failed launch's optional lookup is held");
-            lookupBarrier.Release.Task.IsCompleted.ShouldBeFalse();
+            queueLog.Failure.Task.IsCompleted.ShouldBeFalse("the first launch is still inside its optional lookup");
             queue.OwnsGeneration(fixture.SessionId, accepted.StartedAt).ShouldBeTrue();
 
             lookupBarrier.SignalRelease();
@@ -1834,9 +1836,10 @@ public class AgentSessionLaunchFailureTests
             running.StartedAt.ShouldBe(accepted.StartedAt);
             running.Status.ShouldBe(SessionStatus.Running);
             running.FailureReason.ShouldBeNull();
-            var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == fixture.SessionId
-                && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync(ct);
-            prompts.ShouldBe([retryPrompt]);
+            var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == fixture.SessionId
+                && t.Kind == TranscriptKinds.UserPrompt, ct);
+            prompt.Text.ShouldBe(retryPrompt);
+            prompt.CreatedAt.ShouldBeGreaterThanOrEqualTo(accepted.StartedAt);
         }
         finally
         {
@@ -1919,7 +1922,7 @@ public class AgentSessionLaunchFailureTests
         (await observer.Cards.SingleAsync(c => c.Id == cardId, ct)).OwnerSessionId.ShouldBeNull();
     }
 
-    private sealed class ReadinessFullnessRead(Func<CancellationToken, Task> onRead) : DbCommandInterceptor
+    private sealed class ReadinessFullnessRead(Func<CancellationToken, Task> onRead, bool afterRead = false) : DbCommandInterceptor
     {
         public DbContext? Context { get; private set; }
         public bool Entered => Context is not null;
@@ -1927,14 +1930,29 @@ public class AgentSessionLaunchFailureTests
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
         {
-            if (command.CommandText.StartsWith("SELECT a.\"Id\", a.\"EffectiveModelId\", a.\"AgentKind\"", StringComparison.Ordinal)
-                && command.CommandText.Contains("FROM \"AgentSessions\"", StringComparison.Ordinal))
+            if (!afterRead && IsFullnessRead(command))
             {
                 Context = eventData.Context;
                 await onRead(ct);
             }
             return result;
         }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
+            CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
+        {
+            // The lookup has already selected the failed generation when the retry commits.
+            if (afterRead && IsFullnessRead(command))
+            {
+                Context = eventData.Context;
+                await onRead(ct);
+            }
+            return result;
+        }
+
+        private static bool IsFullnessRead(DbCommand command) =>
+            command.CommandText.StartsWith("SELECT a.\"Id\", a.\"EffectiveModelId\", a.\"AgentKind\"", StringComparison.Ordinal)
+            && command.CommandText.Contains("FROM \"AgentSessions\"", StringComparison.Ordinal);
     }
 
     /// <summary>

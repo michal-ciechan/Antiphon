@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using Antiphon.Agents.Pty;
+﻿using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -430,7 +429,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         LaunchNotes? notes,
         CancellationToken ct,
         string? initialPrompt = null,
-        DateTime? acceptedGeneration = null)
+        DateTime? acceptedGeneration = null,
+        Action? releaseLaunchOwnership = null)
     {
         var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
@@ -536,17 +536,22 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 await new StandingContinuityState(_db, _timeProvider).HoldAsync(agentId, sessionId,
                     StandingContinuityReason.NativeSessionMissing, CancellationToken.None);
             await _db.SaveChangesAsync(CancellationToken.None);
-            // Let the UI refetch: the now-Failed session is no longer "live", so the agent card returns
+            // Commit the failure before releasing ownership or notifying clients.
             if (evidenceTransaction is not null)
                 await evidenceTransaction.CommitAsync(CancellationToken.None);
             // CARD-0664 D-2: the ended status is committed unless a caller's transaction still holds it;
             // then the row is an orphan after grace and the reconcile releases it.
             if (_db.Database.CurrentTransaction is null)
                 await ReleaseSessionConsumersAsync(sessionId);
-            // to offering recovery controls instead of a dead terminal.
+
+            // A retry must be able to reserve the session as soon as the failed launch is announced.
+            // The queue still observes the original failure after optional diagnostics settle.
+            var enrichReadinessFailure = ex is AgentNotReadyException;
+            if (enrichReadinessFailure)
+                releaseLaunchOwnership?.Invoke();
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), CancellationToken.None);
 
-            if (ex is AgentNotReadyException)
+            if (enrichReadinessFailure)
                 await EnrichReadinessFailureAsync(sessionId, generation, session.FailureReason, ct);
             throw;
         }
@@ -3128,21 +3133,22 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var scopeFactory = _scopeFactory;
         var settings = _contextWindow;
         var logger = _logger;
-        var started = Stopwatch.GetTimestamp();
+        var clock = _timeProvider;
+        var started = clock.GetTimestamp();
         var lookupCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Separate scope and execution: even synchronously stalled reads stay outside launch cleanup.
         var lookup = Task.Run(AppendFullnessAsync);
         try
         {
-            var remaining = ReadinessFullnessTimeout - Stopwatch.GetElapsedTime(started);
-            if (!await lookup.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, ct))
+            var remaining = ReadinessFullnessTimeout - clock.GetElapsedTime(started);
+            if (!await lookup.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, clock, ct))
                 LogReadinessFullnessSkipped(sessionId, generation, "no current context reading");
         }
         catch (Exception ex)
         {
             LogReadinessFullnessSkipped(sessionId, generation, ex switch
             {
-                TimeoutException when Stopwatch.GetElapsedTime(started) >= ReadinessFullnessTimeout
+                TimeoutException when clock.GetElapsedTime(started) >= ReadinessFullnessTimeout
                     => "one-second deadline elapsed",
                 OperationCanceledException when ct.IsCancellationRequested => "caller canceled",
                 _ => ex.GetType().Name
@@ -3180,7 +3186,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 logger,
                 token);
             token.ThrowIfCancellationRequested();
-            if (Stopwatch.GetElapsedTime(started) >= ReadinessFullnessTimeout)
+            if (clock.GetElapsedTime(started) >= ReadinessFullnessTimeout)
                 throw new TimeoutException();
             if (usage.GetValueOrDefault(session.Id).Fullness is not double fullness)
                 return false;
