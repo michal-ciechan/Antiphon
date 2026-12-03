@@ -12,7 +12,7 @@ namespace Antiphon.Server.Application.Services;
 /// </param>
 /// <param name="LaunchClock"><c>max(DispatchedAt, LaunchResumedAt)</c>, the boot predicate's lower bound.</param>
 /// <param name="PromptSequence">The latest accepted prompt's sequence (R1: never a queued-only row).</param>
-/// <param name="PromptAt">That prompt's own timestamp. Every due time is derived from it.</param>
+/// <param name="PromptAt">That prompt's effective time, bounded by its server receipt. Every due time is derived from it.</param>
 /// <param name="BootDueAt">
 /// <c>PromptAt + BootModelWaitDeadlineMinutes</c>; null when the boot notification is disabled.
 /// Disabling it removes the eight-minute event, never the protection.
@@ -124,7 +124,7 @@ internal static class BootStallPolicy
 
     /// <summary>
     /// The highest stage the facts make due at <paramref name="now"/>. Derived from the prompt's
-    /// own timestamp every time and never stored, so a restart or a clock step cannot reset it.
+    /// effective time every time and never stored, so a restart or a clock step cannot reset it.
     /// </summary>
     internal static Stage DueStage(BootStallFacts boot, DateTime now)
     {

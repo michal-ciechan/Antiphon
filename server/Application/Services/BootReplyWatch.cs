@@ -254,7 +254,7 @@ internal static class BootReplyWatch
                     || t.Kind == TranscriptKinds.QueuedUserPrompt))
             .Where(t => t.Text == null || !t.Text.StartsWith("[antiphon-grok-rules:"))
             .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Sequence, t.Kind, t.Text, At = t.Timestamp ?? t.CreatedAt })
+            .Select(t => new { t.Sequence, t.Kind, t.Text, At = t.Timestamp ?? t.CreatedAt, t.CreatedAt })
             .ToListAsync(ct);
         if (prompts.Count == 0)
             return null;
@@ -274,13 +274,15 @@ internal static class BootReplyWatch
         // UserPrompt every delivery verdict reads. A QueuedUserPrompt is our input not yet taken,
         // and an interrupt marker ends a turn rather than asking for one, so neither can open or
         // advance a task's episode. The session-scoped watch keeps reading every real prompt.
+        // Apply the task launch window to event time capped by server receipt. Older backfills
+        // keep their event time, and stored sequence breaks ties between simultaneous prompts.
         var accepted = real
             .Where(r => r.Kind == TranscriptKinds.UserPrompt
                 && !TranscriptKinds.IsInterruptPrompt(r.Kind, r.Text))
+            .Select(r => new { r.Sequence, At = r.At < r.CreatedAt ? r.At : r.CreatedAt })
+            .Where(r => r.At >= clock)
             .ToList();
         var latest = real[^1];
-        // Catch-up can append an older prompt. Use event time for the task's episode and
-        // deadlines, with stored sequence breaking ties between simultaneous prompts.
         var acceptedLatest = accepted.MaxBy(r => (r.At, r.Sequence));
         return new PromptTurn(
             new BootTurn(
@@ -406,7 +408,7 @@ internal static class BootReplyWatch
     /// Null when no accepted prompt exists. The task boot episode reads only the accepted fields
     /// (CARD-1151 R1).
     /// </param>
-    /// <param name="AcceptedAt">That accepted prompt's timestamp.</param>
+    /// <param name="AcceptedAt">That accepted prompt's effective time, bounded by its server receipt.</param>
     /// <param name="AcceptedCount">How many accepted prompts have landed since the launch clock.</param>
     internal sealed record BootTurn(
         long PromptSequence,
