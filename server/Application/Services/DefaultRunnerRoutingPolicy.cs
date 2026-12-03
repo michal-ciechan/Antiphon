@@ -174,7 +174,8 @@ public sealed class DefaultRunnerRoutingPolicy
         if (!PhoneHomeLaunchPolicy.IsWorkerAdmittedKind(shape.Kind))
             return ReasonKindNotSupported;
         // Codex workers may be placed, but runner-side SourceLanding custody is still refused.
-        if (shape.Kind == AgentKind.Codex && shape.SourceLanding)
+        // Static: the integration's runner admission comes from the Default registry.
+        if (shape.SourceLanding && AgentKindIntegrations.Default.For(shape.Kind).RunnerAdmission.RefusesSourceLanding)
             return ReasonKindNotSupported;
         // A delegated sub-orchestrator on the runner is supported for Claude Code only.
         if (shape.TaskKind == AgentTaskKind.Orchestrator && shape.Kind != AgentKind.ClaudeCode)

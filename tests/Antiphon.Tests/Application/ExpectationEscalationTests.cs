@@ -20,59 +20,6 @@ namespace Antiphon.Tests.Application;
 public sealed class ExpectationEscalationTests
 {
     [Test]
-    public async Task C650_Unanswered_nudge_pages_exact_channel_at_deadline()
-    {
-        await using var f = await Fixture.CreateAsync();
-        await f.MarkDueAsync();
-        var sent = await f.PublishAsync();
-        sent.ShouldBe(1);
-        f.Producer.Sent.Count.ShouldBe(1);
-        var reply = f.Producer.Sent.Single();
-        reply.Channel.ShouldBe("telegram");
-        reply.ConversationId.ShouldBe("c650-operator-" + f.World.Directive.OperatorChannelId.ToString("N"));
-        reply.ReplyHandle.ShouldBeNull();
-        reply.Text.ShouldContain(f.Nudge.Id.ToString("D"));
-        (await f.ReloadAsync()).OperatorOutboxState.ShouldBe(ExpectationOperatorOutboxState.Published);
-    }
-
-    [Test]
-    public async Task C650_Unavailable_or_unsafe_recipient_pages_immediately()
-    {
-        await using var f = await Fixture.CreateAsync();
-        await f.MarkDueAsync(ExpectationAttemptState.Refused);
-        (await f.PublishAsync()).ShouldBe(1);
-        f.Producer.Sent.Single().Text.ShouldContain("Prompt=Refused");
-    }
-
-    [Test]
-    public async Task C650_Broker_failure_retries_same_frozen_page_after_restart()
-    {
-        await using var f = await Fixture.CreateAsync();
-        await f.MarkDueAsync();
-        f.Producer.FailNext = true;
-        (await f.PublishAsync()).ShouldBe(0);
-        var failed = await f.ReloadAsync();
-        failed.OperatorOutboxState.ShouldBe(ExpectationOperatorOutboxState.Due);
-        failed.OperatorPageBody.ShouldNotBeNull();
-        failed.OperatorNextAttemptAt.ShouldBe(f.Clock.GetUtcNow().UtcDateTime.AddMinutes(1));
-        (await f.PublishAsync()).ShouldBe(0);
-        f.Clock.Advance(TimeSpan.FromMinutes(1));
-        f.Producer.FailNext = true;
-        (await f.PublishAsync()).ShouldBe(0);
-        (await f.ReloadAsync()).OperatorNextAttemptAt.ShouldBe(f.Clock.GetUtcNow().UtcDateTime.AddMinutes(5));
-        f.Clock.Advance(TimeSpan.FromMinutes(5));
-        f.Producer.FailNext = true;
-        (await f.PublishAsync()).ShouldBe(0);
-        (await f.ReloadAsync()).OperatorNextAttemptAt.ShouldBe(f.Clock.GetUtcNow().UtcDateTime.AddMinutes(15));
-        f.Clock.Advance(TimeSpan.FromMinutes(15));
-        (await f.PublishAsync()).ShouldBe(1);
-        var accepted = await f.ReloadAsync();
-        accepted.OperatorPageBody.ShouldBe(failed.OperatorPageBody);
-        accepted.OperatorPageDigest.ShouldBe(failed.OperatorPageDigest);
-        accepted.OperatorPublicationOrdinal.ShouldBe(failed.OperatorPublicationOrdinal);
-    }
-
-    [Test]
     public async Task C650_Accepted_but_unstamped_page_recovers_with_same_identity()
     {
         await using var f = await Fixture.CreateAsync();
@@ -108,36 +55,6 @@ public sealed class ExpectationEscalationTests
                 .SetProperty(n => n.AnsweredAt, f.Clock.GetUtcNow().UtcDateTime));
         (await f.PublishAsync()).ShouldBe(0);
         f.Producer.Sent.Count.ShouldBe(1);
-    }
-
-    [Test]
-    public async Task C650_Disabled_channel_retains_visible_unsent_debt()
-    {
-        await using var f = await Fixture.CreateAsync();
-        await f.MarkDueAsync();
-        await using (var db = f.World.Db())
-            await db.ChatChannels.Where(c => c.Id == f.World.Directive.OperatorChannelId)
-                .ExecuteUpdateAsync(u => u.SetProperty(c => c.Enabled, false));
-        (await f.PublishAsync()).ShouldBe(0);
-        f.Producer.Sent.ShouldBeEmpty();
-        (await f.ReloadAsync()).OperatorOutboxState.ShouldBe(ExpectationOperatorOutboxState.Due);
-    }
-
-    [Test]
-    public async Task C650_Reminders_are_bounded_and_audited()
-    {
-        await using var f = await Fixture.CreateAsync();
-        await f.MarkDueAsync();
-        (await f.PublishAsync()).ShouldBe(1);
-        f.Clock.Advance(TimeSpan.FromMinutes(29));
-        (await f.PublishAsync()).ShouldBe(0);
-        f.Clock.Advance(TimeSpan.FromMinutes(1));
-        (await f.PublishAsync()).ShouldBe(1);
-        f.Producer.Sent.Count.ShouldBe(2);
-        f.Producer.Sent[0].Text.ShouldContain(":1]");
-        f.Producer.Sent[1].Text.ShouldContain(":2]");
-        await using var db = f.World.Db();
-        (await db.CardComments.CountAsync(c => c.Body.Contains("Broker accepted page"))).ShouldBe(2);
     }
 
     [Test]
@@ -190,7 +107,7 @@ public sealed class ExpectationEscalationTests
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(f.Schema.ConnectionString).AddInterceptors(new RefuseAudit()).Options;
         await using var refusing = new AppDbContext(options);
-        var service = new ExpectationOperatorDeliveryService(refusing, f.Producer, f.Clock,
+        var service = new ExpectationOperatorDeliveryService(new ExpectationOperatorDeliveryStore(refusing), new EfUnitOfWork(refusing), new EfSetBasedWriter(refusing), f.Producer, f.Clock,
             new ExpectationTimingSettings());
         await Should.ThrowAsync<InvalidOperationException>(() =>
             service.PublishDueAsync(f.World.Directive, CancellationToken.None));
@@ -266,7 +183,7 @@ public sealed class ExpectationEscalationTests
         public async Task<int> PublishAsync()
         {
             await using var db = World.Db();
-            return await new ExpectationOperatorDeliveryService(db, Producer, Clock,
+            return await new ExpectationOperatorDeliveryService(new ExpectationOperatorDeliveryStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Producer, Clock,
                 new ExpectationTimingSettings()).PublishDueAsync(World.Directive, CancellationToken.None);
         }
 
@@ -279,7 +196,7 @@ public sealed class ExpectationEscalationTests
         public ValueTask DisposeAsync() => Schema.DisposeAsync();
     }
 
-    private sealed class FakeProducer : IAntiphonMessagingProducer
+    internal sealed class FakeProducer : IAntiphonMessagingProducer
     {
         private readonly object _gate = new();
         public List<ChannelReply> Sent { get; } = [];

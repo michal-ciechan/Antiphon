@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Antiphon.Server.Application.Interfaces;
@@ -272,6 +274,9 @@ public sealed class AgentTaskLandActiveSourceClaimTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentTaskDispatcher>();
+            services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
             services.AddScoped<DispatchBaseWarningIntentService>();
         };
     }

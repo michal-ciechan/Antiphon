@@ -1,12 +1,13 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
 
@@ -110,9 +111,7 @@ public class CompactionRecoveryTests
         // A runner restart replays the tail from offset 0 through a FRESH service instance (the
         // in-memory latch is gone) — the persisted watermark must still hold.
         var fresh = new CompactionRecoveryService(
-            h.Provider.GetRequiredService<IServiceScopeFactory>(),
-            h.Queue,
-            NullLogger<CompactionRecoveryService>.Instance);
+            h.Provider.GetRequiredService<IServiceScopeFactory>());
         await fresh.OnCompactBoundaryAsync(h.SessionId, 7, CancellationToken.None);
         await fresh.OnCompactBoundaryAsync(h.SessionId, 3, CancellationToken.None);
 
@@ -123,17 +122,58 @@ public class CompactionRecoveryTests
     }
 
     [Test]
-    public async Task Agent_without_preamble_gets_incident_but_no_note()
+    public async Task Failed_incident_write_rolls_back_watermark_and_leaves_boundary_retryable()
     {
-        await using var h = await CreateHarnessAsync();
+        var failure = new IncidentFailure();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = true,
+            ConfigureServices = services =>
+            {
+                services.AddSingleton<CompactionRecoveryService>();
+                services.AddScoped<CompactionRecoveryRuntime>();
+                services.AddScoped<ICompactionRecoveryRuntime>(sp =>
+                    new FailIncidentOnce(sp.GetRequiredService<CompactionRecoveryRuntime>(), failure));
+            },
+        });
+        var service = h.Provider.GetRequiredService<CompactionRecoveryService>();
+        var error = await Should.ThrowAsync<InvalidOperationException>(() =>
+            service.OnCompactBoundaryAsync(h.SessionId, 5, default));
+        error.Message.ShouldBe("fixture incident failure");
 
-        await ObserveAsync(h, Boundary(h.SessionId, 4));
+        await using var observer = CreateContext();
+        (await observer.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId))
+            .CompactionRecoveryWatermark.ShouldBeNull();
 
-        await using var db = CreateContext();
-        (await db.AgentIncidents.AnyAsync(
-            i => i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.ContextCompacted)).ShouldBeTrue();
-        h.Adapter.SubmittedBodies.ShouldBeEmpty("a plain dev agent never gets bot-flavored notes typed at it");
-        (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == h.SessionId)).ShouldBeFalse();
+        await service.OnCompactBoundaryAsync(h.SessionId, 5, default);
+        (await observer.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId))
+            .CompactionRecoveryWatermark.ShouldBe(5);
+        (await observer.AgentIncidents.CountAsync(i => i.AgentId == h.AgentId
+            && i.Kind == AgentIncidentKind.ContextCompacted)).ShouldBe(1);
+    }
+
+    private sealed class IncidentFailure
+    {
+        public bool Pending { get; set; } = true;
+    }
+
+    private sealed class FailIncidentOnce(ICompactionRecoveryRuntime inner, IncidentFailure failure) : ICompactionRecoveryRuntime
+    {
+        public Task<string?> ReadInstructionsNoteAsync(AgentSession session, CancellationToken ct) =>
+            inner.ReadInstructionsNoteAsync(session, ct);
+
+        public Task EnqueueAsync(Guid sessionId, string body, string actionKey, CancellationToken ct) =>
+            inner.EnqueueAsync(sessionId, body, actionKey, ct);
+
+        public async Task RecordIncidentAsync(Guid agentId, Guid sessionId, long sequence, CancellationToken ct)
+        {
+            await inner.RecordIncidentAsync(agentId, sessionId, sequence, ct);
+            if (failure.Pending)
+            {
+                failure.Pending = false;
+                throw new InvalidOperationException("fixture incident failure");
+            }
+        }
     }
 
     // CARD-0041 end to end: the note is enqueued WhenIdle at the boundary, with every other
@@ -222,25 +262,5 @@ public class CompactionRecoveryTests
             settings.ApiBaseUrl.TrimEnd('/') + "/api/orchestrator-instructions"));
         body.ShouldContain("GET /api/orchestrator-instructions");
         body.ShouldContain(settings.OrchestratorInstructions.Path);
-    }
-
-    [Test]
-    public async Task Compact_boundary_on_a_claude_orchestrator_session_does_not_add_a_second_note()
-    {
-        await using var h = await CreateHarnessAsync();
-        await SetPreambleAsync(h);
-        await using var db = CreateContext();
-        db.AgentBundleAttachments.Add(new Antiphon.Server.Domain.Entities.AgentBundleAttachment
-        {
-            AgentId = h.AgentId,
-            BundleKey = InstructionBundles.Orchestrator,
-            Position = 0,
-            CreatedAt = h.Now,
-        });
-        await db.SaveChangesAsync();
-
-        await ObserveAsync(h, Boundary(h.SessionId, 8));
-
-        h.Adapter.SubmittedBodies.ShouldBe([ChannelPreamble.RecoveryNoteBody]);
     }
 }

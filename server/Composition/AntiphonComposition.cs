@@ -85,11 +85,7 @@ internal static class AntiphonComposition
     {
         // Typed settings — IOptions<T> pattern (never inject IConfiguration into services)
         builder.Services.Configure<PostgresSettings>(builder.Configuration.GetSection(PostgresSettings.SectionName));
-        builder.Services.Configure<GitSettings>(builder.Configuration.GetSection("Git"));
-        builder.Services.AddSingleton<IValidateOptions<GitSettings>, GitInspectionSettingsValidator>();
-        builder.Services.AddOptions<GitSettings>()
-            .Validate(s => s.IndexLockStaleAfterSeconds >= 30, "Git:IndexLockStaleAfterSeconds must be at least 30.")
-            .ValidateOnStart();
+        builder.Services.AddGitSettings(builder.Configuration, OperatingSystem.IsWindows());
         builder.Services.Configure<ProjectsSettings>(builder.Configuration.GetSection("Projects"));
         builder.Services.Configure<LlmSettings>(builder.Configuration.GetSection("Llm"));
         builder.Services.Configure<SignalRSettings>(builder.Configuration.GetSection("SignalR"));
@@ -109,6 +105,8 @@ internal static class AntiphonComposition
             // CARD-2196: an unknown HeaderViewerRequiredRepoPermission ranks 0 and would admit everyone; refuse to start instead.
             .Validate(s => s.Problem() is null, "Review:HeaderViewerRequiredRepoPermission is not read, triage, write, maintain or admin; leave it unset to skip the check (getting-started section 7.1).")
             .ValidateOnStart();
+        // GitHub #119: an unknown Review:Sources mode, or a broken RepoReviewerInstructions entry, refuses to start.
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.
         builder.Services.AddAuthentication(ReviewViewer.AuthScheme)
@@ -167,6 +165,8 @@ internal static class AntiphonComposition
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),
                 $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default) or '{ReviewAgentTransports.Cli}'.")
             .ValidateOnStart();
+        // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
+        builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
         builder.Services.Configure<ReviewPolicySettings>(builder.Configuration.GetSection(ReviewPolicySettings.SectionName));
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
@@ -208,7 +208,7 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<TrackerSettings>()
             .Bind(builder.Configuration.GetSection(TrackerSettings.SectionName))
             .ValidateOnStart();
-        // CARD-0824 S1c S-2: the Delegation binding and both validators (grammar and configuration shape).
+        // CARD-0824 S1c S-2: the Delegation binding retains its grammar and configuration shape checks.
         builder.Services.AddDelegationSettings(builder.Configuration);
         // CARD-0544 D-7: Interim readiness gate. Ships Enabled=false; only S6 may turn it on.
         builder.Services.AddOptions<InterimVerificationSettings>()
@@ -239,10 +239,7 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<HangfireSettings>()
             .Bind(builder.Configuration.GetSection("Hangfire"))
             .ValidateOnStart();
-        builder.Services.AddSingleton<IValidateOptions<ZombieCensusSettings>, ZombieCensusSettingsValidator>();
-        builder.Services.AddOptions<ZombieCensusSettings>()
-            .Bind(builder.Configuration.GetSection("ZombieCensus"))
-            .ValidateOnStart();
+        builder.Services.AddZombieCensusSettings(builder.Configuration, OperatingSystem.IsWindows());
         builder.Services.AddSingleton<IValidateOptions<AlarmSettings>, AlarmSettingsValidator>();
         builder.Services.AddOptions<AlarmSettings>()
             .Bind(builder.Configuration.GetSection("Alarms"))
@@ -396,6 +393,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ITaskWorkspaceContextReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
         builder.Services.AddScoped<CardWorktreeCleanupService>();
+        builder.Services.AddScoped<IRefOnlyPreparationStore, RefOnlyPreparationStore>();
         builder.Services.AddScoped<RefOnlyDesktopProvisioner>();
         builder.Services.AddScoped<RemoteWorkspaceService>();
         // CARD-0657 D-1: the pre-attribution sync the completion evaluator prepares through.
@@ -428,7 +426,8 @@ internal static class AntiphonComposition
             sp.GetRequiredService<RemoteSpillCourier>(),
             sp.GetRequiredService<ILogger<PhoneHomeRunnerDirectory>>(),
             sp.GetService<IRunnerEligibilityObserver>(),
-            sp.GetRequiredService<DesktopRunnerHostPollClient>()));
+            sp.GetRequiredService<DesktopRunnerHostPollClient>(),
+            sp.GetRequiredService<IAgentKindIntegrations>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
@@ -496,6 +495,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardSiblingInspectionService>();
         builder.Services.AddSingleton<CardSiblingInspectionQueue>();
         builder.Services.AddHostedService<CardSiblingInspectionHostedService>();
+        builder.Services.AddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
         builder.Services.AddScoped<DispatchBaseWarningIntentService>();
         builder.Services.AddScoped<DelegationOpenGate>();
         builder.Services.AddScoped<WorktreeHealthService>();
@@ -526,6 +526,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IVerificationWorkspaceDirectory,
             Antiphon.Server.Infrastructure.Agents.SessionRunner.VerificationWorkspaceDirectory>();
         builder.Services.AddScoped<VerificationExecutionService>();
+        builder.Services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
         builder.Services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
         builder.Services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
         builder.Services.AddScoped<VerificationCleanupService>();
@@ -591,6 +592,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ILandingVerifier, LandingVerifier>();
         // CARD-1470/1467: the verifier's live memory-floor wait, read by the land status.
         builder.Services.AddSingleton<LandVerificationWaits>();
+        builder.Services.AddScoped<IStageOutcomeStore, StageOutcomeStore>();
         builder.Services.AddScoped<StageOutcomeService>();
         // CARD-0140 S3: AgentTuiLaunchResolver is already AddScoped below; the dispatcher's optional
         // constructor parameter picks it up so a pinned standing agent launches from its own profile.
@@ -598,6 +600,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentTaskReplyService>();
         builder.Services.AddScoped<IAgentTaskSnapshotReader, AgentTaskSnapshotReader>();
         builder.Services.AddScoped<ReviewEvidenceBindingService>();
+        builder.Services.AddScoped<IReviewEvidenceRecoveryStore, ReviewEvidenceRecoveryStore>();
         builder.Services.AddScoped<ReviewEvidenceRecoveryService>();
         builder.Services.AddOptions<CheckpointReceiptSettings>()
             .Bind(builder.Configuration.GetSection("CheckpointReceipts"));
@@ -758,6 +761,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IAlertStore, AlertStore>();
         builder.Services.AddScoped<IAlertService, AlertService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertRouter, ChannelAlertRouter>();
+        builder.Services.AddScoped<IChannelAlertStore, ChannelAlertStore>();
         builder.Services.AddScoped<AlertDigestFlusher>();
         builder.Services.AddSingleton<AlertThrottle>();
         builder.Services.AddSingleton<RunnerReachabilityState>();
@@ -879,9 +883,11 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ExpectationTimingSettings>(),
             sp.GetRequiredService<SessionDeliveryProfile>(),
             sp.GetRequiredService<IOptions<RetentionSettings>>().Value));
+        builder.Services.AddScoped<IExpectationNudgeDeliveryStore, ExpectationNudgeDeliveryStore>();
         builder.Services.AddScoped<ExpectationNudgeDeliveryService>();
         builder.Services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
         builder.Services.AddScoped<ExpectationResponseService>();
+        builder.Services.AddScoped<IExpectationOperatorDeliveryStore, ExpectationOperatorDeliveryStore>();
         builder.Services.AddScoped<ExpectationOperatorDeliveryService>();
         builder.Services.AddScoped<ExpectationWatchdogStatusService>();
         builder.Services.AddTransient<ExpectationWatchdogJob>();
@@ -905,6 +911,12 @@ internal static class AntiphonComposition
         // CARD-0097: GET /api/role-policy reads RolePolicy beside the stage pins.
         builder.Services.AddScoped<RolePolicyReadService>();
         builder.Services.AddScoped<StandingSpecialistRoutingService>();
+        builder.Services.AddScoped<IStandingSpecialistRoutingStore, StandingSpecialistRoutingStore>();
+        builder.Services.AddScoped<CardCompletionAcceptanceService>();
+        builder.Services.AddScoped<ICardCompletionAcceptanceStore, CardCompletionAcceptanceStore>();
+        builder.Services.AddScoped<ICardCompletionReviewEvidence, CardCompletionReviewEvidence>();
+        builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
+        builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();
         builder.Services.AddScoped<StandingSpecialistHealthService>();
     builder.Services.AddScoped<ISpecialistExecutionEvidenceReader, SpecialistExecutionEvidenceReader>();
@@ -930,6 +942,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<BootReplyWatchdogService>();
         // Compaction recovery (incident + workspace re-read note); dispatched lazily from the runtime
         // on CompactBoundary transcript entries.
+        builder.Services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        builder.Services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         builder.Services.AddSingleton<CompactionRecoveryService>();
         builder.Services.AddOptions<Antiphon.SessionRunner.Contracts.GrokRulesSettings>()
             .Bind(builder.Configuration.GetSection("GrokRules"))

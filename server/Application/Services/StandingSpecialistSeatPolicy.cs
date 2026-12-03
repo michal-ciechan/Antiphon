@@ -27,10 +27,6 @@ public static class StandingSpecialistSeatPolicy
     public static readonly Expression<Func<Agent, bool>> Owner =
         a => a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId == a.Id;
 
-    /// <summary>A declared alternate — a physical seat whose owner is somebody else.</summary>
-    public static readonly Expression<Func<Agent, bool>> Alternate =
-        a => a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId != a.Id;
-
     /// <summary>Work admitted to a standing seat.</summary>
     public static readonly Expression<Func<AgentTask, bool>> SeatWork = t => t.Role == Role;
 
@@ -39,14 +35,6 @@ public static class StandingSpecialistSeatPolicy
     {
         var slug = CheckInterpreterProvisioner.Slug(settings);
         return a => a.StandingSpecialistRole == Role || a.Slug == slug;
-    }
-
-    /// <summary>EF twin of the logical-owner lookup, compatibility slug included.</summary>
-    public static Expression<Func<Agent, bool>> OwnerOrSlug(DelegationSettings settings)
-    {
-        var slug = CheckInterpreterProvisioner.Slug(settings);
-        return a => a.Slug == slug
-            || (a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId == a.Id);
     }
 
     public static bool IsCheck(Agent agent) => StandingSpecialistSeats.IsSeat(agent);

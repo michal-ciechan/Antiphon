@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -50,13 +51,14 @@ public sealed class ExpectationWatchdogScenarioTests
         }
         await using (var db = world.Db())
         {
-            var send = new ExpectationNudgeDeliveryService(db, new RefusePrompt(), clock);
+            var send = new ExpectationNudgeDeliveryService(new ExpectationNudgeDeliveryStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), new RefusePrompt(), clock);
             (await send.DeliverAsync(world.Directive, nudgeId, CancellationToken.None)).Outcome
                 .ShouldBe(ExpectationSendOutcome.Refused);
         }
         var producer = new RecordingProducer();
         await using (var db = world.Db())
-            (await new ExpectationOperatorDeliveryService(db, producer, clock,
+            (await new ExpectationOperatorDeliveryService(new ExpectationOperatorDeliveryStore(db),
+                new EfUnitOfWork(db), new EfSetBasedWriter(db), producer, clock,
                 new ExpectationTimingSettings()).PublishDueAsync(world.Directive, CancellationToken.None)).ShouldBe(1);
         producer.Sent.ShouldHaveSingleItem().ConversationId
             .ShouldBe("c650-operator-" + world.Directive.OperatorChannelId.ToString("N"));

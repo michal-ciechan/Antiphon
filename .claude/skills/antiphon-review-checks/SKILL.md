@@ -29,4 +29,8 @@ and the check format is in section 9 of the same file. Read both before writing 
 6. Prove it before activating: run a dry run (`dryRun: true`) or a regression eval suite on a few
    PRs, read the select step's summary (each check with its layer) and the findings, then change
    `status: shadow` to `active`.
-7. Report the check ids, what was dropped and why, and the provenance you recorded.
+7. When the source lives in a repo the code host can read, pin it as a `Review:Sources` entry with
+   `mode: watch`, `sha` and `ref`, and list what you made from it under `outputs` (`checks` ids,
+   `instructions` files), so an upstream move flags exactly those and opens the conversion gate
+   (GitHub #119). Repo- or team-scoped rules can go to `Review:RepoReviewerInstructions`.
+8. Report the check ids, what was dropped and why, and the provenance you recorded.

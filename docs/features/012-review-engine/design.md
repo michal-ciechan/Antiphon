@@ -884,7 +884,7 @@ list of provider entries. Each entry is a provider plus a transport.
 |---|---|---|
 | HTTP | P1 | Jev (all dialects below), OpenAI-compatible chat, the Anthropic Messages API. Company gateways via `baseUrl`. |
 | Standing seat | P1 | One or more warm agent sessions per runner container. Each takes one ABF request (`decision-request/1` or a completion request) and returns ABF. `/clear` runs after each request, every N requests, or when context passes a threshold. A seat pool gives concurrency. Reuses specialist-seat stall detection, transcripts and quota. |
-| One-shot CLI | P4 | `claude -p --output-format json`, `codex exec`, Grok equivalent. `claude -p` is implemented for reviewers, completions and decisions (7.7). |
+| One-shot CLI | P4 | `claude -p --output-format json`, `codex exec`, Grok equivalent. `claude -p` is implemented for reviewers, completions and decisions (7.7). GitHub #120 makes the CLI a profile (`claude-code` by default, `codex` with its read-only sandbox, `grok` refused because no read-only flag is documented), chosen per run, group, repo or instance. See getting-started, CLI profiles. |
 
 Decisions over a chat model (seat or HTTP) ask for `decision-response/1` with a probability per
 option. Those probabilities are **not calibrated**; see 7.5.

@@ -178,6 +178,10 @@ export interface NodeExecutionDto {
   provider: string | null
   model: string | null
   transport: Transport | null
+  /** GitHub #120: the one-shot CLI profile that ran this execution ('claude-code', 'codex'). Absent or null otherwise. */
+  cliName?: string | null
+  /** GitHub #120: the version that CLI's executable reported. Absent or null when unknown. */
+  cliVersion?: string | null
   inputTokens: number
   outputTokens: number
   costUsd: number
@@ -242,6 +246,8 @@ export interface DecisionCheckDto {
   title: string | null
   /** GitHub #67: where the check came from: seed, instance, repo, or "source <name>@<sha>" */
   layer?: string | null
+  /** GitHub #119: the watched source the check was converted from, "<name>@<sha>" (with "; upstream moved to <sha>" while it has moved) */
+  derivedFrom?: string | null
 }
 
 /** Categorise fills changeKind, scores and categories; select fills selectedChecks. */

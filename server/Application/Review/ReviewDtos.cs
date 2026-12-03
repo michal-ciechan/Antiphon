@@ -151,7 +151,9 @@ public sealed record NodeExecutionDto(
     NodeDecisionDto? Decision = null,
     NodePromptDto? Prompt = null,
     bool SummaryTruncated = false,
-    int? SummaryLength = null);
+    int? SummaryLength = null,
+    string? CliName = null,
+    string? CliVersion = null);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
@@ -166,7 +168,8 @@ public sealed record NodeDecisionDto(
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
-public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null);
+/// <summary>A selected check; <see cref="DerivedFrom"/> is the source it was converted from (GitHub #119).</summary>
+public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null, string? DerivedFrom = null);
 
 /// <summary>
 /// A Prompt execution's stored output (GH-63): the accepted schema values (null after a failure), every
@@ -323,7 +326,8 @@ public sealed record CreateReviewRunRequest(
     string? HeadSha = null,
     string? Title = null,
     bool DryRun = false,
-    Guid? WorkflowRevisionId = null);
+    Guid? WorkflowRevisionId = null,
+    string? CliProfile = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

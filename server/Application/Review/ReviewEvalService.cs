@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -65,12 +66,20 @@ public sealed class ReviewEvalService(
         if (cases.Count == 0)
             throw new ValidationException("suite", $"Suite '{suite}' has no cases.");
 
+        // GitHub #120: refuse a bad CLI profile before any case's run is created.
+        foreach (var c in cases)
+        {
+            if (ReviewCliProfiles.Problem($"Case '{c.Name}' cliProfile", c.CliProfile) is { } problem)
+                throw new ValidationException("cliProfile", problem);
+        }
+
         var evalId = Guid.NewGuid().ToString("N")[..12];
         var started = new List<ReviewEvalStartedCase>();
         foreach (var c in cases)
         {
             var run = await reviews.CreateRunAsync(
-                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId),
+                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
+                    CliProfile: c.CliProfile),
                 ReviewEvals.Trigger(evalId, suite, c.Name), null, ct);
             started.Add(new(c.Name, run.Id));
         }

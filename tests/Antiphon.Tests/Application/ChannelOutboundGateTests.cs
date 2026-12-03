@@ -189,9 +189,9 @@ public sealed partial class ChannelOutboundDeliveryTests
                 await db.SaveChangesAsync();
                 var throttle = new AlertThrottle();
                 var settings = Options.Create(new AlertsSettings { MinMinutesBetweenSends = 5 });
-                await new ChannelAlertRouter(db, throttle, settings,
+                await new ChannelAlertRouter(new ChannelAlertStore(db), throttle, settings,
                     NullLogger<ChannelAlertRouter>.Instance).RouteAsync(alert.Id, CancellationToken.None);
-                (await new AlertDigestFlusher(db, throttle, world.Harness.Messaging, settings,
+                (await new AlertDigestFlusher(new ChannelAlertStore(db), throttle, world.Harness.Messaging, settings,
                     TimeProvider.System, NullLogger<AlertDigestFlusher>.Instance, outbound)
                     .FlushDueAsync(CancellationToken.None)).ShouldBe(1);
                 db.ChangeTracker.Clear();

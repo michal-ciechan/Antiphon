@@ -3110,6 +3110,8 @@ public sealed partial class SessionMessageQueueService
                     releaseSpillBody: transcriptConfirmed);
             await ArmBootReplyWatchAsync(db, sessionId, ct);
             await db.SaveChangesAsync(ct);
+            foreach (var message in run)
+                LogCheckTranscriptConfirmation(message, outcome.TranscriptKind);
             return FlushResult.Delivered;
         }
 
@@ -3275,7 +3277,7 @@ public sealed partial class SessionMessageQueueService
 
     /// <summary>
     /// CARD-0055 D3's late-confirm: for every Pending message that has already been typed at least
-    /// once, re-run the prompt matcher over the <c>UserPrompt</c> rows that arrived after that
+    /// once, re-run the prompt matcher over eligible transcript rows that arrived after that
     /// attempt's stored baseline. A COMPLETE match means the body DID reach Claude — the first
     /// attempt's verification was simply blind (ingestion stall, a mid-session fork, a slow tailer)
     /// — so the message is marked Sent with ZERO writes to the terminal and never typed again.
@@ -3383,11 +3385,12 @@ public sealed partial class SessionMessageQueueService
             confirmedMessageIds.Add(m.Id);
             if (m.Origin == QueuedMessageOrigin.Channel)
                 confirmedChannelMessageIds.Add(m.Id);
+            LogCheckTranscriptConfirmation(m, match.Kind);
             _logger.LogInformation(
-                "Message {MessageId} on session {SessionId} late-confirmed: its body became a UserPrompt "
+                "Message {MessageId} on session {SessionId} late-confirmed by a complete {TranscriptKind} "
                 + "record after attempt {Attempt} (baseline {Baseline}), so it is marked Sent and the "
                 + "redelivery is skipped",
-                m.Id, sessionId, m.DeliveryAttempts,
+                m.Id, sessionId, match.Kind, m.DeliveryAttempts,
                 m.LastDeliveryBaselineSequence?.ToString() ?? $"wall-clock from {m.LastDeliveryStartedAt:o}");
         }
 
@@ -3849,6 +3852,8 @@ public sealed partial class SessionMessageQueueService
 
             await ArmBootReplyWatchAsync(db, sessionId, ct);
             await db.SaveChangesAsync(ct);
+            foreach (var message in run)
+                LogCheckTranscriptConfirmation(message, outcome.TranscriptKind);
             return FlushResult.Delivered;
         }
 
@@ -4048,26 +4053,27 @@ public sealed partial class SessionMessageQueueService
 
     private readonly record struct DeliveryOutcome(
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
-        string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false)
+        string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
+        string? TranscriptKind = null)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
             new(verdict, recordText);
-        public static DeliveryOutcome Confirmed(string confirmedBy) =>
-            new(DeliveryVerdict.Delivered, ConfirmedBy: confirmedBy);
+        public static DeliveryOutcome Confirmed(string confirmedBy, string? transcriptKind = null) =>
+            new(DeliveryVerdict.Delivered, ConfirmedBy: confirmedBy, TranscriptKind: transcriptKind);
     }
 
-    private readonly record struct TranscriptConfirm(bool Identity, bool Complete, string? Text)
+    private readonly record struct TranscriptConfirm(bool Identity, bool Complete, string? Text, string? Kind)
     {
-        public static TranscriptConfirm None { get; } = new(false, false, null);
+        public static TranscriptConfirm None { get; } = new(false, false, null, null);
 
-        public static TranscriptConfirm Classify(string? body, string? recordText, bool fullInline = false)
+        public static TranscriptConfirm Classify(string? body, string? recordText, string kind, bool fullInline = false)
         {
             if (!PromptSubmissionMatch.IsConfirmedBy(body, recordText))
                 return None;
             return new(true, fullInline
                 ? SpecialistInputPolicy.CompletePromptEquals(body!, recordText)
-                : PromptSubmissionMatch.IsCompleteIn(body, recordText), recordText);
+                : PromptSubmissionMatch.IsCompleteIn(body, recordText), recordText, kind);
         }
     }
 
@@ -4169,6 +4175,21 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     private static bool AcceptedByCompleteUserPrompt(DeliveryOutcome outcome) =>
         outcome.ConfirmedBy == DeliveryConfirmedBy.Transcript;
+
+    private void LogCheckTranscriptConfirmation(SessionQueuedMessage message, string? transcriptKind)
+    {
+        if (transcriptKind != TranscriptKinds.UserPrompt || message.Origin != QueuedMessageOrigin.Check
+            || !PromptSubmissionMatch.RequiresTextMatch(message.Body))
+            return;
+
+        if (message.SourceTaskId is not Guid taskId
+            && !AgentTaskCheckService.TryParseCheckConversationKey(message.ConversationKey, out taskId))
+            return;
+
+        _logger.LogInformation(
+            "Check delivery for task {TaskId} to session {SessionId} (queue {QueueId}) confirmed by a complete {TranscriptKind} record",
+            taskId, message.AgentSessionId, message.Id, transcriptKind);
+    }
 
     private static void StampAttemptVerdict(
         IEnumerable<SessionQueuedMessage> run, DeliveryVerdict verdict, DateTime at,
@@ -4565,12 +4586,12 @@ public sealed partial class SessionMessageQueueService
 
     /// <summary>
     /// CARD-0055's confirm loop, and the only thing that may now produce <c>Delivered</c> on a
-    /// transcript-observable Claude session: poll for a <c>UserPrompt</c> row past
+    /// transcript-observable Claude session: poll for an eligible transcript row past
     /// <paramref name="baseline"/> whose text carries our FULL body, re-pressing Enter every
     /// <c>ReEnterIntervalSeconds</c> until <c>SubmitAttempts</c> is spent.
     ///
     /// Identity without completeness is <c>Truncated</c> and stops the loop immediately: the
-    /// UserPrompt is written once, waiting will not grow it, and another Enter would submit
+    /// record is written once, waiting will not grow it, and another Enter would submit
     /// whatever is now in the composer — not repair the splice.
     ///
     /// The retry is ENTER-ONLY and this is not negotiable. If the first Enter really did submit,
@@ -4627,23 +4648,23 @@ public sealed partial class SessionMessageQueueService
                 if (!match.Complete)
                 {
                     _logger.LogWarning(
-                        "Delivery to session {SessionId} reached a UserPrompt record past sequence "
+                        "Delivery to session {SessionId} reached a {TranscriptKind} record past sequence "
                         + "{Baseline} after {Enters} Enter(s) but the body is truncated "
                         + "(sent {Sent} normalized chars, recorded {Recorded})",
-                        sessionId, observable ? baseline.MaxSequence : 0, entersSent,
+                        sessionId, match.Kind, observable ? baseline.MaxSequence : 0, entersSent,
                         PromptSubmissionMatch.Normalize(body).Length,
                         PromptSubmissionMatch.Normalize(match.Text ?? "").Length);
                     return DeliveryOutcome.Of(DeliveryVerdict.Truncated, match.Text);
                 }
 
                 _logger.LogDebug(
-                    "Delivery to session {SessionId} confirmed by a UserPrompt record past sequence "
+                    "Delivery to session {SessionId} confirmed by a {TranscriptKind} record past sequence "
                     + "{Baseline} after {Enters} Enter(s) ({Strength} match{Unobs})",
-                    sessionId, observable ? baseline.MaxSequence : 0, entersSent,
+                    sessionId, match.Kind, observable ? baseline.MaxSequence : 0, entersSent,
                     strong ? "text" : "weak",
                     observable ? "" : ", unobservable-baseline");
                 if (pointerAttempt is not null) PointerMilestone(sessionId, pointerAttempt, "complete-receipt");
-                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript);
+                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, match.Kind);
             }
 
             // Kept only as a wedge signal for the log on the observable path; on the unobservable
@@ -4703,7 +4724,7 @@ public sealed partial class SessionMessageQueueService
                     // bounded no-submit recovery; never take the generic screen fallback.
                     var pointer = await ObservePointerAsync(sessionId, body, pointerAttempt, ct);
                     if (pointer.Receipt.Complete)
-                        return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript);
+                        return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, pointer.Receipt.Kind);
                     if (pointer.Receipt.Identity)
                         return DeliveryOutcome.Of(DeliveryVerdict.Truncated, pointer.Receipt.Text);
                     return DeliveryOutcome.Of(pointer.CompleteComposer && !sawPositiveSubmit
@@ -4859,13 +4880,13 @@ public sealed partial class SessionMessageQueueService
                 && t.Timestamp != null
                 && t.Timestamp >= confirmFrom)
             .OrderBy(t => t.Sequence)
-            .Select(t => t.Text)
+            .Select(t => new { t.Text, t.Kind })
             .ToListAsync(ct);
 
         var incomplete = TranscriptConfirm.None;
-        foreach (var text in candidates)
+        foreach (var candidate in candidates)
         {
-            var match = TranscriptConfirm.Classify(body, text, fullInline);
+            var match = TranscriptConfirm.Classify(body, candidate.Text, candidate.Kind, fullInline);
             if (match.Complete)
                 return match;
             if (match.Identity && !incomplete.Identity)
@@ -4901,7 +4922,7 @@ public sealed partial class SessionMessageQueueService
             {
                 if (!match.Complete)
                     return DeliveryOutcome.Of(DeliveryVerdict.Truncated, match.Text);
-                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript);
+                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, match.Kind);
             }
 
             if (UtcNow() >= deadline)
@@ -5048,7 +5069,7 @@ public sealed partial class SessionMessageQueueService
     {
         var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(db, sessionId, body, ct);
         var channelPrompt = await RequiresSubmittedChannelPromptAsync(db, sessionId, body, ct);
-        var texts = await db.TranscriptEntries
+        var candidates = await db.TranscriptEntries
             .AsNoTracking()
             .Where(t => t.AgentSessionId == sessionId
                 && (t.Kind == TranscriptKinds.UserPrompt
@@ -5063,13 +5084,13 @@ public sealed partial class SessionMessageQueueService
                 && (!(fullInline || channelPrompt) || t.Kind == TranscriptKinds.UserPrompt)
                 && t.Sequence > baselineSequence)
             .OrderBy(t => t.Sequence)
-            .Select(t => t.Text)
+            .Select(t => new { t.Text, t.Kind })
             .ToListAsync(ct);
 
         var incomplete = TranscriptConfirm.None;
-        foreach (var text in texts)
+        foreach (var candidate in candidates)
         {
-            var match = TranscriptConfirm.Classify(body, text, fullInline);
+            var match = TranscriptConfirm.Classify(body, candidate.Text, candidate.Kind, fullInline);
             if (match.Complete)
                 return match;
             if (match.Identity && !incomplete.Identity)

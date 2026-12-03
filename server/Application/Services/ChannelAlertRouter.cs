@@ -3,8 +3,6 @@ using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,18 +15,18 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class ChannelAlertRouter : IAlertRouter
 {
-    private readonly AppDbContext _db;
+    private readonly IChannelAlertStore _store;
     private readonly AlertThrottle _throttle;
     private readonly AlertsSettings _settings;
     private readonly ILogger<ChannelAlertRouter> _logger;
 
     public ChannelAlertRouter(
-        AppDbContext db,
+        IChannelAlertStore store,
         AlertThrottle throttle,
         IOptions<AlertsSettings> settings,
         ILogger<ChannelAlertRouter> logger)
     {
-        _db = db;
+        _store = store;
         _throttle = throttle;
         _settings = settings.Value;
         _logger = logger;
@@ -44,11 +42,11 @@ public sealed class ChannelAlertRouter : IAlertRouter
 
         try
         {
-            var alert = await _db.Alerts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == alertId, ct);
+            var alert = await _store.FindAlertAsync(alertId, ct);
             if (alert is null)
                 return false;
 
-            var sinks = await EligibleSinks(_db, alert.Severity).ToListAsync(ct);
+            var sinks = await _store.ListEligibleSinksAsync(alert.Severity, ct);
 
             // The flusher reads these alerts from the persisted rows. Keeping
             // a single enqueue owner avoids racing replay against live intake.
@@ -64,11 +62,6 @@ public sealed class ChannelAlertRouter : IAlertRouter
             return false;
         }
     }
-
-    internal static IQueryable<Guid> EligibleSinks(AppDbContext db, AlertSeverity severity) =>
-        db.ChatChannels.AsNoTracking()
-            .Where(channel => channel.AlertMinSeverity != null && severity >= channel.AlertMinSeverity)
-            .Select(channel => channel.Id);
 }
 
 /// <summary>
@@ -86,7 +79,7 @@ public sealed class AlertDigestFlusher
         [AlertSeverity.Info] = "\U0001F535",     // blue circle
     };
 
-    private readonly AppDbContext _db;
+    private readonly IChannelAlertStore _store;
     private readonly AlertThrottle _throttle;
     private readonly IAntiphonMessagingProducer _producer;
     private readonly ChannelOutboundService? _outbound;
@@ -95,7 +88,7 @@ public sealed class AlertDigestFlusher
     private readonly ILogger<AlertDigestFlusher> _logger;
 
     public AlertDigestFlusher(
-        AppDbContext db,
+        IChannelAlertStore store,
         AlertThrottle throttle,
         IAntiphonMessagingProducer producer,
         IOptions<AlertsSettings> settings,
@@ -103,7 +96,7 @@ public sealed class AlertDigestFlusher
         ILogger<AlertDigestFlusher> logger,
         ChannelOutboundService? outbound = null)
     {
-        _db = db;
+        _store = store;
         _throttle = throttle;
         _producer = producer;
         _outbound = outbound;
@@ -130,7 +123,7 @@ public sealed class AlertDigestFlusher
             var disabled = false;
             try
             {
-                var sink = await _db.ChatChannels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == sinkId, ct);
+                var sink = await _store.FindSinkAsync(sinkId, ct);
                 if (sink?.AlertMinSeverity is null)
                 {
                     disabled = true;
@@ -161,15 +154,8 @@ public sealed class AlertDigestFlusher
             sent++;
 
             foreach (var group in groups)
-            {
-                var exemplar = _db.Alerts.Where(a => a.Id == group.ExemplarAlertId);
-                if (group.Recoverable)
-                    await exemplar.ExecuteUpdateAsync(u => u.SetProperty(a => a.SuppressedCount, group.Count - 1), ct);
-                else
-                    await exemplar.ExecuteUpdateAsync(u => u
-                        .SetProperty(a => a.RoutedAt, now)
-                        .SetProperty(a => a.SuppressedCount, group.Count - 1), ct);
-            }
+                await _store.StampExemplarAsync(group.ExemplarAlertId, group.Count - 1,
+                    group.Recoverable ? null : now, ct);
         }
 
         if (recovered.Length != 0)
@@ -177,8 +163,7 @@ public sealed class AlertDigestFlusher
             var delivered = _throttle.AcceptedByEverySink(recoverySinks, recovered);
             if (delivered.Length != 0)
             {
-                await _db.Alerts.Where(alert => delivered.Contains(alert.Id) && alert.RoutedAt == null)
-                    .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, now), ct);
+                await _store.StampRecoveredAsync(delivered, now, ct);
                 _throttle.ForgetAccepted(delivered);
             }
         }
@@ -190,13 +175,11 @@ public sealed class AlertDigestFlusher
         if (!_settings.RoutingEnabled)
             return ([], []);
         var cut = now.AddDays(-_settings.AlertRetentionDays);
-        var pending = await _db.Alerts.AsNoTracking()
-            .Where(alert => alert.RoutedAt == null && alert.CreatedAt >= cut && alert.Severity == AlertSeverity.Critical
-                && alert.Source == WorkspaceDiskPressure.AlertSource && alert.DedupKey.StartsWith(WorkspaceDiskPressure.AlertKeyPrefix))
-            .OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id).Take(128).ToArrayAsync(ct);
+        var pending = await _store.ListPendingCriticalAsync(
+            cut, WorkspaceDiskPressure.AlertSource, WorkspaceDiskPressure.AlertKeyPrefix, ct);
         if (pending.Length == 0)
             return ([], []);
-        var sinks = await ChannelAlertRouter.EligibleSinks(_db, AlertSeverity.Critical).ToArrayAsync(ct);
+        var sinks = await _store.ListEligibleSinksAsync(AlertSeverity.Critical, ct);
         if (sinks.Length == 0)
             return ([], []);
         foreach (var alert in pending)

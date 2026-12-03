@@ -95,7 +95,8 @@ public static class ProviderEndpointProjection
     private static Projected Build(AgentKind kind, string url, string? keyPlaceholder)
     {
         // A kind whose integration owns its projection (Codex: the -c provider table and
-        // CodexKeyVariable, docs/agent-kinds.md "Codex boundary") answers first.
+        // CodexKeyVariable, docs/agent-kinds.md "Codex boundary") answers first. A static helper with
+        // no DI, so it reads the Default registry (launch-only forms; projection needs no adapter).
         if (AgentKindIntegrations.Default.For(kind).ProjectProviderEndpoint(url, keyPlaceholder) is { } owned)
             return owned;
 

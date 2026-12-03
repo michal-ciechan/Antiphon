@@ -55,7 +55,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
         id: 'execution-2',
         iteration: 2,
         summary: null,
-        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }] },
+        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }, { id: 'ACME-0001', title: null, layer: 'instance', derivedFrom: 'review-skill@111111111111' }] },
       }),
     )
 
@@ -70,7 +70,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
 
     expect(within(selected).queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(within(within(selected).getByRole('list', { name: 'Selected checks' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02'])
+      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02', 'ACME-0001 (instance) · from review-skill@111111111111'])
   })
 
   it('renders nothing extra for executions without decision fields', () => {
@@ -162,5 +162,20 @@ describe('NodeSidePanel prompt execution (GH-63)', () => {
 
     expect(screen.queryAllByRole('group', { name: 'Prompt execution' })).toHaveLength(0)
     expect(screen.queryByText('No raw prompt or response is stored.')).toBeNull()
+  })
+})
+
+describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
+  const reviewerDef: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+
+  it('shows the CLI profile and version an execution recorded, and nothing for rows without one', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'cli', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', model: 'claude-opus-5-5', cliName: 'codex', cliVersion: '0.172.0' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'correctness', model: 'claude-sonnet-5-5' }),
+    )
+
+    expect(screen.getByText('cli codex 0.172.0')).toBeTruthy()
+    expect(screen.getAllByText(/^cli /)).toHaveLength(1)
   })
 })

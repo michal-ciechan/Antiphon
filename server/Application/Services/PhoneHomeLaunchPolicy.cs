@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -11,9 +12,13 @@ namespace Antiphon.Server.Application.Services;
 public sealed class PhoneHomeLaunchPolicy
 {
     private readonly PhoneHomeRunnerSettings _settings;
+    private readonly IAgentKindIntegrations _kindIntegrations;
 
-    public PhoneHomeLaunchPolicy(IOptions<PhoneHomeRunnerSettings> settings) =>
+    public PhoneHomeLaunchPolicy(IOptions<PhoneHomeRunnerSettings> settings, IAgentKindIntegrations? kindIntegrations = null)
+    {
         _settings = settings.Value;
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
+    }
 
     /// <summary>
     /// CARD-0490's one pinned cardless agent. Kept as its own predicate because that agent keeps
@@ -98,7 +103,8 @@ public sealed class PhoneHomeLaunchPolicy
     /// <see cref="IsAdmittedKind"/>; this helper does not admit a Codex named agent.
     /// </summary>
     public static bool IsWorkerAdmittedKind(AgentKind kind) =>
-        IsAdmittedKind(kind) || kind == AgentKind.Codex;
+        // Static: the integration's runner admission (Codex) comes from the Default registry.
+        IsAdmittedKind(kind) || AgentKindIntegrations.Default.For(kind).RunnerAdmission.AdmitsWorkerTasks;
 
     /// <summary>
     /// Kinds a delegated Worktree task may run on a runner. Codex workers are included; named
@@ -175,8 +181,8 @@ public sealed class PhoneHomeLaunchPolicy
                 throw new ConflictException("A runner-bound task must be Grok, Claude Code or Codex.", "phone_home_kind_refused");
             // CARD-0660: Codex runs ordinary Worker tasks on the runner; runner-side SourceLanding
             // custody is not part of its admission.
-            if (kind == AgentKind.Codex && sourceLanding)
-                throw new ConflictException("A runner-bound Codex task cannot use SourceLanding.", "phone_home_kind_refused");
+            if (sourceLanding && _kindIntegrations.For(kind).RunnerAdmission.RefusesSourceLanding)
+                throw new ConflictException($"A runner-bound {kind} task cannot use SourceLanding.", "phone_home_kind_refused");
             // CARD-0604 D-19 (Cut B) / CARD-0659: a runner-bound SourceLanding Mutation is a
             // supported shape. Create admits it only as a Mutation after asking THIS runner for
             // custody (SourceLandingAdmission.RequireSupportAsync), the dispatcher launches it into

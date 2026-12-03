@@ -1,11 +1,20 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
+using static Antiphon.Server.Application.Services.AgentTuiCapabilities;
 
 namespace Antiphon.Server.Application.Services;
 
-public sealed class AgentTuiRunnerCatalog
+/// <summary>
+/// The TUI runner catalogue. A kind whose integration owns its row (Codex,
+/// <see cref="IAgentKindIntegration.TuiRunnerProfile"/>; docs/agent-kinds.md "Codex boundary")
+/// supplies its content; the shared shape is built here.
+/// </summary>
+public sealed class AgentTuiRunnerCatalog(IAgentKindIntegrations? kindIntegrations = null)
 {
-    public const string RemoteControlCapability = "remoteControl";
+    public const string RemoteControlCapability = AgentTuiCapabilities.RemoteControl;
+
+    private readonly IAgentKindIntegrations _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
 
     /// <summary>
     /// CARD-0212. True only when the kind's catalog row declares remoteControl Supported.
@@ -37,13 +46,6 @@ public sealed class AgentTuiRunnerCatalog
             ["fable", "opus", "sonnet", "haiku"],
             ClaudeCapabilities(profileArguments),
             "Use a direct Claude executable or an existing authentication wrapper."),
-        AgentKind.Codex => Runner(
-            kind,
-            "Codex",
-            "OpenAI Codex terminal client.",
-            ["gpt-6.2-sol", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
-            CodexCapabilities(profileArguments),
-            "Use a direct Codex executable or a wrapper that owns authentication."),
         AgentKind.OpenCode => Runner(
             kind,
             "OpenCode",
@@ -68,19 +70,21 @@ public sealed class AgentTuiRunnerCatalog
             RawCapabilities(),
             "Raw profiles do not advertise runner-specific session capabilities.",
             ProviderEndpointDescriptor(kind)),
+        // A kind whose integration owns its row (Codex) supplies the content.
+        _ when _kindIntegrations.For(kind).TuiRunnerProfile(profileArguments) is { } owned => Runner(
+            kind,
+            owned.DisplayName,
+            owned.Description,
+            owned.ModelIdentifiers,
+            owned.Capabilities,
+            owned.Guidance),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown agent runner kind.")
     };
 
-    public string? MapLegacyModel(AgentKind kind, AgentModelLevel level) => kind switch
-    {
-        AgentKind.ClaudeCode => ModelLevelAliases.ForClaude(level),
-        AgentKind.Grok => ModelLevelAliases.ForGrok(level),
-        // Delegated, not duplicated (CARD-0099 S3): this table predated ModelLevelAliases.ForCodex
-        // and said the same three slugs. Two copies of a ladder is how the profile picker and the
-        // launch path come to disagree about which model a tier means.
-        AgentKind.Codex => ModelLevelAliases.ForCodex(level),
-        _ => null
-    };
+    // Delegated, not duplicated (CARD-0099 S3): this table predated the Codex ladder and said the
+    // same slugs. Two copies of a ladder is how the profile picker and the launch path come to
+    // disagree about which model a tier means; ForLaunch has exactly this table's arms.
+    public string? MapLegacyModel(AgentKind kind, AgentModelLevel level) => ModelLevelAliases.ForLaunch(kind, level);
 
     private static AgentTuiRunnerTypeDto Runner(
         AgentKind kind,
@@ -138,20 +142,6 @@ public sealed class AgentTuiRunnerCatalog
             : Unsupported("permissionBypass", "The profile does not request permission bypass.")
     ];
 
-    private static IReadOnlyList<AgentTuiCapabilityDto> CodexCapabilities(
-        IReadOnlyList<string>? arguments) =>
-    [
-        Supported("modelArgument", "Codex accepts an exact model argument."),
-        Unknown("modelDiscovery", "Installed-client model discovery has not been probed."),
-        StructuredActivity(AgentKind.Codex),
-        Unknown("sessionResume", "Installed-client resume support has not been probed."),
-        Unsupported(RemoteControlCapability, "Claude-style remote control is not available."),
-        Unsupported("systemPromptAppend", "Claude-style system-prompt append is not available."),
-        ContainsArgument(arguments, "--dangerously-bypass-approvals-and-sandbox")
-            ? Supported("permissionBypass", "The profile explicitly requests Codex permission bypass.")
-            : Unsupported("permissionBypass", "The profile does not request permission bypass.")
-    ];
-
     private static IReadOnlyList<AgentTuiCapabilityDto> OpenCodeCapabilities(
         IReadOnlyList<string>? arguments) =>
     [
@@ -192,25 +182,8 @@ public sealed class AgentTuiRunnerCatalog
         Unknown("permissionBypass", "Raw command permission semantics are not known.")
     ];
 
-    // D2: structuredActivity is derived from ProviderContract.TurnCompletion so the TUI
-    // row and the machinery cannot drift (the Grok Degraded reason was stale since CARD-0080 S2).
-    private static AgentTuiCapabilityDto StructuredActivity(AgentKind kind)
-    {
-        var turn = ProviderContractCatalog.For(kind).TurnCompletion;
-        return new AgentTuiCapabilityDto("structuredActivity", turn.State, turn.Reason);
-    }
-
-    private static AgentTuiCapabilityDto Supported(string name, string reason) =>
-        new(name, AgentTuiCapabilityState.Supported, reason);
-
-    private static AgentTuiCapabilityDto Unsupported(string name, string reason) =>
-        new(name, AgentTuiCapabilityState.Unsupported, reason);
-
-    private static AgentTuiCapabilityDto Unknown(string name, string reason) =>
-        new(name, AgentTuiCapabilityState.Unknown, reason);
-
-    private static bool ContainsArgument(IReadOnlyList<string>? arguments, string expected) =>
-        arguments?.Any(argument => string.Equals(argument, expected, StringComparison.OrdinalIgnoreCase)) == true;
+    // Capability rows (StructuredActivity, Supported, Unsupported, Unknown, ContainsArgument) come
+    // from AgentTuiCapabilities, shared with the integrations' rows.
 
     private static string? Family(string identifier)
     {

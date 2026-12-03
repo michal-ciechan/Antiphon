@@ -20,7 +20,11 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <see cref="RequiresProviderKeyName"/>) and the provider-endpoint projection
 /// (<see cref="ProjectProviderEndpoint"/>); F, delivery evidence (<see cref="DeliveryEvidence"/>);
 /// H, subscription-usage parsing (<see cref="CleanUsageScreen"/>, <see cref="ReadUsagePanel"/>);
-/// I, CLI-version display (<see cref="CliVersionDisplayError"/>, <see cref="CliVersionDisplayStale"/>).
+/// I, CLI-version display (<see cref="CliVersionDisplayError"/>, <see cref="CliVersionDisplayStale"/>);
+/// C, the model ladder (<see cref="LevelModel"/>, <see cref="MinimumCliVersionForModel"/>,
+/// <see cref="PinsWarmModel"/>); D, admission and capability (<see cref="RunnerAdmission"/>,
+/// <see cref="SupportsPinnedInstructions"/>, <see cref="TuiRunnerProfile"/>); L, specialist seats
+/// and routing (<see cref="Specialist"/>).
 /// <c>CodexBoundaryGuardTests</c> rejects new direct references to Codex types and new branches on
 /// <c>AgentKind.Codex</c>. Owner: docs/agent-kinds.md "Codex boundary".</para>
 /// </summary>
@@ -91,6 +95,86 @@ public interface IAgentKindIntegration
 
     /// <summary>Whether a runner's CLI-version sample is shown as stale; null when it is not judged.</summary>
     bool? CliVersionDisplayStale(RunnerCodexCliVersionDto? sample, DateTimeOffset now);
+
+    // C: model ladder.
+
+    /// <summary>
+    /// The model this kind's own ladder names for <paramref name="level"/>, or null when the
+    /// integration has no ladder (the caller's own arm for the kind then applies:
+    /// <c>ModelLevelAliases.For</c>/<c>ForLaunch</c>).
+    /// </summary>
+    string? LevelModel(AgentModelLevel level);
+
+    /// <summary>
+    /// The minimum CLI version the explicit model <paramref name="model"/> needs on this kind, or
+    /// null when none is recorded (or the integration records no floors).
+    /// </summary>
+    CodexCliVersion? MinimumCliVersionForModel(string? model);
+
+    /// <summary>
+    /// True when a pool launch at <paramref name="level"/> stamps its ladder model on the session
+    /// (<c>EffectiveModelId</c>) and warm reuse at that level requires a live session carrying
+    /// exactly that stamp, so a process started on a previous ladder is never reused.
+    /// </summary>
+    bool PinsWarmModel(AgentModelLevel level);
+
+    // D: admission and capability.
+
+    /// <summary>How a session runner admits tasks of this kind beyond the generic runner kinds.</summary>
+    AgentKindRunnerAdmission RunnerAdmission { get; }
+
+    /// <summary>
+    /// True when this kind takes pinned and named standing instructions (the generic kinds that do
+    /// are answered by their callers).
+    /// </summary>
+    bool SupportsPinnedInstructions { get; }
+
+    /// <summary>
+    /// This kind's TUI runner catalogue row (<c>AgentTuiRunnerCatalog.Get</c>), or null when the
+    /// catalogue's own arm for the kind applies.
+    /// </summary>
+    AgentTuiRunnerProfile? TuiRunnerProfile(IReadOnlyList<string>? profileArguments);
+
+    // L: specialist seats and routing.
+
+    /// <summary>Where this kind stands as a standing-specialist candidate.</summary>
+    AgentKindSpecialistSupport Specialist { get; }
+}
+
+/// <summary>
+/// A kind's runner admission beyond the generic runner kinds (<c>PhoneHomeLaunchPolicy.IsAdmittedKind</c>):
+/// <see cref="AdmitsWorkerTasks"/> places its delegated Worker tasks on a runner (never a named
+/// agent); <see cref="WorkerTasksOnly"/> refuses any other task kind there;
+/// <see cref="RefusesSourceLanding"/> refuses runner-side SourceLanding custody for it.
+/// </summary>
+public sealed record AgentKindRunnerAdmission(bool AdmitsWorkerTasks, bool WorkerTasksOnly, bool RefusesSourceLanding)
+{
+    /// <summary>Nothing beyond the generic runner rules.</summary>
+    public static readonly AgentKindRunnerAdmission None = new(false, false, false);
+}
+
+/// <summary>
+/// A kind's TUI runner catalogue content; <c>AgentTuiRunnerCatalog</c> adds the shared shape (model
+/// argument, authentication modes, model rows, provider-endpoint descriptor).
+/// </summary>
+public sealed record AgentTuiRunnerProfile(
+    string DisplayName,
+    string Description,
+    IReadOnlyList<string> ModelIdentifiers,
+    IReadOnlyList<Antiphon.Server.Application.Dtos.AgentTuiCapabilityDto> Capabilities,
+    string Guidance);
+
+/// <summary>
+/// A kind's standing-specialist standing: <see cref="IsCandidate"/> admits it as a routing candidate
+/// and as a specialist-input kind beside Claude Code; <see cref="PendingDependencyReason"/>, when set,
+/// holds every enabled candidate of the kind at PendingDependency with that reason;
+/// <see cref="CheckLaunchRefusal"/>, when set, refuses arming a Check launch tool policy with that
+/// message (<c>specialist_tool_policy_pending_dependency</c>).
+/// </summary>
+public sealed record AgentKindSpecialistSupport(bool IsCandidate, string? PendingDependencyReason, string? CheckLaunchRefusal)
+{
+    /// <summary>Not a specialist candidate.</summary>
+    public static readonly AgentKindSpecialistSupport None = new(false, null, null);
 }
 
 /// <summary>

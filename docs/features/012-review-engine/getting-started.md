@@ -194,6 +194,10 @@ user-secrets, and are JSON arrays in appsettings.
 | `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `ReviewerInstructionsPath` (none) | GitHub #72. An instance reviewer instructions file for rules that apply to every check: "do not flag" rules, the comment shape (location, impact, recommendation), severity wording and writing style. Every reviewer pack ends with a "Reviewer instructions" section: this file first, then the repo's `.antiphon/review/prompts/reviewer.md` at the base SHA when the code host can read files. Where they conflict, the repo layer wins. The packs step's summary and output record the section's hash and layers. |
+| `RepoReviewerInstructions:<n>` (empty) | GitHub #119. Reviewer instructions kept on the instance for some repos: `{ name, repos[], path }`, where each of `repos` is `owner/name`, `owner/*` or `*` (case-insensitive) and `path` is a file on the server. A team's guidance is one entry listing the team's repos. See "Reviewer instructions: layers and precedence" in section 9. An entry without a path or repos refuses to start. |
+| `Sources:<n>` (empty) | GitHub #67, #68, #119. Pinned external sources `{ name, host, repo, path, sha, ref, mode, outputs }`; `mode` is `checks` (the default), `instructions` or `watch`, and any other value refuses to start, naming the key (`Review:Sources:<n>:Mode`). See section 9. |
+| `SourceWatchMinutes` (0) | GitHub #68. How often to compare each watched source's pin with its ref; 0 checks only on request. |
+| `SourceDraftChain` (none) | GitHub #119. The completion chain (`Review:Completions:Chains`) that drafts the conversion when a watched source with declared `outputs` moves. None: no draft, and the gate works on the diff alone. |
 | `EvalSuitesPath` (none) | GitHub #94. The folder of regression eval suites, one subfolder per suite with one YAML case per file. See "Regression evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
@@ -231,6 +235,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
 | `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Cli:Profile` (`claude-code`), `Cli:GroupProfiles:<group>`, `Repos:<n>:CliProfile`, `Cli:Profiles:<name>:Command`, `Cli:Profiles:<name>:Models:<tier>`, `Cli:Profiles:<name>:DefaultModel` | GitHub #120: which agent CLI the `cli` transport runs (section 5.1, [CLI profiles](#cli-profiles)). An unknown profile, or one that cannot stay read-only, stops the server at startup. |
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
 
@@ -314,7 +319,8 @@ picks checks.
 
 ### 5.1 Reviewers
 
-- **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only. A group
+- **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only (or another
+  agent CLI, see [CLI profiles](#cli-profiles)). A group
   with a check of major severity or worse uses `Cli:Models:deep` (`opus`); the rest use
   `Cli:Models:standard` (`sonnet`). At most `Cli:MaxParallel` reviewers run at once. Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
@@ -329,6 +335,72 @@ picks checks.
 **Tokens:** both transports use the agent CLI's own sign-in on the machine that runs it (for
 example `claude` logged in to a Claude subscription). There is no API key to set. If the server's
 `PATH` doesn't include `claude`, set `Cli:Command` to its full path.
+
+#### CLI profiles
+
+GitHub #120. The `cli` transport, and the `claude-cli` decision and completion dialects, run one
+**CLI profile**. Each profile has its own executable, argument template, output mode and parser. The
+profiles are built in, and with none configured the transport runs `claude-code`, so its argument
+list, environment and parsing are unchanged.
+
+| Profile | Executable | Call | Output | Read-only reviewer contract |
+|---|---|---|---|---|
+| `claude-code` (default) | `claude` (`Cli:Command`) | `claude -p --model <m> --output-format json --tools Read,Grep,Glob --allowedTools Read,Grep,Glob --setting-sources "" --no-session-persistence --strict-mcp-config`, prompt on stdin | One JSON result | Enforced by the exact tool allowlist (no tools for a decision or completion). |
+| `codex` | `codex` | `codex exec --json --skip-git-repo-check -c sandbox_mode="read-only" [-m <m>] -`, prompt on stdin | JSON lines: the last `agent_message` is the answer, `turn.completed` the usage | Enforced by Codex's read-only sandbox, which refuses every write. Codex has no tool list, so the reviewer reads with the shell commands that sandbox allows (for example `rg` and `cat`), not with named Read, Grep and Glob tools. |
+| `grok` | `grok` | `grok -p <prompt> [--model <m>] --no-subagents --disable-web-search` | Plain text; a pre-session error is a `{"type":"error"}` line | **Refused.** See below. |
+
+The reviewer's answer must be the `review-findings/1` document in every profile. The brief asks for
+it, and the engine parses it whatever CLI produced it.
+
+**What each profile cannot do.**
+
+- `codex` reports no cost and no model, so its cost is recorded as 0 and its model is the one
+  requested (`unknown` when none is configured). No documented flag isolates the user's Codex
+  configuration (`CODEX_HOME`) or keeps out the checkout's `AGENTS.md`. Its usage is recorded under
+  provider `codex-cli`.
+- `grok`: the repository documents only part of Grok's headless mode
+  ([docs/agent-kinds.md](../../agent-kinds.md) and the 2026-09-06 and 2026-08-19 investigations). It
+  documents `-p` with the prompt as an argument, `--model`, `--no-subagents`,
+  `--disable-web-search`, the reply on stdout, and the pre-session error line. It documents no tool
+  allowlist, read-only sandbox, settings isolation, stdin prompt or JSON result for a successful
+  turn, so a Grok one-shot call cannot be kept read-only. Choosing `grok` anywhere is refused: at
+  startup for configuration, with a 422 for a run or eval case, and before launch at run start. The
+  profile and its template are kept so that the refusal can be lifted once those flags are measured.
+  A prompt on the command line is also bounded by the operating system's command-line length.
+- A profile's flags are fixed in code. A custom argument template from configuration is not
+  supported, because Antiphon could not check that it keeps the call read-only.
+
+**Choosing a profile.** The most specific choice wins:
+
+1. **The run**: `cliProfile` on `POST /api/review-runs`, or `cliProfile` on a regression-eval case.
+   Two cases on the same PR can then compare harnesses.
+2. **The reviewer group**: `Cli:GroupProfiles:<group key>`, for example `security: codex`. A
+   numbered split such as `security-2` uses the `security` row when it has no row of its own.
+3. **The repo**: `Repos:<n>:CliProfile`.
+4. **The instance**: `Cli:Profile`.
+5. Otherwise `claude-code`.
+
+A profile's executable and models come from `Cli:Profiles:<name>` (`Command`, `Models:<tier>`,
+`DefaultModel`). For `claude-code`, `Cli:Command`, `Cli:Models` and `Cli:DefaultModel` apply unless
+its row sets them. Another profile with no model configured sends no model flag and uses the
+CLI's own default. A decision or completion provider of dialect `claude-cli` picks its profile with
+`CliProfile` and keeps its own `Model`. The profile settings apply to the `cli` transport only;
+`delegation` reviewers ignore a run's `cliProfile`.
+
+**The read-only refusal.** A profile that is unknown or cannot enforce read-only is refused:
+
+- **At startup**: the server stops, and the message names each bad key, for example
+  `Review:Agents:Cli:GroupProfiles:security: CLI profile 'grok' cannot enforce the read-only reviewer contract: ...`.
+- **When a run or eval starts**: a 422 on `cliProfile`. An eval checks every case before it creates
+  any run.
+- **When a reviewer starts**: the reviewer node fails with
+  `Reviewer <group> was not started (<source> CLI profile): ...`. No checkout is made and no
+  process is launched.
+
+**Which CLI ran.** Each reviewer execution records the profile (`cliName`) and the version its
+executable reported (`cliVersion`). The version is read once per executable with `--version`,
+after its first answer. The node panel shows both under the model, and the run detail's
+`nodes[]` returns them.
 
 ### 5.2 Decisions and completions
 
@@ -995,7 +1067,44 @@ server reads checks from four places:
    the source's effective pin moves there while its configured `sha` is unchanged, and new runs read it. Rejecting the
    commit (`.../reject`) shows it as `rejected` until a newer one arrives. `GET .../history` is the audit trail: who
    decided, when, from which commit to which, the changed paths and the note. Editing the configured `sha` starts
-   afresh. Drafting the merge with an agent and auto-applying it are not built yet.
+   afresh. Auto-applying a move is not built.
+
+   **Modes** (GitHub #119). A source's `mode` is one of these; any other value refuses to start with an error naming
+   the key, for example `Review:Sources:2:Mode 'wach' (source 'skill') is not one of checks, instructions, watch.`
+
+   | Mode | What reaches a review | Use it for |
+   |---|---|---|
+   | `checks` (default) | Every `*.md` under `path`, as check files | A repo of checks already in Antiphon's format |
+   | `instructions` | The file at `path`, as a reviewer instructions layer | A short file of rules that every reviewer should read as it is |
+   | `watch` | Nothing | An upstream prompt or skill the instance has converted into its own checks and instructions. Only the pin is tracked, and upstream moves are reported. A `watch` source needs both `sha` and `ref`, or the server refuses to start. |
+
+   **Converted outputs and provenance** (GitHub #119). A source can declare what was converted from it:
+   `outputs: { checks: [ "ACME-0001", ... ], instructions: [ "review/reviewer.md", ... ] }`. The check ids are
+   matched case-insensitively against the catalogue, in whichever layer the check lives. Instruction files are names
+   for people and the drafting agent: a path on the server is read, and any other path is shown as it is. Each declared
+   check carries its provenance: the select step's decision field `derivedFrom` (`skill@c0ffee00c0ff`, with `; upstream
+   moved to <sha12>` while the source has moved), its summary (`SEED-0001 (seed, from skill@c0ffee00c0ff)`), and the
+   Workflow tab's selected checks list. When the source moves, its status `flagged` lists exactly its declared outputs,
+   and checks from other sources are not flagged.
+
+   **The conversion gate** (GitHub #119). A `moved` source is an open gate. The person reads `diff` (the upstream
+   change since the pin under the source's path) and `flagged` in `GET /api/review-sources`. Optionally, an agent
+   drafts the matching changes to the converted checks and instructions: set `Review:SourceDraftChain` to a completion
+   chain and call `POST /api/review-sources/<name>/draft`. With `SourceWatchMinutes` above 0, the watcher also drafts
+   once per upstream commit for every moved source with declared outputs. The draft follows the conversion rules in
+   "Importing an external review prompt or skill" below. It is given the upstream diff, the instance check files of the
+   declared ids (found under `InstanceChecksPath`) and the declared instruction files the server can read. The draft
+   is text on the source's status (`draft`), kept in memory: a restart drops it, and it can be drafted again. Then the
+   person takes one of three actions:
+   - **Accept**: `POST .../accept { toSha }`. The agent's draft is recorded as `proposed`.
+   - **Edit**: `POST .../accept { toSha, draft }` with the edited text. It is recorded as `edited`, or as `manual` when
+     there was no agent draft.
+   - **Reject**: `POST .../reject { toSha }`. The pin stays, and the source shows as `rejected`.
+
+   Accepting moves the effective pin, and the history records the flagged outputs and the draft. Antiphon does not
+   write the converted files, because they live wherever the instance keeps them (a deployment repo, a ConfigMap):
+   apply the accepted draft there. The draft is off by default. Without it, the gate is the diff, the flagged
+   outputs, and accept or reject.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
@@ -1052,6 +1161,31 @@ So you tune a review through checks: what to look for (`@model` sections) and wh
 (`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
+### Reviewer instructions: layers and precedence (GitHub #72, #119)
+
+Every reviewer pack ends with one "Reviewer instructions" section. It is built from these layers, in this order. Where
+two layers conflict, the later one wins:
+
+1. **Pinned sources** in `instructions` mode (`Review:Sources`), in configuration order.
+2. **Instance-wide**: the file at `Review:ReviewerInstructionsPath`.
+3. **Instance per-repo**: the `Review:RepoReviewerInstructions` entries whose `repos` match the reviewed repo. The
+   broadest come first: `*`, then `owner/*`, then the repo by name, and entries of the same breadth keep their
+   configuration order. Each entry is its own layer, titled `Instance, for <name>`. Use one entry per team, listing
+   that team's repos, for guidance scoped to a team.
+4. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+
+```json
+"Review": {
+  "ReviewerInstructionsPath": "/etc/antiphon/review/reviewer.md",
+  "RepoReviewerInstructions": [
+    { "name": "payments team", "repos": [ "acme/payments", "acme/ledger" ], "path": "/etc/antiphon/review/payments.md" },
+    { "name": "acme", "repos": [ "acme/*" ], "path": "/etc/antiphon/review/acme.md" }
+  ]
+}
+```
+
+The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
+records the section's hash.
 
 ### Importing an external review prompt or skill (GitHub #70)
 
@@ -1087,9 +1221,14 @@ becomes one check, and the rules that apply to all of them become the reviewer i
    `sql`, `powershell`, `shell`, `yaml`, `markdown`. Any one trigger that matches makes the check a
    candidate, and then the selector question decides. With no triggers, the selector
    question alone decides.
-4. **Record where it came from.** Until pinned external sources exist (GitHub #67), add an
-   `# @maintainers: Source` section with the source repo, path and commit SHA (or URL and date), and
-   whether you changed the wording. Whoever updates it later can then diff against the source.
+4. **Record where it came from.** Add an `# @maintainers: Source` section with the source repo, path
+   and commit SHA (or URL and date), and whether you changed the wording. When the source is in a
+   repo the code host can read, also pin it as a `Review:Sources` entry with `mode: watch`, a `sha`
+   and a `ref`, and list the check ids and instruction files you made from it under `outputs`
+   (GitHub #119). Each of those checks then shows the source and pin, and an upstream move flags
+   them and opens the conversion gate (see "The conversion gate" above). The rules for every check
+   can go to the instance-wide file, to an instance per-repo entry (`Review:RepoReviewerInstructions`)
+   or to the repo's own file. See "Reviewer instructions: layers and precedence".
 5. **Start in shadow.** Give new checks `status: shadow`. Run a few PRs, or a regression eval suite
    (see "Regression evals" below), then set `status: active`.
 6. **Mind the seeds.** The seven built-in seed checks stay on as a base layer while
@@ -1205,7 +1344,7 @@ expect:
 - `GET /api/review-evals/suites` lists the suites and their cases.
 - `POST /api/review-evals/runs { suite }` starts one dry run (#88) per case and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
-- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision.
+- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the

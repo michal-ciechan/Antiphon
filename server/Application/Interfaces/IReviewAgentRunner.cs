@@ -21,7 +21,8 @@ public interface IReviewAgentRunner
 /// <summary>
 /// One reviewer group's work: its pack (and hash), its assigned checks, and where the change lives.
 /// <see cref="Tier"/> is the group's tier (<c>deep</c> or <c>standard</c>); <see cref="LocalPath"/>
-/// is the repository of a local-git subject.
+/// is the repository of a local-git subject. <see cref="CliProfile"/> is the run's own CLI profile (GitHub #120), which
+/// the <c>cli</c> transport puts ahead of the group, repo and instance profiles; other transports ignore it.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -39,7 +40,8 @@ public sealed record ReviewAgentRequest(
     string? Tier = null,
     ReviewHost Host = ReviewHost.GitHub,
     string? LocalPath = null,
-    Guid? NodeExecutionId = null);
+    Guid? NodeExecutionId = null,
+    string? CliProfile = null);
 
 public enum ReviewAgentStatus
 {
@@ -63,7 +65,10 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
     public static ReviewAgentResult Retry() => new(ReviewAgentStatus.Retry, null);
 }
 
-/// <summary>What the reviewer cost: a seat is <c>api-equivalent</c> (D-20).</summary>
+/// <summary>
+/// What the reviewer cost: a seat is <c>api-equivalent</c> (D-20). <see cref="CliName"/> and <see cref="CliVersion"/> are the
+/// one-shot CLI profile and its executable's version (GitHub #120); null for other transports or when not known.
+/// </summary>
 public sealed record ReviewAgentUsage(
     string Provider,
     string? Model,
@@ -71,6 +76,8 @@ public sealed record ReviewAgentUsage(
     long InputTokens,
     long OutputTokens,
     decimal CostUsd,
-    string CostBasis);
+    string CostBasis,
+    string? CliName = null,
+    string? CliVersion = null);
 
 public sealed class ReviewAgentRunnerException(string message) : Exception(message);

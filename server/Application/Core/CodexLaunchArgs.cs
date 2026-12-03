@@ -51,7 +51,7 @@ public static class CodexLaunchArgs
     /// (low/medium/high/xhigh/max/ultra), so the High and Medium pin changes no effort values.
     ///
     /// <para>Every value is in the catalog's <c>supported_reasoning_levels</c> for the slug
-    /// <see cref="ModelLevelAliases.ForCodex"/> pairs it with (read 2026-09-05 on 0.153.4,
+    /// <see cref="CodexModelLadder.ModelFor"/> pairs it with (read 2026-09-05 on 0.153.4,
     /// re-read 2026-10-01 on 0.160.0, and re-read 2026-11-19 on 0.170.0: astra, gpt-6.2-sol and
     /// gpt-6.1-sol support low/medium/high/xhigh/max/ultra, luna all but ultra). Frontier stays at
     /// <c>xhigh</c>; do not wire <c>ultra</c>.</para>

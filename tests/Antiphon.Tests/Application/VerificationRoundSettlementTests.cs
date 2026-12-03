@@ -167,7 +167,7 @@ public sealed class VerificationRoundSettlementTests
         var full = await world.SettleReviewAsync();
         full.OrdinaryScopeCompleted.ShouldBe(VerificationScope.Full, "delegate-full");
         await using var db = world.CreateContext();
-        var service = new StageOutcomeService(db);
+        var service = new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         foreach (var (row, request) in new[]
                  {
                      ("manual-clean-with-sha", new RecordStageFindingRequest("Review", Found: false, Detail: "manual clean", ReviewedSourceSha: world.OwnerSha)),

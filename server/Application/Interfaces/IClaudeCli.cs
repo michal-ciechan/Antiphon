@@ -17,16 +17,21 @@ public interface IClaudeCli
 
 /// <summary>
 /// One call. <see cref="Tools"/> are the built-in tools the model may use (sent as both <c>--tools</c> and
-/// <c>--allowedTools</c>); empty means none. The prompt goes on stdin and is never logged.
+/// <c>--allowedTools</c>); empty means none. The prompt goes on stdin and is never logged. <see cref="Profile"/> is the
+/// CLI profile (GitHub #120, <see cref="ReviewCliProfiles"/>); null is <c>claude-code</c>, the call it always was. An
+/// empty <see cref="Model"/> sends no model flag (the CLI's own default) for a profile other than <c>claude-code</c>.
 /// </summary>
-public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList<string> Tools, string WorkingDirectory, TimeSpan Timeout);
+public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList<string> Tools, string WorkingDirectory, TimeSpan Timeout,
+    string? Profile = null);
 
 /// <summary>
 /// The answer: the final message text, the model that served it (the main <c>modelUsage</c> key), input
 /// tokens (fresh plus cache read and cache creation), output tokens, and <c>total_cost_usd</c>, which on a
-/// subscription is an API-equivalent estimate.
+/// subscription is an API-equivalent estimate. <see cref="CliName"/> is the profile that ran and <see cref="CliVersion"/>
+/// the version its executable reported (GitHub #120); both null when not known.
 /// </summary>
-public sealed record ClaudeCliResult(string Text, string Model, long InputTokens, long OutputTokens, decimal CostUsd);
+public sealed record ClaudeCliResult(string Text, string Model, long InputTokens, long OutputTokens, decimal CostUsd,
+    string? CliName = null, string? CliVersion = null);
 
 public enum ClaudeCliFailureKind
 {
@@ -35,6 +40,9 @@ public enum ClaudeCliFailureKind
     Authentication,
     Exit,
     Timeout,
+
+    /// <summary>GitHub #120: the CLI profile is unknown or cannot keep the call read-only; nothing was launched.</summary>
+    Refused,
 }
 
 /// <summary>A <c>claude -p</c> call failed. Its message is suitable for the review node summary.</summary>

@@ -39,6 +39,11 @@ public static class ReviewChainRegistration
                 s.ApplyDefaultChain();
             });
 
+        // GitHub #120: a claude-cli provider's CliProfile must be a built-in profile that can run read-only.
+        services.AddSingleton<IValidateOptions<ReviewDecisionSettings>, ReviewDecisionCliProfileValidator>();
+        services.AddSingleton<IValidateOptions<ReviewCompletionSettings>, ReviewCompletionCliProfileValidator>();
+        services.AddOptions<ReviewDecisionSettings>().ValidateOnStart();
+        services.AddOptions<ReviewCompletionSettings>().ValidateOnStart();
         services.AddHostedService<ReviewChainStartup>();
     }
 
