@@ -400,7 +400,7 @@ public class NativeLinuxPolicyWitnessMutationTests
         return
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-            MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location),
+            MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
             MetadataReference.CreateFromFile(typeof(TestAttribute).Assembly.Location),
         ];
     }
