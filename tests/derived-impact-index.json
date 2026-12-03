@@ -14877,9 +14877,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
@@ -14905,6 +14905,7 @@
         "RepositoryChildRecoveryCommandTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
+        "ServerTestsCommandTests",
         "StageValueReportTests",
         "TestDataPruneCommandTests",
         "ToolchainFloorWarningTests",
@@ -44841,6 +44842,7 @@
         "PostLandMutationAdmissionTests",
         "RegisteredCallerScriptTests",
         "RoutingPinScriptTests",
+        "ServerTestsCommandTests",
         "TaskCeilingScriptTests"
       ]
     },
