@@ -653,6 +653,8 @@ test helper and must never write into the user's normal Codex home.
 
 ### Codex boundary
 
+Progress, the remaining slices and lessons: [Herdr and Codex extraction plan](superpowers/plans/2026-12-02-herdr-codex-extraction.md) (parked 2026-12-03).
+
 Owner decision 2026-12-01: Codex moves into its own project(s), and the rest of the server reaches
 Codex-specific behaviour only through `IAgentKindIntegration`
 (`server/Application/Interfaces/IAgentKindIntegration.cs`, Core layer). The interface is per agent
