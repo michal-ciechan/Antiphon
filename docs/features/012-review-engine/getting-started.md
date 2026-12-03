@@ -945,6 +945,8 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. It ends at the first enabled gate or event wait, or before branch maintenance. It records the writes from the steps it reaches (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). The stopping step records what the run would wait for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
+| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · round 2 · 3m12s · [run](link)`. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
+| `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000 | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed) on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
@@ -983,7 +985,8 @@ values:
 - The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
-  `SimpleChange` (next section), and `Facts` and `NoHuman` (approval rationale, GitHub #117).
+  `SimpleChange` (next section), `Facts` and `NoHuman` (approval rationale, GitHub #117), and
+  `ShowCost`, `CostCurrencySymbol` and `CostLayout` (run cost on the PR, GitHub #114).
 - An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
   Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
   configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
@@ -1839,6 +1842,21 @@ for this iteration.
 | `{{verification}}`, `{{belowBar}}` | Verification note and below-bar count, when present |
 | `{{categorisation}}`, `{{selectedChecks}}` | Context from the corresponding declared producer |
 | `{{blastRadius}}`, `{{categories}}` | Cumulative blast radius and categories |
+| `{{cost.total}}`, `{{cost.actual}}`, `{{cost.estimated}}` | GitHub #114. Run cost so far: everything, then billed (`actual`) and API-equivalent seat cost (`estimated`, D-20) shown apart. Needs `ShowCost` |
+| `{{cost.round}}`, `{{cost.iteration}}` | Cost of this round's iterations, and of this iteration. Needs `ShowCost` |
+| `{{cost.byStage}}`, `{{cost.byModel}}` | Section slots: actual and estimated cost and calls per workflow node (with its models), or per model (with input and output tokens). `CostLayout` picks a list or a table. Needs `ShowCost` |
+| `{{tokens.input}}`, `{{tokens.output}}`, `{{calls}}`, `{{models}}` | Token totals, the number of model calls (a model-call cache hit is not a call), and the models used. Needs `ShowCost` |
+| `{{duration.run}}`, `{{duration.iteration}}` | Time since the run, and this iteration, started (`45s`, `3m12s`, `1h02m`) |
+| `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
+| `{{decisions.escalations}}` | Section slot reserved for decision escalations (GitHub #104, not built). It renders **Escalations · Unavailable** |
+
+The usage slots (GitHub #114) are filled by the server from the usage already stored on the run's
+node executions. Rendering them never calls a model. Publish runs before route and decide, so the
+figures are the cost **up to publish**, and the breakdown headings say so. Amounts have 2 decimal
+places, or 4 under 0.01, behind `Review:Policy:CostCurrencySymbol` (amounts are USD). The
+`cost.*`, `tokens.*`, `calls` and `models` slots render only when `Review:Policy:ShowCost` is
+`summary` or `footer` for the repo. While it is `off` they render empty, and the execution records
+a warning. All the new slots pass template validation either way.
 
 Put each section slot on its own line. Place exactly one `{{defaultBody}}` or `{{findings}}` in
 visible top-level Markdown text, outside code, HTML and links. The template is limited to 8 KiB
@@ -1848,7 +1866,8 @@ escaping and records a warning on the execution. When that layout needs to be sh
 Publish omits whole finding entries and adds a notice. The omitted findings remain in Antiphon.
 The engine still decides which findings are posted and where. A summary is posted only if at
 least one finding qualifies and the code host accepts reviews on the PR. A configured public run
-URL is added once after rendering and is also appended to each inline comment.
+URL is added once after rendering, unless the template places `{{runLink}}` itself, and is also
+appended to each inline comment.
 
 The executor polls eligible work every 10 seconds by default. If a worker disappears after
 committing Verify, another worker can claim the Running review after the lease expires

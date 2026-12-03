@@ -200,6 +200,20 @@ public sealed class ReviewPolicySettings
     public ReviewFixVerifySettings FixVerify { get; set; } = new();
 
     /// <summary>
+    /// GitHub #114: run cost, tokens, models and duration on the PR, from the usage stored on the node executions (no model
+    /// call). <c>off</c> (the default) posts every body exactly as before and renders the usage slots empty; <c>summary</c>
+    /// renders the <c>cost.*</c>, <c>tokens.*</c>, <c>calls</c> and <c>models</c> slots in a Publish summary template;
+    /// <c>footer</c> also adds one fixed line to the default summary and to the bot approval body. Any other value stops startup.
+    /// </summary>
+    public string ShowCost { get; set; } = "off";
+
+    /// <summary>GitHub #114: the symbol in front of every amount (at most 8 characters). Amounts are USD.</summary>
+    public string CostCurrencySymbol { get; set; } = "$";
+
+    /// <summary>GitHub #114: <c>compact</c> (a list, the default) or <c>table</c> for the <c>cost.byStage</c> and <c>cost.byModel</c> slots.</summary>
+    public string CostLayout { get; set; } = "compact";
+
+    /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty
@@ -233,6 +247,9 @@ public sealed class ReviewPolicySettings
         policy.Sarif = entry.Sarif ?? Sarif;
         policy.Facts = entry.Facts ?? Facts;
         policy.NoHuman = entry.NoHuman ?? NoHuman;
+        policy.ShowCost = entry.ShowCost ?? ShowCost;
+        policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
+        policy.CostLayout = entry.CostLayout ?? CostLayout;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -313,6 +330,15 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #117: replaces the instance <c>NoHuman</c> whole.</summary>
     public ReviewNoHumanSettings? NoHuman { get; set; }
+
+    /// <summary>GitHub #114: <c>off</c>, <c>summary</c> or <c>footer</c> for this repo.</summary>
+    public string? ShowCost { get; set; }
+
+    /// <summary>GitHub #114: the currency symbol for this repo.</summary>
+    public string? CostCurrencySymbol { get; set; }
+
+    /// <summary>GitHub #114: <c>compact</c> or <c>table</c> for this repo.</summary>
+    public string? CostLayout { get; set; }
 }
 
 /// <summary>

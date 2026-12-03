@@ -171,7 +171,9 @@ public static class ReviewDecideSteps
         var approved = false;
         if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
-            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, ApprovalBody(run.Round, advice, rationale), ct);
+            // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
+            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha,
+                ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval")), ct);
             approved = true;
         }
 
@@ -185,17 +187,18 @@ public static class ReviewDecideSteps
 
     /// <summary>
     /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
-    /// rationale follows the fixed first line; with none the body is unchanged.
+    /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
+    /// body; with none (ShowCost off or summary) the body is unchanged.
     /// </summary>
-    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null)
+    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
             body += $"\n\n{rationale.Trim()}";
-        if (advice.Count == 0)
-            return body;
-        return body + "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
-            + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+        if (advice.Count > 0)
+            body += "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
+                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+        return costFooter is null ? body : $"{body}\n\n{costFooter}";
     }
 
     /// <summary>

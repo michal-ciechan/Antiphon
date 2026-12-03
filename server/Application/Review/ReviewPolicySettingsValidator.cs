@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
 
@@ -5,7 +6,8 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// GitHub #117: startup refusal of an approval rationale template, facts path pattern, change-ticket pattern or
-/// <c>RequireFacts</c> entry that cannot be used, at the instance level and in every <c>Review:Policy:Repos</c> entry.
+/// <c>RequireFacts</c> entry that cannot be used, and (GitHub #114) an unknown <c>ShowCost</c> or <c>CostLayout</c> or an
+/// unusable <c>CostCurrencySymbol</c>, at the instance level and in every <c>Review:Policy:Repos</c> entry.
 /// Registered with <c>ValidateOnStart</c>; each problem names its configuration key.
 /// </summary>
 public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolicySettings>
@@ -23,9 +25,24 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         Check(problems, root, options.SimpleChange, options.Facts, options.NoHuman);
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
+        CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
         foreach (var (repo, entry) in options.Repos)
+        {
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
+            CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+        }
         return problems;
+    }
+
+    /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>
+    private static void CostDisplay(List<string> problems, string prefix, string? showCost, string? symbol, string? layout)
+    {
+        if (showCost is not null && ReviewCostDisplay.ParseMode(showCost) is null)
+            problems.Add($"{prefix}:ShowCost '{showCost}' is not off, summary or footer.");
+        if (symbol is not null && ReviewCostDisplay.CurrencySymbolProblem(symbol) is { } bad)
+            problems.Add($"{prefix}:CostCurrencySymbol {bad}.");
+        if (layout is not null && ReviewCostDisplay.ParseLayout(layout) is null)
+            problems.Add($"{prefix}:CostLayout '{layout}' is not compact or table.");
     }
 
     private static void Check(List<string> problems, string prefix, IReadOnlyList<ReviewSimpleChangeRule>? rules, ReviewFactsSettings? facts,

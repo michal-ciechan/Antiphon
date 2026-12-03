@@ -655,6 +655,23 @@ Files are included in score order until the budget is spent.
   plus one summary comment that is edited in place each iteration.
 - Below-bar findings are stored but not posted. Round-1 nits are listed in the summary comment only.
 - With no PR (a commit range), findings go to an Antiphon review gate instead (D-9).
+- **Run cost on the PR (GitHub #114).** `Review:Policy:ShowCost` (per instance and per repo) is
+  `off` (default), `summary` or `footer`. The figures come from the usage already stored on the
+  run's node executions (provider, model, tokens, cost and cost basis), so showing them never calls
+  a model. Actual (billed) and estimated (API-equivalent, D-20) cost are always shown apart. A call
+  is an execution that recorded usage and was not a model-call cache hit. `summary` fills the
+  summary-template usage slots (`cost.*`, `tokens.*`, `calls`, `models`; `duration.*` and `runLink`
+  need no setting). `footer` also ends the default summary with one fixed line and the bot approval
+  body with another. A clean run posts no summary, so its cost reaches the PR on the approval.
+  Publish runs before route and decide, so the summary figures are labelled **cost up to publish**.
+  The approval line, written later, says **cost up to approval**. `off` leaves every posted body
+  byte for byte as before. Amounts have 2 decimal places, or 4 under 0.01, behind a configurable
+  symbol, and the by-stage and by-model breakdowns are a list or a table (`CostLayout`). An unknown
+  `ShowCost` or `CostLayout`, or an unusable symbol, stops startup. Not built: editing the summary
+  in place when the run finishes (`ShowCost:UpdateOnComplete`), because `ICodeHost` has no
+  operation to edit a posted review body. The escalations slot `decisions.escalations` is reserved
+  for GitHub #104 and renders Unavailable. Exposing the same figures as data functions (#102),
+  events (#106) and per-call records (#110) is not built.
 
 ### 4.10 Needs human approval
 
@@ -706,8 +723,9 @@ terms, for example "Simple production image bump of a risk category C applicatio
   approval review body. With none configured, the body is unchanged.
 - **Extension points not built yet.** A GitHub #103 extension or a catalog/CMDB/change-system
   resolver plugs in as another `IReviewFactsSource`; a ticket's risk class comes only from such a
-  source. The summary-template slot `{{approval.rationale}}` (GitHub #114) and the event field
-  (GitHub #106) are reserved; neither is wired, because neither feature is built.
+  source. The summary-template slot `{{approval.rationale}}` and the event field (GitHub #106) are
+  reserved and not wired. Publish runs before the approval question, so the summary has no
+  rationale to show yet. GitHub #114 added the usage slots but not this one.
 
 ### 4.11 Status checks
 
