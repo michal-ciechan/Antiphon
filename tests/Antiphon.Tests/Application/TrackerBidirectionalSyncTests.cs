@@ -28,6 +28,209 @@ namespace Antiphon.Tests.Application;
 public class TrackerBidirectionalSyncTests
 {
     [Test]
+    [Arguments("https://evil.example/", "evil.example", false)]
+    [Arguments("https://user:pw@api.github.com/", "api.github.com", false)]
+    [Arguments("https://api.github.com/", "api.github.com", true)]
+    public async Task Stored_key_import_checks_the_GitHub_destination(string url, string host, bool allowed)
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            const string keyName = "tracker-destination-test";
+            const string credential = "synthetic-destination-witness";
+            var graph = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            graph.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(
+                syncOutCreate: false, tokenKey: keyName, baseUrl: url);
+            AddStoredKey(db, graph, keyName, credential, clock);
+            await db.SaveChangesAsync(ct);
+
+            using var handler = new CountingIssueHandler(req =>
+                req.RequestUri!.Host == host && req.Headers.Authorization?.Parameter == credential);
+            using var client = new HttpClient(handler);
+            var tracker = new GitHubIssuesTracker(client);
+            var result = (await NewSut(db, tracker, clock).RunAsync(graph.Board.Id, ct)).Boards.Single();
+
+            if (allowed)
+            {
+                handler.RequestCount.ShouldBeGreaterThan(0);
+                handler.AllRequestsMatch.ShouldBeTrue();
+                result.Error.ShouldBeNull();
+            }
+            else
+            {
+                handler.RequestCount.ShouldBe(0);
+                result.Error.ShouldNotBeNull().ShouldContain(host);
+                result.Error.Contains(credential, StringComparison.Ordinal).ShouldBeFalse();
+                result.Error.Contains("user:pw", StringComparison.Ordinal).ShouldBeFalse();
+            }
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Scheduled_and_explicit_imports_claim_a_shared_issue_without_losing_the_unrelated_issue()
+    {
+        await using var seed = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        try
+        {
+            var scheduled = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false);
+            var explicitBoard = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false);
+            scheduled.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false, repository: "acme/scheduled");
+            explicitBoard.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false, repository: "acme/explicit");
+            await seed.SaveChangesAsync(ct);
+
+            var shared = Issue("acme/race#1", "open", "Shared", "Body", []);
+            var unrelated = Issue("acme/race#2", "open", "Unrelated", "Body", []);
+            var scheduledTracker = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config => config.Repository == "acme/scheduled" ? [shared, unrelated] : []
+            };
+            var explicitTracker = new FakeBidirectionalTracker(TrackerKind.GitHubIssues) { Candidates = [shared] };
+            var pause = new StagedImportPause();
+            var lockAttempt = new ImportLockAttempt();
+            await using var scheduledDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+                TestDbFixture.CreateDbContextOptions()).AddInterceptors(pause).Options);
+            await using var explicitDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+                TestDbFixture.CreateDbContextOptions()).AddInterceptors(lockAttempt).Options);
+            var importer = new ExternalTrackerSyncService(scheduledDb, [scheduledTracker], new MockEventBus(),
+                NullLogger<ExternalTrackerSyncService>.Instance);
+            var scheduledRun = importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+            Task<TrackerSyncRunResult>? explicitRun = null;
+            try
+            {
+                await pause.Staged.Task.WaitAsync(ct);
+                explicitRun = NewSut(explicitDb, explicitTracker, clock).RunAsync(explicitBoard.Board.Id, ct);
+                // Without a lock the explicit pass commits first. With one, let the scheduled save proceed
+                // as soon as the competing pass reaches its lock, so the test never depends on a sleep.
+                await Task.WhenAny(explicitRun, lockAttempt.Entered.Task).WaitAsync(ct);
+            }
+            finally
+            {
+                pause.Release.TrySetResult();
+                await Task.WhenAll(scheduledRun, explicitRun ?? Task.CompletedTask);
+            }
+
+            (await explicitRun!).Boards.Single().Error.ShouldBeNull();
+            await using var verify = CreateContext();
+            var refs = await verify.ExternalIssueRefs.Where(r => r.ExternalId == shared.ExternalId
+                || r.ExternalId == unrelated.ExternalId).Select(r => new { r.ExternalId, r.Card.BoardId }).ToListAsync(ct);
+            refs.Count(r => r.ExternalId == shared.ExternalId).ShouldBe(1);
+            refs.Where(r => r.ExternalId == unrelated.ExternalId).Select(r => r.BoardId).ShouldBe([scheduled.Board.Id]);
+            (await scheduledRun).ShouldBe(2);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Explicit_import_saves_a_read_only_refresh_before_a_later_board_faults()
+    {
+        var fault = new StaleReferenceReadFault();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions()).AddInterceptors(fault).Options);
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var a = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var b = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var (first, later) = a.Board.Id.CompareTo(b.Board.Id) < 0 ? (a, b) : (b, a);
+            first.Board.TrackerKind = TrackerKind.Linear;
+            first.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false)
+                .Replace("kind: github_issues", "kind: linear", StringComparison.Ordinal);
+            var linkedCard = NewCard(first, clock.GetUtcNow().UtcDateTime);
+            var linkedRef = new ExternalIssueRef
+            {
+                Id = Guid.NewGuid(), CardId = linkedCard.Id, Card = linkedCard, TrackerKind = TrackerKind.Linear,
+                ExternalId = "refresh-1", ExternalKey = "REF-1", RawPayloadJson = "{}",
+                LastSyncedAt = clock.GetUtcNow().UtcDateTime, LastKnownExternalState = "open"
+            };
+            db.Cards.Add(linkedCard);
+            db.ExternalIssueRefs.Add(linkedRef);
+            await db.SaveChangesAsync(ct);
+            clock.Advance(TimeSpan.FromMinutes(1));
+
+            var readOnly = new ReadOnlyTracker(new TrackedIssue(linkedRef.ExternalId, linkedRef.ExternalKey,
+                linkedCard.Title, linkedCard.Description, "open", 0, [], [], "", "{}"));
+            var tracker = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#62", "open", "Faulted", "Body", [])]
+            };
+            var run = await NewSut(db, tracker, clock, readOnlyTracker: readOnly).RunAsync(boardId: null, ct);
+
+            run.Boards.Select(result => result.BoardId).ShouldBe([first.Board.Id, later.Board.Id]);
+            run.Boards[0].Error.ShouldBeNull();
+            fault.FailedBoardId.ShouldBe(later.Board.Id);
+            run.Boards[1].Error.ShouldBe("Bidirectional tracker sync failed.");
+            await using var verify = CreateContext();
+            (await verify.ExternalIssueRefs.SingleAsync(r => r.Id == linkedRef.Id, ct)).LastSyncedAt
+                .ShouldBe(clock.GetUtcNow().UtcDateTime);
+            (await verify.Cards.AnyAsync(card => card.BoardId == later.Board.Id, ct)).ShouldBeFalse();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    private sealed class StagedImportPause : SaveChangesInterceptor
+    {
+        public TaskCompletionSource Staged { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Staged.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class ImportLockAttempt : DbCommandInterceptor
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal))
+                Entered.TrySetResult();
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class ReadOnlyTracker(TrackedIssue issue) : IIssueTracker
+    {
+        public TrackerKind Kind => TrackerKind.Linear;
+
+        public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<TrackedIssue>>([issue]);
+
+        public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
+            IssueTrackerConfig config, IReadOnlyList<string> states, CancellationToken ct) =>
+            FetchCandidatesAsync(config, ct);
+
+        public Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
+            IssueTrackerConfig config, IReadOnlyList<string> externalIds, CancellationToken ct) =>
+            FetchCandidatesAsync(config, ct);
+    }
+
+    [Test]
     public async Task Stored_key_import_rejects_http_before_the_first_request()
     {
         await using var db = CreateContext();
@@ -175,13 +378,15 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
-    private sealed class CountingIssueHandler : HttpMessageHandler
+    private sealed class CountingIssueHandler(Func<HttpRequestMessage, bool>? matches = null) : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
+        public bool AllRequestsMatch { get; private set; } = true;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             RequestCount++;
+            AllRequestsMatch &= matches?.Invoke(request) ?? true;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") });
         }
     }
@@ -2054,13 +2259,15 @@ public class TrackerBidirectionalSyncTests
         AppDbContext db,
         IBidirectionalIssueTracker tracker,
         TimeProvider clock,
-        ILogger<TrackerCardStatePushService>? pushLogger = null)
+        ILogger<TrackerCardStatePushService>? pushLogger = null,
+        IIssueTracker? readOnlyTracker = null)
     {
         var eventBus = new MockEventBus();
         var tokens = new TrackerTokenResolver(
             db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
         var readSync = new ExternalTrackerSyncService(
-            db, [tracker], eventBus, NullLogger<ExternalTrackerSyncService>.Instance, tokenResolver: tokens);
+            db, readOnlyTracker is null ? [tracker] : [tracker, readOnlyTracker], eventBus,
+            NullLogger<ExternalTrackerSyncService>.Instance, tokenResolver: tokens);
         var push = new TrackerCardStatePushService(
             db, tokens, [tracker], Options.Create(new TrackerSettings()),
             pushLogger ?? NullLogger<TrackerCardStatePushService>.Instance, clock);
