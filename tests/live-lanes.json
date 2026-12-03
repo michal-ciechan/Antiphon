@@ -1950,6 +1950,45 @@
       "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Agents",
       "class": "FakeLlmApiSelfTests",
+      "method": "Codex_owned_home_retains_unknown_file_at_public_name",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "Codex_ownership_exclusive_auth_create_preserves_competing_file",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "Codex_ownership_refused_canary_cleanup_preserves_internal_protected_sentinel",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
       "method": "ForClaude_launch_override_survives_resolver_merge_order",
       "arguments": [],
       "shapes": [
@@ -1989,7 +2028,85 @@
       "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Agents",
       "class": "FakeLlmApiSelfTests",
+      "method": "ForCodex_public_entry_point_refuses_a_sibling_of_the_owned_fixture",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "ForCodex_public_entry_point_uses_macos_protected_path_comparison",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "ForCodex_refuses_an_ancestor_of_a_protected_home_before_seeding",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "ForCodex_refuses_protected_home_before_seeding",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "ForCodex_retains_its_auth_seed_when_config_creation_loses_a_race",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
       "method": "ForGrok_requires_chat_proxy_var_and_sets_both_base_urls",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "FakeLlmApiSelfTests",
+      "method": "Stub_fixture_teardown_unlinks_directory_alias_without_touching_external_sentinel",
       "arguments": [],
       "shapes": [
         "RealCliStub"
