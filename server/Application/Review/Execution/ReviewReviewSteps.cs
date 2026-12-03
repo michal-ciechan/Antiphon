@@ -4,11 +4,13 @@ using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -54,7 +56,10 @@ public sealed record DroppedFinding(string Group, string Check, string File, str
 
 public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks);
 
-public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified);
+public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified)
+{
+    public IReadOnlyList<ReviewFindingContext>? ContextSelections { get; init; }
+}
 
 public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<string> SummaryOnly, IReadOnlyList<string> BelowBar, string? ReviewId,
     string? ReviewUrl)
@@ -336,10 +341,26 @@ public static class ReviewReviewSteps
         var requestId = $"verify-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
         var questions = candidates.Select(c => new AbfQuestion(HoldsName(c.Cid), "noul",
             $"Does finding {c.Cid} hold: is it a real defect in the change?", [])).ToList();
-        var context = VerifyContext(candidates, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
+        var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
+        IReadOnlyList<ReviewUnitContext> units = [];
+        if (settings?.Verify.Mode == ReviewVerifyContextMode.Units)
+        {
+            units = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
+                walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>(), ct);
+        }
+
+        var covered = units.Select(context => context.Selection.CandidateId).ToHashSet(StringComparer.Ordinal);
+        var fallback = candidates.Where(candidate => !covered.Contains(candidate.Cid)).ToList();
+        var diff = fallback.Count == 0 ? null
+            : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
+        var selections = units.Count == 0 ? null : units.Select(context => context.Selection).ToList();
+        var description = units.Count == 0 ? diff!.Describe() + " of the findings' files"
+            : $"{units.Sum(context => context.Selection.Units.Count)} heuristic-ranked units for {units.Count} findings"
+                + (diff is null ? "" : $"; diff fallback for {fallback.Count} findings ({diff.Describe()})");
+        var evidence = units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
         var request = new CompletionRequest(
             $"""
-            You verify code review findings. Try to disprove each finding below against the diff: a finding holds only when the
+            You verify code review findings. Try to disprove each finding below against {evidence}: a finding holds only when the
             defect is real at the reviewed head. Answer with one ABF decision-response/1.0 document for request {requestId}, with one
             noul answer per finding named {string.Join(", ", questions.Select(q => q.Name))}: the value is the probability the finding holds.
 
@@ -349,13 +370,18 @@ public static class ReviewReviewSteps
                 new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
                     $"{c.Cid} [{c.Severity}, check {c.Check}] {c.File}:{c.Line}\nanchor: {c.Anchor}\n{c.Title}\n{c.Body}"
                     + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))),
-                new CompletionInput("diff", context.Text),
+                .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text)),
+                .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) }),
             ],
             "decision-response/1.0");
         // Verification only drops findings: when it cannot run and may continue, every finding goes through unverified.
-        NodeResult Unverified(string reason, NodeUsage? spent) => walk.ContinuesOnFailure(node)
-            ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", new VerifyOutput(all, [], false), spent).AsDegraded(reason)
-            : NodeResult.Fail(reason, spent);
+        NodeResult Unverified(string reason, NodeUsage? spent)
+        {
+            var output = new VerifyOutput(all, [], false) { ContextSelections = selections };
+            return walk.ContinuesOnFailure(node)
+                ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
+                : NodeResult.Fail(reason, spent, selections is null ? null : output);
+        }
 
         CompletionChainResult answered;
         try
@@ -400,8 +426,8 @@ public static class ReviewReviewSteps
             keptIds.Add(candidate.Cid);
         }
 
-        return NodeResult.Ok(null, $"{keptIds.Count} kept, {dropped.Count} disproved; saw {context.Describe()} of the findings' files",
-            new VerifyOutput(keptIds, dropped, true), usage);
+        return NodeResult.Ok(null, $"{keptIds.Count} kept, {dropped.Count} disproved; saw {description}",
+            new VerifyOutput(keptIds, dropped, true) { ContextSelections = selections }, usage);
     }
 
     /// <summary>

@@ -189,6 +189,14 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewPolicySettings>, ReviewPolicySettingsValidator>();
+        builder.Services.AddOptions<ReviewContextSelectionSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
+            .Validate(s => Enum.IsDefined(s.Verify.Mode)
+                && s.Verify.BudgetTokens is > 0 and <= int.MaxValue / 4
+                && s.Splitters.MaxUnitTokens is > 0 and <= int.MaxValue / 4,
+                "Review context selection requires a known verify mode and positive token budgets.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
         builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
