@@ -60,10 +60,10 @@ The original S1 selection was CP-1 with ten intended cases. The repair adds dire
 | CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c0275-s1-r2/` | server-test-command | `/*/*/ServerTestsCommandTests/*` | R-1, V-1, R-2 to R-4, V-2 | Linux: 15 pass, 0 fail, 1 Windows skip. Windows: 16 pass, 0 fail. | 15 | 5 | true |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c0275-slot-r2/` | legacy-build-slot | `/*/*/BuildSlotScriptTests/*` | V-2 | 22 pass, 0 fail, 2 native platform skips | 22 | 8 | true |
 | CP-3 | S1 | CP-2 | linux-only-census | `/*/*/ReleaseGatePlatformTests/(C1686_LinuxOnlyCensus*)\|(LinuxOnlyWindowsExclusionPolicy*)` | Linux-only census | 3 pass, 0 fail | 3 | 1 | true |
-| CP-4 | S1 | CP-2 | execution-policy | `/*/*/(NightlyPolicyTests)\|(ReleaseGatePolicyTests)/*` | Execution policy and rc coverage | 10 pass, 0 fail | 10 | 1 | true |
+| CP-4 | S1 | CP-2 | execution-policy | `/*/*/(NightlyPolicyTests*)\|(ReleaseGatePolicyTests*)/*` | Execution policy and rc coverage | 10 pass, 0 fail | 10 | 1 | true |
 | CP-5 | S1 | CP-2 | compiled-native-policy | `/*/*/NativeLinuxPolicyWitnessTests/*` | Compiled native policy witness | 3 pass, 0 fail | 3 | 1 | true |
 | CP-6 | S1 | CP-2 | platform-roster-closure | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates` | Native Linux roster closure | 1 pass, 0 fail | 1 | 1 | true |
-| CP-7 | S1 | CP-2 | live-lane-policy | `/*/*/(LiveLaneRunnerTests)\|(NightlyCoreGoldenTests)/*` | Protected live-lane inputs and nightly fixtures | 37 pass, 0 fail | 37 | 2 | true |
+| CP-7 | S1 | CP-2 | live-lane-policy | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | Protected live-lane inputs and nightly fixtures | 37 pass, 0 fail | 37 | 2 | true |
 | CP-8 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c0275-fixture-guard/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | Fixture ownership and cleanup | 1 pass, 0 fail | 1 | 2 | true |
 | CP-9 | S1 | CP-2 | test-lane-category | `/*/*/TestLaneCategoryGuardTests/*` | Unit and Integration category census | 1 pass, 0 fail | 1 | 1 | true |
 
