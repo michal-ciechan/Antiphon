@@ -279,7 +279,9 @@ internal static class BootReplyWatch
                 && !TranscriptKinds.IsInterruptPrompt(r.Kind, r.Text))
             .ToList();
         var latest = real[^1];
-        var acceptedLatest = accepted.Count == 0 ? null : accepted[^1];
+        // Catch-up can append an older prompt. Use event time for the task's episode and
+        // deadlines, with stored sequence breaking ties between simultaneous prompts.
+        var acceptedLatest = accepted.MaxBy(r => (r.At, r.Sequence));
         return new PromptTurn(
             new BootTurn(
                 latest.Sequence, latest.At, real.Count,
@@ -399,9 +401,10 @@ internal static class BootReplyWatch
     /// <param name="PromptAt">Its timestamp — the clock the deadline is measured from.</param>
     /// <param name="PromptCount">How many real prompts have landed since the launch clock.</param>
     /// <param name="AcceptedSequence">
-    /// The latest ACCEPTED prompt's sequence: a non-housekeeping <c>UserPrompt</c> that is not an
-    /// interrupt marker. Null when every real prompt is only queued. The task boot episode reads
-    /// only these three fields (CARD-1151 R1).
+    /// The sequence of the accepted prompt with the greatest effective timestamp, then sequence.
+    /// An accepted prompt is a non-housekeeping <c>UserPrompt</c> that is not an interrupt marker.
+    /// Null when no accepted prompt exists. The task boot episode reads only the accepted fields
+    /// (CARD-1151 R1).
     /// </param>
     /// <param name="AcceptedAt">That accepted prompt's timestamp.</param>
     /// <param name="AcceptedCount">How many accepted prompts have landed since the launch clock.</param>

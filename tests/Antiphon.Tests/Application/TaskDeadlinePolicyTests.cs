@@ -277,6 +277,13 @@ public class TaskDeadlinePolicyTests
         escalated.ShouldNotBeNull();
         escalated.Boot.ShouldNotBeNull();
         BootStallPolicy.DueStage(escalated.Boot, clock.GetUtcNow().UtcDateTime).ShouldBe(BootStallPolicy.Stage.NeedsOperator);
+
+        await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "an accepted brief at the same instant", 20));
+        var tied = await scenario.EvaluateAsync(task);
+        tied.ShouldNotBeNull();
+        tied.Boot.ShouldNotBeNull();
+        tied.Boot.PromptAt.ShouldBe(promptAt.UtcDateTime);
+        tied.Boot.PromptSequence.ShouldBe(4);
     }
 
     [Test]
