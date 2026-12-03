@@ -22,7 +22,22 @@ public sealed class ScriptReviewExtensionBackendTests
     [Arguments("overflow", "response-too-large", true)]
     [Arguments("delay", "timeout", true)]
     [Arguments("echo", "invalid-configuration", false)]
-    public async Task Enforces_the_child_process_contract(string mode, string expected, bool allowed)
+    public Task Enforces_the_child_process_contract(string mode, string expected, bool allowed) =>
+        AssertProcessAsync(mode, expected, allowed, "none", allowed ? "none" : null);
+
+    [Test]
+    [ScriptPlatform(windows: true)]
+    [Arguments("job-limits", "windows-job")]
+    [Arguments("sandbox", "windows-job-low-integrity")]
+    public Task Windows_containment_limits_child_count_and_keeps_only_the_script_pipes(string isolation, string active) =>
+        AssertProcessAsync("try-child", "ok", true, isolation, active);
+
+    [Test]
+    [ScriptPlatform(windows: false)]
+    public Task Linux_sandbox_without_bubblewrap_refuses_to_launch() =>
+        AssertProcessAsync("echo", "isolation-unavailable", true, "sandbox", null);
+
+    private static async Task AssertProcessAsync(string mode, string expected, bool allowed, string isolation, string? active)
     {
         var host = Environment.ProcessPath!;
         string[] arguments = Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
@@ -35,6 +50,7 @@ public sealed class ScriptReviewExtensionBackendTests
             Extensions = { ["risk"] = new()
             {
                 Executable = host,
+                Isolation = isolation,
                 Arguments = arguments,
                 TimeoutSeconds = mode == "delay" ? "1" : "10",
             } },
@@ -42,6 +58,7 @@ public sealed class ScriptReviewExtensionBackendTests
         var result = await new ScriptReviewExtensionBackend(new SettingsMonitor(settings))
             .InvokeAsync("risk", Request, CancellationToken.None);
         result.Status.ShouldBe(expected);
+        result.Isolation.ShouldBe(active);
         if (expected != "ok")
         {
             result.Value.ShouldBeNull();
@@ -49,6 +66,8 @@ public sealed class ScriptReviewExtensionBackendTests
         }
 
         var output = result.Value!.Value;
+        if (mode == "try-child")
+            output.GetProperty("blockedChild").GetBoolean().ShouldBeTrue();
         output.GetProperty("argument").GetString().ShouldBe("billing");
         output.GetProperty("repository").GetString().ShouldBe("repo");
         output.GetProperty("hasPath").GetBoolean().ShouldBeFalse();
@@ -63,6 +82,12 @@ public sealed class ScriptReviewExtensionBackendTests
         public ScriptReviewExtensionSettings Get(string? name) => value;
         public IDisposable? OnChange(Action<ScriptReviewExtensionSettings, string?> listener) => null;
     }
+}
+
+public sealed class ScriptPlatformAttribute(bool windows) : SkipAttribute("Requires the matching native script isolation platform.")
+{
+    public override Task<bool> ShouldSkip(TestRegisteredContext context) =>
+        Task.FromResult(windows ? !OperatingSystem.IsWindows() : !OperatingSystem.IsLinux());
 }
 
 public sealed class ProcessSpawnLimit : IParallelLimit
@@ -85,9 +110,33 @@ internal static class ScriptFixture
         using var input = JsonDocument.Parse(Console.OpenStandardInput());
         switch (argv[1][Prefix.Length..])
         {
+            case "try-child":
             case "echo":
+                var blockedChild = false;
+                if (argv[1] == Prefix + "try-child")
+                {
+                    try
+                    {
+                        var child = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                        {
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                        };
+                        if (Path.GetFileNameWithoutExtension(child.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                            child.ArgumentList.Add(typeof(ScriptFixture).Assembly.Location);
+                        child.ArgumentList.Add(Prefix + "echo");
+                        using var process = System.Diagnostics.Process.Start(child);
+                        if (process is { HasExited: false })
+                            process.Kill();
+                    }
+                    catch (System.ComponentModel.Win32Exception)
+                    {
+                        blockedChild = true;
+                    }
+                }
                 Console.Write(JsonSerializer.Serialize(new
                 {
+                    blockedChild,
                     argument = input.RootElement.GetProperty("arguments").GetProperty("service").GetString(),
                     repository = input.RootElement.GetProperty("context").GetProperty("repositoryKey").GetString(),
                     hasPath = Environment.GetEnvironmentVariable("PATH") is not null,

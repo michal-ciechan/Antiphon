@@ -453,7 +453,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null);
 
     /// <summary>The real host with the code host, decision model, reviewer agents and verifier scripted.</summary>
-    public sealed class Factory : AntiphonWebAppFactory
+    public class Factory : AntiphonWebAppFactory
     {
         public ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true };
         public ScriptedDecisions Decisions { get; } = new();

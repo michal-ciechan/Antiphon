@@ -94,6 +94,9 @@ public sealed class ReviewRun
     /// <summary>SHA-256 of the workflow definition this run started on (design 3.3).</summary>
     public string? WorkflowHash { get; set; }
 
+    /// <summary>The prompt templates and render settings pinned when the run first renders a template.</summary>
+    public string? TemplateSnapshotJson { get; set; }
+
     /// <summary>
     /// GitHub #120: the CLI profile this run's reviewers use on the <c>cli</c> transport, ahead of the group, repo and
     /// instance profiles (an eval case's <c>cliProfile</c>, or the create-run request's). Null: no run-level choice.
@@ -360,11 +363,11 @@ public sealed class ReviewFinding
     public int RoundRaised { get; set; } = 1;
     public bool Posted { get; set; }
 
-    // Metadata for the outbox on the save that records the posting or observed resolution.
+    // Metadata for the outbox on the save that records the posting.
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public string? PostingMode { get; set; }
 
-    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    /// <summary>The latest known resolved host thread, cleared when the host reports it reopened.</summary>
     public string? ObservedResolvedThreadId { get; set; }
 
     public ReviewSyncState SyncState { get; set; }
@@ -401,6 +404,9 @@ public sealed class ReviewFindingEvent
     public string? Text { get; set; }
     public ReviewSyncState SyncState { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>GitHub #133: the BYOA key the actor responded through ("via BYOA"); null for a response made directly.</summary>
+    public Guid? ViaByoaKeyId { get; set; }
 }
 
 /// <summary>A human gate and its queue item (design 11.3).</summary>
@@ -422,6 +428,10 @@ public sealed class ReviewGate
     public DateTime? DecidedAt { get; set; }
     public ReviewGateDecision? Decision { get; set; }
     public string? DecidedBy { get; set; }
+
+    /// <summary>GitHub #133: the BYOA key <see cref="DecidedBy"/> decided through ("via BYOA"); null for a direct decision.</summary>
+    public Guid? DecidedViaByoaKeyId { get; set; }
+
     public string? SteerPrompt { get; set; }
 
     /// <summary>Why a human is needed (the fired approval rules, design 4.10).</summary>

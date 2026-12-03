@@ -1,8 +1,12 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -233,6 +237,185 @@ public sealed class ByoaKeyApiTests(AntiphonWebAppFactory factory)
         var gateway = await (await client.SendAsync(proxied)).Content.ReadFromJsonAsync<JsonElement>();
         gateway.GetProperty("mode").GetString().ShouldBe(ByoaAuth.Modes.HeaderIdentity);
         gateway.GetProperty("keysReachApp").GetBoolean().ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task A_key_sent_as_a_bearer_token_works_like_the_key_header()
+    {
+        using var client = factory.CreateClient();
+        var key = await CreateAsync(client, "bearer agent", ["reviews.read"]);
+
+        var me = await SendBearerAsync(client, HttpMethod.Get, "/api/byoa/me", key.Secret);
+        me.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await me.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("keyName").GetString().ShouldBe("bearer agent");
+
+        // Same scopes, same 401 codes, same audit as the key header.
+        await AssertProblemAsync(await SendBearerAsync(client, HttpMethod.Get, "/api/cards?status=Backlog", key.Secret),
+            HttpStatusCode.Forbidden, "byoa_scope_required");
+        await AssertProblemAsync(await SendBearerAsync(client, HttpMethod.Get, "/api/version", "byoa_not-a-key"),
+            HttpStatusCode.Unauthorized, ByoaKeyService.FailureInvalid);
+        using (var both = new HttpRequestMessage(HttpMethod.Get, "/api/byoa/me"))
+        {
+            both.Headers.Add(ByoaAuth.HeaderName, key.Secret);
+            both.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Secret);
+            await AssertProblemAsync(await client.SendAsync(both), HttpStatusCode.Unauthorized, ByoaKeyService.FailureInvalid);
+        }
+
+        var history = await (await client.GetAsync($"/api/byoa/keys/{key.Id}/requests")).Content.ReadFromJsonAsync<JsonElement>();
+        history.EnumerateArray().Count().ShouldBe(2);
+
+        // A bearer token that is not a BYOA key (an identity provider's, read by a gateway) is not a key request.
+        var other = await SendBearerAsync(client, HttpMethod.Get, "/api/byoa/me", "eyJhbGciOiJSUzI1NiJ9.e30.sig");
+        other.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("keyId").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Test]
+    public async Task The_agent_header_is_logged_with_a_key_request_and_a_proxy_authorization_is_reported_by_scheme_only()
+    {
+        using var client = factory.CreateClient();
+        var key = await CreateAsync(client, "labelled", ["reviews.read"]);
+
+        using (var labelled = new HttpRequestMessage(HttpMethod.Get, "/api/byoa/me"))
+        {
+            labelled.Headers.Add(ByoaAuth.HeaderName, key.Secret);
+            labelled.Headers.Add(ByoaAuth.AgentHeaderName, "codex");
+            (await client.SendAsync(labelled)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        // Behind a proxy that authenticates with Authorization, the key travels in its own header beside it.
+        using (var proxied = new HttpRequestMessage(HttpMethod.Get, "/api/byoa/scopes"))
+        {
+            proxied.Headers.TryAddWithoutValidation("Authorization", "Negotiate abc");
+            proxied.Headers.Add(ByoaAuth.HeaderName, key.Secret);
+            (await client.SendAsync(proxied)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        var history = (await (await client.GetAsync($"/api/byoa/keys/{key.Id}/requests")).Content.ReadFromJsonAsync<JsonElement>())
+            .EnumerateArray().ToList();
+        history.Single(r => r.GetProperty("path").GetString() == "/api/byoa/me").GetProperty("agent").GetString().ShouldBe("codex");
+        history.Single(r => r.GetProperty("path").GetString() == "/api/byoa/scopes").GetProperty("agent").ValueKind
+            .ShouldBe(JsonValueKind.Null);
+
+        // The auth mode names the page request's non-key Authorization scheme, never its value.
+        var plain = await (await client.GetAsync("/api/byoa/auth")).Content.ReadFromJsonAsync<JsonElement>();
+        plain.GetProperty("proxyAuthorizationScheme").ValueKind.ShouldBe(JsonValueKind.Null);
+        using var behindProxy = new HttpRequestMessage(HttpMethod.Get, "/api/byoa/auth");
+        behindProxy.Headers.TryAddWithoutValidation("Authorization", "Negotiate c2VjcmV0LXRpY2tldA==");
+        var proxiedText = await (await client.SendAsync(behindProxy)).Content.ReadAsStringAsync();
+        JsonDocument.Parse(proxiedText).RootElement.GetProperty("proxyAuthorizationScheme").GetString().ShouldBe("Negotiate");
+        proxiedText.ShouldNotContain("c2VjcmV0LXRpY2tldA==");
+    }
+
+    [Test]
+    public async Task A_response_made_with_a_key_is_stored_via_byoa_and_an_approving_one_carries_the_hint()
+    {
+        using var client = factory.CreateClient();
+        var key = await CreateAsync(client, "responder", ["reviews.write"]);
+        var (willFixId, dismissId) = await SeedRunWithFindingsAsync();
+
+        // A direct response: no mark, no hint.
+        var direct = await client.PostAsJsonAsync($"/api/review-findings/{willFixId}/responses", new { action = "WillFix" });
+        var directJson = await direct.Content.ReadFromJsonAsync<JsonElement>();
+        direct.StatusCode.ShouldBe(HttpStatusCode.OK, directJson.ToString());
+        directJson.TryGetProperty("hint", out _).ShouldBeFalse();
+        // One event per response: the response used to list its new event twice ("Sequence contains more than one element").
+        PersonEvents(directJson).ShouldHaveSingleItem().GetProperty("viaByoa").GetBoolean().ShouldBeFalse();
+
+        // A dismissal through a key: marked via BYOA, and the response repeats the approval rule.
+        var viaKey = await SendBearerAsync(client, HttpMethod.Post, $"/api/review-findings/{dismissId}/responses", key.Secret,
+            new { action = "Dismiss", reasonCategory = "FalsePositive" });
+        var viaKeyJson = await viaKey.Content.ReadFromJsonAsync<JsonElement>();
+        viaKey.StatusCode.ShouldBe(HttpStatusCode.OK, viaKeyJson.ToString());
+        viaKeyJson.GetProperty("hint").GetString().ShouldBe(ByoaAuth.ApprovalHint);
+        viaKeyJson.GetProperty("status").GetString().ShouldBe("Dismissed");
+        PersonEvents(viaKeyJson).ShouldHaveSingleItem().GetProperty("viaByoa").GetBoolean().ShouldBeTrue();
+
+        // A non-approving response through a key is marked but carries no hint.
+        var reply = await SendBearerAsync(client, HttpMethod.Post, $"/api/review-findings/{willFixId}/responses", key.Secret,
+            new { action = "Reply", text = "Looking at it." });
+        var replyJson = await reply.Content.ReadFromJsonAsync<JsonElement>();
+        reply.StatusCode.ShouldBe(HttpStatusCode.OK, replyJson.ToString());
+        replyJson.TryGetProperty("hint", out _).ShouldBeFalse();
+        var replyEvents = PersonEvents(replyJson);
+        replyEvents.Count.ShouldBe(2);
+        replyEvents.Single(e => e.GetProperty("action").GetString() == "Reply").GetProperty("viaByoa").GetBoolean().ShouldBeTrue();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stored = await db.Set<ReviewFindingEvent>().AsNoTracking()
+            .Where(e => e.FindingId == dismissId && e.Action == ReviewFindingAction.Dismiss).SingleAsync();
+        stored.ViaByoaKeyId.ShouldBe(key.Id);
+        stored.ActorLogin.ShouldBe(key.OwnerLogin);
+        (await db.Set<ReviewFindingEvent>().AsNoTracking()
+                .Where(e => e.FindingId == willFixId && e.Action == ReviewFindingAction.WillFix).SingleAsync())
+            .ViaByoaKeyId.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task The_guide_index_searches_actions_and_routes()
+    {
+        using var client = factory.CreateClient();
+        var index = await (await client.GetAsync("/api/byoa")).Content.ReadFromJsonAsync<JsonElement>();
+        index.GetProperty("hits").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        var found = await (await client.GetAsync("/api/byoa?q=decide%20gate")).Content.ReadFromJsonAsync<JsonElement>();
+        found.GetProperty("query").GetString().ShouldBe("decide gate");
+        var hit = found.GetProperty("hits").EnumerateArray().ShouldHaveSingleItem();
+        hit.GetProperty("area").GetString().ShouldBe("reviews");
+        hit.GetProperty("scope").GetString().ShouldBe(ByoaScopes.ReviewsApprove);
+        hit.GetProperty("request").GetString()!.ShouldEndWith("/api/review-gates/{id}/decision");
+        hit.GetProperty("markdownUrl").GetString()!.ShouldEndWith("/byoa/reviews.md");
+    }
+
+    private async Task<(Guid WillFixId, Guid DismissId)> SeedRunWithFindingsAsync()
+    {
+        var now = DateTime.UtcNow;
+        var run = new ReviewRun
+        {
+            Subject = new ReviewSubject { Host = ReviewHost.Local, Repo = $"acme/byoa-{Guid.NewGuid():N}", CreatedAt = now },
+            Status = ReviewRunStatus.AtGate,
+            Stage = ReviewStage.Review,
+            StartedAt = now,
+            UpdatedAt = now,
+        };
+        var willFix = NewFinding("F1", now);
+        var dismiss = NewFinding("F2", now);
+        run.Findings.Add(willFix);
+        run.Findings.Add(dismiss);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.ReviewRuns.Add(run);
+        await db.SaveChangesAsync();
+        return (willFix.Id, dismiss.Id);
+    }
+
+    private static ReviewFinding NewFinding(string key, DateTime now) => new()
+    {
+        Id = Guid.NewGuid(),
+        Key = key,
+        Severity = ReviewSeverity.Major,
+        FilePath = "src/Lease.cs",
+        LineStart = 12,
+        Anchor = "public sealed class Lease",
+        Title = $"Finding {key}",
+        Body = "A body.",
+        Status = ReviewFindingStatus.Open,
+        CreatedAt = now,
+        UpdatedAt = now,
+    };
+
+    /// <summary>A finding response's events, without any bot event the woken executor may have added meanwhile.</summary>
+    private static List<JsonElement> PersonEvents(JsonElement finding) =>
+        finding.GetProperty("events").EnumerateArray().Where(e => e.GetProperty("actorLogin").GetString() != ReviewWalk.BotLogin).ToList();
+
+    private static async Task<HttpResponseMessage> SendBearerAsync(HttpClient client, HttpMethod method, string path, string token, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        return await client.SendAsync(request);
     }
 
     private static object NewRun(bool dryRun) => new { host = "GitHub", repo = "octo/repo", prNumber = 1, dryRun };

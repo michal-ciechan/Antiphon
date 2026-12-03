@@ -45,6 +45,7 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
             {
                 Identity = user.FindFirst(ByoaAuth.IdentityClaim)?.Value ?? byoa.Name!,
                 LoginSource = ByoaAuth.LoginSource,
+                ByoaKeyId = Guid.TryParse(user.FindFirst(ByoaAuth.KeyIdClaim)?.Value, out var keyId) ? keyId : null,
             };
         }
 
@@ -73,6 +74,17 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
 
     /// <summary>GitHub #96: the e-mail address a trusted proxy sent for the viewer, if any.</summary>
     public string? Email { get; init; }
+
+    /// <summary>
+    /// GitHub #133: the BYOA key the viewer is acting through, or null for a person acting directly. What the viewer does
+    /// with it is stored and shown "via BYOA" (finding responses, gate decisions and the code-host text they produce).
+    /// </summary>
+    public Guid? ByoaKeyId { get; init; }
+
+    /// <summary>The suffix that marks an action taken through a BYOA key: <c>" via BYOA"</c>, or empty.</summary>
+    public const string ViaByoaSuffix = " via BYOA";
+
+    public static string Via(Guid? byoaKeyId) => byoaKeyId is null ? "" : ViaByoaSuffix;
 
     private static ReviewViewer FromPrincipal(ReviewSettings settings, ClaimsPrincipal user, string login)
     {

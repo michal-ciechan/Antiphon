@@ -104,6 +104,28 @@ describe('Execution raw input and output (GH-61)', () => {
     expect(page).toHaveBeenLastCalledWith('run-1', 'review-execution', 'transcript', 2, 0)
   })
 
+  it('opens a retained task range as an event timeline', async () => {
+    const transcript = {
+      part: 'transcript-range-test' as const, attempt: 1, taskId: 'task-1', status: 'partial',
+      capturedAt: '2026-12-03T12:00:00Z', nativeConversationId: null, truncated: false,
+    }
+    const index = vi.spyOn(fakeReviewApi, 'listExecutionTranscripts').mockResolvedValue([transcript])
+    const events = vi.spyOn(fakeReviewApi, 'getExecutionTranscriptEvents').mockResolvedValue({
+      events: ['{"type":"response_item","payload":{"type":"function_call"}}'], nextOffset: null,
+    })
+    try {
+      renderPanel(reviewer, execution(reviewer, { status: 'Running', itemKey: 'security', transport: 'Seat' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Show transcript timeline' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Native transcript 1' }))
+      expect(await screen.findByText('response_item · function_call')).toBeInTheDocument()
+      expect(events).toHaveBeenCalledWith('run-1', 'review-execution', transcript, 0)
+    } finally {
+      index.mockRestore()
+      events.mockRestore()
+    }
+  })
+
   it('opens retained decision input', async () => {
     list.mockResolvedValueOnce({
       executionId: 'categorise-execution',

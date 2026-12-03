@@ -912,6 +912,33 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             PtyForwardsPasteMarkers: PtyBackendPolicy.ForwardsPasteMarkers(decision.Backend));
     }
 
+    public IReadOnlyList<RunnerTaskConversation> GetTaskTranscriptRanges(Guid sessionId, Guid taskId) =>
+        ReadTranscriptSidecar(sessionId)?.TaskConversations?.Where(row => row.TaskId == taskId && row.RangeId is not null)
+            .Select(row => row with { TranscriptPath = null }).ToArray() ?? [];
+
+    public async Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(
+        Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct)
+    {
+        var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            RunnerTranscriptRangePage? Read() => NativeTranscriptRanges.Read(ReadTranscriptSidecar(sessionId), request);
+            if (!_sessions.TryGetValue(sessionId, out var session)) return Read();
+            RunnerTranscriptRangePage? page = null;
+            session.WithScreenLock(() =>
+            {
+                if (request.Seal) session.SealTaskRange(request);
+                page = Read();
+            });
+            return page;
+        }
+        finally { gate.Release(); }
+    }
+
+    private TranscriptSidecar? ReadTranscriptSidecar(Guid sessionId) =>
+        TranscriptSidecar.TryLoad(TranscriptSidecar.PathFor(_settings.SessionLogPath, sessionId));
+
     public RunnerSessionDto Get(Guid sessionId) => GetSession(sessionId).ToDto();
 
     /// <summary>
@@ -965,14 +992,20 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// </summary>
     internal TranscriptWorkingState.WorkingVerdict GetWorkingVerdict(Guid sessionId) => GetSession(sessionId).GetWorkingVerdict();
 
-    public async Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
+    public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
+        SendTaskInputAsync(sessionId, new RunnerInputRequest(input), ct);
+
+    public async Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct)
     {
+        var input = request.Input;
         if (string.IsNullOrEmpty(input)) return;
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            var authorization = await WriteInputUnderGateAsync(GetSession(sessionId), input, ct);
+            var session = GetSession(sessionId);
+            var authorization = await WriteInputUnderGateAsync(session, input, ct,
+                request.TaskLaunch is { } task ? () => session.RecordTaskHandoff(task) : null);
             if (authorization != InputAuthorization.Allowed) throw new InputRefusedException(authorization);
         }
         finally { gate.Release(); }
@@ -1536,7 +1569,11 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             try
             {
                 session.WithScreenLock(Fence);
-                authorization = await WriteInputUnderGateAsync(session, request.Input, ct, Fence);
+                authorization = await WriteInputUnderGateAsync(session, request.Input, ct, () =>
+                {
+                    Fence();
+                    if (request.TaskLaunch is { } task) session.RecordTaskHandoff(task);
+                });
             }
             catch (DialogInputRefusedException refusal)
             {

@@ -231,7 +231,22 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript'
+export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript' | 'transcript-native' | `transcript-range-${string}`
+
+export interface RetainedReviewTranscriptDto {
+  part: ExecutionArtifactPart
+  attempt: number
+  taskId: string | null
+  status: string | null
+  capturedAt: string | null
+  nativeConversationId: string | null
+  truncated: boolean
+}
+
+export interface RetainedReviewTranscriptEventsDto {
+  events: string[]
+  nextOffset: number | null
+}
 
 export interface ExecutionArtifactDto {
   part: ExecutionArtifactPart
@@ -275,6 +290,28 @@ export interface NodeDecisionDto {
   categories: string[] | null
   selectedChecks: DecisionCheckDto[] | null
   answers?: DecisionAnswerTrace[] | null
+  /** GitHub #128: every chain call a Decision or Completion execution stored (bounded); absent or null for older rows. */
+  calls?: DecisionCallTrace[] | null
+  /** GitHub #128: calls left out by the stored-call cap. */
+  callsOmitted?: number
+}
+
+/** GitHub #128: one decision- or completion-chain call. `questions` is capped; `questionCount` is the full count. */
+export interface DecisionCallTrace {
+  chain: string
+  entry: number
+  provider: string
+  transport: string
+  model?: string | null
+  outcome: string
+  questions: string[]
+  questionCount: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  costBasis: string
+  latencyMs: number
+  startedAt?: string | null
 }
 
 export interface DecisionAnswerTrace {
@@ -362,6 +399,8 @@ export interface ReviewGateDto {
   viewerCannotDecideReason: string | null
   /** "not me" passes, oldest first; passers are excluded from the next random pick */
   passes: GatePassDto[]
+  /** GitHub #133: decidedBy decided through a BYOA key ("via BYOA") */
+  decidedViaByoa?: boolean
 }
 
 export interface ReviewIterationDto {
@@ -401,6 +440,8 @@ export interface FindingEventDto {
   text: string | null
   syncState: SyncState
   createdAt: string
+  /** GitHub #133: the actor responded through a BYOA key ("via BYOA") */
+  viaByoa?: boolean
 }
 
 export interface ReviewVerification {
@@ -867,6 +908,10 @@ export interface ReviewApi {
   getExecutionArtifactPage(
     runId: string, executionId: string, part: ExecutionArtifactPart, attempt: number | null, offset?: number, limit?: number,
   ): Promise<ExecutionTextPageDto>
+  listExecutionTranscripts(runId: string, executionId: string): Promise<RetainedReviewTranscriptDto[]>
+  getExecutionTranscriptEvents(
+    runId: string, executionId: string, transcript: RetainedReviewTranscriptDto, offset: number,
+  ): Promise<RetainedReviewTranscriptEventsDto>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   /** Candidates collate and the verifier dropped, newest iteration first. */
   listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
@@ -950,6 +995,11 @@ export const httpReviewApi: ReviewApi = {
   getExecutionArtifactPage: (runId, executionId, part, attempt, offset, limit) =>
     apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/artifacts/${enc(part)}${
       query({ attempt: attempt?.toString(), offset: offset?.toString(), limit: limit?.toString() })}`),
+  listExecutionTranscripts: (runId, executionId) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/transcripts`),
+  getExecutionTranscriptEvents: (runId, executionId, transcript, offset) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/transcripts/${enc(transcript.part)}${
+      query({ attempt: transcript.attempt.toString(), taskId: transcript.taskId ?? undefined, offset: offset.toString() })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),

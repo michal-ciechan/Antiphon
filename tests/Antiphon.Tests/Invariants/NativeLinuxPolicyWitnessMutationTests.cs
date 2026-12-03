@@ -1,10 +1,10 @@
-using Antiphon.Tests.Scripts;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.NativeLinuxMigrationAudit;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -19,14 +19,23 @@ namespace Antiphon.Tests.Invariants;
 public class NativeLinuxPolicyWitnessMutationTests
 {
     const string Prefix = "Linux-only by construction: fixture";
+    static readonly Lazy<string> ShippedPolicy = new(() =>
+    {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "native-policy-read");
+        return File.ReadAllText(Path.Combine(RepoRoot(), "tests", "test-execution-policy.json"));
+    });
+    static readonly Lazy<string[]> LegacyRows = new(ReadLegacyRows);
+    static readonly Lazy<Assembly> RealHostAssembly = new(() => Compile("R11Real", "R11-real.cs.txt", true));
+    static readonly Lazy<MetadataReference[]> PlatformReferences = new(CreatePlatformReferences);
+    static readonly Lazy<MetadataReference[]> HostReferences = new(() =>
+        [.. PlatformReferences.Value, MetadataReference.CreateFromFile(typeof(NativeLinuxOnlyAttribute).Assembly.Location)]);
 
     [Test]
     [Arguments("\n")]
     [Arguments("\r\n")]
     public void Shipped_legacy_digest_is_pinned_across_checkout_line_endings(string lineEnding)
     {
-        var policy = File.ReadAllText(Path.Combine(RepoRoot(), "tests", "test-execution-policy.json"))
-            .ReplaceLineEndings(lineEnding);
+        var policy = ShippedPolicy.Value.ReplaceLineEndings(lineEnding);
         var witnessed = new HashSet<string>(NativeLinuxPolicyWitness.WitnessedRowKeys, StringComparer.Ordinal);
         foreach (var row in NativeLinuxWindowsReasonAudit.ReadRows(policy).Where(row => row.Witnessed))
             witnessed.Add(row.Key);
@@ -35,8 +44,7 @@ public class NativeLinuxPolicyWitnessMutationTests
             .ShouldBe(NativeLinuxPolicyWitness.LegacyExclusionDigest);
 
         // Exercise the compiled witness too: whitespace must not hide a changed legacy row.
-        var assembly = Compile("LegacyCheckout", "R11-real.cs.txt", true);
-        var report = InspectAssembly(assembly,
+        var report = InspectAssembly(RealHostAssembly.Value,
             Policy(Row("RealHost", Prefix)).ReplaceLineEndings(lineEnding), checkPin: false, baseline: "");
         report.Success.ShouldBeTrue(report.Text);
     }
@@ -118,7 +126,7 @@ public class NativeLinuxPolicyWitnessMutationTests
         Has(lookalike, "missing-marker", "Ordinary()");
         Has(lookalike, "missing-marker", "Subclass()");
 
-        var real = Inspect("R11Real", "R11-real.cs.txt", true, Row("RealHost", Prefix));
+        var real = InspectPolicy(RealHostAssembly.Value, Policy(Row("RealHost", Prefix)));
         real.Success.ShouldBeTrue(real.Text);
     }
 
@@ -155,14 +163,14 @@ public class NativeLinuxPolicyWitnessMutationTests
     [Test]
     public void New_exclusion_without_marker_fails()
     {
-        var ungated = Inspect("R13", "R13-ungated.cs.txt", true, Row("UngatedNew", Prefix));
+        var ungatedAssembly = Compile("R13", "R13-ungated.cs.txt", true);
+        var ungated = InspectPolicy(ungatedAssembly, Policy(Row("UngatedNew", Prefix)));
         Has(ungated, "missing-marker", "UngatedNew");
         Lacks(ungated, "unwitnessed-suite", "");
         Lacks(ungated, "legacy-digest-mismatch", "");
         Lacks(ungated, "policy-hash", "");
 
         // A prefixed or frozen row whose suite has no compiled witness must fail every suite witness.
-        var foreignAssembly = Compile("R13Foreign", "R13-ungated.cs.txt", true);
         foreach (var (suiteName, className) in new (string Suite, string Class)[]
         {
             ("messaging", "SlackGatewayTests"),
@@ -170,11 +178,12 @@ public class NativeLinuxPolicyWitnessMutationTests
             ("e2e", "BrowserOnlyTests"),
         })
         {
+            var foreignPolicy = Policy(OtherSuite(suiteName, className));
             foreach (var witness in new[] { "antiphon", "session-runner", "pty-host", "agents-pty" })
             {
                 var foreign = InspectAssembly(
-                    foreignAssembly,
-                    Policy(OtherSuite(suiteName, className)),
+                    ungatedAssembly,
+                    foreignPolicy,
                     checkPin: false,
                     baseline: "",
                     suite: witness);
@@ -186,11 +195,11 @@ public class NativeLinuxPolicyWitnessMutationTests
             }
         }
 
-        var droppedPrefix = Inspect("R13b", "R13-ungated.cs.txt", true, Row("UngatedNew", "a different reason"));
+        var droppedPrefix = InspectPolicy(ungatedAssembly, Policy(Row("UngatedNew", "a different reason")));
         Has(droppedPrefix, "legacy-digest-mismatch", "");
         Lacks(droppedPrefix, "policy-hash", "");
 
-        var changedLegacy = InspectPolicy(Compile("R13c", "R13-ungated.cs.txt", true), MutateFirstLegacy(Policy()));
+        var changedLegacy = InspectPolicy(ungatedAssembly, MutateFirstLegacy(Policy()));
         Has(changedLegacy, "legacy-digest-mismatch", "");
         Lacks(changedLegacy, "policy-hash", "");
 
@@ -251,16 +260,17 @@ public class NativeLinuxPolicyWitnessMutationTests
             .ShouldBeTrue(pin.Text);
 
         var reasonAssembly = Compile("R14Reason", "R14-reason.cs.txt", true);
-        var wrong = InspectAssembly(reasonAssembly, Policy(Row("ReasonHost", Prefix)), checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", "Linux-only by construction: frozenX", true));
+        var reasonPolicy = Policy(Row("ReasonHost", Prefix));
+        var wrong = InspectAssembly(reasonAssembly, reasonPolicy, checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", "Linux-only by construction: frozenX", true));
         Has(wrong, "reason-mismatch", "Run(System.Int32)");
 
-        var omitted = InspectAssembly(reasonAssembly, Policy(Row("ReasonHost", Prefix)), checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", null, false));
+        var omitted = InspectAssembly(reasonAssembly, reasonPolicy, checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", null, false));
         Has(omitted, "baseline-omitted-reason", "Run(System.Int32)");
 
-        var matched = InspectAssembly(reasonAssembly, Policy(Row("ReasonHost", Prefix)), checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", "Linux-only by construction: frozen", true));
+        var matched = InspectAssembly(reasonAssembly, reasonPolicy, checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", "Linux-only by construction: frozen", true));
         matched.Success.ShouldBeTrue(matched.Text);
 
-        var oneSided = InspectAssembly(reasonAssembly, Policy(Row("ReasonHost", Prefix)), checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", "Linux-only by construction: other", true));
+        var oneSided = InspectAssembly(reasonAssembly, reasonPolicy, checkPin: false, baseline: Baseline("ReasonHost", "Run(System.Int32)", "Linux-only by construction: other", true));
         Has(oneSided, "reason-mismatch", "Linux-only by construction: frozen");
 
         var unresolved = InspectAssembly(
@@ -301,14 +311,17 @@ public class NativeLinuxPolicyWitnessMutationTests
     static InspectionReport Inspect(string name, string fixture, bool referenceHost, params string[] rows) =>
         InspectAssembly(Compile(name, fixture, referenceHost), Policy(rows), checkPin: false, baseline: "");
 
-    static InspectionReport InspectAssembly(Assembly assembly, string policy, bool checkPin, string baseline, string suite = "antiphon") =>
-        NativeLinuxPolicyWitness.Inspect(new InspectionRequest(
+    static InspectionReport InspectAssembly(Assembly assembly, string policy, bool checkPin, string baseline, string suite = "antiphon")
+    {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "native-policy-inspect");
+        return NativeLinuxPolicyWitness.Inspect(new InspectionRequest(
             assembly,
             suite,
             policy,
             baseline,
             CompareBaseline: baseline.Length > 0,
             CheckAttributePin: checkPin));
+    }
 
     static InspectionReport InspectPolicy(Assembly assembly, string policy) =>
         InspectAssembly(assembly, policy, checkPin: false, baseline: "");
@@ -340,9 +353,9 @@ public class NativeLinuxPolicyWitnessMutationTests
 
     static CSharpCompilation CompileTrees(string name, string source, bool referenceHost, string? dependencyReference)
     {
-        var references = TrustedReferences(referenceHost);
+        IEnumerable<MetadataReference> references = referenceHost ? HostReferences.Value : PlatformReferences.Value;
         if (dependencyReference is not null)
-            references.Add(MetadataReference.CreateFromFile(dependencyReference));
+            references = references.Append(MetadataReference.CreateFromFile(dependencyReference));
         return CSharpCompilation.Create(
             name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview))],
@@ -352,6 +365,7 @@ public class NativeLinuxPolicyWitnessMutationTests
 
     static void Emit(CSharpCompilation compilation, string path)
     {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "native-policy-fixture-emit");
         using var stream = File.Create(path);
         var emit = compilation.Emit(stream);
         emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
@@ -359,6 +373,7 @@ public class NativeLinuxPolicyWitnessMutationTests
 
     static Assembly Load(CSharpCompilation compilation, string? blockedName, string? resource = null)
     {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "native-policy-fixture-emit-load");
         using var pe = new MemoryStream();
         var emit = EmitTo(compilation, pe, resource);
         emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
@@ -377,30 +392,26 @@ public class NativeLinuxPolicyWitnessMutationTests
         ]);
     }
 
-    static List<MetadataReference> TrustedReferences(bool referenceHost)
+    static MetadataReference[] CreatePlatformReferences()
     {
-        var references = new List<MetadataReference>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var path in ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (seen.Add(path))
-                references.Add(MetadataReference.CreateFromFile(path));
-        }
-        var tunit = typeof(TestAttribute).Assembly.Location;
-        if (seen.Add(tunit))
-            references.Add(MetadataReference.CreateFromFile(tunit));
-        if (referenceHost)
-        {
-            var host = typeof(NativeLinuxOnlyAttribute).Assembly.Location;
-            if (seen.Add(host))
-                references.Add(MetadataReference.CreateFromFile(host));
-        }
-        return references;
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "native-policy-roslyn-references");
+        // The fixtures use runtime types and TUnit attributes. The marker assembly and the missing-dependency
+        // fixture are supplied separately where needed.
+        return
+        [
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
+            MetadataReference.CreateFromFile(typeof(TestAttribute).Assembly.Location),
+        ];
     }
 
-    static string Policy(params string[] extras)
+    static string Policy(params string[] extras) =>
+        NativeLinuxPolicyWitness.SealPolicyHash(
+            ReplaceRcExclusions(ShippedPolicy.Value, "[" + string.Join(",", LegacyRows.Value.Concat(extras)) + "]"));
+
+    static string[] ReadLegacyRows()
     {
-        var policy = File.ReadAllText(Path.Combine(RepoRoot(), "tests", "test-execution-policy.json"));
+        var policy = ShippedPolicy.Value;
         using var document = JsonDocument.Parse(policy);
         var witnessed = new HashSet<string>(NativeLinuxPolicyWitness.WitnessedRowKeys, StringComparer.Ordinal);
         // Fixture assemblies contain only their explicit extras, not the shipped native classes.
@@ -419,8 +430,7 @@ public class NativeLinuxPolicyWitnessMutationTests
                 continue;
             kept.Add(element.GetRawText());
         }
-        kept.AddRange(extras);
-        return NativeLinuxPolicyWitness.SealPolicyHash(ReplaceRcExclusions(policy, "[" + string.Join(",", kept) + "]"));
+        return kept.ToArray();
     }
 
     static string MutateFirstLegacy(string policy)
@@ -470,7 +480,7 @@ public class NativeLinuxPolicyWitnessMutationTests
 
     static string RewriteFrozenRow(string className, string from, string to)
     {
-        var policy = File.ReadAllText(Path.Combine(RepoRoot(), "tests", "test-execution-policy.json"));
+        var policy = ShippedPolicy.Value;
         using var document = JsonDocument.Parse(policy);
         foreach (var element in document.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions").EnumerateArray())
         {
@@ -490,7 +500,7 @@ public class NativeLinuxPolicyWitnessMutationTests
 
     static string RemoveFrozenRow(string className)
     {
-        var policy = File.ReadAllText(Path.Combine(RepoRoot(), "tests", "test-execution-policy.json"));
+        var policy = ShippedPolicy.Value;
         using var document = JsonDocument.Parse(policy);
         foreach (var element in document.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions").EnumerateArray())
         {

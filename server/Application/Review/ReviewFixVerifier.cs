@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
@@ -42,8 +43,12 @@ public sealed record FixVerdict(string Key, string Verdict, double? Confidence, 
 }
 
 /// <summary>The fix-verify node's output, and what reconcile and the finish check record: how the change was found and each verdict.</summary>
+public sealed record FixExtensionAudit(string Extension, string ArgumentsHash, long LatencyMs, string Status, bool CacheHit, string? Isolation);
+
 public sealed record FixVerifyReport(string Method, string? Note, string Since, string Head, IReadOnlyList<FixVerdict> Verdicts)
 {
+    public IReadOnlyList<FixExtensionAudit>? ExtensionCalls { get; init; }
+
     public string Describe()
     {
         if (Verdicts.Count == 0)
@@ -100,6 +105,17 @@ public static class FixVerifyVerdicts
 /// </summary>
 public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVerifySettings settings, Func<DateTime> now)
 {
+    internal Func<ReviewFinding, FixEvidence, CancellationToken, Task<ReviewExtensionOutput>>? CallExtension { get; init; }
+
+    internal static Dictionary<string, JsonElement> ExtensionArguments(ReviewFinding finding, FixEvidence evidence) => new()
+    {
+        ["key"] = JsonSerializer.SerializeToElement(finding.Key),
+        ["path"] = JsonSerializer.SerializeToElement(finding.FilePath),
+        ["line"] = JsonSerializer.SerializeToElement(finding.LineStart),
+        ["title"] = JsonSerializer.SerializeToElement(finding.Title),
+        ["anchor"] = JsonSerializer.SerializeToElement(evidence.Anchor, ReviewWalk.Json),
+    };
+
     public const int MaxCitations = 12;
     private const int MaxHunkChars = 1500;
     private const int MaxReplies = 5;
@@ -130,6 +146,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var verdicts = new Dictionary<string, FixVerdict>(StringComparer.Ordinal);
         var asked = new List<(ReviewFinding Finding, FixEvidence Evidence, IReadOnlyList<string> Citations)>();
+        var extensionCalls = new List<FixExtensionAudit>();
         foreach (var finding in open)
         {
             var commits = change.After(raised[finding]?.Head);
@@ -147,6 +164,22 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Untouched, null, null, null, false, null, null,
                     "the author's change touches none of its files", evidence);
                 continue;
+            }
+
+            if (CallExtension is not null && extensionCalls.Count < 64)
+            {
+                var output = await CallExtension(finding, evidence, ct);
+                var verdict = output.Status == "ok" && output.Value is { ValueKind: JsonValueKind.String } value
+                    ? value.GetString() : null;
+                var accepted = verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.NotFixed;
+                extensionCalls.Add(new(output.Extension, output.ArgumentsHash, output.LatencyMs,
+                    output.Status == "ok" && !accepted ? "no-verdict" : output.Status, output.CacheHit, output.Isolation));
+                if (accepted)
+                {
+                    verdicts[finding.Key] = new(finding.Key, verdict!, null, "extension", output.Extension, false, null,
+                        null, $"verdict from extension {output.Extension}", evidence);
+                    continue;
+                }
             }
 
             asked.Add((finding, evidence, Citations(finding, evidence)));
@@ -204,7 +237,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var ordered = open.Select(f => verdicts[f.Key]).ToList();
         foreach (var finding in open)
             Apply(finding, verdicts[finding.Key], scope.Head, addEvent);
-        return new(new FixVerifyReport(change.Method, change.Note, change.Since, change.Head, ordered), calls, cost, failure);
+        return new(new FixVerifyReport(change.Method, change.Note, change.Since, change.Head, ordered)
+        {
+            ExtensionCalls = extensionCalls.Count == 0 ? null : extensionCalls,
+        }, calls, cost, failure);
     }
 
     private sealed record ModelAnswer(string Verdict, double Confidence, string? Citation, string? Provider, string? Model);

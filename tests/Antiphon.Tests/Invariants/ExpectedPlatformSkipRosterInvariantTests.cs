@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Antiphon.Nightly;
+using Antiphon.Tests.Application;
 using Antiphon.Tests.Scripts.Nightly;
 using Shouldly;
 using TUnit.Core;
@@ -212,6 +213,24 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
                 scheduled.Add("linux-excluded:" + identity);
         }
         scheduled.ShouldBeEmpty(string.Join(", ", scheduled));
+    }
+
+    [Test]
+    public void Land_graph_slow_evaluator_is_scheduled_only_on_linux()
+    {
+        var className = typeof(LandGraphEvaluationTests).FullName!;
+        const string method = nameof(LandGraphEvaluationTests.EvaluationBudgetRefusesSlowDotnet);
+        const string trace = "Skipped: The slow evaluator is a PATH shim named dotnet; Windows process start resolves dotnet.exe.";
+        var identity = className + "." + method;
+        var skip = Verdict([Row(identity, "NotExecuted", trace)], processExit: 8);
+        Flag(skip, "processExitTolerated").ShouldBeTrue(identity + " must retain its expected Windows skip.");
+
+        var policy = NightlyPolicy.Read(Repo, "").Object;
+        var node = new PlainObject(("ClassName", className), ("Method", method));
+        NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "windows"))
+            .ShouldBeTrue(identity + " must be excluded before Windows rc chunking.");
+        NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "linux"))
+            .ShouldBeFalse(identity + " must remain required on Linux.");
     }
 
     [Test]

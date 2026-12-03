@@ -489,8 +489,28 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         }
     }
 
-    public async Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
+    public async Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(
+        Guid sessionId, Guid taskId, CancellationToken ct)
     {
+        var frame = await _connection.RequestAsync(PhoneHomeOperation.TaskTranscriptRanges, new { sessionId, taskId }, ct);
+        return Read<RunnerTaskConversation[]>(frame) ?? [];
+    }
+
+    public async Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(
+        Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct)
+    {
+        var frame = await _connection.RequestAsync(PhoneHomeOperation.TaskTranscriptRange,
+            new { sessionId, request.TaskId, request.Attempt, request.RangeId, request.Offset, request.Seal }, ct);
+        var page = Read<RunnerTranscriptRangePage>(frame);
+        return page is { NextOffset: 0, EndOffset: 0 } ? null : page;
+    }
+
+    public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
+        SendTaskInputAsync(sessionId, new RunnerInputRequest(input), ct);
+
+    public async Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct)
+    {
+        var input = request.Input;
         // CARD-0604 G-21. A body spilled for this session travels HERE, in the Input payload, and
         // the runner writes it inside the session's own cwd.
         //
@@ -504,12 +524,12 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         var durable = _spills is null ? null : await _spills.FindDurableAsync(sessionId, input, ct);
         if (durable is not null)
         {
-            await SendInputWithSpillAsync(sessionId, input, durable.RunnerCwd, durable.Spill, ct);
+            await SendInputWithSpillAsync(sessionId, input, durable.RunnerCwd, durable.Spill, ct, request.TaskLaunch);
             return;
         }
         if (_spills is not null && _spills.TryPeek(sessionId, input, out var staged))
         {
-            await SendInputWithSpillAsync(sessionId, input, staged.RunnerCwd, staged.Spill, ct);
+            await SendInputWithSpillAsync(sessionId, input, staged.RunnerCwd, staged.Spill, ct, request.TaskLaunch);
             // Only past the throw. Ack removes just this body, so a newer spill staged while the
             // frame was in flight survives, and a retyped pointer after a composer-evidence retry
             // still does not rewrite the file.
@@ -518,7 +538,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         }
 
         var frame = await _connection.RequestAsync(
-            PhoneHomeOperation.Input, new { sessionId, input }, ct);
+            PhoneHomeOperation.Input, new { sessionId, input, request.TaskLaunch }, ct);
         ThrowIfError(frame);
     }
 
@@ -528,10 +548,11 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
     /// path, and a desktop write leaves a file no one reads behind a prompt pointing at nothing.
     /// </summary>
     public async Task SendInputWithSpillAsync(
-        Guid sessionId, string input, string runnerCwd, PhoneHomeInputSpill spill, CancellationToken ct)
+        Guid sessionId, string input, string runnerCwd, PhoneHomeInputSpill spill, CancellationToken ct,
+        RunnerTaskLaunch? taskLaunch = null)
     {
         var frame = await _connection.RequestAsync(
-            PhoneHomeOperation.Input, new { sessionId, input, runnerCwd, spill }, ct);
+            PhoneHomeOperation.Input, new { sessionId, input, runnerCwd, spill, taskLaunch }, ct);
         ThrowIfError(frame);
     }
 
@@ -710,6 +731,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
                 expectedInputRevision = request.ExpectedInputRevision,
                 expectedRuntimeEpoch = request.ExpectedRuntimeEpoch,
                 dialogIntent = request.DialogIntent,
+                taskLaunch = request.TaskLaunch,
                 runnerCwd = spill?.RunnerCwd,
                 spill = spill?.Spill,
             },

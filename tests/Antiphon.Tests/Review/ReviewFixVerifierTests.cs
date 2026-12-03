@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Abf;
@@ -149,6 +150,30 @@ public class ReviewFixVerifierTests
     }
 
     [Test]
+    [Arguments("ok", ReviewFindingStatus.Fixed)]
+    [Arguments("not-enabled", ReviewFindingStatus.Open)]
+    public async Task Extension_verdict_is_audited_and_refusals_fall_back_to_the_model(string status, ReviewFindingStatus expected)
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var finding = Finding("F1", "src/Lease.cs", "_released = true;", 20, null);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "not-fixed", 0.95);
+        var verifier = Verifier(model, extension: (f, evidence, _) =>
+        {
+            ReviewFixVerifier.ExtensionArguments(f, evidence)["path"].GetString().ShouldBe("src/Lease.cs");
+            return Task.FromResult(new Antiphon.Server.Application.Review.Execution.ReviewExtensionOutput(
+                "resolver", "hash", 1, status, JsonSerializer.SerializeToElement("fixed")));
+        });
+        var result = await verifier.VerifyAsync(host, Target, Scope(), [finding],
+            _ => Task.FromResult<string?>("replacement"), (_, _) => { }, null, CancellationToken.None);
+
+        finding.Status.ShouldBe(expected);
+        result.Report.ExtensionCalls!.ShouldHaveSingleItem().Status.ShouldBe(status);
+        model.Requests.Count.ShouldBe(status == "ok" ? 0 : 1);
+    }
+
+    [Test]
     public async Task A_verdict_below_the_threshold_is_escalated_and_one_still_below_it_stays_open_unverified()
     {
         var (host, pr) = Host();
@@ -233,7 +258,8 @@ public class ReviewFixVerifierTests
 
     private static FixVerifyScope Scope() => new(B1, A, F, L, _ => (1, L));
 
-    private static ReviewFixVerifier Verifier(ProviderDecisions model, string escalation = "decisions-strong")
+    private static ReviewFixVerifier Verifier(ProviderDecisions model, string escalation = "decisions-strong",
+        Func<ReviewFinding, FixEvidence, CancellationToken, Task<Antiphon.Server.Application.Review.Execution.ReviewExtensionOutput>>? extension = null)
     {
         var settings = new ReviewDecisionSettings();
         settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
@@ -241,7 +267,7 @@ public class ReviewFixVerifierTests
         settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
         settings.Chains["decisions-strong"] = [new ReviewDecisionChainEntry { Provider = "strong" }];
         var chain = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
-        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings { EscalationChain = escalation }, () => Now);
+        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings { EscalationChain = escalation }, () => Now) { CallExtension = extension };
     }
 
     private static ReviewFinding Finding(string key, string file, string anchor, int line, string? commentId) => new()

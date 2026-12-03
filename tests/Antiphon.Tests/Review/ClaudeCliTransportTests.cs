@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
@@ -198,10 +199,19 @@ public class ClaudeCliTransportTests
         var artifacts = new FileReviewArtifactStore(artifactSettings, TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
         using var runner = new CliReviewAgentRunner(cli, checkout,
             Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual", PriceMultiplier = 0.5 } }), TimeProvider.System,
-            NullLogger<CliReviewAgentRunner>.Instance, root, artifacts);
+            NullLogger<CliReviewAgentRunner>.Instance, root, artifacts, artifactSettings: artifactSettings);
         var token = "ghp_" + new string('a', 36);
-        var pack = "## Diff\n" + new string('x', 25_000) + token;
-        var request = Request(pack, tier: "deep") with { NodeExecutionId = Guid.NewGuid(), NodeStartedAt = DateTime.UtcNow };
+        const string description = "PR author supplied text";
+        const string heading = "## Description\r\n";
+        const string diffHeading = "\r\n## Diff\n";
+        var diff = new string('x', 25_000) + token;
+        var pack = heading + description + diffHeading + diff;
+        var request = Request(pack, tier: "deep") with
+        {
+            NodeExecutionId = Guid.NewGuid(), NodeStartedAt = DateTime.UtcNow,
+            PackSpans = [new("pr-description", heading.Length, description.Length),
+                new("diff", heading.Length + description.Length + diffHeading.Length, diff.Length)],
+        };
         var location = new ReviewArtifactLocation(request.RunId, request.NodeExecutionId.Value, request.Iteration, request.NodeStartedAt.Value);
 
         var started = await runner.RunAsync(request, CancellationToken.None);
@@ -234,7 +244,7 @@ public class ClaudeCliTransportTests
         sent.Model.ShouldBe("opus");
         sent.Tools.ShouldBe(["Read", "Grep", "Glob"]);
         sent.Timeout.ShouldBe(TimeSpan.FromMinutes(90));
-        sent.Prompt.ShouldContain(pack, customMessage: "the pack is inline even past InlinePackMaxChars");
+        sent.Prompt.ShouldContain(pack.ReplaceLineEndings("\n"), customMessage: "the pack is inline even past InlinePackMaxChars");
         sent.Prompt.ShouldNotContain("/api/review-runs/");
         sent.Prompt.ShouldContain("No checkout of the repository is available");
         sent.Prompt.ShouldContain("Apply the threat model in docs/project-context.md: Antiphon runs in a high-trust private environment, " +
@@ -246,8 +256,17 @@ public class ClaudeCliTransportTests
         checkout.Calls.ShouldBeEmpty();
         (await artifacts.ListAsync(location, CancellationToken.None)).Where(part => part.Part == "input").Select(part => part.Attempt).ShouldBe([request.Attempt]);
         (await artifacts.ListAsync(location, CancellationToken.None)).Where(part => part.Part == "output").Select(part => part.Attempt).ShouldBe([request.Attempt]);
-        (await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None))
-            .ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
+        var input = await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None);
+        input.ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
+        var provenance = await artifacts.ReadAsync(location, request.Attempt, ReviewArtifactParts.PromptSpans, CancellationToken.None);
+        using var map = JsonDocument.Parse(provenance!);
+        var spans = map.RootElement.GetProperty("spans").EnumerateArray().ToArray();
+        var descriptionSpan = spans.Single(span => span.GetProperty("source").GetString() == "pr-description");
+        input!.Substring(descriptionSpan.GetProperty("start").GetInt32(), descriptionSpan.GetProperty("length").GetInt32())
+            .ShouldBe(description);
+        var diffSpan = spans.Single(span => span.GetProperty("source").GetString() == "diff");
+        input.Substring(diffSpan.GetProperty("start").GetInt32(), diffSpan.GetProperty("length").GetInt32())
+            .ShouldBe(diff.Replace(token, "ghp_***", StringComparison.Ordinal));
         var retained = await artifacts.ReadAsync(location, request.Attempt, "output", CancellationToken.None);
         retained!.ShouldContain(Findings);
         retained.ShouldContain("diagnostic");

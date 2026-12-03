@@ -12,4 +12,7 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="../../src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />
+  </ItemGroup>
 </Project>

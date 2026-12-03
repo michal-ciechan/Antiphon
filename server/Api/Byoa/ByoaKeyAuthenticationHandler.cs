@@ -10,7 +10,8 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Api.Byoa;
 
 /// <summary>
-/// GitHub #113: authenticates a request that carries <c>X-Antiphon-Api-Key</c>. A valid key becomes a principal of
+/// GitHub #113: authenticates a request that carries <c>X-Antiphon-Api-Key</c>, or (GitHub #133) the same key as
+/// <c>Authorization: Bearer byoa_...</c> (<see cref="ByoaRequest.ReadKey"/>). A valid key becomes a principal of
 /// authentication type <see cref="ByoaAuth.Scheme"/> named for the key's owner, with the owner's repository claims as
 /// they were when the key was made (the same claims a review sign-in session carries) and one claim per scope.
 /// <see cref="Middleware.ByoaKeyMiddleware"/> calls it only when the header is present and refuses the request on any
@@ -26,14 +27,15 @@ public sealed class ByoaKeyAuthenticationHandler(
 {
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!Request.Headers.TryGetValue(ByoaAuth.HeaderName, out var values))
+        var presented = ByoaRequest.ReadKey(Request);
+        if (!presented.Present)
             return AuthenticateResult.NoResult();
-        if (values.Count != 1)
-            return Fail(ByoaKeyService.FailureInvalid, "Send exactly one X-Antiphon-Api-Key header.");
+        if (presented.Error is { } error)
+            return Fail(ByoaKeyService.FailureInvalid, error);
 
         var settings = review.CurrentValue;
         var issuer = settings.Auth.IsGitHub ? settings.Auth.Issuer().AbsoluteUri : null;
-        var result = await keys.AuthenticateAsync(values[0], issuer, Context.RequestAborted);
+        var result = await keys.AuthenticateAsync(presented.Key, issuer, Context.RequestAborted);
         if (!result.Succeeded)
             return Fail(result.FailureCode!, result.FailureMessage!);
 

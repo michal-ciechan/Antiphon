@@ -1,0 +1,11 @@
+host: GitHub
+repo: acme/widgets
+prNumber: 9712
+baseSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+headSha: dddddddddddddddddddddddddddddddddddddddd
+expect:
+  mustFind:
+    - file: src/Lease.cs
+      lines: [3, 3]
+      phrases: [Lease is never released]
+      minSeverity: major

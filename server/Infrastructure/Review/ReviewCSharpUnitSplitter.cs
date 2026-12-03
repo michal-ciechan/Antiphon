@@ -10,10 +10,14 @@ internal sealed class ReviewCSharpUnitSplitter : IReviewUnitSplitter
     public bool Supports(string path) => Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlyList<ReviewUnitSpan> Split(string path, string text, int preferredMaxChars, CancellationToken ct)
+        => Parse(path, text, preferredMaxChars, ct).Spans;
+
+    public ReviewUnitParse Parse(string path, string text, int preferredMaxChars, CancellationToken ct)
     {
         var tree = CSharpSyntaxTree.ParseText(text, cancellationToken: ct);
         if (tree.GetDiagnostics(ct).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
-            return [];
+            return new([], [], []);
+        var root = tree.GetCompilationUnitRoot(ct);
 
         var units = new List<ReviewUnitSpan>();
         void Add(string kind, string name, int start, int end) => units.Add(new(kind, name, start, end));
@@ -50,8 +54,14 @@ internal sealed class ReviewCSharpUnitSplitter : IReviewUnitSplitter
             }
         }
 
-        Visit(tree.GetCompilationUnitRoot(ct).Members, "");
-        return units;
+        Visit(root.Members, "");
+        var imports = root.DescendantNodes().OfType<UsingDirectiveSyntax>()
+            .Select(directive => directive.NamespaceOrType.ToString().Replace("global::", "", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var namespaces = root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(scope => string.Join(".", scope.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>()
+                .Reverse().Select(part => part.Name.ToString()))).Distinct(StringComparer.Ordinal).ToArray();
+        return new(units, imports, namespaces);
     }
 
     private static string MemberName(MemberDeclarationSyntax member) => member switch

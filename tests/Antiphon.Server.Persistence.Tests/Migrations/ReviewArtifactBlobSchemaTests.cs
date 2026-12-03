@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.Review;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -15,8 +16,18 @@ using TUnit.Core;
 namespace Antiphon.Tests.Migrations;
 
 [Category("Integration")]
-public sealed class ReviewArtifactBlobSchemaTests
+public sealed class ReviewArtifactBlobSchemaTests : ReviewArtifactStoreContract
 {
+    [Test]
+    public async Task Shared_artifact_store_contract()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = CreateClock();
+        var store = new PostgresReviewArtifactStore(() => new NpgsqlConnection(isolated.ConnectionString),
+            new ReviewArtifactSettings { RetentionDays = 1 }, clock, NullLogger<PostgresReviewArtifactStore>.Instance);
+        await VerifyAsync(store, clock);
+    }
+
     [Test]
     public async Task Migrated_table_round_trips_through_EF_and_store_and_expires_old_parts()
     {

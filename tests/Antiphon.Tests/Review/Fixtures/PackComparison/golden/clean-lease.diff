@@ -1,0 +1,8 @@
+diff --git a/src/Lease.cs b/src/Lease.cs
+--- a/src/Lease.cs
++++ b/src/Lease.cs
+@@ -2,3 +2,3 @@
+ {
+-    void Finish() { ReleaseLease(); Save(); }
++    void Finish() { Save(); ReleaseLease(); }
+ }

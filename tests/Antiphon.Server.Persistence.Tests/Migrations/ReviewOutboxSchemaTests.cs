@@ -1,8 +1,11 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Shouldly;
 using TUnit.Core;
 
@@ -11,6 +14,154 @@ namespace Antiphon.Tests.Migrations;
 [Category("Integration")]
 public sealed class ReviewOutboxSchemaTests
 {
+    [Test]
+    public async Task Pending_host_intents_survive_pruning_and_outcome_is_idempotent()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var outbox = new ReviewOutboxDispatcher(db);
+        var runId = Guid.NewGuid();
+        var intent = new CodeHostWriteIntent(Guid.NewGuid(), Guid.NewGuid(), "comment_posted", "sha", "github",
+            ReviewHost.GitHub, "test/repo", 11, null, null, null);
+        await outbox.RecordHostIntentAsync(runId, intent, default);
+        await db.ReviewOutboxEvents.ExecuteUpdateAsync(update => update.SetProperty(row => row.PublishedAt, DateTime.UtcNow.AddDays(-40)));
+
+        var cutoff = DateTime.UtcNow.AddDays(-30);
+        (await outbox.PruneAsync(cutoff, default)).ShouldBe(0);
+        (await outbox.ListPendingHostWritesAsync(DateTime.UtcNow, default)).ShouldHaveSingleItem().ShouldBe(new(runId, intent));
+        await outbox.RecordHostOutcomeAsync(runId, intent, new { result = "ok" }, default);
+        await outbox.RecordHostOutcomeAsync(runId, intent, new { result = "unknown" }, default);
+        (await outbox.ListPendingHostWritesAsync(DateTime.UtcNow, default)).ShouldBeEmpty();
+        var receipt = await db.ReviewOutboxEvents.AsNoTracking().SingleAsync(row => row.Id == intent.OutcomeId);
+        receipt.RunId.ShouldBe(runId);
+        receipt.Type.ShouldBe("review.codehost.comment_posted");
+        receipt.Data.ShouldContain(intent.IdempotencyKey.ToString());
+        receipt.Data.ShouldNotContain("unknown");
+        (await outbox.PruneAsync(cutoff, default)).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Persisted_host_thread_state_reopens_and_resolves_again_without_changing_finding_status()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString))
+            .AddInterceptors(new ReviewOutboxCapture()).Options;
+        await using var db = new AppDbContext(options);
+        var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = "test/threads" } };
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain("20261203214057_TrackReviewHostThreadResolution");
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", Status = ReviewFindingStatus.Accepted,
+            ExternalCommentId = "comment", ExternalThreadId = "thread", ObservedResolvedThreadId = "thread",
+        };
+        db.ReviewRuns.Add(run);
+        db.ReviewFindings.Add(finding);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // Replay the migration against a pre-existing accepted finding in this disposable clone.
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203211612_AddReviewRunTemplateSnapshot");
+        await migrator.MigrateAsync("20261203214057_TrackReviewHostThreadResolution");
+
+        var loaded = await db.ReviewFindings.SingleAsync(f => f.Id == finding.Id);
+        loaded.ObservedResolvedThreadId.ShouldBe("thread");
+        loaded.ObservedResolvedThreadId = null;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        loaded = await db.ReviewFindings.SingleAsync(f => f.Id == finding.Id);
+        loaded.ObservedResolvedThreadId.ShouldBeNull();
+        loaded.Status.ShouldBe(ReviewFindingStatus.Accepted);
+        loaded.ObservedResolvedThreadId = "thread";
+        await db.SaveChangesAsync();
+
+        var types = await db.ReviewOutboxEvents.Where(row => row.RunId == run.Id && row.Type.StartsWith("review.finding.thread_"))
+            .OrderBy(row => row.Sequence).Select(row => row.Type).ToListAsync();
+        types.ShouldBe(["review.finding.thread_resolved", "review.finding.thread_reopened", "review.finding.thread_resolved"]);
+    }
+
+    [Test]
+    public async Task Maintenance_round_trips_config_and_dead_letters_and_prunes_only_acknowledged_events()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString))
+            .AddInterceptors(new ReviewOutboxCapture()).Options;
+        var now = DateTime.UtcNow;
+        var published = new ReviewOutboxEvent { OccurredAt = now.AddDays(-45), PublishedAt = now.AddDays(-40) };
+        var pending = new ReviewOutboxEvent { OccurredAt = now.AddDays(-45), Type = "test.pending" };
+        var revision = new ReviewWorkflowRevision
+        {
+            Id = Guid.NewGuid(), Name = "Template", Scope = ReviewWorkflowScope.Repository,
+            RepositoryKey = "issuer|1", CreatedAt = now,
+        };
+
+        await using var db = new AppDbContext(options);
+        db.ReviewOutboxEvents.AddRange(published, pending);
+        db.ReviewWorkflowRevisions.Add(revision);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var dispatcher = new ReviewOutboxDispatcher(db);
+        (await dispatcher.PruneAsync(now.AddDays(-30), default)).ShouldBe(1);
+        var failures = 0;
+        (await dispatcher.DispatchNextAsync((row, _) =>
+        {
+            row.Id.ShouldBe(pending.Id);
+            throw new InvalidOperationException("private provider detail");
+        }, 2, () => failures++, default)).ShouldBeTrue();
+        var failed = await db.ReviewOutboxEvents.AsNoTracking().SingleAsync(row => row.Id == pending.Id);
+        failed.Attempts.ShouldBe(1);
+        (failed.NextAttemptAt > now).ShouldBeTrue();
+        await db.ReviewOutboxEvents.Where(row => row.Id == pending.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.NextAttemptAt, now.AddDays(1)));
+        db.ChangeTracker.Clear();
+        (await dispatcher.DispatchNextAsync((_, _) => throw new Exception("backoff bypassed"),
+            2, () => failures++, default)).ShouldBeFalse();
+
+        await db.ReviewOutboxEvents.Where(row => row.Id == pending.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.NextAttemptAt, now.AddSeconds(-1)));
+        db.ChangeTracker.Clear();
+        (await dispatcher.DispatchNextAsync((_, _) => throw new InvalidOperationException(),
+            2, () => failures++, default)).ShouldBeTrue();
+        failures.ShouldBe(2);
+        var dead = (await dispatcher.ListDeadLettersAsync(0, 10, default)).ShouldHaveSingleItem();
+        dead.Id.ShouldBe(pending.Id);
+        dead.Attempts.ShouldBe(2);
+        dead.LastError.ShouldBe(nameof(InvalidOperationException));
+        var stats = await dispatcher.GetStatsAsync(default);
+        stats.Pending.ShouldBe(1);
+        stats.DeadLetters.ShouldBe(1);
+        stats.OldestUnpublished.ShouldNotBeNull();
+        (await dispatcher.PruneAsync(now, default)).ShouldBe(0);
+
+        (await dispatcher.RetryDeadLetterAsync(dead.Id, default)).ShouldBeTrue();
+        (await dispatcher.RetryDeadLetterAsync(dead.Id, default)).ShouldBeFalse();
+        db.ChangeTracker.Clear();
+        var delivered = new List<Guid>();
+        await dispatcher.DispatchNextAsync((row, _) => { delivered.Add(row.Id); return Task.CompletedTask; }, default);
+        await dispatcher.DispatchNextAsync((row, _) =>
+        {
+            row.PartitionKey.ShouldBe("repo:issuer|1");
+            row.Type.ShouldBe("review.workflow.revision_activated");
+            row.Data.ShouldContain(revision.Id.ToString());
+            delivered.Add(row.Id);
+            return Task.CompletedTask;
+        }, default);
+        delivered.Count.ShouldBe(2);
+        delivered[0].ShouldBe(pending.Id);
+        const string catalogueEvent = "review.checks.catalogue_changed";
+        const string repoKey = "repo:issuer|1";
+        await dispatcher.ObserveConfigAsync(repoKey, catalogueEvent, "test/repo", "ABC", new { count = 1 }, default);
+        await dispatcher.ObserveConfigAsync(repoKey, catalogueEvent, "test/repo", "ABC", new { count = 1 }, default);
+        await dispatcher.ObserveConfigAsync(repoKey, catalogueEvent, "test/repo", "DEF", new { count = 2 }, default);
+        var observations = await db.ReviewOutboxEvents.Where(row => row.Type == catalogueEvent)
+            .OrderBy(row => row.Sequence).ToListAsync();
+        observations.Count.ShouldBe(2);
+        observations.ShouldAllBe(row => row.PartitionKey == repoKey && row.Repo == "test/repo");
+        (await db.ReviewConfigObservations.SingleAsync()).Fingerprint.ShouldBe("DEF");
+    }
+
     [Test]
     public async Task Bulk_node_transitions_capture_only_selected_rows_and_share_the_callers_transaction()
     {
@@ -121,6 +272,8 @@ public sealed class ReviewOutboxSchemaTests
                 """).ToListAsync();
             indexes.ShouldContain("IX_ReviewOutboxEvents_Id");
             indexes.ShouldContain("IX_ReviewOutboxEvents_Pending");
+            indexes.ShouldContain("IX_ReviewOutboxEvents_DeadLetters");
+            indexes.ShouldContain("IX_ReviewOutboxEvents_PublishedAt");
 
             var run = new ReviewRun
             {

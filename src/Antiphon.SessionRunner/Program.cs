@@ -301,7 +301,7 @@ app.MapPost("/sessions/{id:guid}/input", async (
     SessionRunnerRuntime runtime,
     CancellationToken cancellationToken) =>
 {
-    await runtime.SendInputAsync(id, request.Input, cancellationToken);
+    await runtime.SendTaskInputAsync(id, request, cancellationToken);
     return Results.NoContent();
 }).AddEndpointFilter(HerdrUnreachableFilter);
 

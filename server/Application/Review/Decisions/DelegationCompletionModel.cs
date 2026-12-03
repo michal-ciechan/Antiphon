@@ -63,7 +63,11 @@ public sealed class DelegationCompletionModel(
         Guid taskId;
         try
         {
-            taskId = await tasks.CreateAsync(create, null, directory, ct);
+            var modelCapture = ReviewModelCallCapture.Current;
+            taskId = modelCapture?.ArtifactLocation is { } location && modelCapture.ArtifactAttemptAsync is { } number
+                && await number() is { } attempt
+                    ? await tasks.CreateModelCallAsync(create, directory, location, attempt, ct)
+                    : await tasks.CreateAsync(create, null, directory, ct);
         }
         catch (ValidationException ex)
         {

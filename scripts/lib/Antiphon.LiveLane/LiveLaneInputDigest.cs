@@ -145,8 +145,9 @@ namespace Antiphon.LiveLane
         /// src/Antiphon.SessionRunner.Abstractions and src/Antiphon.SessionRunner.Herdr, and the catalog and policy hashes
         /// were resealed.
         /// CARD-0275 adds the native Windows job cancellation exclusion and reseals the policy hash.
+        /// The rc run 0d35e335 repair excludes the Linux slow evaluator from Windows rc and reseals the policy hash.
         /// </summary>
-        public const string Pinned = "c51eba5a09b2d94fcd3c4c48f07044f2144ef0047fcb2f618bef2734e8067f88";
+        public const string Pinned = "7eed9ec299d9dbc0c89a6229bcab0411178b44d5ceb2807f87b0b7887f5e0db8";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
