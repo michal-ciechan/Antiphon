@@ -111,9 +111,11 @@ public sealed class LocalGitCodeHost(GitWorkspaceService git) : ICodeHost
         var path = RequirePath(target);
         var commit = await ResolveAsync(path, sha, ct);
         var prefix = directory.Trim('/');
-        if (!IsSafeRef(prefix))
+        if (prefix.Length > 0 && !IsSafeRef(prefix))
             throw new CodeHostException(CodeHostFailureKind.InvalidRequest, $"'{directory}' is not a directory path.");
-        var output = await RunAsync(path, ct, "ls-tree", "-r", "-z", "--name-only", commit, "--", prefix);
+        var output = prefix.Length == 0
+            ? await RunAsync(path, ct, "ls-tree", "-r", "-z", "--name-only", commit)
+            : await RunAsync(path, ct, "ls-tree", "-r", "-z", "--name-only", commit, "--", prefix);
         return output.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();
     }
 

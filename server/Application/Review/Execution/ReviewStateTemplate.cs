@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -65,6 +66,9 @@ internal static class ReviewStateTemplate
                     false => "false",
                     null => "(unavailable)",
                 },
+                ["pr.commits()"] = async token => Data("pr.commits()", (await walk.TemplateCommitsAsync(token)) is { } commits
+                    ? string.Join("\n", commits.Take(100).Select(c => $"{c.Sha} {c.Message}")) : null, 2_000),
+                ["pr.size"] = async token => Data("pr.size", DiffStat(await walk.WholeFilesAsync(token)), 250),
                 ["pr.threads.resolved()"] = token => ThreadsAsync("pr.threads.resolved()", true, token),
                 ["pr.threads.unresolved()"] = token => ThreadsAsync("pr.threads.unresolved()", false, token),
                 ["run.round"] = _ => Task.FromResult(run.Round.ToString(CultureInfo.InvariantCulture)),
@@ -74,12 +78,42 @@ internal static class ReviewStateTemplate
                 ["run.findings.open()"] = _ => FindingsAsync("run.findings.open()", ReviewFindingStatus.Open),
                 ["run.findings.fixed()"] = _ => FindingsAsync("run.findings.fixed()", ReviewFindingStatus.Fixed),
                 ["run.findings.disputed()"] = _ => FindingsAsync("run.findings.disputed()", ReviewFindingStatus.Disputed),
+                ["run.findings.dropped()"] = _ =>
+                {
+                    var collate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
+                    var verify = ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings"));
+                    var dropped = (collate?.Dropped ?? []).Concat(verify?.Dropped ?? []).Take(100);
+                    return Task.FromResult(Data("run.findings.dropped()", collate is null && verify is null ? null
+                        : string.Join("\n", dropped.Select(f => $"{f.File}:{f.Line} {f.Title ?? f.Check}: {f.Reason}")), 2_000));
+                },
+                ["owners()"] = _ => Task.FromResult(Data("owners()", string.Join("\n",
+                    subject.OwnerUsers.Concat(subject.OwnerTeams)), 1_000)),
+                ["blast_radius.reach"] = _ => ScoreAsync(run.BlastReach),
+                ["blast_radius.external_contract"] = _ => ScoreAsync(run.BlastExternalContract),
+                ["blast_radius.data"] = _ => ScoreAsync(run.BlastData),
+                ["blast_radius.rollback_at_release"] = _ => ScoreAsync(run.BlastRollbackAtRelease),
+                ["blast_radius.reversal_after_months"] = _ => ScoreAsync(run.BlastReversalAfterMonths),
+                ["blast_radius.exposure"] = _ => ScoreAsync(run.BlastExposure),
                 ["checks.selected()"] = _ => ChecksAsync("checks.selected()", selectedOnly: true),
                 ["checks.candidates()"] = _ => ChecksAsync("checks.candidates()", selectedOnly: false),
                 ["files.changed()"] = async token => Data("files.changed()",
                     string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(ReviewIntake.FileLine)), 2_000),
                 ["diff.summary()"] = async token => Data("diff.summary()",
                     string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(f => $"{f.Path}: +{f.Additions} -{f.Deletions}")), 2_000),
+                ["diff.stat()"] = async token => Data("diff.stat()", DiffStat((await ScopeAsync(token)).Files), 250),
+                ["diff.commits()"] = async token =>
+                {
+                    const int maxCommits = 10;
+                    var commits = await walk.TemplateCommitsAsync(token);
+                    if (commits is null)
+                        return Data("diff.commits()", null, 5_000);
+                    var patches = new List<string>();
+                    foreach (var commit in commits.Take(maxCommits))
+                        patches.Add($"{commit.Sha} {commit.Subject}\n{await CommitDiffAsync(commit, token) ?? "(patch unavailable)"}");
+                    if (commits.Count > maxCommits)
+                        patches.Add($"[Only the first {maxCommits} commits are shown.]");
+                    return Data("diff.commits()", string.Join("\n", patches), 5_000);
+                },
                 ["diff.renames()"] = async token => Data("diff.renames()",
                     string.Join("\n", (await ScopeAsync(token)).Files.Where(f => f.Status == CodeHostFileStatus.Renamed)
                         .Take(100).Select(f => $"{f.PreviousPath} -> {f.Path}")), 2_000),
@@ -88,6 +122,11 @@ internal static class ReviewStateTemplate
                     await DiffAsync(walk.WholeRange with { SinceSha = walk.WholeRange.BaseSha }, token), 5_000),
                 ["diff.since_last_review()"] = async token =>
                 {
+                    if (await walk.TemplateInterdiffAsync(token) is { Method: "patch-id" } rewritten)
+                    {
+                        var patchByCommit = rewritten.Commits.Select(c => $"{c.Sha} {c.Subject}\n{string.Join("\n", c.Sections.Values)}");
+                        return Data("diff.since_last_review()", string.Join("\n", new[] { rewritten.Note }.Concat(patchByCommit)), 5_000);
+                    }
                     var delta = await ScopeAsync(token);
                     var patch = await DiffAsync(delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha }, token);
                     return Data("diff.since_last_review()", delta.Note is null ? patch : $"{delta.Note}\n{patch}", 5_000);
@@ -96,6 +135,11 @@ internal static class ReviewStateTemplate
                 ["repo.claude_md()"] = async token => Data("repo.claude_md()", await walk.ReadPinnedReviewFileAsync("CLAUDE.md", token), 2_000),
                 ["repo.readme()"] = async token => Data("repo.readme()", await walk.ReadPinnedReviewFileAsync("README.md", token), 2_000),
                 ["repo.contributing()"] = async token => Data("repo.contributing()", await walk.ReadPinnedReviewFileAsync("CONTRIBUTING.md", token), 2_000),
+                ["repo.review_guide()"] = async token => Data("repo.review_guide()", await walk.ReadPinnedReviewFileAsync("PR_REVIEW.md", token), 2_000),
+                ["repo.codeowners()"] = async token => Data("repo.codeowners()",
+                    await walk.ReadPinnedReviewFileAsync(".github/CODEOWNERS", token)
+                    ?? await walk.ReadPinnedReviewFileAsync("CODEOWNERS", token)
+                    ?? await walk.ReadPinnedReviewFileAsync("docs/CODEOWNERS", token), 2_000),
             };
 
             var (state, sizes) = await RenderAsync(template, sections, renderToken, BindCall);
@@ -103,6 +147,14 @@ internal static class ReviewStateTemplate
             return state;
 
             Task<DeltaScope> ScopeAsync(CancellationToken token) => scope is null ? walk.ScopeAsync(token) : Task.FromResult(scope);
+
+            static Task<string> ScoreAsync(int? score) =>
+                Task.FromResult(score?.ToString(CultureInfo.InvariantCulture) ?? "(unavailable)");
+
+            Task<string?> CommitDiffAsync(CodeHostCommit commit, CancellationToken token) =>
+                commit.Parents.FirstOrDefault() is { } parent
+                    ? DiffAsync(walk.WholeRange with { HeadSha = commit.Sha, SinceSha = parent }, token)
+                    : Task.FromResult<string?>(null);
 
             Task<string> FindingsAsync(string input, ReviewFindingStatus status) =>
                 Task.FromResult(Data(input, string.Join("\n", run.Findings.Where(f => f.Status == status).Take(100)
@@ -116,10 +168,31 @@ internal static class ReviewStateTemplate
                 return Task.FromResult(Data(input, checks is null ? null : string.Join("\n", checks), 2_000));
             }
 
-            async Task<string> ThreadsAsync(string input, bool resolved, CancellationToken token)
+            async Task<string> ThreadsAsync(string input, bool? resolved, CancellationToken token, string? author = null)
             {
                 var threads = await walk.ReviewThreadsAsync(token);
-                return Data(input, string.Join("\n", threads.Where(t => t.IsResolved == resolved).Take(30)
+                var opener = string.IsNullOrEmpty(subject.OpenedByLogin) ? subject.AuthorLogin : subject.OpenedByLogin;
+                var posting = author is "antiphon" or "others" ? await walk.TemplatePostingLoginAsync(token) : null;
+                if (author is "antiphon" or "others" && posting is null)
+                    return Data(input, null, 2_000);
+
+                bool Matches(CodeHostReviewThread thread)
+                {
+                    var login = thread.Comments.FirstOrDefault()?.AuthorLogin;
+                    if (login is null)
+                        return false;
+                    return author switch
+                    {
+                        "author" => string.Equals(login, opener, StringComparison.OrdinalIgnoreCase),
+                        "antiphon" => string.Equals(login, posting, StringComparison.OrdinalIgnoreCase),
+                        "others" => !string.Equals(login, opener, StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(login, posting, StringComparison.OrdinalIgnoreCase),
+                        _ => string.Equals(login, author, StringComparison.OrdinalIgnoreCase),
+                    };
+                }
+
+                return Data(input, string.Join("\n", threads.Where(t => (resolved is null || t.IsResolved == resolved)
+                        && (author is null || Matches(t))).Take(30)
                     .SelectMany(t => t.Comments.Take(10).Select(c =>
                         $"{t.Path}:{t.Line} {c.AuthorLogin}: {c.Body[..Math.Min(c.Body.Length, 1_000)]}"))), 2_000);
             }
@@ -130,7 +203,8 @@ internal static class ReviewStateTemplate
                 if (open < 0 || !placeholder.EndsWith(')'))
                     return null;
                 var function = placeholder[..open];
-                if (function is not ("file.head" or "file.base" or "file.around" or "diff.since"))
+                if (function is not ("file.head" or "file.base" or "file.around" or "files.matching"
+                    or "diff.since" or "diff.commit" or "pr.threads.by"))
                     return null;
                 try
                 {
@@ -139,16 +213,29 @@ internal static class ReviewStateTemplate
                     if (values.GetArrayLength() != (function == "file.around" ? 3 : 1)
                         || values[0].ValueKind != JsonValueKind.String || values[0].GetString() is not { } argument)
                         return null;
-                    if (function == "diff.since")
+                    if (function is "diff.since" or "diff.commit")
                     {
                         if (argument.Length is not (40 or 64) || !argument.All(Uri.IsHexDigit))
                             return null;
+                        if (function == "diff.commit")
+                            return async token => Data(function, (await walk.TemplateCommitsAsync(token))?.FirstOrDefault(
+                                c => string.Equals(c.Sha, argument, StringComparison.OrdinalIgnoreCase)) is { } commit
+                                ? await CommitDiffAsync(commit, token) : null, 5_000);
                         var range = walk.WholeRange with { SinceSha = argument.ToLowerInvariant() };
                         return async token => Data("diff.since", await DiffAsync(range, token), 5_000);
                     }
                     if (argument.Length > 1024 || argument.Any(c => char.IsControl(c) || c is '\\' or ':')
                         || argument.Split('/').Any(segment => segment is "" or "." or ".."))
                         return null;
+                    if (function == "pr.threads.by")
+                        return token => ThreadsAsync(function, null, token, argument);
+                    if (function == "files.matching")
+                    {
+                        var matcher = new Matcher(StringComparison.Ordinal);
+                        matcher.AddInclude(argument);
+                        return async token => Data(function, (await walk.TemplateHeadPathsAsync(token)) is { } paths
+                            ? string.Join("\n", paths.Where(p => matcher.Match(p).HasMatches).Take(100)) : null, 2_000);
+                    }
                     var sha = function == "file.base" ? walk.WholeRange.BaseSha : walk.WholeRange.HeadSha;
                     if (function != "file.around")
                         return async token => Data(function, await walk.ReadReviewFileAsync(sha, argument, token), 2_000);
@@ -175,6 +262,9 @@ internal static class ReviewStateTemplate
             return window?.Text;
         }
     }
+
+    private static string DiffStat(IReadOnlyList<CodeHostChangedFile> files) =>
+        FormattableString.Invariant($"{files.Count} files, +{files.Sum(f => (long)f.Additions)} -{files.Sum(f => (long)f.Deletions)}");
 
     internal static void Record(ReviewWalk walk, string name, string template, string source, IReadOnlyDictionary<string, int> sizes)
     {
