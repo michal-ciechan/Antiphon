@@ -722,7 +722,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 405,
+      "classes": 407,
       "reason": "allowlist"
     },
     {
@@ -15781,18 +15781,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 71,
+      "classes": 72,
       "reason": "cap",
-      "owed": 46,
+      "owed": 47,
       "first": [
+        "CliEntryTests",
         "NightlyHostTests",
         "NightlyRunParityTests",
         "NightlyRunTests",
         "NightlyTestsPlanTests",
         "RcFailureHistoryTests",
         "RcImpactSelectionTests",
-        "TestTimingsTwinTests",
-        "TestTraceSummaryTests"
+        "TestTimingsTwinTests"
       ],
       "owedClasses": [
         "AwayDigestSendTests",
@@ -15803,6 +15803,7 @@
         "C599SnapshotTests",
         "CheckpointLauncherTests",
         "CheckpointValidatorCommandTests",
+        "CliEntryTests",
         "CliLauncherTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
@@ -15855,8 +15856,8 @@
         "ReleaseImpactEnvelopeTests",
         "ChangeAwareReleaseTests",
         "LongPathsCheckoutScriptTests",
-        "RcRosterRepairTests",
-        "ReleaseGateLibraryTests"
+        "NightlyPrerequisiteTests",
+        "RcRosterRepairTests"
       ],
       "owedClasses": [
         "AwayDigestSendInvariantTests",
@@ -17679,9 +17680,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ScratchGitRepo.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskServiceIntegrationTests",
@@ -17732,6 +17733,7 @@
         "InterimVerificationPolicyTests",
         "LandGeneratedArtifactTests",
         "MatrixChildReceiptTests",
+        "NightlyPrerequisiteTests",
         "PreDispatchFailureDeliveryTests",
         "ProjectReadinessBatchTests",
         "ProjectSetupServiceTests",
@@ -41222,6 +41224,8 @@
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
+        "NightlyDiscoveryParserTests",
+        "NightlyPrerequisiteTests",
         "RcImpactSelectionTests",
         "RcInputOwnersMapTests",
         "ReleaseImpactEvaluationTests"
@@ -42205,7 +42209,9 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphAuditProjectInstanceTests",
         "LandNonCodeSkipTests",
+        "NightlyDiscoveryParserTests",
         "NightlyPolicyTests",
+        "NightlyPrerequisiteTests",
         "PlanCoverageBindingInvariantTests",
         "RcImpactSelectionTests",
         "RcInputOwnersMapTests",
@@ -45344,7 +45350,6 @@
         "BuildSlotScriptTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
-        "CliEntryTests",
         "ClientChecksTests",
         "ExpectedPlatformSkipRosterTests",
         "LandAuditToolResolverTests",
@@ -45353,6 +45358,7 @@
         "NightlyDiscoveryParserTests",
         "NightlyExecutionDiagnosticTests",
         "NightlyHealthTests",
+        "NightlyPrerequisiteTests",
         "NightlyTestHelpersTests",
         "NightlyTestsParityTests",
         "NightlyTestsRunTests",
