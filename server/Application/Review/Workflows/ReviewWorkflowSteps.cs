@@ -60,7 +60,7 @@ internal static class ReviewWorkflowSteps
         [ReviewNodeKind.Gate] = new(new(ReviewNodeKind.Gate, [], ControlOutcomes: ReviewDecideSteps.GateEdgeOutcomes), ReviewDecideSteps.GateAsync),
         [ReviewNodeKind.Wait] = new(new(ReviewNodeKind.Wait, [], ControlOutcomes: ReviewDecideSteps.WaitOutcomes), ReviewDecideSteps.WaitAsync),
         [ReviewNodeKind.FanOut] = new(new(ReviewNodeKind.FanOut, [], RequiredSteps: [GroupChecks, BuildPacks]), ReviewReviewSteps.FanOutAsync),
-        [ReviewNodeKind.Extension] = new(new(ReviewNodeKind.Extension, []), ReviewExtensionSteps.RunAsync),
+        [ReviewNodeKind.Extension] = new(new(ReviewNodeKind.Extension, [], AcceptsInputs: true), ReviewExtensionSteps.RunAsync),
         [ReviewNodeKind.Prompt] = new(new(ReviewNodeKind.Prompt, [],
             new(ReviewChainFamily.Completion, ReviewCompletionSettings.DefaultChain), AcceptsInputs: true), ReviewPromptSteps.PromptAsync),
     };

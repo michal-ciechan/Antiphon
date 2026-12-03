@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
@@ -12,16 +13,18 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
     internal const int MaxResponseBytes = 16 * 1024;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
-    public async Task<ReviewExtensionResult> InvokeAsync(string name, string? repositoryKey, CancellationToken ct)
+    public async Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest input, CancellationToken ct)
     {
         var registry = configuration.GetSection("Review:Extensions");
         var entry = registry.GetSection(name);
-        if (repositoryKey is null || !Contains(entry.GetSection("Repositories"), repositoryKey))
+        if (input.Context.RepositoryKey is not { } repositoryKey || !Contains(entry.GetSection("Repositories"), repositoryKey))
             return new("not-enabled");
 
         var output = entry["Output"] ?? "json";
+        var method = entry["Method"] ?? "GET";
+        var post = string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase);
         if (!string.Equals(entry["Kind"], "http", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(entry["Method"] ?? "GET", "GET", StringComparison.OrdinalIgnoreCase)
+            || (!post && !string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
             || output is not ("json" or "text")
             || entry.GetSection("Schema").Exists()
             || !Uri.TryCreate(entry["Url"], UriKind.Absolute, out var uri)
@@ -32,7 +35,19 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         if (!int.TryParse(entry["TimeoutSeconds"] ?? "10", out var seconds) || seconds is < 1 or > 30)
             return new("invalid-configuration");
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        using var request = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, uri);
+        if (post)
+        {
+            var body = JsonSerializer.SerializeToUtf8Bytes(input, JsonSerializerOptions.Web);
+            if (body.Length > MaxResponseBytes)
+                return new("request-too-large");
+            request.Content = new ByteArrayContent(body);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+        }
+        else if (input.Arguments.Count > 0)
+        {
+            return new("arguments-require-post");
+        }
         if (entry["Auth:BearerSecret"] is { } secretKey)
         {
             var secret = configuration[secretKey];

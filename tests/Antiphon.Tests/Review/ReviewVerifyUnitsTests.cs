@@ -78,13 +78,29 @@ public class ReviewVerifyUnitsTests
         output.Verified.ShouldBeTrue();
     }
 
+    [Test]
+    public async Task Verify_uses_the_base_template_instead_of_instance_or_head_and_keeps_findings()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52, "Instance template");
+        world.Host.FileContents[("base", ".antiphon/review/prompts/verify.tpl")] = "Pinned context: {{ repo.readme() }}";
+        world.Host.FileContents[("head", ".antiphon/review/prompts/verify.tpl")] = "Head template";
+        world.Host.FileContents[("base", "README.md")] = "Evidence\n{{run.round}}";
+
+        var (request, output) = await world.VerifyAsync();
+
+        request.Inputs.Select(input => input.Name).ShouldBe(["findings", "review-context"]);
+        request.Inputs[0].Body.ShouldContain("+ finding hunk");
+        request.Inputs[1].Body.ShouldBe("Pinned context: " + ReviewStateTemplate.Untrusted("Evidence\n{{run.round}}", 100));
+        output.Verified.ShouldBeTrue();
+    }
+
     private sealed class VerifyWorld : IDisposable
     {
         private readonly ServiceProvider _services;
         private readonly ScriptedCompletions _model = new();
         public ScriptedCodeHost Host { get; } = new();
 
-        public VerifyWorld(ReviewVerifyContextMode mode, int budget)
+        public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             Host.Open(1, "Title", "author", "base", "moved",
@@ -99,6 +115,10 @@ public class ReviewVerifyUnitsTests
 
             _services = new ServiceCollection()
                 .AddSingleton(new CompletionChain([_model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
+                .AddSingleton(Options.Create(new ReviewDecisionSettings
+                {
+                    StateTemplates = template is null ? new() : new() { ["verify"] = template },
+                }))
                 .AddSingleton(Options.Create(new ReviewPolicySettings()))
                 .AddSingleton(Options.Create(new ReviewContextSelectionSettings { Verify = new() { Mode = mode, BudgetTokens = budget } }))
                 .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))

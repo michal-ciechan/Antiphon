@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 
@@ -22,6 +24,12 @@ public sealed record CategorisationOutcome(
 /// </summary>
 public static class ReviewCategorisation
 {
+    private const int MaxRepoPolicyChars = 16_384;
+    private static readonly JsonSerializerOptions RepoPolicyJson = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
     public const string DefaultChain = "decisions-default";
     public const int MaxDescriptionChars = 4_000;
     public const int MaxStateFiles = 300;
@@ -65,6 +73,57 @@ public static class ReviewCategorisation
                 }).ToList(),
             };
         }).ToList();
+
+    internal static ReviewCategoriseSettings ApplyRepoPolicy(ReviewCategoriseSettings instance, string json)
+    {
+        if (json.Length > MaxRepoPolicyChars)
+            throw new FormatException("The categorise review policy exceeds the length limit.");
+
+        ReviewCategoriseSettings repo;
+        try
+        {
+            repo = JsonSerializer.Deserialize<ReviewCategoriseSettings>(json, RepoPolicyJson)
+                ?? throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            throw new FormatException("The categorise review policy is not a valid settings object.");
+        }
+
+        if (repo.Questions is null || repo.SectionOrder is null || repo.SectionOrder.Any(string.IsNullOrWhiteSpace)
+            || repo.Questions.Any(pair => pair.Value?.LevelDescriptions is null)
+            || !ValidScorePolicy(repo.ScoreReading, repo.TailProbability)
+            || repo.Questions.Values.Any(question => !ValidScorePolicy(question.ScoreReading, question.TailProbability)))
+            throw new FormatException("The categorise review policy contains invalid settings.");
+
+        var questions = new Dictionary<string, ReviewCategoriseQuestionSettings>(instance.Questions, StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, question) in repo.Questions)
+        {
+            var inherited = questions.GetValueOrDefault(name) ?? new ReviewCategoriseQuestionSettings();
+            var descriptions = new Dictionary<string, string>(inherited.LevelDescriptions, StringComparer.OrdinalIgnoreCase);
+            foreach (var (level, description) in question.LevelDescriptions)
+                descriptions[level] = description;
+            questions[name] = new ReviewCategoriseQuestionSettings
+            {
+                Instructions = question.Instructions ?? inherited.Instructions,
+                LevelDescriptions = descriptions,
+                ScoreReading = question.ScoreReading ?? inherited.ScoreReading,
+                TailProbability = question.TailProbability ?? inherited.TailProbability,
+            };
+        }
+
+        return new ReviewCategoriseSettings
+        {
+            Questions = questions,
+            SectionOrder = repo.SectionOrder.Count > 0 ? repo.SectionOrder : instance.SectionOrder,
+            Preamble = repo.Preamble ?? instance.Preamble,
+            ScoreReading = repo.ScoreReading ?? instance.ScoreReading,
+            TailProbability = repo.TailProbability ?? instance.TailProbability,
+        };
+    }
+
+    private static bool ValidScorePolicy(string? reading, double? tailProbability) =>
+        (reading is null or "round-mean" or "mode" or "tail") && (tailProbability is null or (>= 0 and <= 1));
 
     /// <summary>
     /// The decision state: title, description, scope, the file list with stats, and a window of the diff (GitHub #77):

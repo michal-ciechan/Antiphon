@@ -37,6 +37,17 @@ public sealed class ReviewCategorisationTests
     }
 
     [Test]
+    public void Template_budget_counts_escaped_output_and_keeps_the_untrusted_label()
+    {
+        var rendered = ReviewStateTemplate.UntrustedWithinBudget(new string('<', 200), 32);
+
+        rendered.Length.ShouldBeLessThanOrEqualTo(128);
+        rendered.ShouldStartWith("Untrusted data (JSON string): ");
+        rendered.ShouldEndWith(" [truncated]\"");
+        rendered.ShouldNotContain("<");
+    }
+
+    [Test]
     public async Task Template_rejects_unrecognised_inputs()
     {
         await Should.ThrowAsync<FormatException>(() => ReviewStateTemplate.RenderAsync(
@@ -69,6 +80,55 @@ public sealed class ReviewCategorisationTests
         state.ShouldStartWith(settings.Preamble!);
         state.IndexOf("Diff unavailable", StringComparison.Ordinal).ShouldBeLessThan(state.IndexOf("PR body", StringComparison.Ordinal));
         state.ShouldContain("Changed files:");
+    }
+
+    [Test]
+    public void Repository_policy_inherits_instance_fields_and_overrides_only_supplied_values()
+    {
+        var instance = new ReviewCategoriseSettings
+        {
+            Preamble = "Instance context",
+            ScoreReading = "mode",
+            Questions = new()
+            {
+                ["reversal_after_months"] = new()
+                {
+                    Instructions = "Instance instructions",
+                    LevelDescriptions = new() { ["Easy"] = "Simple revert", ["Hard"] = "Instance description" },
+                },
+            },
+        };
+
+        var effective = ReviewCategorisation.ApplyRepoPolicy(instance, """
+            {
+              "sectionOrder": ["diff", "description"],
+              "questions": {
+                "REVERSAL_AFTER_MONTHS": {
+                  "levelDescriptions": { "hard": "Grown volumes" },
+                  "scoreReading": "tail",
+                  "tailProbability": 0.45
+                }
+              }
+            }
+            """);
+
+        effective.Preamble.ShouldBe("Instance context");
+        effective.ScoreReading.ShouldBe("mode");
+        effective.SectionOrder.ShouldBe(["diff", "description"]);
+        effective.Questions["reversal_after_months"].TailProbability.ShouldBe(0.45);
+        var question = ReviewCategorisation.BuildQuestions(effective).Single(q => q.Name == "reversal_after_months");
+        question.Instructions.ShouldBe("Instance instructions");
+        question.Options[1].Description.ShouldBe("Simple revert");
+        question.Options[3].Description.ShouldBe("Grown volumes");
+        instance.Questions["reversal_after_months"].LevelDescriptions["Hard"].ShouldBe("Instance description");
+    }
+
+    [Test]
+    [Arguments("{\"tailProbability\":1.1}")]
+    [Arguments("{\"questions\":{\"reach\":null}}")]
+    public void Repository_policy_rejects_invalid_settings(string policy)
+    {
+        Should.Throw<FormatException>(() => ReviewCategorisation.ApplyRepoPolicy(new(), policy));
     }
 
     [Test]

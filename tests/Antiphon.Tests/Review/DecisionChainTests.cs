@@ -629,7 +629,8 @@ public class DecisionChainTests
             : Json(HttpStatusCode.OK, GoodAnswers));
         var settings = Settings(("primary", JevDialects.LiteLlmSystemOne, "https://primary.example"),
             ("secondary", JevDialects.TypeSafeNative, "https://secondary.example"));
-        settings.Value.Providers["primary"].ConfidenceThreshold = 0.8;
+        settings.Value.Providers["primary"].ConfidenceThreshold = 0.5;
+        settings.Value.Providers["primary"].QuestionConfidenceThresholds["change_kind"] = 0.8;
         settings.Value.Providers["seat"] = new ReviewDecisionProvider { Dialect = ReviewDecisionSettings.SeatDialect };
         settings.Value.Chains["test"].Insert(1, new ReviewDecisionChainEntry { Provider = "seat", Transport = "Seat" });
 
@@ -649,7 +650,7 @@ public class DecisionChainTests
         decision.ChangeKind.ShouldBe("bugfix");
         var answers = decision.Answers!.ToDictionary(answer => answer.Question);
         answers["persistent_data"].Escalated.ShouldBeFalse();
-        answers["persistent_data"].Threshold.ShouldBe(0.8);
+        answers["persistent_data"].Threshold.ShouldBe(0.5);
         var choice = answers["change_kind"];
         choice.Value.ShouldBe("bugfix");
         choice.Provider.ShouldBe("secondary");

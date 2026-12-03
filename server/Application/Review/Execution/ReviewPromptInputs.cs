@@ -61,7 +61,7 @@ internal static partial class ReviewPromptInputs
         return new CompletionRequest($"{EvidenceInstructions}\n\n{instructions}", inputs, "text");
     }
 
-    private static IEnumerable<object>? Project(WorkflowNode? producer, ReviewNodeExecution? row)
+    internal static IEnumerable<object>? Project(WorkflowNode? producer, ReviewNodeExecution? row)
     {
         if (producer is { Kind: ReviewNodeKind.Prompt } && row is { Kind: ReviewNodeKind.Prompt, Status: ReviewNodeStatus.Succeeded })
             return PromptRecords(producer, ReviewInputResolver.Read<PromptOutput>(row));

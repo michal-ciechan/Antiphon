@@ -13,8 +13,11 @@ public sealed class ReviewDecisionSettings
 
     public ReviewCategoriseSettings Categorise { get; set; } = new();
 
-    /// <summary>Instance state templates keyed by categorise or select.</summary>
+    /// <summary>Instance state templates keyed by categorise, select, packs, verify or publish.</summary>
     public Dictionary<string, string> StateTemplates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Optional lower estimated token limits by input name for prompt templates.</summary>
+    public Dictionary<string, int> StateTemplateTokenBudgets { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Providers by id.</summary>
     public Dictionary<string, ReviewDecisionProvider> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -71,9 +74,9 @@ public sealed class ReviewCategoriseSettings
 
     public string? Preamble { get; set; }
 
-    public string ScoreReading { get; set; } = "round-mean";
+    public string? ScoreReading { get; set; }
 
-    public double TailProbability { get; set; } = 0.5;
+    public double? TailProbability { get; set; }
 }
 
 public sealed class ReviewCategoriseQuestionSettings
@@ -117,6 +120,12 @@ public sealed class ReviewDecisionProvider
 
     /// <summary>Answers below this confidence escalate that question to the next entry (design 7.4, 7.5).</summary>
     public double ConfidenceThreshold { get; set; }
+
+    /// <summary>Overrides <see cref="ConfidenceThreshold"/> for named questions.</summary>
+    public Dictionary<string, double> QuestionConfidenceThresholds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>OpenAI chat only: request token log probabilities as a cap on answer confidence.</summary>
+    public bool UseTokenLogprobs { get; set; }
 
     public int TimeoutSeconds { get; set; } = 30;
 
