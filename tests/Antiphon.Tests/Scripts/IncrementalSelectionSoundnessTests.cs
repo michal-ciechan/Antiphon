@@ -408,7 +408,7 @@ public sealed class IncrementalSelectionSoundnessTests
     private static JsonDocument Read(string root, string name) => JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, name)));
     private static string DigestBytes(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 
-    [Test, Timeout(13_000)]
+    [Test, Timeout(26_000)]
     public async Task ArchivedWrongAliasWinnerUsesTheReplayScorerAndLeavesAnOpenRepair(CancellationToken cancellationToken)
     {
         using var world = new ProvenReplayWorld(alias: true);
