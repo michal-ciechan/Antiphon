@@ -45999,6 +45999,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/QueueTestClock.cs",
       "classes": [
+        "AgentSessionLaunchFailureTests",
         "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationRescanTests",
         "C0747QueueRowExpiryTests",
