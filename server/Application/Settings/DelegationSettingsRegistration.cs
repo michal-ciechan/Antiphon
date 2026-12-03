@@ -8,7 +8,11 @@ namespace Antiphon.Server.Application.Settings;
 /// <summary>CARD-0824 S1c (T-D-2). The one registration path for <see cref="DelegationSettings"/>: Program and the tests call it.</summary>
 public static class DelegationSettingsRegistration
 {
-    public static IServiceCollection AddDelegationSettings(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddDelegationSettings(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddDelegationSettings(configuration, OperatingSystem.IsWindows());
+
+    public static IServiceCollection AddDelegationSettings(
+        this IServiceCollection services, IConfiguration configuration, bool isWindows)
     {
         services.AddRefOnlyDesktopSettings(configuration);
         services.AddSingleton<IValidateOptions<DelegationSettings>, DelegationSettingsValidator>();

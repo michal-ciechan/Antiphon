@@ -11,6 +11,8 @@ public sealed class WindowsPathSettingsValidationTests
 {
     private const string GitPathKey = "Git:WorktreeBasePath";
     private const string FallbackPath = "/tmp/antiphon-worktrees";
+    private const string CheckDirectoryKey = "Delegation:CheckInterpreterWorkingDirectory";
+    private const string DiagnoseDirectoryKey = "Delegation:DiagnoseWorkingDirectory";
 
     [Test]
     public void Rejects_explicit_windows_git_forward_slashes()
@@ -76,6 +78,33 @@ public sealed class WindowsPathSettingsValidationTests
             "Git:IndexLockStaleAfterSeconds must be at least 30.",
         ], ignoreOrder: true);
     }
+
+    [Test]
+    public void Rejects_windows_specialist_forward_slashes()
+    {
+        foreach (var key in new[] { CheckDirectoryKey, DiagnoseDirectoryKey })
+        {
+            foreach (var path in new[] { "C:/logs/specialist", @"C:\logs/specialist" })
+            {
+                var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [key] = path,
+                }).Build();
+                configuration[key].ShouldBe(path);
+                using var provider = BindDelegationSettings(configuration, isWindows: true);
+
+                var error = Should.Throw<OptionsValidationException>(() => _ = ReadDelegationSettings(provider));
+
+                error.Failures.ShouldBe([key + " must use backslashes on Windows."]);
+            }
+        }
+    }
+
+    private static ServiceProvider BindDelegationSettings(IConfiguration configuration, bool isWindows) =>
+        new ServiceCollection().AddDelegationSettings(configuration, isWindows).BuildServiceProvider();
+
+    private static DelegationSettings ReadDelegationSettings(ServiceProvider provider) =>
+        provider.GetRequiredService<IOptions<DelegationSettings>>().Value;
 
     private static ServiceProvider BindGitPath(string path, bool isWindows)
     {
