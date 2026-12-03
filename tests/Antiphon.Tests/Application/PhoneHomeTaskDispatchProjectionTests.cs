@@ -68,7 +68,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             {
                 Id = sessionId, DefinitionName = "codex", AgentKind = AgentKind.Codex,
                 Status = SessionStatus.Running, Cwd = workspace.Path,
-                EffectiveModelId = ModelLevelAliases.ForCodex(task.ModelLevel),
+                EffectiveModelId = CodexModelLadder.ModelFor(task.ModelLevel),
                 RunnerId = host.AllowedRunnerId, RunnerStoreId = host.StoreId, RunnerCwd = "/work/c959-warm",
                 Cols = 120, Rows = 30, CreatedAt = now, StartedAt = now, LastSeenAt = now,
             });
@@ -242,7 +242,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var session = await db.AgentSessions.SingleAsync(s => s.Id == task.AgentSessionId);
         var git = new LandingGit();
         var verification = new VerificationExecutionService(
-            db, new SourceLandingAdmission(new SourceLandingAdmissionStore(db), new EfUnitOfWork(db),
+            new VerificationExecutionStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db),
+            new SourceLandingAdmission(new SourceLandingAdmissionStore(db), new EfUnitOfWork(db),
                 new EfAdvisoryLocks(db), git, host.Directory), TimeProvider.System, git);
         var prepared = await verification.PrepareLaunchAsync(session, launch, CancellationToken.None);
         await new PhoneHomeRunnerClient(live).StartAsync(session.Id, prepared, CancellationToken.None);

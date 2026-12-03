@@ -44,7 +44,9 @@ public sealed record SpecialistInputPolicy(
             || SessionStartedAt == default || MaxUtf8Bytes <= 0
             || string.IsNullOrWhiteSpace(CapabilityFingerprint)
             || Kind != kind || Backend != backend || Backend != DeliveryBackend.ModernConPty
-            || Kind is not (AgentKind.ClaudeCode or AgentKind.Codex))
+            // Claude Code, or an integration kind that is a specialist candidate (Codex); a record,
+            // so the Default registry answers.
+            || !(Kind == AgentKind.ClaudeCode || AgentKindIntegrations.Default.For(Kind).Specialist.IsCandidate))
             throw new SpecialistInputUnsupportedException("Unsupported or mismatched specialist input capability.");
 
         var normalized = body.ReplaceLineEndings("\n").Trim();

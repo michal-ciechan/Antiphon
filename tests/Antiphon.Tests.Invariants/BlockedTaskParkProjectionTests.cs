@@ -42,7 +42,7 @@ public sealed class BlockedTaskParkProjectionTests
         Require(lifecycle, "SlotOrphan", "c1065-lifecycle-slot-orphan");
         Require(lifecycle, "runner-seat-release:", "c1065-lifecycle-attention-key");
 
-        Require(Read("server/Application/Services/SeatDesktopJoin.cs"),
+        Require(Read("server/Application/Core/SeatDesktopRow.cs"),
             "<see cref=\"OpenTaskId\"/> is the owner task", "c1065-join-open-task");
         Require(Read("server/Application/Services/RunnerSlotService.cs"),
             "OccupiesCapacity", "c1065-slot-occupies");

@@ -1674,6 +1674,8 @@ public sealed partial class PostLandMutationDeliveryTests
             services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
             services.AddScoped<SourceLandingAdmission>();
             services.AddScoped<VerificationExecutionService>();
+            services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
+            services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentTaskDispatcher>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();

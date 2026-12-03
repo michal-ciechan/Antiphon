@@ -30,11 +30,11 @@ public sealed class CodexGpt62LadderTests
     [Test]
     public void Codex_tiers_resolve_to_the_pinned_model_slugs()
     {
-        ModelLevelAliases.ForCodex(AgentModelLevel.High).ShouldBe(Sol62);
-        ModelLevelAliases.ForCodex(AgentModelLevel.Medium).ShouldBe(Sol62);
-        ModelLevelAliases.ForCodex((AgentModelLevel)999).ShouldBe(Sol62);
-        ModelLevelAliases.ForCodex(AgentModelLevel.Frontier).ShouldBe(Astra62);
-        ModelLevelAliases.ForCodex(AgentModelLevel.Low).ShouldBe(ModelAlias.Gpt56Luna);
+        CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe(Sol62);
+        CodexModelLadder.ModelFor(AgentModelLevel.Medium).ShouldBe(Sol62);
+        CodexModelLadder.ModelFor((AgentModelLevel)999).ShouldBe(Sol62);
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(Astra62);
+        CodexModelLadder.ModelFor(AgentModelLevel.Low).ShouldBe(ModelAlias.Gpt56Luna);
         ModelLevelAliases.ForLaunch(AgentKind.Codex, AgentModelLevel.High).ShouldBe(Sol62);
         ModelLevelAliases.ForLaunch(AgentKind.Codex, AgentModelLevel.Medium).ShouldBe(Sol62);
         ModelLevelAliases.For(AgentKind.Codex, AgentModelLevel.High).ShouldBe(Sol62);
@@ -46,11 +46,11 @@ public sealed class CodexGpt62LadderTests
         string? Floor(string? model) =>
             ModelLevelAliases.MinimumCodexCliVersion(AgentKind.Codex, model)?.ToString();
 
-        ModelLevelAliases.ForCodexEntry(AgentModelLevel.High).ModelId.ShouldBe(Sol62);
-        ModelLevelAliases.ForCodexEntry(AgentModelLevel.Medium).ModelId.ShouldBe(Sol62);
-        (ModelLevelAliases.ForCodexEntry(AgentModelLevel.High).MinimumCliVersion?.ToString())
+        CodexModelLadder.For(AgentModelLevel.High).ModelId.ShouldBe(Sol62);
+        CodexModelLadder.For(AgentModelLevel.Medium).ModelId.ShouldBe(Sol62);
+        (CodexModelLadder.For(AgentModelLevel.High).MinimumCliVersion?.ToString())
             .ShouldBe(Floor62);
-        (ModelLevelAliases.ForCodexEntry(AgentModelLevel.Medium).MinimumCliVersion?.ToString())
+        (CodexModelLadder.For(AgentModelLevel.Medium).MinimumCliVersion?.ToString())
             .ShouldBe(Floor62);
         Floor(Sol62).ShouldBe(Floor62);
         Floor("GPT-6.2-SOL").ShouldBe(Floor62);
@@ -59,10 +59,10 @@ public sealed class CodexGpt62LadderTests
         Floor(Sol61).ShouldBe(Floor61);
         Floor("GPT-6.1-SOL").ShouldBe(Floor61);
 
-        (ModelLevelAliases.ForCodexEntry(AgentModelLevel.Frontier).MinimumCliVersion?.ToString())
+        (CodexModelLadder.For(AgentModelLevel.Frontier).MinimumCliVersion?.ToString())
             .ShouldBe(Floor62);
         Floor(ModelAlias.Gpt6Astra).ShouldBeNull();
-        ModelLevelAliases.ForCodexEntry(AgentModelLevel.Low).MinimumCliVersion.ShouldBeNull();
+        CodexModelLadder.For(AgentModelLevel.Low).MinimumCliVersion.ShouldBeNull();
         Floor(ModelAlias.Gpt56Luna).ShouldBeNull();
 
         var kinds = DockerStackDocuments.Read("docs/agent-kinds.md").Replace("\r\n", "\n");

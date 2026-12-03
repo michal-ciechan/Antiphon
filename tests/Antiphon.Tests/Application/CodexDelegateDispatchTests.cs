@@ -117,8 +117,8 @@ public class CodexDelegateDispatchTests
     public async Task explicit_gpt_6_2_astra_is_recorded_and_uses_the_selected_effort(
         AgentModelLevel level, string effort)
     {
-        ModelLevelAliases.ForCodex(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
-        ModelLevelAliases.ForCodex(AgentModelLevel.Frontier).ShouldBe("gpt-6.2-astra");
+        CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.2-astra");
         ModelLevelAliases.MinimumCodexCliVersion(AgentKind.Codex, ModelAlias.Gpt62Astra)!
             .ToString().ShouldBe("0.169.1");
         ModelAlias.CanonicalHoldAlias("astra").ShouldBeNull();
@@ -509,8 +509,8 @@ public class CodexDelegateDispatchTests
     [Test]
     public void codex_high_to_medium_keeps_model_but_changes_effort()
     {
-        ModelLevelAliases.ForCodex(AgentModelLevel.High).ShouldBe(
-            ModelLevelAliases.ForCodex(AgentModelLevel.Medium));
+        CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe(
+            CodexModelLadder.ModelFor(AgentModelLevel.Medium));
         CodexLaunchArgs.ReasoningEffort(AgentModelLevel.High).ShouldBe("high");
         CodexLaunchArgs.ReasoningEffort(AgentModelLevel.Medium).ShouldBe("medium");
     }

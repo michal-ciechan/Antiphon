@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -138,6 +138,41 @@ describe('wrapper process (fail-open, nudge, compact)', () => {
     assert.equal(r.code, 0);
     assert.equal(r.stdout, '');
     assert.equal(r.stderr, '');
+  });
+
+  it('Grok compatibility invocations exit before processing either hook event', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's2-hook-'));
+    try {
+      const transcript = join(dir, 't.jsonl');
+      writeFileSync(transcript, coldRunTranscript(R));
+      const stateDir = join(dir, 'state');
+      const preToolUse = await invoke(JSON.stringify({
+        hook_event_name: 'PreToolUse',
+        session_id: 's2-grok',
+        tool_name: 'Read',
+        tool_input: { file_path: 'C:/src/Antiphon/server/Application/Services/Baz.cs' },
+        tool_use_id: 'toolu_c3',
+        transcript_path: transcript,
+      }), {
+        GROK_HOOK_EVENT: 'pre_tool_use',
+        ANTIPHON_HOOK_STATE_DIR: stateDir,
+      });
+      assert.equal(preToolUse.code, 0);
+      assert.equal(preToolUse.stdout, '');
+      assert.equal(preToolUse.stderr, '');
+      assert.equal(existsSync(stateDir), false, 'Grok must not write classifier state');
+
+      const sessionStart = await invoke(JSON.stringify({
+        hook_event_name: 'SessionStart',
+        source: 'compact',
+        session_id: 's2-grok',
+      }), { GROK_HOOK_EVENT: 'session_start' });
+      assert.equal(sessionStart.code, 0);
+      assert.equal(sessionStart.stdout, '');
+      assert.equal(sessionStart.stderr, '');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('worker TASK_ID skips classify and writes nothing', async () => {
@@ -428,6 +463,7 @@ function invoke(stdin, extraEnv) {
     delete env.ANTIPHON_TASK_KIND;
     delete env.ANTIPHON_ORCHESTRATOR;
     delete env.ANTIPHON_ORCHESTRATOR_INSTRUCTIONS;
+    delete env.GROK_HOOK_EVENT;
     Object.assign(env, extraEnv);
     const child = spawn(process.execPath, [wrapper], {
       env,

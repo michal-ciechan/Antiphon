@@ -13,46 +13,21 @@ namespace Antiphon.Server.Application.Services;
 /// <c>opus</c> alias resolved to <c>claude-opus-5-5</c>; an older CLI can still resolve Opus 5.
 /// Likewise Claude Code 2.1.284+ resolves <c>sonnet</c> to <c>claude-sonnet-5-5</c>, measured
 /// 2026-09-29; 2.1.280-2.1.283 still resolve it to <c>claude-sonnet-5</c>).
-/// <b>Codex cannot</b>: measured 2026-08-20 against codex-cli 0.147.0, <c>-m luna</c> is rejected
-/// twice over — "Model metadata for `luna` not found" locally, then HTTP 400 "the 'luna' model is
-/// not supported" from the service. There are no unversioned aliases in Codex's catalog (bare
-/// <c>astra</c> 400s the same way), so the Codex ladder pins full slugs
-/// (<c>gpt-6.2-astra</c> / <c>gpt-6.2-sol</c> / <c>gpt-6.2-sol</c> / <c>gpt-5.6-luna</c>) and needs
-/// deliberate catalog bumps. Both 6.2 models have floor 0.169.1. The explicit <c>gpt-6-astra</c>
-/// alias has a documented floor of 0.153.4. <c>gpt-6.1-sol</c> keeps recorded floor 0.159.1.
-/// CARD-0959 reports runner CLI observations independently of task admission.
-/// The runner can refuse a cold GPT-6.2 launch when the selected launcher is verified below its floor.</para>
+/// A kind whose integration owns its ladder answers first through
+/// <see cref="Interfaces.IAgentKindIntegration.LevelModel"/>: Codex's ladder is
+/// <c>CodexModelLadder</c>, which pins full slugs because Codex has no unversioned aliases, and
+/// carries the CLI floors (docs/agent-kinds.md "Codex boundary"). These helpers are static, so they
+/// read <see cref="AgentKindIntegrations.Default"/>.</para>
 /// </summary>
 public static class ModelLevelAliases
 {
-    public sealed record CodexLadderEntry(string ModelId, CodexCliVersion? MinimumCliVersion);
-    private static readonly CodexCliVersion Codex62Floor = CodexCliVersion.Gpt62CatalogFloor;
-    private static readonly CodexLadderEntry CodexFrontier = new(ModelAlias.Gpt62Astra, Codex62Floor);
-    private static readonly CodexLadderEntry CodexSol = new(ModelAlias.Gpt62Sol, Codex62Floor);
-    private static readonly CodexLadderEntry CodexLow = new(ModelAlias.Gpt56Luna, null);
-    private static readonly CodexCliVersion Codex61SolFloor = CodexCliVersion.Parse("0.159.1")!;
+    /// <summary>
+    /// The CLI floor of the model a launch actually runs, including exact profile pins; null for a
+    /// kind whose integration names no floor (<see cref="Interfaces.IAgentKindIntegration.MinimumCliVersionForModel"/>).
+    /// </summary>
+    public static CodexCliVersion? MinimumCodexCliVersion(AgentKind kind, string? actualModel) =>
+        AgentKindIntegrations.Default.For(kind).MinimumCliVersionForModel(actualModel);
 
-    public static CodexLadderEntry ForCodexEntry(AgentModelLevel level) => level switch
-    {
-        AgentModelLevel.Frontier => CodexFrontier,
-        AgentModelLevel.Low => CodexLow,
-        _ => CodexSol,
-    };
-
-    /// <summary>The floor belongs to the actual explicit model, including exact profile pins.</summary>
-    public static CodexCliVersion? MinimumCodexCliVersion(AgentKind kind, string? actualModel)
-    {
-        if (kind != AgentKind.Codex || string.IsNullOrWhiteSpace(actualModel))
-            return null;
-
-        var model = actualModel.Trim();
-        if (string.Equals(model, ModelAlias.Gpt62Sol, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(model, ModelAlias.Gpt62Astra, StringComparison.OrdinalIgnoreCase))
-            return Codex62Floor;
-        if (string.Equals(model, ModelAlias.Gpt61Sol, StringComparison.OrdinalIgnoreCase))
-            return Codex61SolFloor;
-        return null;
-    }
     public static string ForClaude(AgentModelLevel level) => level switch
     {
         AgentModelLevel.Frontier => "fable",
@@ -69,24 +44,6 @@ public static class ModelLevelAliases
     public static string ForGrok(AgentModelLevel level) => "grok-4.7";
 
     /// <summary>
-    /// Codex's ladder (CARD-0099 S3, CARD-0396, CARD-0611, CARD-0903). The operator pinned Frontier
-    /// to <c>gpt-6.2-astra</c> on 2026-11-21. Low is <c>gpt-5.6-luna</c>. The operator pinned both High
-    /// and Medium to <c>gpt-6.2-sol</c> on 2026-11-19. They use the same model but retain distinct
-    /// reasoning efforts (high and medium). <c>gpt-6-astra</c> is an explicit delegatable alias.
-    /// The old <c>gpt-6.1-sol</c>, <c>gpt-6-sol</c> and <c>gpt-5.6-terra</c>
-    /// slugs remain selectable profile ids and recognizable historical aliases.
-    ///
-    /// <para>Low → Medium and High → Frontier are real model changes. Medium → High and High → Medium
-    /// use <c>AgentTaskService.SameModelEscalationNote</c>'s same-alias fresh-context wording;
-    /// the former increases reasoning effort. The note compares aliases for every kind.</para>
-    ///
-    /// <para><c>gpt-6.2-sol</c> is bundled from codex-cli 0.169.1 onward and supports both
-    /// medium and high effort in 0.170.0. Its catalog default is still <c>low</c>. Do not pass
-    /// bare <c>astra</c> or <c>sol</c>, and do not pass <c>ultra</c>.</para>
-    /// </summary>
-    public static string ForCodex(AgentModelLevel level) => ForCodexEntry(level).ModelId;
-
-    /// <summary>
     /// The alias for the program a task or session ACTUALLY runs on (CARD-0084 S4). Every place that
     /// NAMES a tier to a human or to an interpreter — task events, retry/escalation texts, the check
     /// digest, the completion note's header, the handoff block — goes through this rather than
@@ -94,31 +51,33 @@ public static class ModelLevelAliases
     /// That is not a cosmetic slip: the escalation text is read as a promise about which model the
     /// next attempt gets, and the check digest is the evidence an interpreter reasons over.
     ///
-    /// <para>Anything with no arm here takes the Claude ladder, which keeps every pre-CARD-0084
-    /// string byte-identical. That fallback is safe only while <c>AgentTaskService.DelegatableKinds</c>
-    /// admits exactly the kinds that DO have an arm; a fourth delegatable kind must add its arm HERE
-    /// at the same time, or its tasks will silently read as Claude. Codex is the case that proves the
-    /// contract is real rather than decorative (CARD-0099 S3): it was admitted and given its arm in
-    /// one commit. Launch arguments deliberately do NOT come through here — use <see cref="ForLaunch"/>,
-    /// whose null arm prevents an unsupported runner kind from receiving a wrong process argument.</para>
+    /// <para>Anything with no arm here and no integration ladder takes the Claude ladder, which keeps
+    /// every pre-CARD-0084 string byte-identical. That fallback is safe only while
+    /// <c>AgentTaskService.DelegatableKinds</c> admits exactly the kinds that DO have a ladder; a
+    /// fourth delegatable kind must add its ladder (an arm here or its integration's
+    /// <see cref="Interfaces.IAgentKindIntegration.LevelModel"/>) at the same time, or its tasks will
+    /// silently read as Claude. Codex is the case that proves the contract is real rather than
+    /// decorative (CARD-0099 S3): it was admitted and given its ladder in one commit. Launch arguments
+    /// deliberately do NOT come through here — use <see cref="ForLaunch"/>, whose null arm prevents an
+    /// unsupported runner kind from receiving a wrong process argument.</para>
     /// </summary>
-    public static string For(AgentKind kind, AgentModelLevel level) => kind switch
-    {
-        AgentKind.Grok => ForGrok(level),
-        AgentKind.Codex => ForCodex(level),
-        _ => ForClaude(level),
-    };
+    public static string For(AgentKind kind, AgentModelLevel level) =>
+        AgentKindIntegrations.Default.For(kind).LevelModel(level) ?? kind switch
+        {
+            AgentKind.Grok => ForGrok(level),
+            _ => ForClaude(level),
+        };
 
     /// <summary>
     /// Maps a level for a process launch. Unlike <see cref="For"/>, this has no Claude fallback:
     /// display and interpreter text can preserve historical wording, but an unsupported runner kind
     /// must not receive a Claude model argument (CARD-0193).
     /// </summary>
-    public static string? ForLaunch(AgentKind kind, AgentModelLevel level) => kind switch
-    {
-        AgentKind.Codex => ForCodex(level),
-        AgentKind.Grok => ForGrok(level),
-        AgentKind.ClaudeCode => ForClaude(level),
-        _ => null,
-    };
+    public static string? ForLaunch(AgentKind kind, AgentModelLevel level) =>
+        AgentKindIntegrations.Default.For(kind).LevelModel(level) ?? kind switch
+        {
+            AgentKind.Grok => ForGrok(level),
+            AgentKind.ClaudeCode => ForClaude(level),
+            _ => null,
+        };
 }

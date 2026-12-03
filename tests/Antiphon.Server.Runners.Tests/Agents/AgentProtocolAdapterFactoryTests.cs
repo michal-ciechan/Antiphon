@@ -110,6 +110,13 @@ public class AgentProtocolAdapterFactoryTests
         public AgentUsagePanel? ReadUsagePanel(string stripped) => null;
         public string? CliVersionDisplayError(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
         public bool? CliVersionDisplayStale(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
+        public string? LevelModel(AgentModelLevel level) => null;
+        public Antiphon.SessionRunner.Contracts.CodexCliVersion? MinimumCliVersionForModel(string? model) => null;
+        public bool PinsWarmModel(AgentModelLevel level) => false;
+        public AgentKindRunnerAdmission RunnerAdmission => AgentKindRunnerAdmission.None;
+        public bool SupportsPinnedInstructions => false;
+        public AgentTuiRunnerProfile? TuiRunnerProfile(IReadOnlyList<string>? profileArguments) => null;
+        public AgentKindSpecialistSupport Specialist => AgentKindSpecialistSupport.None;
     }
 
     private sealed class ThrowingSessionRunnerClient : ISessionRunnerClient

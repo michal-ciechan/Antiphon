@@ -26,6 +26,7 @@
     <Compile Include="..\..\server\Infrastructure\Agents\MockExecutor.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\ToolRegistry.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\Tools\**\*.cs" />
+    <Compile Include="..\..\server\Infrastructure\GitHub\GhMasterCiRunReader.cs" />
     <Compile Include="..\..\server\Infrastructure\GitHub\GitHubRepoCache.cs" />
     <Compile Include="..\..\server\Infrastructure\GitHub\GitHubRepoCacheWarmupService.cs" />
     <Compile Include="..\..\server\Infrastructure\IssueTrackers\**\*.cs" />

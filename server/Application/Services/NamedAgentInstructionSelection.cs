@@ -26,7 +26,7 @@ public sealed class NamedAgentInstructionSelection
     public static NamedAgentInstructionSelection Select(Agent agent, AgentKind? effectiveKind,
         bool toolsAllowed, bool isTask = false, bool isCapability = false) => new(agent.Id,
             !agent.IsPoolDelegate && !isTask && !isCapability,
-            effectiveKind is AgentKind.ClaudeCode or AgentKind.Codex or AgentKind.Grok, toolsAllowed);
+            effectiveKind is { } kind && AgentPinnedInstructionService.IsRuntimeSupported(kind), toolsAllowed);
 
     public bool RequiresFile(AgentPinSnapshot snapshot)
     {

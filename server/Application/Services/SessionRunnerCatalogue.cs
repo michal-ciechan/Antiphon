@@ -52,7 +52,8 @@ public static class SessionRunnerCatalogue
         RunnerCodexCliVersionDto? sample = caps is null ? null : new(caps.CodexCliVersion,
             caps.CodexCliVersionCheckedAtUtc, caps.CodexCliVersionError, caps.CodexCliLauncherFingerprint);
         // The sample's display policy belongs to the kind that reports it (docs/agent-kinds.md
-        // "Codex boundary", group I); the wire fields stay as the runner sent them.
+        // "Codex boundary", group I); the wire fields stay as the runner sent them. A static mapper
+        // with no DI, so it reads the Default registry (display policy needs no adapter).
         var cli = AgentKindIntegrations.Default.For(AgentKind.Codex);
         return row with
         {

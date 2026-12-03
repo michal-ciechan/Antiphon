@@ -297,6 +297,30 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         }
     }
 
+    internal static async Task<string?> ReadCompactionInstructionsNoteAsync(
+        IServiceProvider services, AgentSession session, CancellationToken ct)
+    {
+        var settings = services.GetRequiredService<IOptions<DelegationSettings>>().Value;
+        if (!settings.OrchestratorInstructions.Enabled)
+            return null;
+
+        var population = await LoadPopulationAsync(services.GetRequiredService<AppDbContext>(), ct);
+        var chosen = OrchestratorInstructionsRecipients.Select(
+            population.Agents,
+            population.Sessions,
+            population.Tasks,
+            currentVersion: null,
+            OrchestratorInstructionsNotify.All);
+        if (!chosen.Contains(session.Id))
+            return null;
+
+        var path = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(
+            OrchestratorInstructionsPaths.FromCurrentProcess(),
+            settings.OrchestratorInstructions.Path);
+        var url = settings.ApiBaseUrl.TrimEnd('/') + "/api/orchestrator-instructions";
+        return ChannelPreamble.OrchestratorInstructionsCompactionBody(path, url);
+    }
+
     internal static async Task<(
         List<OrchestratorInstructionsAgent> Agents,
         List<OrchestratorInstructionsSession> Sessions,

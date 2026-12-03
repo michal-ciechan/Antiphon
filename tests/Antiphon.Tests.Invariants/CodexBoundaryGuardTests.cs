@@ -42,9 +42,9 @@ public sealed class CodexBoundaryGuardTests
     internal const string BranchName = "AgentKind.Codex";
 
     /// <summary>
-    /// Allow-list groups: A/B/F/H/I are covered by the interface; the rest are later slices. C model
-    /// ladder, D admission/capability policy, E sign-in preflight, G transcript/liveness/heartbeat,
-    /// J Codex settings, K workspace, L specialist seats and routing.
+    /// Allow-list groups: A/B/C/D/F/H/I/L are covered by the interface (C model ladder, D
+    /// admission/capability policy, L specialist seats and routing); the rest are later slices. E
+    /// sign-in preflight, G transcript/liveness/heartbeat, J Codex settings, K workspace.
     /// </summary>
     internal static readonly string[] Groups = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
 
@@ -62,6 +62,8 @@ public sealed class CodexBoundaryGuardTests
         "CodexTurnScreenTracker", "CodexTrustPromptDetector", "CodexPointerComposerEvidence",
         // Slice 10's moved Codex code: delivery evidence and the usage panel.
         "CodexDeliveryEvidence", "CodexUsagePanel",
+        // Slice 11's moved Codex code: the model ladder and its CLI floors.
+        "CodexModelLadder",
     ];
 
     /// <summary>

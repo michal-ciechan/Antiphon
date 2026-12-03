@@ -234,6 +234,11 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         });
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSupervisorService>();
+        services.AddScoped<IAlertStore, AlertStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
+        services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         services.AddScoped<AgentControlService>();

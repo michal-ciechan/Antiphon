@@ -1,9 +1,11 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -16,8 +18,7 @@ namespace Antiphon.Tests.Application;
 /// consume the in-memory correlation. Mirrors ChannelReplyDurabilityTests' S2 guard, on the
 /// remaining unguarded fan-out consumer.
 /// </summary>
-[Category("Integration")]
-[NotInParallel("MessageQueue")]
+[Category("Unit")]
 public class ReviewReplyDispatcherTests
 {
     // CARD-0071 (S8 of the usage-limit spec). A turn killed by the API writes its error string as
@@ -28,7 +29,7 @@ public class ReviewReplyDispatcherTests
     [Test]
     public async Task A_turn_killed_by_an_api_error_posts_nothing_and_stays_pending()
     {
-        await using var h = await Harness.CreateAsync();
+        await using var h = new UnitHarness();
         var prompt = h.TrackThread();
 
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, prompt);
@@ -49,7 +50,7 @@ public class ReviewReplyDispatcherTests
     [Test]
     public async Task A_mixed_turn_with_real_text_beside_the_stub_is_withheld_whole()
     {
-        await using var h = await Harness.CreateAsync();
+        await using var h = new UnitHarness();
         var prompt = h.TrackThread();
 
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, prompt);
@@ -70,7 +71,7 @@ public class ReviewReplyDispatcherTests
     [Test]
     public async Task The_genuine_answer_on_a_later_turn_still_lands()
     {
-        await using var h = await Harness.CreateAsync();
+        await using var h = new UnitHarness();
         var prompt = h.TrackThread();
 
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, prompt);
@@ -94,7 +95,7 @@ public class ReviewReplyDispatcherTests
     [Test]
     public async Task A_normal_turn_is_unaffected()
     {
-        await using var h = await Harness.CreateAsync();
+        await using var h = new UnitHarness();
         var prompt = h.TrackThread();
 
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, prompt);
@@ -107,6 +108,161 @@ public class ReviewReplyDispatcherTests
         thread.Comments.Count.ShouldBe(2);
         thread.Comments[^1].Author.ShouldBe(ReviewCommentAuthor.Agent);
         thread.Comments[^1].Body.ShouldBe("Checked — the number is correct.");
+        h.Dispatcher.PendingCount(h.SessionId).ShouldBe(0);
+    }
+
+    // The fake supplies an already resolved turn window. Boundary selection stays on Postgres.
+    private sealed class UnitHarness : IReviewReplyStore, IAsyncDisposable
+    {
+        private readonly InMemoryRows<SessionQueuedMessage> _queue = new(m => m.Id);
+        private readonly InMemoryRows<ReviewThread> _threads = new(t => t.Id);
+        private readonly InMemoryRows<ReviewComment> _comments = new(c => c.Id);
+        private readonly List<TranscriptEntry> _transcript = [];
+        private readonly List<ReviewComment> _added = [];
+        private readonly Guid _threadId = Guid.NewGuid();
+        private readonly ServiceProvider _provider;
+        private ReviewThread? _trackedThread;
+
+        public UnitHarness()
+        {
+            var database = new InMemoryDatabase();
+            database.Table(_queue, m => m.Id);
+            database.Table(_threads, t => t.Id);
+            database.Table(_comments, c => c.Id);
+            _threads.Insert(new ReviewThread { Id = _threadId, Status = ReviewThreadStatus.AwaitingAgent });
+            _comments.Insert(new ReviewComment
+            {
+                Id = Guid.NewGuid(), ThreadId = _threadId, Author = ReviewCommentAuthor.Human,
+                Body = "Is this number right?",
+            });
+            var services = new ServiceCollection();
+            services.AddSingleton<IReviewReplyStore>(this);
+            services.AddScoped<IUnitOfWork>(_ =>
+            {
+                var unit = database.OpenUnitOfWork();
+                unit.Participate(() =>
+                {
+                    if (_trackedThread is not null)
+                        _threads.Update(_trackedThread);
+                    foreach (var comment in _added)
+                        _comments.Insert(comment);
+                    Discard();
+                }, Discard);
+                return unit;
+            });
+            services.AddSingleton<ISetBasedWriter>(new InMemorySetBasedWriter(database));
+            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton<ReviewReplyDispatcher>();
+            services.AddLogging();
+            _provider = services.BuildServiceProvider();
+        }
+
+        public Guid SessionId { get; } = Guid.NewGuid();
+        public ReviewReplyDispatcher Dispatcher => _provider.GetRequiredService<ReviewReplyDispatcher>();
+
+        public string TrackThread()
+        {
+            var prompt = $"{ReviewPromptFormat.EnvelopePrefix(_threadId)} notes/report.md:12\nIs this number right?";
+            _queue.Insert(new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = SessionId, ReviewThreadId = _threadId,
+                Origin = QueuedMessageOrigin.Channel, ConversationKey = $"review:{_threadId}",
+                Body = prompt, Sequence = 1, CreatedAt = DateTime.UtcNow, Status = QueuedMessageStatus.Sent,
+            });
+            return prompt;
+        }
+
+        public Task InsertTranscriptEntryAsync(string kind, string? text = null, string? stopReason = null,
+            bool? isApiError = null)
+        {
+            _transcript.Add(new TranscriptEntry
+            {
+                AgentSessionId = SessionId, Sequence = _transcript.Count + 1,
+                Kind = kind, Text = text, StopReason = stopReason, IsApiError = isApiError,
+            });
+            return Task.CompletedTask;
+        }
+
+        public async Task InsertApiErrorStubAsync(
+            string errorText = "API Error: 429 You've hit your usage limit. Your limit will reset at 6:10pm (Europe/London).",
+            string apiErrorClass = "rate_limit", int? apiErrorStatus = 429)
+        {
+            await InsertTranscriptEntryAsync(TranscriptKinds.AssistantText, errorText, isApiError: true);
+            var stub = _transcript[^1];
+            stub.ApiErrorClass = apiErrorClass;
+            stub.ApiErrorStatus = apiErrorStatus;
+            await InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "stop_sequence", isApiError: true);
+        }
+
+        public Task<ReviewThread> ReloadThreadAsync()
+        {
+            var thread = _threads.Snapshot().Single();
+            thread.Comments = _comments.Snapshot().ToList();
+            return Task.FromResult(thread);
+        }
+
+        public int CountPending(Guid sessionId, DateTime cutoff) =>
+            Pending(sessionId, cutoff).Count(m => m.ReviewThreadId is not null);
+
+        public Task<long?> FindLatestBoundaryAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(_transcript.Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd)
+                .Max(t => (long?)t.Sequence));
+
+        public Task<long?> FindActionBoundaryAsync(Guid sessionId, long triggerSequence, CancellationToken ct) =>
+            throw new NotSupportedException("The transcript action boundary is exercised on Postgres.");
+
+        public Task<TranscriptEntry?> FindOwningPromptAsync(Guid sessionId, long boundary, CancellationToken ct) =>
+            Task.FromResult(_transcript.LastOrDefault(t => t.AgentSessionId == sessionId
+                && t.Sequence < boundary && t.Kind == TranscriptKinds.UserPrompt));
+
+        public Task<IReadOnlyList<ReviewReplyText>> ReadAssistantTextAsync(Guid sessionId, long promptSequence, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewReplyText>>(_transcript.Where(t => t.AgentSessionId == sessionId
+                && t.Sequence > promptSequence && t.Kind == TranscriptKinds.AssistantText)
+                .Select(t => new ReviewReplyText(t.Text, t.Kind, t.IsApiError)).ToList());
+
+        public Task<IReadOnlyList<SessionQueuedMessage>> ReadCandidatesAsync(Guid sessionId, DateTime cutoff, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SessionQueuedMessage>>(Pending(sessionId, cutoff)
+                .Where(m => m.ConversationKey?.StartsWith("review:", StringComparison.Ordinal) == true)
+                .OrderBy(m => m.Sequence).ToList());
+
+        public Task<ReviewThread?> FindThreadAsync(Guid id, CancellationToken ct) =>
+            Task.FromResult(_trackedThread = _threads.FirstOrDefault(t => t.Id == id));
+
+        public void AddComment(ReviewComment comment) => _added.Add(comment);
+
+        public ValueTask DisposeAsync() => _provider.DisposeAsync();
+
+        private IEnumerable<SessionQueuedMessage> Pending(Guid sessionId, DateTime cutoff) =>
+            _queue.Snapshot().Where(m => m.AgentSessionId == sessionId && m.Origin == QueuedMessageOrigin.Channel
+                && m.ReviewReplyConsumedAt == null && m.CreatedAt >= cutoff);
+
+        private void Discard()
+        {
+            _trackedThread = null;
+            _added.Clear();
+        }
+    }
+}
+
+[Category("Integration")]
+[NotInParallel("MessageQueue")]
+public class ReviewReplyDispatcherPostgresTests
+{
+    [Test]
+    public async Task Concurrent_dispatch_consumes_one_reply_and_posts_one_comment()
+    {
+        await using var h = await Harness.CreateAsync();
+        var prompt = h.TrackThread();
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, prompt);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.AssistantText, "Checked.");
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+
+        await Task.WhenAll(h.Dispatcher.OnTurnEndAsync(h.SessionId, default),
+            h.Dispatcher.OnTurnEndAsync(h.SessionId, default));
+
+        var thread = await h.ReloadThreadAsync();
+        thread.Status.ShouldBe(ReviewThreadStatus.AwaitingHuman);
+        thread.Comments.Count(c => c.Author == ReviewCommentAuthor.Agent).ShouldBe(1);
         h.Dispatcher.PendingCount(h.SessionId).ShouldBe(0);
     }
 
@@ -199,6 +355,9 @@ public class ReviewReplyDispatcherTests
                     npgsql.SetPostgresVersion(16, 0);
                 }));
             services.AddSingleton(TimeProvider.System);
+            services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             services.AddSingleton<ReviewReplyDispatcher>();
             services.AddLogging();
             var provider = services.BuildServiceProvider();
@@ -300,21 +459,6 @@ public class ReviewReplyDispatcherTests
                 CreatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
-        }
-
-        /// <summary>
-        /// The measured API-error stub shape (CARD-0072 S1): the error string as ordinary AssistantText
-        /// plus a stop_sequence TurnEnd, both stamped IsApiError.
-        /// </summary>
-        public async Task InsertApiErrorStubAsync(
-            string errorText = "API Error: 429 You've hit your usage limit. Your limit will reset at 6:10pm (Europe/London).",
-            string apiErrorClass = "rate_limit",
-            int? apiErrorStatus = 429)
-        {
-            await InsertTranscriptEntryAsync(TranscriptKinds.AssistantText, errorText,
-                isApiError: true, apiErrorClass: apiErrorClass, apiErrorStatus: apiErrorStatus);
-            await InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "stop_sequence",
-                isApiError: true, apiErrorClass: apiErrorClass, apiErrorStatus: apiErrorStatus);
         }
 
         public async Task<ReviewThread> ReloadThreadAsync()
