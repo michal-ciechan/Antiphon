@@ -78,6 +78,63 @@ public sealed class CodexSubscriptionUsageProbeTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Interactive_home_alias_cannot_start_a_quota_child(bool linkIsAncestor, CancellationToken ct)
+    {
+        using var fixture = new Replay("verified");
+        var configuredHome = fixture.Settings.CodexHome;
+        var target = linkIsAncestor ? Path.GetDirectoryName(fixture.Home)! : fixture.Home;
+        using var link = DirectoryLink.TryCreate(configuredHome, target)
+            .ShouldNotBeNull("the fixture must create a real symlink or Windows junction");
+        DirectoryLink.IsLink(configuredHome).ShouldBeTrue();
+        if (linkIsAncestor)
+            fixture.Settings.CodexHome = Path.Combine(configuredHome, Path.GetFileName(fixture.Home));
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        fixture.Child.ShouldBeNull("an interactive home alias must be rejected before process launch");
+        answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        answer.Primary.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Next_probe_reaps_child_retained_after_failed_termination(CancellationToken ct)
+    {
+        var killAttempts = 0;
+        using var fixture = new Replay("timeout", child =>
+        {
+            if (++killAttempts == 1)
+                throw new System.ComponentModel.Win32Exception("synthetic termination failure");
+            child.Kill(entireProcessTree: true);
+        });
+        var first = await fixture.DispatchAsync(fixture.Request, ct);
+        first.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        killAttempts.ShouldBe(1);
+        var firstChild = fixture.Child.ShouldNotBeNull();
+        firstChild.HasExited.ShouldBeFalse();
+
+        fixture.Scenario = "verified";
+        var next = await fixture.DispatchAsync(fixture.Request, ct);
+
+        killAttempts.ShouldBe(2, "the next probe must retry termination with the retained process handle");
+        firstChild.HasExited.ShouldBeTrue();
+        next.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+        fixture.Child.ShouldNotBeSameAs(firstChild);
+    }
+
+    [Test]
+    public async Task Startup_account_update_after_first_read_preserves_the_verified_owner(CancellationToken ct)
+    {
+        using var fixture = new Replay("startup-update");
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        answer.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+        answer.Primary!.RemainingPercent.ShouldBe(73);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+    }
+
+    [Test]
     [Arguments(null)]
     [Arguments("")]
     [Arguments("synthetic-system-root")]
@@ -97,17 +154,18 @@ public sealed class CodexSubscriptionUsageProbeTests
     private sealed class Replay : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"c0290-probe-{Guid.NewGuid():N}");
-        private readonly string _scenario;
         private readonly PhoneHomeCommandDispatcher _dispatcher;
+        private readonly List<Process> _children = [];
 
         public CodexQuotaReadRequest Request { get; } = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1);
         public PhoneHomeSettings Settings { get; }
         public string Home { get; }
-        public Process? Child { get; private set; }
+        public Process? Child => _children.LastOrDefault();
+        public string Scenario { get; set; }
 
-        public Replay(string scenario)
+        public Replay(string scenario, Action<Process>? kill = null)
         {
-            _scenario = scenario;
+            Scenario = scenario;
             var executable = PowerShell();
             var binding = new CodexQuotaProbeBinding
             {
@@ -130,7 +188,7 @@ public sealed class CodexSubscriptionUsageProbeTests
             };
             var budget = TimeSpan.FromSeconds(scenario == "timeout" ? 5 : 8);
             var probe = new CodexSubscriptionUsageProbe(() => Settings, Start, budget,
-                NullLogger<CodexSubscriptionUsageProbe>.Instance);
+                NullLogger<CodexSubscriptionUsageProbe>.Instance, kill);
             _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: probe);
         }
 
@@ -163,20 +221,29 @@ public sealed class CodexSubscriptionUsageProbeTests
             start.RedirectStandardOutput.ShouldBeTrue();
             start.RedirectStandardError.ShouldBeTrue();
             start.ArgumentList.Clear();
-            var script = $"$scenario = '{_scenario}'\n" + StdioReplay;
+            var script = $"$scenario = '{Scenario}'\n" + StdioReplay;
             foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
                 Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
                 start.ArgumentList.Add(arg);
-            if (_scenario == "rotated-generation")
+            if (Scenario == "rotated-generation")
                 Settings.CodexQuota.Bindings = [Settings.CodexQuota.Bindings.Single() with { Generation = 2 }];
             var child = Process.Start(start) ?? throw new InvalidOperationException("Synthetic stdio child did not start.");
-            Child = Process.GetProcessById(child.Id);
+            _children.Add(Process.GetProcessById(child.Id));
             return child;
         }
 
         public void Dispose()
         {
-            Child?.Dispose();
+            foreach (var child in _children)
+            {
+                using (child)
+                {
+                    if (child.HasExited)
+                        continue;
+                    child.Kill(entireProcessTree: true);
+                    child.WaitForExit(2_000).ShouldBeTrue("the fixture must reap its replay child");
+                }
+            }
             Directory.Delete(_root, recursive: true);
         }
 
@@ -214,6 +281,9 @@ public sealed class CodexSubscriptionUsageProbeTests
         $workspace = if ($scenario -eq 'other-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
         $user = if ($scenario -eq 'other-user') { 'user-synthetic-b' } else { 'user-synthetic-a' }
         Account 2 $user $workspace
+        if ($scenario -eq 'startup-update') {
+            [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+        }
         $limits = Request 'account/rateLimits/read' 3
         if (!$limits.params.excludeResetCreditDetails -or $limits.params.supportsLunaReserve -ne $false) { exit 34 }
         if ($scenario -eq 'timeout') {

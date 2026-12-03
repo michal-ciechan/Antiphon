@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Supervision;
 using Antiphon.SessionRunner.Contracts;
@@ -69,6 +71,46 @@ public sealed class SubscriptionUsageMonitorTests
         fixture.Probe.Requests.Count.ShouldBe(3);
         (await db.AgentSessions.AnyAsync()).ShouldBeFalse();
         (await db.SubscriptionUsageSamples.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("omitted", null, 1)]
+    [Arguments("zero", 0, 1)]
+    [Arguments("older-runner", null, 0)]
+    public async Task Standing_Codex_phone_home_distinguishes_omitted_and_zero_percent(
+        string scenario, int? expectedPercent, int expectedRequests)
+    {
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        await using var fixture = await StandingFixture.CreateAsync(host);
+        var capabilities = new RunnerCapabilitiesDto("test", "test", "linux", false,
+            Features: scenario == "older-runner" ? [] : [CodexQuotaReadRequest.Feature]);
+        await using var peer = await host.ConnectPeerAsync(capabilities: capabilities);
+        peer.Reply = frame =>
+        {
+            if (frame.Operation != PhoneHomeOperation.ReadCodexQuota)
+                return null;
+            object primary = scenario == "omitted"
+                ? new { durationMinutes = 300 }
+                : new { durationMinutes = 300, remainingPercent = 0 };
+            return new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                JsonSerializer.SerializeToElement(new
+                {
+                    request = frame.Payload,
+                    status = CodexQuotaReadStatus.Observed,
+                    primary,
+                }, PhoneHomeFraming.Json));
+        };
+
+        await fixture.Service().SweepAsync(CancellationToken.None);
+
+        var point = (await fixture.PointsAsync()).ShouldHaveSingleItem();
+        point.Outcome.ShouldBe(expectedPercent.HasValue
+            ? SubscriptionQuotaObservationOutcome.Observed
+            : SubscriptionQuotaObservationOutcome.Unavailable,
+            "only a percentage supplied by a runner advertising the quota capability can become an observation");
+        point.PrimaryRemainingPercent.ShouldBe(expectedPercent);
+        point.PrimaryDurationMinutes.ShouldBe(expectedPercent.HasValue ? 300 : (int?)null);
+        peer.RequestCount(PhoneHomeOperation.ReadCodexQuota).ShouldBe(expectedRequests);
     }
 
     [Test]
@@ -230,10 +272,12 @@ public sealed class SubscriptionUsageMonitorTests
         private readonly ServiceProvider _provider;
         private readonly DbContextOptions<AppDbContext> _options;
 
-        private StandingFixture(IsolatedTestSchema schema)
+        private StandingFixture(IsolatedTestSchema schema, PhoneHomeTestHost? host)
         {
             _schema = schema;
             _options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+            if (host is not null)
+                Enrollment = Enrollment with { RunnerId = host.AllowedRunnerId, RunnerStoreId = host.StoreId };
             Settings.CodexEnrollments = [Enrollment];
             Probe = new FakeQuotaProbe(Enrollment.RunnerId)
             {
@@ -242,7 +286,7 @@ public sealed class SubscriptionUsageMonitorTests
             _provider = new ServiceCollection()
                 .AddScoped(_ => OpenDb())
                 .AddScoped<ISubscriptionQuotaObservationStore, SubscriptionQuotaObservationStore>()
-                .AddSingleton<ICodexQuotaRunnerProbe>(Probe)
+                .AddSingleton<ICodexQuotaRunnerProbe>(host is null ? Probe : new PhoneHomeCodexQuotaRunnerProbe(host.Directory))
                 .BuildServiceProvider();
         }
 
@@ -251,7 +295,8 @@ public sealed class SubscriptionUsageMonitorTests
         public SubscriptionUsageMonitoringSettings Settings { get; } = new() { StandingCodexEnabled = true };
         public FakeQuotaProbe Probe { get; }
 
-        public static async Task<StandingFixture> CreateAsync() => new(await TestDbFixture.CreateIsolatedSchemaAsync());
+        public static async Task<StandingFixture> CreateAsync(PhoneHomeTestHost? host = null) =>
+            new(await TestDbFixture.CreateIsolatedSchemaAsync(), host);
 
         public static CodexQuotaEnrollment NewEnrollment() => new()
         {

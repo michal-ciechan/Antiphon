@@ -33,6 +33,7 @@ public sealed class CodexSubscriptionUsageProbe
     private readonly SemaphoreSlim _gate = new(CodexQuotaReadRequest.Concurrency, CodexQuotaReadRequest.Concurrency);
     private readonly Func<PhoneHomeSettings> _settings;
     private readonly Func<ProcessStartInfo, Process?> _start;
+    private readonly Action<Process> _kill;
     private readonly TimeSpan _budget;
     private readonly ILogger<CodexSubscriptionUsageProbe> _logger;
     private int _cleanupFailed;
@@ -43,10 +44,11 @@ public sealed class CodexSubscriptionUsageProbe
     }
 
     internal CodexSubscriptionUsageProbe(Func<PhoneHomeSettings> settings, Func<ProcessStartInfo, Process?> start,
-        TimeSpan budget, ILogger<CodexSubscriptionUsageProbe> logger)
+        TimeSpan budget, ILogger<CodexSubscriptionUsageProbe> logger, Action<Process>? kill = null)
     {
         _settings = settings;
         _start = start;
+        _kill = kill ?? (child => child.Kill(entireProcessTree: true));
         _budget = budget;
         _logger = logger;
     }
@@ -171,7 +173,7 @@ public sealed class CodexSubscriptionUsageProbe
         try
         {
             if (!child.HasExited)
-                child.Kill(entireProcessTree: true);
+                _kill(child);
             using var deadline = new CancellationTokenSource(JoinBudget);
             await child.WaitForExitAsync(deadline.Token);
             try { await stderr.WaitAsync(deadline.Token); }
