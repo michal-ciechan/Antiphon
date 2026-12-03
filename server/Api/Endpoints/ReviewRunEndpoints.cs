@@ -66,6 +66,13 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ImportRunAsync(suite, request, ct))).AllowRepositoryReview();
         evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
+        // GitHub #130: each case's run against the baseline eval's run, node by node, from the runs' traces (#112).
+        evals.MapGet("/runs/{evalId}/trace-diff", async (string evalId, string? baseline, HttpContext http, ReviewEvalService service,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.TraceDiffAsync(evalId, baseline, ct));
+        }).AllowRepositoryReview();
 
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,

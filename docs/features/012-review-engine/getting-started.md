@@ -1686,9 +1686,13 @@ expect:
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
   baseline, fail now) and those that improved.
+- `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` (GitHub #130) compares each case's run with the
+  baseline eval's run node by node, aligned by (iteration, node id, item key): outcome, status, model, provider, tokens,
+  cost and duration, with deltas, plus the nodes that ran in only one of them. The web page
+  `/reviews/evals/{evalId}?baseline=<evalId>` shows the score with this diff beside each case.
 
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
-are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
+are at most 46 characters. Instance-wide review access is required. Not built yet: a UI to start evals or import cases, gates that require a passing eval
 before an activation, and importing labelled outcomes from past runs.
 
 #### Calibrating verifier thresholds (GitHub #108)

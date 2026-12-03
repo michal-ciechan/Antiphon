@@ -35,6 +35,7 @@ public sealed class ReviewEvalService(
     ReviewWorkflowService workflows,
     ReviewViewer viewer,
     ReviewReadScope reads,
+    IReviewStore store,
     IOptions<ReviewSettings> settings)
 {
     private string Root
@@ -140,7 +141,52 @@ public sealed class ReviewEvalService(
         return score with { BaselineEvalId = baseline.EvalId, Diff = ReviewEvals.Diff(score, baseline) };
     }
 
-    private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)
+    /// <summary>
+    /// GitHub #130: each case's run against the baseline eval's run for the same case, aligned by (iteration, node id,
+    /// item key) through <see cref="ReviewTraceDiffMapper"/>. Instance-wide access is checked before anything is read, and
+    /// each run is then loaded through the viewer's read scope, as the trace export (#112) loads it.
+    /// </summary>
+    public async Task<ReviewEvalTraceDiff> TraceDiffAsync(string evalId, string? baselineEvalId, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        if (string.IsNullOrWhiteSpace(baselineEvalId))
+            throw new ValidationException("baseline", "baseline (the eval id to compare with) is required.");
+        evalId = (evalId ?? "").Trim();
+        baselineEvalId = baselineEvalId.Trim();
+
+        var (suite, tagged) = await EvalRunsAsync(evalId, ct);
+        var (_, baselineTagged) = await EvalRunsAsync(baselineEvalId, ct);
+        var runs = CaseRuns(tagged);
+        var baselineRuns = CaseRuns(baselineTagged);
+
+        var scope = reads.ScopeFor(viewer);
+        var cases = new List<ReviewEvalTraceDiffCase>();
+        foreach (var name in runs.Keys.Union(baselineRuns.Keys).Order(StringComparer.Ordinal))
+        {
+            Guid? runId = runs.TryGetValue(name, out var r) ? r : null;
+            Guid? baselineRunId = baselineRuns.TryGetValue(name, out var b) ? b : null;
+            var run = runId is { } id ? await store.FindRunAsync(scope, id, ReviewRunGraph.Detail, tracked: false, ct) : null;
+            var baseline = baselineRunId is { } bid ? await store.FindRunAsync(scope, bid, ReviewRunGraph.Detail, tracked: false, ct) : null;
+            cases.Add(run is null
+                ? new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.RunMissing, null)
+                : baseline is null
+                    ? new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.BaselineMissing, null)
+                    : new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.Compared, ReviewTraceDiffMapper.Diff(run, baseline)));
+        }
+
+        return new ReviewEvalTraceDiff(evalId, baselineEvalId, suite, cases);
+    }
+
+    private static Dictionary<string, Guid> CaseRuns(IReadOnlyList<(Guid RunId, string Case)> tagged)
+    {
+        var map = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var (runId, name) in tagged)
+            map.TryAdd(name, runId);
+        return map;
+    }
+
+    /// <summary>The eval's suite and its case runs, read from the runs' first-iteration triggers; 404 when no run belongs to it.</summary>
+    private async Task<(string Suite, IReadOnlyList<(Guid RunId, string Case)> Runs)> EvalRunsAsync(string evalId, CancellationToken ct)
     {
         var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
         var iterations = await db.ReviewIterations.AsNoTracking()
@@ -151,7 +197,12 @@ public sealed class ReviewEvalService(
             throw new NotFoundException("Review eval", evalId, $"No runs belong to eval {evalId}.");
 
         var tagged = iterations.Select(i => (i.RunId, Tag: ReviewEvals.ParseTrigger(i.Trigger))).Where(i => i.Tag is not null).ToList();
-        var suite = tagged[0].Tag!.Value.Suite;
+        return (tagged[0].Tag!.Value.Suite, tagged.Select(t => (t.RunId, t.Tag!.Value.Case)).ToList());
+    }
+
+    private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)
+    {
+        var (suite, tagged) = await EvalRunsAsync(evalId, ct);
         var runIds = tagged.Select(t => t.RunId).ToList();
         var runs = await db.ReviewRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         var findings = (await db.ReviewFindings.AsNoTracking().Where(f => runIds.Contains(f.RunId)).ToListAsync(ct)).ToLookup(f => f.RunId);
@@ -173,7 +224,7 @@ public sealed class ReviewEvalService(
         var scores = new List<ReviewEvalCaseScore>();
         foreach (var c in cases)
         {
-            var runId = tagged.FirstOrDefault(t => t.Tag!.Value.Case == c.Name).RunId;
+            var runId = tagged.FirstOrDefault(t => t.Case == c.Name).RunId;
             ReviewEvalRunState? state = null;
             if (runId != Guid.Empty && runs.TryGetValue(runId, out var run))
             {
