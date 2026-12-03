@@ -645,6 +645,36 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_an_already_eligible_recipient_as_one_whole_prompt()
     {
+        var queueLog = new RecordingLogger<SessionMessageQueueService>();
+        await using var h = await Handoff.CreateAsync(withInterpreter: false,
+            configureServices: services =>
+                services.AddSingleton<ILogger<SessionMessageQueueService>>(queueLog));
+        await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var taskId = await SeedCheckedDelegateAsync(h);
+
+        (await h.Resolve<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
+            .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+
+        await AssertNoteArrivedWholeAsync(h, taskId);
+        var row = await CheckRowAsync(h);
+        row.DeliveryAttempts.ShouldBe(1);
+        RecordingLogEntry[] confirmations;
+        lock (queueLog.Entries)
+            confirmations = queueLog.Entries.Where(entry => entry.Level == LogLevel.Information
+                && entry.State.TryGetValue("QueueId", out var queueId) && Equals(queueId, row.Id)
+                && entry.State.ContainsKey("TranscriptKind")).ToArray();
+        confirmations.Length.ShouldBe(1,
+            "inline Check delivery should log one Information confirmation for the delivered queue row");
+        var confirmation = confirmations[0];
+        confirmation.State["TaskId"].ShouldBe(taskId);
+        confirmation.State["SessionId"].ShouldBe(h.SessionId);
+        confirmation.State["TranscriptKind"].ShouldBe(TranscriptKinds.UserPrompt);
+        confirmation.Message.ShouldContain("confirmed by a complete UserPrompt record");
+    }
+
+    [Test]
+    public async Task A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery()
+    {
         await using var h = await Handoff.CreateAsync(withInterpreter: false);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
