@@ -10243,15 +10243,17 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "ReviewRunOpenIdentityMigrationTests",
         "ReviewSourcePinStoreTests",
         "AppDbContextModelTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
+        "ReviewRunOpenIdentityMigrationTests",
         "ReviewSourcePinStoreTests"
       ]
     },
@@ -10589,9 +10591,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 644,
+      "classes": 645,
       "reason": "cap",
-      "owed": 619,
+      "owed": 620,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11083,6 +11085,7 @@
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewLoopTests",
+        "ReviewOutboxSchemaTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
@@ -11311,9 +11314,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 643,
+      "classes": 644,
       "reason": "cap",
-      "owed": 618,
+      "owed": 619,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11804,6 +11807,7 @@
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewLoopTests",
+        "ReviewOutboxSchemaTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
@@ -11981,9 +11985,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 644,
+      "classes": 645,
       "reason": "cap",
-      "owed": 619,
+      "owed": 620,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -12475,6 +12479,7 @@
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewLoopTests",
+        "ReviewOutboxSchemaTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
@@ -16973,9 +16978,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 550,
+      "classes": 551,
       "reason": "cap",
-      "owed": 525,
+      "owed": 526,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -17393,6 +17398,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceResettlementTests",
         "ReviewLoopTests",
+        "ReviewOutboxSchemaTests",
         "ReviewPackDispatchApiTests",
         "ReviewReplyDispatcherPostgresTests",
         "ReviewRoundReaderTests",
@@ -31089,6 +31095,7 @@
         "ReviewExecutionSummaryApiTests",
         "ReviewModelCacheTests",
         "ReviewOpenGateDtoTests",
+        "ReviewOutboxSchemaTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
@@ -31099,7 +31106,6 @@
         "ReviewRoundsPolicyTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewSignInApiTests",
         "ReviewStoreTests",
         "ReviewSummaryDetailsTests",
@@ -32651,6 +32657,12 @@
       "path": "server/Infrastructure/Data/ReviewEvidenceRecoveryStore.cs",
       "classes": [
         "Phase9DispatchWarningAndReviewRecoveryStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewOutboxCapture.cs",
+      "classes": [
+        "ReviewOutboxSchemaTests"
       ]
     },
     {

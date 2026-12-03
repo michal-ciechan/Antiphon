@@ -63,7 +63,16 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<DbCommandMetrics>();
         builder.Services.AddSingleton<DbCallSiteMetrics>();
         builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
+        builder.Services.AddSingleton<ReviewOutboxCapture>();
+        builder.Services.AddOptions<ReviewKafkaEventSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
+            .Validate(s => !s.Enabled || (!string.IsNullOrWhiteSpace(s.BootstrapServers) && !string.IsNullOrWhiteSpace(s.Topic)),
+                "Review Kafka events require BootstrapServers and Topic when enabled.")
+            .ValidateOnStart();
         builder.Services.AddDbContext<AppDbContext>((services, options) =>
+        {
+            if (services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.Enabled)
+                options.AddInterceptors(services.GetRequiredService<ReviewOutboxCapture>());
             options.AddInterceptors(services.GetRequiredService<SessionStateCommandMetrics>(),
                 services.GetRequiredService<DbCommandMetrics>(),
                 services.GetRequiredService<DbCallSiteMetrics>(),
@@ -74,7 +83,8 @@ internal static class AntiphonComposition
                     npgsqlOptions.MigrationsAssembly("Antiphon.Server.Persistence");
                     // Transaction isolation to prevent concurrent writes to the same workflow stage (NFR15)
                     npgsqlOptions.SetPostgresVersion(16, 0);
-                }));
+                });
+        });
 
         builder.Services.AddOptions<PostgresConnectionSettings>().Bind(postgresSection)
             .Validate(settings => settings.SeedLockTimeoutSeconds is >= 1 and <= PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds,
@@ -1197,6 +1207,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IReviewTriggerActions, ReviewTriggerActions>();
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();
         builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
+        builder.Services.AddHostedService<ReviewKafkaEventPublisher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
