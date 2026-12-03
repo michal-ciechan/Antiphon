@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Chip, Group, Loader, Paper, SegmentedControl, Select, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
+import { Badge, Box, Button, Chip, Group, Loader, Paper, SegmentedControl, Select, Skeleton, Stack, Switch, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
 import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbX } from 'react-icons/tb'
@@ -9,7 +9,8 @@ import { FakeApiBanner, FakeDataSwitch } from './components/FakeApiBanner'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { useReviewLiveUpdates } from './reviewApi'
 import { displayedRunStatus, GATE_KIND_META, RUN_STATUS_META, modelShort } from './reviewMeta'
-import { IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
+import { FINISHED_STATUSES, IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
+import { useShowFinished } from './runs/showFinished'
 import { NewReviewModal } from './runs/NewReviewModal'
 import { PollingStrip } from './runs/PollingStrip'
 import { RunsBoard } from './runs/RunsBoard'
@@ -135,9 +136,17 @@ export function ReviewRunsPage() {
       { replace: true },
     )
 
-  const all = useReviewRuns({})
-  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined })
+  // GitHub #116: finished runs are left out on the server unless the viewer shows them (URL, then local storage).
+  const [showFinished, setShowFinished] = useShowFinished()
+  const active = showFinished ? undefined : true
+  const all = useReviewRuns({ active })
+  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined, active })
   const kpis = useReviewKpis()
+  const toggleFinished = (show: boolean) => {
+    // Hiding finished runs drops a Merged or Closed status chip, which would otherwise match nothing.
+    if (!show && filters.statuses.some((s) => FINISHED_STATUSES.includes(s))) patch({ statuses: filters.statuses.filter((s) => !FINISHED_STATUSES.includes(s)) })
+    setShowFinished(show)
+  }
 
   const allRuns: ReviewRunSummaryDto[] = useMemo(() => all.data?.items ?? [], [all.data])
   const base = useMemo(() => searched.data?.items ?? [], [searched.data])
@@ -155,7 +164,8 @@ export function ReviewRunsPage() {
   const inReview = allRuns.filter((r) => IN_REVIEW_STATUSES.includes(r.status)).length
   const atGate = allRuns.filter((r) => r.status === 'AtGate').length
   const error = all.error ?? searched.error
-  const empty = !!all.data && allRuns.length === 0
+  const allFinishedHidden = all.data?.finishedHidden ?? 0
+  const empty = !!all.data && allRuns.length === 0 && allFinishedHidden === 0
   const retry = () => {
     void all.refetch()
     void searched.refetch()
@@ -173,7 +183,8 @@ export function ReviewRunsPage() {
           </Text>
           {all.data ? (
             <Text size="xs" c="dimmed">
-              {allRuns.length} runs · {inReview} in review · {atGate} at a human gate · live
+              {allRuns.length} {showFinished ? 'runs' : 'active runs'} · {inReview} in review · {atGate} at a human gate
+              {allFinishedHidden > 0 && ` · ${allFinishedHidden} finished hidden`} · live
             </Text>
           ) : (
             all.isLoading && <Skeleton h={12} w={260} mt={4} />
@@ -238,7 +249,18 @@ export function ReviewRunsPage() {
       ) : empty ? (
         <NoReviewsYet onNew={() => setIntakeOpen(true)} />
       ) : all.data ? (
-        <RunsList kpis={kpis} runs={allRuns} rows={rows} base={base} counts={counts} view={view} now={now} />
+        <RunsList
+          kpis={kpis}
+          runs={allRuns}
+          rows={rows}
+          base={base}
+          counts={counts}
+          view={view}
+          now={now}
+          showFinished={showFinished}
+          onShowFinished={toggleFinished}
+          finished={searched.data?.finished}
+        />
       ) : null}
     </Stack>
   )
@@ -253,6 +275,9 @@ function RunsList({
   counts,
   view,
   now,
+  showFinished,
+  onShowFinished,
+  finished,
 }: {
   kpis: ReturnType<typeof useReviewKpis>
   runs: ReviewRunSummaryDto[]
@@ -261,7 +286,12 @@ function RunsList({
   counts: Map<string, number>
   view: RunsView
   now: number
+  showFinished: boolean
+  onShowFinished: (show: boolean) => void
+  /** finished runs matching the search, repo and gate; undefined from an older server */
+  finished: number | undefined
 }) {
+  const statuses = showFinished ? STATUS_ORDER : STATUS_ORDER.filter((s) => !FINISHED_STATUSES.includes(s))
   const filters = useReviewUiStore((s) => s.runsFilters)
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
   const total = rows.reduce((sum, r) => sum + r.costUsd, 0)
@@ -274,15 +304,31 @@ function RunsList({
         <RunsKpiStrip kpis={kpis.data} runs={runs} />
       )}
 
-      <Chip.Group multiple value={filters.statuses} onChange={(v) => patch({ statuses: v as typeof filters.statuses })}>
-        <Group gap={4}>
-          {STATUS_ORDER.map((s) => (
-            <Chip key={s} value={s} size="xs" color={RUN_STATUS_META[s].color} variant="light">
-              {RUN_STATUS_META[s].label} {counts.get(s) ?? 0}
-            </Chip>
-          ))}
+      <Group gap="sm" wrap="wrap">
+        <Chip.Group multiple value={filters.statuses} onChange={(v) => patch({ statuses: v as typeof filters.statuses })}>
+          <Group gap={4}>
+            {statuses.map((s) => (
+              <Chip key={s} value={s} size="xs" color={RUN_STATUS_META[s].color} variant="light">
+                {RUN_STATUS_META[s].label} {counts.get(s) ?? 0}
+              </Chip>
+            ))}
+          </Group>
+        </Chip.Group>
+        <Group gap={6} wrap="nowrap">
+          <Switch
+            size="xs"
+            label="Show finished"
+            checked={showFinished}
+            onChange={(e) => onShowFinished(e.currentTarget.checked)}
+            data-testid="review-runs-show-finished"
+          />
+          {finished !== undefined && (
+            <Text size="xs" c="dimmed" data-testid="review-runs-finished-count">
+              {showFinished ? `${finished} finished shown` : `${finished} finished hidden`}
+            </Text>
+          )}
         </Group>
-      </Chip.Group>
+      </Group>
 
       <ActiveFilters shown={rows.length} total={base.length} />
 

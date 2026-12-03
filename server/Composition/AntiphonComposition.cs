@@ -120,6 +120,8 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         // GitHub #119: an unknown Review:Sources mode, or a broken RepoReviewerInstructions entry, refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
+        // GitHub #116: a negative Review:RunsList:FailedActiveDays refuses to start.
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewRunsListSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.
         builder.Services.AddAuthentication(ReviewViewer.AuthScheme)

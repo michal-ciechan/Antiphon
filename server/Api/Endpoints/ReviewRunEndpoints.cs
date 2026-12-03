@@ -64,9 +64,11 @@ public static class ReviewRunEndpoints
         evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
 
-        runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, string? gate, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct,
-                ParseEnum<ReviewGateKind>("gate", gate))))
+        // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
+        runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,
+                CancellationToken ct) =>
+            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), q,
+                ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct)))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
@@ -289,6 +291,23 @@ public static class ReviewRunEndpoints
 
     private static BadRequestException InvalidWorkflowJson() =>
         new("Expected a valid JSON workflow graph within the supported nesting depth.", "invalid_workflow_json");
+
+    /// <summary>GitHub #116: <c>status=Queued,Running</c> or <c>status=Queued&amp;status=Running</c>; blank entries are skipped.</summary>
+    private static List<ReviewRunStatus> ParseStatuses(string[]? values) =>
+        (values ?? [])
+            .SelectMany(v => (v ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Select(v => ParseEnum<ReviewRunStatus>("status", v)!.Value)
+            .Distinct()
+            .ToList();
+
+    private static bool ParseBool(string name, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+        if (bool.TryParse(value.Trim(), out var parsed))
+            return parsed;
+        throw new ValidationException(name, $"{name} must be true or false.");
+    }
 
     private static T? ParseEnum<T>(string name, string? value) where T : struct, Enum
     {

@@ -202,6 +202,16 @@ user-secrets, and are JSON arrays in appsettings.
 | `ModelCache:Mode` (`off`) | GitHub #118. The model-call cache: `off`, `eval` (dry runs and eval runs only) or `always`; any other value refuses to start, naming the key. With `ModelCache:Epoch` (`1`), `TtlDays` (30), `MaxEntries` (20000), `MaxMegabytes` (512) and `PruneIntervalMinutes` (10). See "Model-call cache for replays and A/B evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
+| `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
+
+**The runs page hides finished runs** (GitHub #116). By default `/reviews` lists only active runs: `Queued`,
+`Running`, `AwaitingFixes`, `AtGate`, `Approved`, `AwaitingMerge`, and `Failed` within `RunsList:FailedActiveDays`.
+`Merged` and `Closed` runs (closed dry runs included), and older failures, are left out on the server
+(`GET /api/review-runs?active=true`), and the **Show finished** switch beside the status chips says how many
+("42 finished hidden"). The choice is kept in this browser and in the address (`?finished=show` or `?finished=hide`),
+so a copied link opens the same view. The KPI cards do not follow the switch: "In review" (queued, running, awaiting
+fixes or at a gate) and "Waiting on humans" are about runs in progress, and "Avg rounds", "Cost today", "Per accepted
+finding" and "Models in use" are over all runs, finished ones included, which their labels say.
 
 **`Review:Auth`** (sign-in, section 7.1)
 

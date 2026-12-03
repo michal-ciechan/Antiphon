@@ -72,13 +72,25 @@ public sealed class ReviewService(
 
     // ---- Runs ----
 
-    public async Task<ReviewListDto<ReviewRunSummaryDto>> ListRunsAsync(
-        ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct, ReviewGateKind? gate = null)
+    /// <summary>
+    /// GitHub #116: the runs list. <paramref name="statuses"/> (empty: any) and the other filters apply in the query; with
+    /// <paramref name="activeOnly"/> the finished runs (<see cref="ReviewRunActivityRule"/>) are left out there too, before
+    /// anything is loaded. One count query gives how many finished runs match the other filters.
+    /// </summary>
+    public async Task<ReviewRunListDto> ListRunsAsync(
+        IReadOnlyCollection<ReviewRunStatus>? statuses, string? repo, ReviewStage? stage, string? q, ReviewGateKind? gate, bool activeOnly,
+        CancellationToken ct)
     {
-        var runs = await store.ListRunsAsync(Scope, new ReviewRunFilter(gate, status, stage, repo, q), ct);
+        var days = settings.Value.RunsList.FailedActiveDays;
+        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days));
+        var runs = await store.ListRunsAsync(Scope, activeOnly ? filter with { Activity = ReviewRunActivity.Active } : filter, ct);
+        var finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
         var summaries = await SummariesAsync(runs, ct);
-        return new ReviewListDto<ReviewRunSummaryDto>(summaries, summaries.Count);
+        return new ReviewRunListDto(summaries, summaries.Count, activeOnly, finished, activeOnly ? finished : 0, days);
     }
+
+    /// <summary>GitHub #116: a failed run last updated before this counts as finished.</summary>
+    private DateTime FailedActiveSince(int days) => Now().AddDays(-Math.Max(0, days));
 
     public async Task<ReviewListDto<ReviewRunSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {

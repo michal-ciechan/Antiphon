@@ -50,9 +50,21 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
         return runs.SingleOrDefaultAsync(r => r.Id == runId, ct);
     }
 
-    public Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct)
+    public Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct) =>
+        Filtered(Runs(scope).Include(r => r.Subject).AsQueryable(), filter).OrderByDescending(r => r.UpdatedAt).ToListAsync(ct);
+
+    public Task<int> CountRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct) =>
+        Filtered(Runs(scope), filter).CountAsync(ct);
+
+    private static IQueryable<ReviewRun> Filtered(IQueryable<ReviewRun> query, ReviewRunFilter filter)
     {
-        var query = Runs(scope).Include(r => r.Subject).AsQueryable();
+        if (filter.Statuses is { Count: > 0 } statuses)
+        {
+            var list = statuses.Distinct().ToArray();
+            query = query.Where(r => list.Contains(r.Status));
+        }
+        if (filter.Activity is { } activity)
+            query = query.Where(ReviewRunActivityRule.For(activity, filter.FailedActiveSince ?? DateTime.MinValue));
         if (filter.Gate is { } kind)
             query = query.Where(r => r.Gates.Any(g => g.Status != ReviewQueueItemStatus.Done && g.Kind == kind));
         if (filter.Status is { } s)
@@ -75,7 +87,7 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
                 || (number != null && r.Subject.PrNumber == number));
         }
 
-        return query.OrderByDescending(r => r.UpdatedAt).ToListAsync(ct);
+        return query;
     }
 
     public Task<List<ReviewRun>> RunsAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>

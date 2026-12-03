@@ -500,6 +500,25 @@ public sealed class ReviewSettings
 
     /// <summary>Sign-in (<c>Review:Auth</c>); off by default.</summary>
     public ReviewAuthSettings Auth { get; set; } = new();
+
+    /// <summary>GitHub #116: the runs list (<c>Review:RunsList</c>): which runs count as active.</summary>
+    public ReviewRunsListSettings RunsList { get; set; } = new();
+}
+
+/// <summary>GitHub #116: the runs list's settings, section <c>Review:RunsList</c>.</summary>
+public sealed class ReviewRunsListSettings
+{
+    /// <summary>
+    /// How many days a failed run stays active (shown by default, <c>GET /api/review-runs?active=true</c>) after its last
+    /// update; after that it counts as finished. 0: a failed run is finished at once. A negative value refuses to start.
+    /// </summary>
+    public int FailedActiveDays { get; set; } = 7;
+
+    /// <summary>Why the settings cannot work, each naming its configuration key; empty when they can.</summary>
+    public IReadOnlyList<string> Problems() =>
+        FailedActiveDays < 0
+            ? [$"{ReviewSettings.SectionName}:RunsList:FailedActiveDays is {FailedActiveDays}; it must be 0 or more (days a failed run stays active)."]
+            : [];
 }
 
 public sealed class ReviewViewerSettings
