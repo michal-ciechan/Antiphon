@@ -5,8 +5,7 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// Re-prices settled tasks that were costed before CARD-0023 (<c>CostPricingVersion &lt; </c>
-/// <see cref="DelegationCost.PricingVersion"/>).
+/// Re-prices settled tasks below pricing version 2, the original CARD-0023 cutoff.
 ///
 /// Leaving them alone was the cheaper option, but <c>AgentTaskDispatcher.RootIsOverBudgetAsync</c>
 /// keeps summing <c>CostUsd</c> across a run — a stale row inflated ~10x goes on throttling its
@@ -18,10 +17,12 @@ namespace Antiphon.Server.Application.Services;
 /// repriced by a later table edit. Rows whose session or transcript is gone cannot be recomputed;
 /// they keep their old figure and their version 0, which is what the UI labels.
 ///
-/// Idempotent: a second run finds nothing to do. Bumping PricingVersion is what re-arms it.
+/// New pricing versions leave this sweep's cutoff at 2. Stored v2 estimates are preserved.
 /// </summary>
 public sealed class DelegationCostBackfillService : BackgroundService
 {
+    private const int LegacyPricingVersionCeiling = 2;
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DelegationSettings _settings;
     private readonly ILogger<DelegationCostBackfillService> _logger;
@@ -47,7 +48,7 @@ public sealed class DelegationCostBackfillService : BackgroundService
             var tasks = scope.ServiceProvider.GetRequiredService<IDelegationCostBackfillStore>();
             var transcripts = scope.ServiceProvider.GetRequiredService<ITranscriptUsageReader>();
 
-            var stale = await tasks.ListStaleAsync(DelegationCost.PricingVersion, ct);
+            var stale = await tasks.ListStaleAsync(LegacyPricingVersionCeiling, ct);
             if (stale.Count == 0)
                 return;
 
@@ -67,12 +68,13 @@ public sealed class DelegationCostBackfillService : BackgroundService
                 }
 
                 var spend = await DelegationUsageRollup.ForSessionAsync(
-                    transcripts, task.AgentSessionId!.Value, task.DispatchedAt, at, ct);
+                    transcripts, task.AgentSessionId!.Value, task.AgentKind, task.DispatchedAt, at, ct);
+                var pricingVersion = DelegationCost.PricingVersionFor(task.AgentKind);
                 if (spend == TokenSpend.Zero && task.TokensIn == 0 && task.TokensOut == 0)
                 {
                     // Nothing was ever recorded (never dispatched, or transcript purged). A zero
                     // row is not a wrong row — stamp it so it stops being rescanned.
-                    task.CostPricingVersion = DelegationCost.PricingVersion;
+                    task.CostPricingVersion = pricingVersion;
                     continue;
                 }
                 if (spend == TokenSpend.Zero)
@@ -88,21 +90,18 @@ public sealed class DelegationCostBackfillService : BackgroundService
                 task.CacheReadTokens = spend.CacheReadTokens;
                 task.CacheCreationTokens = spend.CacheCreationTokens;
                 task.TokensOut = spend.OutputTokens;
-                // Kind-aware for the same reason the settle path is. Every row this sweep can
-                // reach predates AgentKind and therefore carries the column default, ClaudeCode —
-                // so a re-price cannot move a historical figure by passing it.
                 task.CostUsd = DelegationCost.Estimate(
                     _settings.Pricing, task.ModelLevel, spend, at, task.AgentKind);
-                task.CostPricingVersion = DelegationCost.PricingVersion;
+                task.CostPricingVersion = pricingVersion;
                 after += task.CostUsd;
                 repriced++;
             }
 
             await tasks.SaveAsync(stale, ct);
             _logger.LogInformation(
-                "Re-priced {Repriced} delegated task(s) at pricing v{Version}: ${Before:0.00} -> ${After:0.00}"
+                "Re-priced {Repriced} delegated task(s) below pricing v{Version}: ${Before:0.00} -> ${After:0.00}"
                     + " ({Unrecoverable} left as legacy estimates — transcript gone)",
-                repriced, DelegationCost.PricingVersion, before, after, unrecoverable);
+                repriced, LegacyPricingVersionCeiling, before, after, unrecoverable);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

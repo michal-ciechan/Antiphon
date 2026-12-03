@@ -3155,17 +3155,6 @@ public partial class AgentTaskReplyIntegrationTests
             DelegationCost.Estimate(pricing, settled.ModelLevel, spend, settled.CompletedAt!.Value));
     }
 
-    /// <summary>
-    /// CARD-0084 S5, end to end through the settle path: the kind on the TASK row, not the tier
-    /// alone, picks the rate table. Before this, a Grok delegate was billed at whatever Claude
-    /// model shares its rung — Frontier means fable ($10/$50) and grok-4.7 ($2/$6) alike — so the
-    /// per-root ceiling saw ~3.8x the real spend and would throttle a run on money never spent.
-    ///
-    /// The counters are the Grok-shaped ones: <c>GrokTranscriptNormalizer</c> reads
-    /// <c>turn_completed.usage</c>'s inputTokens / cachedReadTokens / cacheCreationTokens /
-    /// outputTokens into the same four columns Claude's usage lands in, so the rollup needs no
-    /// per-kind work — only the price does.
-    /// </summary>
     [Test]
     public async Task a_grok_turn_whose_last_segment_is_empty_defers_then_warns()
     {
@@ -3313,7 +3302,7 @@ public partial class AgentTaskReplyIntegrationTests
             end.StopReason = TranscriptKinds.StopReasons.EndTurn;
             end.ApiCallId = $"{promptId}:1";
             end.Timestamp = now;
-            end.InputTokens = 18_400;
+            end.InputTokens = 760_400;
             end.OutputTokens = 12_300;
             end.CacheReadTokens = 742_000;
             end.CacheCreationTokens = 61_500;
@@ -3324,7 +3313,8 @@ public partial class AgentTaskReplyIntegrationTests
         await using (var db = CreateContext())
         {
             var spend = await DelegationUsageRollup.ForSessionAsync(
-                new TranscriptUsageReader(db), sessionId, task.DispatchedAt, DateTime.UtcNow.AddMinutes(1), CancellationToken.None);
+                new TranscriptUsageReader(db), sessionId, task.AgentKind,
+                task.DispatchedAt, DateTime.UtcNow.AddMinutes(1), CancellationToken.None);
             spend.InputTokens.ShouldBe(18_400, "segment ids on text rows have no usage — the TurnEnd is priced once");
             spend.OutputTokens.ShouldBe(12_300);
             spend.CacheReadTokens.ShouldBe(742_000);
@@ -3350,15 +3340,14 @@ public partial class AgentTaskReplyIntegrationTests
 
         await SeedTurnAsync(
             sessionId, DelegationReportFormatter.TaskMarker(task.Id), "Done.",
-            inputTokens: 18_400, outputTokens: 12_300,
+            inputTokens: 760_400, outputTokens: 12_300,
             cacheReadTokens: 742_000, cacheCreationTokens: 61_500);
         await CreateService().OnTurnEndAsync(sessionId, CancellationToken.None);
 
         await using var verify = CreateContext();
         var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
         settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
-        settled.CostPricingVersion.ShouldBe(
-            DelegationCost.PricingVersion, "the costing MODEL did not change — only the rate lookup widened");
+        settled.CostPricingVersion.ShouldBe(3, "corrected Grok estimates have their own pricing version");
 
         var spend = new TokenSpend(
             settled.TokensIn, settled.CacheReadTokens, settled.CacheCreationTokens, settled.TokensOut);

@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -1940,10 +1941,11 @@ public sealed class ReviewService(
                 if (includeUsage && task.Status == AgentTaskStatus.Working
                     && task.AgentSessionId is { } sessionId && task.DispatchedAt is { } dispatchedAt)
                 {
-                    var spend = await usage.ForSessionAsync(sessionId, dispatchedAt, now, ct);
+                    var spend = await DelegationUsageRollup.ForSessionAsync(
+                        usage, sessionId, task.AgentKind, dispatchedAt, now, ct);
                     execution = execution with
                     {
-                        InputTokens = spend.InputTokens + spend.CacheReadTokens + spend.CacheCreationTokens,
+                        InputTokens = spend.TotalInputTokens,
                         OutputTokens = spend.OutputTokens,
                     };
                 }
