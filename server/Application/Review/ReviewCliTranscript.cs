@@ -10,7 +10,7 @@ namespace Antiphon.Server.Application.Review;
 internal sealed class ReviewCliTranscript(
     IReviewArtifactStore artifacts, ReviewArtifactLocation location, int attempt, TimeProvider time)
 {
-    public const string Part = "transcript";
+    public const string Part = ReviewArtifactParts.Transcript;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
     private readonly SemaphoreSlim _gate = new(1);
     private readonly StringBuilder _head = new();

@@ -12,6 +12,11 @@ public readonly record struct ReviewArtifactLocation(Guid RunId, Guid ExecutionI
 
 public readonly record struct ReviewArtifactPart(int Attempt, string Part);
 
+public static class ReviewArtifactParts
+{
+    public const string Transcript = "transcript";
+}
+
 public interface IReviewArtifactStore
 {
     bool Enabled { get; }
