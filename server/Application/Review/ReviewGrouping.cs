@@ -96,6 +96,20 @@ public static class ReviewGrouping
         return groups;
     }
 
+    internal static IReadOnlyList<ReviewGroup> PerCheck(IReadOnlyList<ReviewGroup> groups, IReadOnlyList<ReviewCheck> checks)
+    {
+        var byId = checks.ToDictionary(check => check.Id, StringComparer.OrdinalIgnoreCase);
+        return groups.SelectMany(group => group.CheckIds.Select(id =>
+        {
+            var check = byId[id];
+            var tier = check.Severity >= ReviewSeverity.Major ? DeepTier : StandardTier;
+            var key = "check-" + check.Id.ToLowerInvariant();
+            if (key.Length > 200)
+                key = "check-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
+            return new ReviewGroup(key, [id], group.Bypass, tier, Tokens(check));
+        })).ToArray();
+    }
+
     /// <summary>A check's share of a group suffix: its title and every <c>@model</c> section but the selector, at four characters a token.</summary>
     public static int Tokens(ReviewCheck check) =>
         Math.Max(1, (check.Title.Length + check.ModelSections.Where(s => s.Name != "Selector").Sum(s => s.Name.Length + s.Body.Length)) / 4);

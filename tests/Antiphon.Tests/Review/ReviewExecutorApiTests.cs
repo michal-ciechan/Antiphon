@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
@@ -193,8 +193,22 @@ public class ReviewExecutorApiTests(ReviewExecutorApiTests.Factory factory)
         public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
             throw Unsupported();
 
-        public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
-            throw Unsupported();
+        public bool AcceptConversationWrites { get; init; }
+        public List<string> PostedConversationBodies { get; } = [];
+
+        public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
+        {
+            if (!AcceptConversationWrites)
+                throw Unsupported();
+            PostedConversationBodies.Add(body);
+            return Task.FromResult(new CodeHostThreadReply(PostedConversationBodies.Count.ToString(), null));
+        }
+
+        public Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct)
+        {
+            var index = PostedConversationBodies.FindIndex(body => body.EndsWith($"<!-- {intent.Marker} -->", StringComparison.Ordinal));
+            return Task.FromResult<CodeHostWriteEvidence?>(index < 0 ? null : new((index + 1).ToString(), null));
+        }
 
         public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) => throw Unsupported();
 

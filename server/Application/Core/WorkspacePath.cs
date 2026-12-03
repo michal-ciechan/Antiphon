@@ -1,7 +1,12 @@
+using Antiphon.Server.Domain.Entities;
+
 namespace Antiphon.Server.Application.Services;
 
 internal static class WorkspacePath
 {
+    public static string DesktopLaunchDirectory(AgentTask task) =>
+        task.WorktreePath ?? task.WorkingDirectory;
+
     /// <summary>
     /// True when <paramref name="candidate"/> is <paramref name="root"/> or sits beneath it.
     /// Compares normalised, separator-terminated paths so "C:\src\antiphon-evil" is NOT treated as

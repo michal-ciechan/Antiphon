@@ -3155,17 +3155,6 @@ public partial class AgentTaskReplyIntegrationTests
             DelegationCost.Estimate(pricing, settled.ModelLevel, spend, settled.CompletedAt!.Value));
     }
 
-    /// <summary>
-    /// CARD-0084 S5, end to end through the settle path: the kind on the TASK row, not the tier
-    /// alone, picks the rate table. Before this, a Grok delegate was billed at whatever Claude
-    /// model shares its rung — Frontier means fable ($10/$50) and grok-4.7 ($2/$6) alike — so the
-    /// per-root ceiling saw ~3.8x the real spend and would throttle a run on money never spent.
-    ///
-    /// The counters are the Grok-shaped ones: <c>GrokTranscriptNormalizer</c> reads
-    /// <c>turn_completed.usage</c>'s inputTokens / cachedReadTokens / cacheCreationTokens /
-    /// outputTokens into the same four columns Claude's usage lands in, so the rollup needs no
-    /// per-kind work — only the price does.
-    /// </summary>
     [Test]
     public async Task a_grok_turn_whose_last_segment_is_empty_defers_then_warns()
     {
@@ -3213,6 +3202,80 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     [Test]
+    public async Task Grok_native_usage_prices_only_billed_input()
+    {
+        using var workspace = new TempWorkspace();
+        var dispatchedAt = new DateTime(2026, 11, 22, 6, 0, 0, DateTimeKind.Utc);
+        var settledAt = dispatchedAt.AddMinutes(40);
+        var clock = new FakeTimeProvider(settledAt);
+        var (task, sessionId) = await SeedDispatchedTaskAsync(workspace.Path, configure: t =>
+        {
+            t.Id = Guid.Parse("d4e9f133-fed9-4c3c-913f-e7a7c439bf8c");
+            t.RootTaskId = t.Id;
+            t.AgentKind = AgentKind.Grok;
+            t.CreatedAt = dispatchedAt;
+            t.DispatchedAt = dispatchedAt;
+        });
+
+        await using (var db = CreateContext())
+        {
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
+            session.AgentKind = AgentKind.Grok;
+            var occupancy = NewEntry(sessionId, 225, TranscriptKinds.CompactBoundary, null);
+            occupancy.Timestamp = dispatchedAt.AddMinutes(20);
+            occupancy.InputTokens = 42_631;
+            var report = NewEntry(sessionId, 422, TranscriptKinds.AssistantText,
+                "Done.\n" + DelegationReportFormatter.ReportToken(task.Id, "done"));
+            report.ApiCallId = "final";
+
+            // The three in-window usage totals come from the recorded Grok task. The repeated
+            // call and the two out-of-window rows exercise deduplication and both clock bounds.
+            db.TranscriptEntries.AddRange(
+                Usage(1, TranscriptKinds.ToolResult, "at-dispatch", dispatchedAt, 900, 0, 90),
+                NewEntry(sessionId, 2, TranscriptKinds.UserPrompt, DelegationReportFormatter.TaskMarker(task.Id)),
+                Usage(8, TranscriptKinds.TurnEnd, "first", dispatchedAt.AddMinutes(1), 72_971, 36_608, 835),
+                Usage(9, TranscriptKinds.ToolResult, "first", dispatchedAt.AddMinutes(1), 72_971, 36_608, 835),
+                occupancy,
+                Usage(415, TranscriptKinds.TurnEnd, "second", dispatchedAt.AddMinutes(32), 18_038_756, 17_208_960, 109_672),
+                report,
+                Usage(423, TranscriptKinds.TurnEnd, "final", settledAt, 512_712, 503_424, 982),
+                Usage(432, TranscriptKinds.ToolResult, "after-settlement", settledAt.AddSeconds(1), 800, 0, 80));
+            await db.SaveChangesAsync();
+        }
+
+        var billable = new TokenSpend(875_447, 17_748_992, 0, 111_489);
+        DelegationCost.Estimate(new DelegationPricingSettings(), task.ModelLevel, billable, settledAt, AgentKind.Grok)
+            .ShouldBe(11.294324m);
+
+        await CreateService(timeProvider: clock).OnTurnEndAsync(sessionId, CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        settled.CompletedAt.ShouldBe(settledAt);
+        settled.CostUsd.ShouldBe(11.294324m, "cached reads and context occupancy must not be billed as fresh input");
+        settled.TokensIn.ShouldBe(billable.InputTokens);
+        settled.CacheReadTokens.ShouldBe(billable.CacheReadTokens);
+        settled.CacheCreationTokens.ShouldBe(billable.CacheCreationTokens);
+        settled.TokensOut.ShouldBe(billable.OutputTokens);
+
+        TranscriptEntry Usage(long sequence, string kind, string callId, DateTime timestamp,
+            int input, int cached, int output)
+        {
+            var entry = NewEntry(sessionId, sequence, kind, null);
+            entry.ApiCallId = callId;
+            entry.Timestamp = timestamp;
+            entry.InputTokens = input;
+            entry.CacheReadTokens = cached;
+            entry.CacheCreationTokens = 0;
+            entry.OutputTokens = output;
+            if (kind == TranscriptKinds.TurnEnd)
+                entry.StopReason = TranscriptKinds.StopReasons.EndTurn;
+            return entry;
+        }
+    }
+
+    [Test]
     public async Task grok_per_segment_ids_on_text_rows_do_not_double_count_turn_usage()
     {
         using var workspace = new TempWorkspace();
@@ -3239,7 +3302,7 @@ public partial class AgentTaskReplyIntegrationTests
             end.StopReason = TranscriptKinds.StopReasons.EndTurn;
             end.ApiCallId = $"{promptId}:1";
             end.Timestamp = now;
-            end.InputTokens = 18_400;
+            end.InputTokens = 760_400;
             end.OutputTokens = 12_300;
             end.CacheReadTokens = 742_000;
             end.CacheCreationTokens = 61_500;
@@ -3250,7 +3313,8 @@ public partial class AgentTaskReplyIntegrationTests
         await using (var db = CreateContext())
         {
             var spend = await DelegationUsageRollup.ForSessionAsync(
-                new TranscriptUsageReader(db), sessionId, task.DispatchedAt, DateTime.UtcNow.AddMinutes(1), CancellationToken.None);
+                new TranscriptUsageReader(db), sessionId, task.AgentKind,
+                task.DispatchedAt, DateTime.UtcNow.AddMinutes(1), CancellationToken.None);
             spend.InputTokens.ShouldBe(18_400, "segment ids on text rows have no usage — the TurnEnd is priced once");
             spend.OutputTokens.ShouldBe(12_300);
             spend.CacheReadTokens.ShouldBe(742_000);
@@ -3276,15 +3340,14 @@ public partial class AgentTaskReplyIntegrationTests
 
         await SeedTurnAsync(
             sessionId, DelegationReportFormatter.TaskMarker(task.Id), "Done.",
-            inputTokens: 18_400, outputTokens: 12_300,
+            inputTokens: 760_400, outputTokens: 12_300,
             cacheReadTokens: 742_000, cacheCreationTokens: 61_500);
         await CreateService().OnTurnEndAsync(sessionId, CancellationToken.None);
 
         await using var verify = CreateContext();
         var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
         settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
-        settled.CostPricingVersion.ShouldBe(
-            DelegationCost.PricingVersion, "the costing MODEL did not change — only the rate lookup widened");
+        settled.CostPricingVersion.ShouldBe(3, "corrected Grok estimates have their own pricing version");
 
         var spend = new TokenSpend(
             settled.TokensIn, settled.CacheReadTokens, settled.CacheCreationTokens, settled.TokensOut);

@@ -24,9 +24,17 @@ public sealed record SelectOutput(string Sources, IReadOnlyList<string> Problems
     public IReadOnlyList<string> Selected => Candidates.Where(c => c.Selected).Select(c => c.Id).ToList();
 }
 
-public sealed record GroupOutput(IReadOnlyList<ReviewGroup> Groups);
+public sealed record GroupOutput(IReadOnlyList<ReviewGroup> Groups)
+{
+    public ReviewPackContextMode PackMode { get; init; }
+    public int? PackBudgetTokens { get; init; }
+}
 
-public sealed record PackRef(string Group, string Hash, int Tokens);
+public sealed record PackRef(string Group, string Hash, int Tokens)
+{
+    public IReadOnlyList<ReviewPromptSpan>? Spans { get; init; }
+    public IReadOnlyList<ReviewSelectedUnit>? Units { get; init; }
+}
 
 public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs, int LedgerIncluded, int LedgerExcluded)
 {
@@ -34,6 +42,7 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
     public string? InstructionsHash { get; init; }
 
     public IReadOnlyList<string> InstructionLayers { get; init; } = [];
+    public ReviewPackContextMode Mode { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -46,6 +55,8 @@ public static class ReviewSelectionSteps
     {
         [".cs"] = "csharp", [".ts"] = "typescript", [".tsx"] = "typescript", [".js"] = "javascript", [".jsx"] = "javascript",
         [".py"] = "python", [".go"] = "go", [".java"] = "java", [".kt"] = "kotlin", [".rs"] = "rust", [".rb"] = "ruby",
+        [".c"] = "c", [".h"] = "cpp", [".cpp"] = "cpp", [".cc"] = "cpp", [".cxx"] = "cpp",
+        [".hpp"] = "cpp", [".hh"] = "cpp", [".hxx"] = "cpp", [".ipp"] = "cpp", [".pyi"] = "python",
         [".sql"] = "sql", [".ps1"] = "powershell", [".sh"] = "shell", [".yaml"] = "yaml", [".yml"] = "yaml", [".md"] = "markdown",
     };
 
@@ -153,43 +164,58 @@ public static class ReviewSelectionSteps
     {
         var selected = await SelectedChecksAsync(walk, ct);
         var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks);
+        var packSettings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs ?? new();
+        if (packSettings.Mode == ReviewPackContextMode.UnitsPerCheck)
+            groups = ReviewGrouping.PerCheck(groups, selected);
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")})"));
-        return NodeResult.Ok(null, summary, new GroupOutput(groups));
+        return NodeResult.Ok(null, summary, new GroupOutput(groups)
+        {
+            PackMode = packSettings.Mode,
+            PackBudgetTokens = packSettings.Mode == ReviewPackContextMode.UnitsPerCheck ? packSettings.BudgetTokens : null,
+        });
     }
 
     /// <summary>
-    /// Context packs (design 4.6), kept simple: a shared prefix (PR metadata, intent, categorisation,
-    /// round and steer, outstanding findings, the diff up to its budget and the changed files) that is
-    /// byte-identical across the iteration's packs, then each group's checks and the output contract.
-    /// Each pack is stored with its hash; the files considered for the prefix get a ledger row each.
+    /// Stores each reviewer pack with its hash. Default groups share a diff prefix and its file ledger.
+    /// Experimental groups share the run metadata and receive their own ranked evidence.
     /// </summary>
     public static async Task<NodeResult> BuildPacksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
-        var groups = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [];
+        var grouping = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks));
+        var groups = grouping?.Groups ?? [];
+        var mode = grouping?.PackMode ?? ReviewPackContextMode.Diff;
+        var perCheck = mode == ReviewPackContextMode.UnitsPerCheck;
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var prefix = await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
+        var prefix = perCheck ? null : await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
+        DeltaScope? scope = null;
         List<ReviewPackLedgerEntry> ledger = [];
+        List<ReviewPromptSpan> spans = [];
         if (prefix is null)
         {
-            var scope = await walk.ScopeAsync(ct);
-            var diff = await walk.DiffAsync(scope.Range, ct);
+            scope = await walk.ScopeAsync(ct);
+            var diff = perCheck ? null : await walk.DiffAsync(scope.Range, ct);
             var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
-            var wholeFiles = await WholeFilesAsync(walk, scope, ct);
-            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+            IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, ct);
+            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck);
         }
         else
         {
             prefix = prefix.TrimEnd() + "\n\n";
+            spans.Add(new("template-context", 0, prefix.Length));
         }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
-        prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
+        var shippedSection = ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
+        spans.Add(new("shipped-diff", prefix.Length, shippedSection.Length));
+        prefix += shippedSection;
         // GitHub #80: what the analyzers already reported, so reviewers do not repeat it.
-        prefix += ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
+        var sarif = ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
+        spans.Add(new("analyzer-output", prefix.Length, sarif.Length));
+        prefix += sarif;
         var prefixHash = Sha(prefix);
         // GitHub #72: the instance and repo reviewer instructions close every pack.
         var reviewSettings = walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
@@ -213,9 +239,8 @@ public static class ReviewSelectionSteps
         var refs = new List<PackRef>();
         foreach (var group in groups)
         {
-            var content = prefix + Suffix(group, checks) + instructions.Section;
-            var hash = Sha(content);
-            var tokens = content.Length / 4;
+            var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
+                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct);
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -224,11 +249,11 @@ public static class ReviewSelectionSteps
             }
 
             pack.Content = content;
-            pack.Hash = hash;
+            pack.Hash = reference.Hash;
             pack.PrefixHash = prefixHash;
-            pack.TokenEstimate = tokens;
+            pack.TokenEstimate = reference.Tokens;
             pack.CreatedAt = walk.Now();
-            refs.Add(new PackRef(group.Key, hash, tokens));
+            refs.Add(reference);
         }
 
         foreach (var stale in existing.Where(p => groups.All(g => g.Key != p.GroupKey)))
@@ -239,6 +264,7 @@ public static class ReviewSelectionSteps
         var summary = refs.Count == 0
             ? "No reviewer groups: no packs"
             : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
+        summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
             summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
@@ -246,7 +272,49 @@ public static class ReviewSelectionSteps
         {
             InstructionsHash = instructions.Hash,
             InstructionLayers = instructions.Layers,
+            Mode = mode,
         });
+    }
+
+    internal static async Task<(string Content, PackRef Ref)> ComposePackAsync(ReviewWalk walk, ReviewGroup group,
+        IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
+        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct)
+    {
+        var suffix = Suffix(group, checks);
+        var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
+        var checkPrefix = prefix + evidence?.Text;
+        var content = checkPrefix + suffix + instructions;
+        var packSpans = new List<ReviewPromptSpan>(spans);
+        if (evidence is not null)
+            packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
+        packSpans.Add(new("checks", checkPrefix.Length, suffix.Length));
+        packSpans.Add(new("policy", checkPrefix.Length + suffix.Length, instructions.Length));
+        return (content, new(group.Key, Sha(content), content.Length / 4) { Spans = packSpans, Units = evidence?.Units });
+    }
+
+    private static async Task<ReviewRankedContext> CheckEvidenceAsync(ReviewWalk walk, DeltaScope scope, ReviewCheck check,
+        int budgetTokens, CancellationToken ct)
+    {
+        const string unitHeading = "\n## Ranked head units\n\n";
+        const string diffHeading = "\n\n## Check diff\n\n";
+        const string truncation = "\n[truncated]\n";
+        var overhead = unitHeading.Length + diffHeading.Length + truncation.Length + 2;
+        var unitBudget = Math.Min(budgetTokens * 3 / 4, budgetTokens - (overhead + 3) / 4);
+        var ranked = await ReviewVerifyUnits.RankAsync(walk, scope, check, null, new(unitBudget, 100), ct);
+        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope.Range, ct));
+        var selectedPaths = ranked.Units.Select(unit => unit.Path).ToHashSet(StringComparer.Ordinal);
+        var patches = sections.Where(section => selectedPaths.Contains(section.Key) || MatchesContextPath(check, section.Key, section.Value))
+            .Select(section => section.Value).ToArray();
+        if (patches.Length == 0 && ranked.Units.Count == 0
+            && check.Triggers.Globs.Count + check.Triggers.Languages.Count + check.Triggers.Symbols.Count == 0)
+            patches = sections.Values.ToArray();
+
+        var context = (ranked.Text.Length > 0 ? unitHeading : "") + ranked.Text + diffHeading;
+        var room = budgetTokens * 4 - context.Length - 2;
+        var diff = ReviewDiffWindow.Build(string.Concat(patches), room).Text;
+        if (diff.Length > room)
+            diff = diff[..(room - truncation.Length)] + truncation;
+        return ranked with { Text = context + diff + "\n\n" };
     }
 
     /// <summary>GitHub #95: the repo's ShippedSources bumps in the whole PR, resolved to their source ranges; none when not configured.</summary>
@@ -302,19 +370,33 @@ public static class ReviewSelectionSteps
         return null;
     }
 
+    internal static bool MatchesContextPath(ReviewCheck check, string path, string? diff)
+    {
+        var matcher = new Matcher(StringComparison.Ordinal);
+        matcher.AddIncludePatterns(check.Triggers.Globs);
+        return MatchesLanguage(check, path) || matcher.Match(path).HasMatches
+            || (diff is not null && check.Triggers.Symbols.Any(symbol => diff.Contains(symbol, StringComparison.Ordinal)));
+    }
+
+    internal static bool MatchesLanguage(ReviewCheck check, string path) =>
+        Languages.TryGetValue(Path.GetExtension(path), out var language)
+        && check.Triggers.Languages.Contains(language, StringComparer.OrdinalIgnoreCase);
+
     private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) =>
         new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
 
     private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
-        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles)
+        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
+        List<ReviewPromptSpan> spans, bool includeDiff)
     {
         var run = walk.Run;
         var subject = run.Subject;
         var text = new StringBuilder()
             .AppendLine("# Review context")
             .Append("Repo: ").Append(subject.Repo).Append(subject.PrNumber is { } n ? $" #{n}" : "").AppendLine()
-            .Append("Title: ").AppendLine(subject.Title)
-            .Append("Author: ").AppendLine(subject.AuthorLogin)
+            .Append("Title: ");
+        AppendSource("pr-title", subject.Title);
+        text.AppendLine().Append("Author: ").AppendLine(subject.AuthorLogin)
             .Append("Base: ").Append(subject.BaseRef).Append(' ').Append(walk.Iteration.BaseSha).Append("; head: ").Append(subject.HeadRef).Append(' ')
             .AppendLine(walk.Iteration.HeadSha)
             .Append("Round ").Append(run.Round).Append(", iteration ").Append(walk.Iteration.Iteration).Append(" (").Append(walk.Iteration.Trigger)
@@ -328,18 +410,32 @@ public static class ReviewSelectionSteps
         }
 
         if (!string.IsNullOrWhiteSpace(run.SteerPrompt))
-            text.Append("Human steer: ").AppendLine(run.SteerPrompt);
+        {
+            text.Append("Human steer: ");
+            AppendSource("model-evidence", run.SteerPrompt);
+            text.AppendLine();
+        }
         if (ReviewWalk.Output<BaseDriftOutput>(walk.LatestAnywhereOf("BaseDriftCheck", e => e.Outcome == "affected" && e.Iteration < walk.Iteration.Iteration))
                 is { Steer: { Length: > 0 } steer }
             && walk.Iteration.Trigger == "base-moved")
-            text.Append("Base steer: ").AppendLine(steer);
+        {
+            text.Append("Base steer: ");
+            AppendSource("model-evidence", steer);
+            text.AppendLine();
+        }
 
         var ledger = new List<ReviewPackLedgerEntry>();
         text.AppendLine().AppendLine("## Description");
         var shown = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         if (shown is { Length: > ReviewCategorisation.MaxDescriptionChars })
             shown = shown[..ReviewCategorisation.MaxDescriptionChars] + " [truncated]";
-        text.AppendLine(shown ?? "(none)");
+        if (shown is null)
+            text.AppendLine("(none)");
+        else
+        {
+            AppendSource("pr-description", shown);
+            text.AppendLine();
+        }
         if (shown is not null)
             ledger.Add(Ledger(walk, "(pull request description)", "description",
                 shown.EndsWith(" [truncated]", StringComparison.Ordinal) ? "the PR description, truncated" : "the PR description", shown.Length, true));
@@ -350,16 +446,21 @@ public static class ReviewSelectionSteps
         foreach (var finding in open)
         {
             text.Append("- ").Append(finding.Key).Append(" [").Append(finding.Severity).Append(", ").Append(finding.Status).Append("] ")
-                .Append(finding.FilePath).Append(": ").AppendLine(finding.Title);
+                .Append(finding.FilePath).Append(": ");
+            AppendSource("model-evidence", finding.Title);
+            text.AppendLine();
         }
 
         // GitHub #115: what the fix check found this iteration, so reviewers do not re-raise a fixed finding and can challenge a verdict.
         var fixCheck = ReviewFixVerifySteps.PackSection(ReviewFixVerifySteps.Report(walk));
         if (fixCheck.Length > 0)
-            text.Append(fixCheck);
+            AppendSource("model-evidence", fixCheck);
         else if (open.Count > 0)
             text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
                 + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
+
+        if (!includeDiff)
+            return (text.AppendLine().ToString(), ledger);
 
         text.AppendLine().AppendLine("## Changed files");
         foreach (var file in scope.Files)
@@ -377,7 +478,7 @@ public static class ReviewSelectionSteps
             var fits = section.Length > 0 && used + section.Length <= budget;
             if (fits)
             {
-                text.Append(section);
+                AppendSource("diff", section);
                 used += section.Length;
             }
 
@@ -400,12 +501,20 @@ public static class ReviewSelectionSteps
             text.AppendLine().AppendLine("## Whole changed files (at the head)");
             foreach (var (path, content) in wholeFiles)
             {
-                text.AppendLine().Append("### ").AppendLine(path).AppendLine("```").AppendLine(content.TrimEnd()).AppendLine("```");
+                text.AppendLine().Append("### ").AppendLine(path).AppendLine("```");
+                AppendSource("file", content.TrimEnd());
+                text.AppendLine().AppendLine("```");
                 ledger.Add(Ledger(walk, path, "file", "whole file under PackWholeFileMaxChars", content.Length, true));
             }
         }
 
         return (text.ToString(), ledger);
+
+        void AppendSource(string source, string value)
+        {
+            spans.Add(new(source, text.Length, value.Length));
+            text.Append(value);
+        }
     }
 
     private static ReviewPackLedgerEntry Ledger(ReviewWalk walk, string path, string source, string reason, int chars, bool included) => new()

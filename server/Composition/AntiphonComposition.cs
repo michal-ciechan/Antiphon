@@ -68,10 +68,17 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton(services => new ReviewOutboxCapture(
             services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.IncludeBodies));
         builder.Services.AddScoped<IReviewOutboxDispatcher, ReviewOutboxDispatcher>();
+        var kafkaEvents = builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName);
+        if (kafkaEvents.Get<ReviewKafkaEventSettings>() is { Enabled: true, UsesMessagePack: true })
+            builder.Services.AddSingleton<IReviewEventMessagePack, Antiphon.Review.Events.MessagePack.ReviewEventMessagePack>();
         builder.Services.AddOptions<ReviewKafkaEventSettings>()
-            .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
+            .Bind(kafkaEvents)
+            .Validate(s => ReviewKafkaEventSettings.IsValidFormat(s.Format) && s.TopicFormats.Values.All(ReviewKafkaEventSettings.IsValidFormat),
+                "Review Kafka event formats must be json or msgpack.")
             .Validate(s => !s.Enabled || (!string.IsNullOrWhiteSpace(s.BootstrapServers) && !string.IsNullOrWhiteSpace(s.Topic)),
                 "Review Kafka events require BootstrapServers and Topic when enabled.")
+            .Validate(s => s.RetentionDays is >= 1 and <= 36500 && s.MaxPublishAttempts >= 1,
+                "Review Kafka events require RetentionDays (1–36500) and a positive MaxPublishAttempts.")
             .ValidateOnStart();
         builder.Services.AddDbContext<AppDbContext>((services, options) =>
         {
@@ -201,6 +208,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewModelCacheSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewModelCacheSettings>, ReviewModelCacheSettingsValidator>();
+        // GitHub #129: reviewer trace propagation (off by default); a bad OtlpEndpoint stops startup with its key.
+        builder.Services.AddOptions<ReviewTracePropagationSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewTracePropagationSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewTracePropagationSettings>, ReviewTracePropagationSettingsValidator>();
         // GitHub #117: a bad rationale template, facts path pattern, change-ticket pattern or RequireFacts entry stops startup with its key.
         builder.Services.AddOptions<ReviewPolicySettings>()
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))
@@ -210,6 +222,8 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
             .Validate(s => Enum.IsDefined(s.Verify.Mode)
                 && Enum.IsDefined(s.Verify.Pool)
+                && Enum.IsDefined(s.Packs.Mode)
+                && s.Packs.BudgetTokens is >= 32 and <= 16_000
                 && s.Verify.BudgetTokens is > 0 and <= int.MaxValue / 4
                 && s.Splitters.MaxUnitTokens is > 0 and <= int.MaxValue / 4
                 && s.Verify.Scorers.All(scorer => Enum.IsDefined(scorer.Kind)
@@ -1205,6 +1219,8 @@ internal static class AntiphonComposition
         }
         if (builder.Configuration.GetValue<bool>($"{ReviewArtifactSettings.Section}:SweepEnabled"))
             builder.Services.AddHostedService<ReviewArtifactSweeper>();
+            builder.Services.AddScoped<IReviewTaskTranscriptWorkStore, ReviewTaskTranscriptWorkStore>();
+            builder.Services.AddHostedService<ReviewTaskTranscriptService>();
         builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {
@@ -1277,6 +1293,7 @@ internal static class AntiphonComposition
         builder.Services.AddTransient<ICodeHost>(sp => sp.GetRequiredService<GitHubCodeHost>());
         builder.Services.AddSingleton<ICodeHost, LocalGitCodeHost>();
         builder.Services.AddScoped<CodeHostRouter>();
+        builder.Services.AddSingleton<ReviewConfigEvents>();
         builder.Services.AddScoped<ReviewIntake>();
         // The "New review" text box (POST /api/review-runs/resolve, Review:Intake): patterns first, then a cheap model.
         builder.Services.AddSingleton<IReviewIntakeGit, ReviewIntakeGit>();
@@ -1295,6 +1312,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();
         builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
         builder.Services.AddHostedService<ReviewKafkaEventPublisher>();
+        builder.Services.AddHostedService<ReviewCodeHostWriteReconciler>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
@@ -1416,7 +1434,7 @@ internal static class AntiphonComposition
                 .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
                 .AddConsoleExporter())
             .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
-            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName));
+            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName));
 
         return hangfirePostgres;
     }

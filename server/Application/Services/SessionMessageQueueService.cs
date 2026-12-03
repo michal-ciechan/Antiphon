@@ -1193,7 +1193,8 @@ public sealed partial class SessionMessageQueueService
 
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline,
-                pointerAttempt: PointerFor(session.AgentKind, row, capturedGeneration));
+                pointerAttempt: PointerFor(session.AgentKind, row, capturedGeneration),
+                taskLaunch: await TaskLaunchForAsync(db, row, ct));
             if (outcome.SpillWriteFailedBeforeInput)
             {
                 if (!await TryCommitTaskInputFallbackAsync(db, sessionId, row, ct))
@@ -1763,7 +1764,8 @@ public sealed partial class SessionMessageQueueService
                 outcome = await DeliverAsync(sessionId, sendNowBody, ct, baseline,
                     firstInputDeadlineAt: FirstInputDeadline([message]),
                     pointerAttempt: PointerFor(await TryGetSessionKindAsync(sessionId, ct), message),
-                    resumeNote: StandingResumeNote.IsNote(message));
+                    resumeNote: StandingResumeNote.IsNote(message),
+                    taskLaunch: await TaskLaunchForAsync(db, message, ct));
             }
             catch (OptionalBriefExpiredException)
             {
@@ -2899,6 +2901,7 @@ public sealed partial class SessionMessageQueueService
                     && (head.Body != m.Body || !ChannelPromptCorrelation.SameDeliveredBatch(head, m)))
                     break;
                 if (m.SpecialistInputPolicyJson is not null
+                    || m.ExecutionTaskId != head.ExecutionTaskId
                     || m.Origin != head.Origin || m.ConversationKey != head.ConversationKey)
                     break;
                 if (used + m.Body.Length > budget)
@@ -3038,7 +3041,8 @@ public sealed partial class SessionMessageQueueService
             capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             outcome = await DeliverAsync(sessionId, body, ct, baseline, ceilings, FirstInputDeadline(run),
                 pointerAttempt: PointerFor(rulesSession.AgentKind, head, sessionGeneration),
-                resumeNote: StandingResumeNote.IsNote(head));
+                resumeNote: StandingResumeNote.IsNote(head),
+                taskLaunch: await TaskLaunchForAsync(db, head, ct));
         }
         catch (OptionalBriefExpiredException)
         {
@@ -3799,7 +3803,7 @@ public sealed partial class SessionMessageQueueService
         }
         try
         {
-            await _runtime.SendInputAsync(sessionId, "\r", ct);
+            await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(db, head, ct));
         }
         catch (Exception ex) when (IsHerdrUnreachable(ex))
         {
@@ -4264,12 +4268,20 @@ public sealed partial class SessionMessageQueueService
     // <paramref name="stampedBaseline"/> is the floor the caller already captured and persisted on
     // the message rows before typing; passing it through keeps the stored baseline and the one this
     // confirm loop reads identical. Callers with nothing to persist (Now-mode) pass none.
+
+    private static Task<RunnerTaskLaunch?> TaskLaunchForAsync(AppDbContext db, SessionQueuedMessage message, CancellationToken ct) =>
+        message.ExecutionTaskId is { } taskId
+            ? db.AgentTasks.Where(task => task.Id == taskId && task.AgentSessionId == message.AgentSessionId)
+                .Select(task => new RunnerTaskLaunch(task.Id, task.Attempt)).SingleOrDefaultAsync(ct)
+            : Task.FromResult<RunnerTaskLaunch?>(null);
+
     private async Task<DeliveryOutcome> DeliverAsync(
         Guid sessionId, string body, CancellationToken ct, TranscriptBaseline? stampedBaseline = null,
         PtyDeliveryCeilings? ceilings = null, DateTime? firstInputDeadlineAt = null,
         // CARD-0650 D-7: the watchdog's direct send disables both overlay arms (S6 proactive Esc,
         // S5 Esc-and-retype). Every existing caller keeps the default.
-        bool overlayRecovery = true, PointerAttempt? pointerAttempt = null, bool resumeNote = false)
+        bool overlayRecovery = true, PointerAttempt? pointerAttempt = null, bool resumeNote = false,
+        RunnerTaskLaunch? taskLaunch = null)
     {
         if (pointerAttempt is not null) overlayRecovery = false;
         // Line endings are normalized to LF before anything touches the PTY. Measured against real
@@ -4466,7 +4478,7 @@ public sealed partial class SessionMessageQueueService
         if (pointerAttempt is not null) PointerMilestone(sessionId, pointerAttempt, "write-start", trimmed.Length);
         try
         {
-            await _runtime.SendInputAsync(sessionId, payload, ct);
+            await _runtime.SendInputAsync(sessionId, payload, ct, taskLaunch: taskLaunch);
         }
         catch (ProviderDialogInputRefusedException ex)
         {
@@ -4514,7 +4526,7 @@ public sealed partial class SessionMessageQueueService
                         before = recoveredSnap;
                     try
                     {
-                        await _runtime.SendInputAsync(sessionId, payload, ct);
+                        await _runtime.SendInputAsync(sessionId, payload, ct, taskLaunch: taskLaunch);
                     }
                     catch (RemoteSpillUndeliverableException)
                     {
@@ -4547,7 +4559,7 @@ public sealed partial class SessionMessageQueueService
             await Task.Delay(TimeSpan.FromMilliseconds(20), _timeProvider, ct);
             // CARD-0693: the body already left, so an unreachable runner here is not a refund (see
             // the body write above): it propagates and the attempt keeps its floor.
-            await _runtime.SendInputAsync(sessionId, "\r", ct);
+            await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: taskLaunch);
 
             if (confirmTranscript)
             {

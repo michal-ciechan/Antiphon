@@ -121,6 +121,17 @@ public sealed class RunnerScopedSessionRunnerClient : ISessionRunnerClient, IVer
         Guid sessionId, DateTime acceptedStartedAt, Guid? expectedRunnerStoreId, CancellationToken ct) =>
         Current.CertifyAbsenceAsync(sessionId, acceptedStartedAt, expectedRunnerStoreId, ct);
 
+    public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(
+        Guid sessionId, Guid taskId, CancellationToken ct) =>
+        Current.GetTaskTranscriptRangesAsync(sessionId, taskId, ct);
+
+    public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(
+        Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        Current.ReadTaskTranscriptRangeAsync(sessionId, request, ct);
+
+    public Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct) =>
+        Current.SendTaskInputAsync(sessionId, request, ct);
+
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
         Current.SendInputAsync(sessionId, input, ct);
 

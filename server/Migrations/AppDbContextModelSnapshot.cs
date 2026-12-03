@@ -3897,6 +3897,10 @@ namespace Antiphon.Server.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Agent")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone");
 
@@ -8322,6 +8326,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<int?>("LineStart")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ObservedResolvedThreadId")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Posted")
                         .HasColumnType("boolean");
 
@@ -8409,6 +8416,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Text")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("ViaByoaKeyId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FindingId", "CreatedAt");
@@ -8436,6 +8446,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("DecidedBy")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("DecidedViaByoaKeyId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Decision")
                         .HasMaxLength(32)
@@ -8907,6 +8920,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TemplateSnapshotJson")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -12335,6 +12351,24 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("WorktreeResidueRunCandidates", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewConfigObservation", b =>
+                {
+                    b.Property<string>("PartitionKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Type")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("PartitionKey", "Type");
+
+                    b.ToTable("ReviewConfigObservations", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewOutboxEvent", b =>
                 {
                     b.Property<long>("Sequence")
@@ -12343,18 +12377,40 @@ namespace Antiphon.Server.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Data")
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<DateTime?>("DeadLetteredAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("OccurredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("PartitionKey")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("PrNumber")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Repo")
+                        .HasColumnType("text");
 
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
@@ -12368,8 +12424,14 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("Id")
                         .IsUnique();
 
+                    b.HasIndex("PublishedAt")
+                        .HasFilter("\"PublishedAt\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "Sequence" }, "IX_ReviewOutboxEvents_DeadLetters")
+                        .HasFilter("\"DeadLetteredAt\" IS NOT NULL");
+
                     b.HasIndex(new[] { "Sequence" }, "IX_ReviewOutboxEvents_Pending")
-                        .HasFilter("\"PublishedAt\" IS NULL");
+                        .HasFilter("\"PublishedAt\" IS NULL AND \"DeadLetteredAt\" IS NULL");
 
                     b.ToTable("ReviewOutboxEvents");
                 });

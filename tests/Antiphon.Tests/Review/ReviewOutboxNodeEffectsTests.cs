@@ -16,6 +16,27 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewOutboxNodeEffectsTests
 {
     [Test]
+    [Arguments(ReviewRunStatus.Closed)]
+    [Arguments(ReviewRunStatus.Merged)]
+    [Arguments(ReviewRunStatus.Failed)]
+    public void Runs_inserted_in_terminal_state_capture_created_and_finished(ReviewRunStatus status)
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid(), Status = status, Stage = ReviewStage.Done };
+        db.ReviewRuns.Add(run);
+
+        new ReviewOutboxCapture().Capture(db);
+
+        var events = db.ReviewOutboxEvents.Local.OrderBy(row => row.Type).ToArray();
+        events.Select(row => row.Type).ShouldBe(["review.run.created", "review.run.finished"]);
+        events.ShouldAllBe(row => row.RunId == run.Id);
+        events[1].Data.ShouldBe(events[0].Data);
+        using var payload = JsonDocument.Parse(events[1].Data);
+        payload.RootElement.GetProperty("status").GetString().ShouldBe(status.ToString());
+        payload.RootElement.GetProperty("stage").GetString().ShouldBe("Done");
+    }
+
+    [Test]
     public void Family_topics_override_the_default_only_for_configured_families()
     {
         var settings = new ReviewKafkaEventSettings
@@ -163,6 +184,30 @@ public sealed class ReviewOutboxNodeEffectsTests
     }
 
     [Test]
+    public void Thread_sync_captures_a_reopen_even_for_an_accepted_finding()
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid() };
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", ExternalCommentId = "root",
+            ObservedResolvedThreadId = "thread", Status = ReviewFindingStatus.Accepted,
+        };
+        db.Attach(finding);
+        var now = DateTime.UtcNow;
+        var thread = new CodeHostReviewThread("thread", false, false, "src/file.cs", 1,
+            [new("root", "antiphon", "finding", now, null)]);
+        ReviewThreadSync.Apply(run, [finding], [thread], now, _ => { }, _ => { });
+        new ReviewOutboxCapture().Capture(db);
+        finding.ObservedResolvedThreadId.ShouldBeNull();
+        finding.Status.ShouldBe(ReviewFindingStatus.Open);
+        var row = db.ReviewOutboxEvents.Local.Single(row => row.Type == "review.finding.thread_reopened");
+        row.Type.ShouldBe("review.finding.thread_reopened");
+        using var change = JsonDocument.Parse(row.Data);
+        change.RootElement.GetProperty("threadId").GetString().ShouldBe("thread");
+    }
+
+    [Test]
     [Arguments("inline")]
     [Arguments("proxy_thread")]
     [Arguments("summary")]
@@ -180,6 +225,59 @@ public sealed class ReviewOutboxNodeEffectsTests
         row.Type.ShouldBe("review.finding.posted");
         using var payload = JsonDocument.Parse(row.Data);
         payload.RootElement.GetProperty("postingMode").GetString().ShouldBe(mode);
+    }
+
+    [Test]
+    [Arguments(ReviewNodeStatus.Waiting)]
+    [Arguments(ReviewNodeStatus.Pending)]
+    public void Node_start_is_captured_only_on_first_start(ReviewNodeStatus pausedStatus)
+    {
+        using var db = CreateContext();
+        var node = new ReviewNodeExecution { Id = Guid.NewGuid(), RunId = Guid.NewGuid(), NodeId = "reviewer" };
+        var capture = new ReviewOutboxCapture();
+        db.Attach(node);
+
+        node.StartedAt = DateTime.UtcNow;
+        node.Status = ReviewNodeStatus.Running;
+        capture.Capture(db);
+        db.ReviewOutboxEvents.Local.ShouldHaveSingleItem().Type.ShouldBe("review.node.started");
+
+        db.ChangeTracker.Clear();
+        node.Status = pausedStatus;
+        db.Attach(node);
+        node.Status = ReviewNodeStatus.Running;
+        capture.Capture(db);
+        db.ReviewOutboxEvents.Local.ShouldBeEmpty();
+
+        node.Status = ReviewNodeStatus.Succeeded;
+        capture.Capture(db);
+        db.ReviewOutboxEvents.Local.ShouldHaveSingleItem().Type.ShouldBe("review.node.completed");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void Internal_fan_out_requeue_preserves_stage_events(bool stageChanges)
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid(), Status = ReviewRunStatus.Running, Stage = ReviewStage.Review };
+        var fanOut = new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, NodeId = "review", Kind = ReviewNodeKind.FanOut,
+            Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
+        };
+        db.Attach(run);
+        db.Attach(fanOut);
+        run.Status = ReviewRunStatus.Queued;
+        fanOut.Status = ReviewNodeStatus.Waiting;
+        if (stageChanges)
+            run.Stage = ReviewStage.Intake;
+        new ReviewOutboxCapture().Capture(db);
+
+        if (stageChanges)
+            db.ReviewOutboxEvents.Local.ShouldHaveSingleItem().Type.ShouldBe("review.run.status_changed");
+        else
+            db.ReviewOutboxEvents.Local.ShouldBeEmpty();
     }
 
     private static AppDbContext CreateContext() =>

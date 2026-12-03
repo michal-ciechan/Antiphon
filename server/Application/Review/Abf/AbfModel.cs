@@ -159,6 +159,8 @@ public sealed record AbfParseOptions
     /// <summary>For <c>decision-response</c>: the request it answers (spec 7.3).</summary>
     public DecisionRequestDocument? Request { get; init; }
 
+    internal bool AllowAnswerContinuation { get; init; }
+
     /// <summary>For <c>review-findings</c>: the checks assigned in the pack (spec 7.1).</summary>
     public IReadOnlyCollection<string>? AssignedChecks { get; init; }
 

@@ -27,8 +27,17 @@ public partial class AppDbContext
 
     public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
+    internal DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewConfigObservation>(e =>
+        {
+            e.ToTable("ReviewConfigObservations");
+            e.HasKey(row => new { row.PartitionKey, row.Type });
+            e.Property(row => row.Fingerprint).HasMaxLength(64);
+        });
+
         model.Entity<ReviewArtifactBlob>(e =>
         {
             e.ToTable("ReviewArtifactBlobs");
@@ -43,7 +52,11 @@ public partial class AppDbContext
             e.HasKey(row => row.Sequence);
             e.HasIndex(row => row.Id).IsUnique();
             e.HasIndex(row => row.Sequence, "IX_ReviewOutboxEvents_Pending")
-                .HasFilter("\"PublishedAt\" IS NULL");
+                .HasFilter("\"PublishedAt\" IS NULL AND \"DeadLetteredAt\" IS NULL");
+            e.HasIndex(row => row.PublishedAt).HasFilter("\"PublishedAt\" IS NOT NULL");
+            e.HasIndex(row => row.Sequence, "IX_ReviewOutboxEvents_DeadLetters")
+                .HasFilter("\"DeadLetteredAt\" IS NOT NULL");
+            e.Property(row => row.LastError).HasMaxLength(256);
             e.Property(row => row.Data).HasColumnType("jsonb");
         });
 

@@ -102,6 +102,69 @@ public sealed class GitHubCodeHost(
             : pullRequest;
     }
 
+    public async Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
+        string sha, CancellationToken ct)
+    {
+        async Task<JsonDocument> ReadAsync(string path) =>
+            Parse(await GetAsync(target, path, JsonMediaType, ct), "template evidence");
+
+        var repo = RepoPath(target);
+        switch (kind)
+        {
+            case CodeHostTemplateEvidence.Languages:
+                using (var result = await ReadAsync($"{repo}/languages"))
+                    return result.RootElement.EnumerateObject().Take(100).Select(item => $"{item.Name}: {item.Value}").ToArray();
+            case CodeHostTemplateEvidence.DefaultBranch:
+                using (var result = await ReadAsync(repo))
+                    return Text(result.RootElement, "default_branch") is { } branch ? [branch] : null;
+            case CodeHostTemplateEvidence.Checks:
+                using (var checks = await ReadAsync($"{repo}/commits/{Uri.EscapeDataString(sha)}/check-runs?per_page=100"))
+                using (var statuses = await ReadAsync($"{repo}/commits/{Uri.EscapeDataString(sha)}/status?per_page=100"))
+                    return new[] { $"Combined status: {Text(statuses.RootElement, "state")}" }.Concat(
+                        statuses.RootElement.GetProperty("statuses").EnumerateArray().Take(100)
+                            .Select(item => $"{Text(item, "context")}: {Text(item, "state")}")).Concat(
+                        checks.RootElement.GetProperty("check_runs").EnumerateArray().Take(100)
+                            .Select(item => $"{Text(item, "name")}: {Text(item, "status")} {Text(item, "conclusion")}")).ToArray();
+            case CodeHostTemplateEvidence.Reviews:
+                using (var result = await ReadAsync($"{repo}/pulls/{RequirePr(target)}/reviews?per_page=100"))
+                    return result.RootElement.EnumerateArray().Take(100).Select(item =>
+                        $"{Text(item.GetProperty("user"), "login")}: {Text(item, "state")}").ToArray();
+            case CodeHostTemplateEvidence.CommentsSince:
+                using (var commit = await ReadAsync($"{repo}/commits/{Uri.EscapeDataString(sha)}"))
+                {
+                    var date = Text(commit.RootElement.GetProperty("commit").GetProperty("committer"), "date");
+                    if (!DateTimeOffset.TryParse(date, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal, out var since))
+                        return null;
+                    using var comments = await ReadAsync($"{repo}/issues/{RequirePr(target)}/comments?per_page=100&since={Uri.EscapeDataString(since.ToString("O"))}");
+                    return comments.RootElement.EnumerateArray().Take(100)
+                        .Where(item => DateTimeOffset.TryParse(Text(item, "created_at"), out var when) && when > since)
+                        .Select(item => $"{Text(item, "created_at")} {Text(item.GetProperty("user"), "login")}: {Text(item, "body")}").ToArray();
+                }
+            case CodeHostTemplateEvidence.LinkedIssues:
+            case CodeHostTemplateEvidence.FilesViewed:
+                using (var pull = await ReadAsync($"{repo}/pulls/{RequirePr(target)}"))
+                {
+                    if (Text(pull.RootElement, "node_id") is not { } id)
+                        return null;
+                    var connection = kind == CodeHostTemplateEvidence.LinkedIssues ? "closingIssuesReferences" : "files";
+                    var fields = kind == CodeHostTemplateEvidence.LinkedIssues ? "number url title" : "path viewerViewedState";
+                    var query = "query($id: ID!) { node(id: $id) { ... on PullRequest { "
+                        + connection + "(first: 100) { nodes { " + fields + " } } } } }";
+                    using var result = await GraphQlAsync(target, query, new Dictionary<string, object?> { ["id"] = id }, ct);
+                    if (result.RootElement.GetProperty("data").GetProperty("node") is not { ValueKind: JsonValueKind.Object } node
+                        || !node.TryGetProperty(connection, out var items) || items.ValueKind != JsonValueKind.Object)
+                        return null;
+                    return items.GetProperty("nodes").EnumerateArray().Take(100).Where(item => item.ValueKind == JsonValueKind.Object)
+                        .Select(item => kind == CodeHostTemplateEvidence.LinkedIssues
+                            ? $"#{item.GetProperty("number")} {Text(item, "title")} {Text(item, "url")}"
+                            : $"{Text(item, "path")}: {Text(item, "viewerViewedState")}").ToArray();
+                }
+            default:
+                return null;
+        }
+    }
+
     public async Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct)
     {
         var issuer = ApiRoot(Host(target));
@@ -273,7 +336,16 @@ public sealed class GitHubCodeHost(
         if (review.Comments.Count == 0 || reviewId.Length == 0)
             return new CodeHostPostedReview(reviewId, url, []);
 
-        var listed = await GetAsync(target, $"{RepoPath(target)}/pulls/{number}/reviews/{reviewId}/comments?per_page={PageSize}", JsonMediaType, ct);
+        string listed;
+        try
+        {
+            listed = await GetAsync(target, $"{RepoPath(target)}/pulls/{number}/reviews/{reviewId}/comments?per_page={PageSize}", JsonMediaType, ct);
+        }
+        catch (CodeHostException ex)
+        {
+            // The review was accepted. A failure reading its comment IDs cannot be audited as a refused write.
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub accepted the review but its comments could not be read.", ex.StatusCode);
+        }
         using var comments = Parse(listed, "review comments");
         var remaining = comments.RootElement.ValueKind == JsonValueKind.Array ? comments.RootElement.EnumerateArray().ToList() : [];
         var posted = new List<CodeHostPostedComment>();
@@ -803,6 +875,49 @@ public sealed class GitHubCodeHost(
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions",
             new { content = reaction }, ct);
 
+    public async Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        if (intent.Operation == "thread_resolved")
+        {
+            var threads = await ListReviewThreadsAsync(target, ct);
+            var thread = threads.FirstOrDefault(t => t.IsResolved &&
+                (t.ThreadId == intent.ResourceId || t.Comments.FirstOrDefault()?.CommentId == intent.ResourceId));
+            return thread is null ? null : new(thread.ThreadId, thread.Comments.FirstOrDefault()?.Url);
+        }
+
+        var repo = RepoPath(target);
+        var path = intent.Operation switch
+        {
+            "comment_posted" => $"{repo}/issues/{RequirePr(target)}/comments",
+            "review_posted" or "approved" => $"{repo}/pulls/{RequirePr(target)}/reviews",
+            "thread_reply_posted" => $"{repo}/pulls/{RequirePr(target)}/comments",
+            "status_set" when intent.Sha is { } sha => $"{repo}/commits/{Uri.EscapeDataString(sha)}/statuses",
+            _ => null,
+        };
+        if (path is null)
+            return null;
+
+        var field = intent.Operation == "status_set" ? "description" : "body";
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "write evidence");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                var content = Text(entry, field);
+                var matched = intent.Operation == "status_set"
+                    ? Text(entry, "context") == intent.ResourceId && content?.StartsWith(intent.Marker + " ", StringComparison.Ordinal) == true
+                    : content?.EndsWith($"<!-- {intent.Marker} -->", StringComparison.Ordinal) == true;
+                if (matched && (intent.Operation != "thread_reply_posted" ||
+                    (entry.TryGetProperty("in_reply_to_id", out var parent) && parent.ToString() == intent.ResourceId)))
+                    return new(entry.TryGetProperty("id", out var id) ? id.ToString() : null, Text(entry, "html_url"));
+            }
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+        return null;
+    }
+
     public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new(
         pr.GetProperty("number").GetInt32(),
         Text(pr, "title") ?? "",
@@ -868,7 +983,9 @@ public sealed class GitHubCodeHost(
             Text(head, "sha") ?? "",
             Text(root, "html_url"),
             state,
-            root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True);
+            root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
+            Labels: root.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
+                ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null);
     }
 
     public static CodeHostChangedFile ParseFile(JsonElement file) => new(

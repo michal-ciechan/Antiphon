@@ -28,7 +28,8 @@ public sealed class RunnerContractMapper
             CommandLineBudgetChars: spec.CommandLineBudgetChars,
             VerificationBinding: spec.VerificationBinding,
             AcceptedStartedAt: spec.AcceptedStartedAt,
-            RequiredPlatform: spec.RequiredPlatform);
+            RequiredPlatform: spec.RequiredPlatform,
+            TaskLaunch: spec.TaskLaunch);
 
     public SessionRunnerSessionDto Map(RunnerSessionDto dto) =>
         new(
@@ -53,7 +54,7 @@ public sealed class RunnerContractMapper
             dto.GrokRulesReceipt,
             dto.AcceptedStartedAt,
             dto.LabelObservation is { Version: 1, Intent.Version: 1 } observation ? observation : null,
-            dto.VerificationBinding, dto.ExitSignal, dto.ExitStopIntent);
+            dto.VerificationBinding, dto.ExitSignal, dto.ExitStopIntent, dto.TaskConversations);
 
     public SessionRunnerTranscriptDto MapTranscript(RunnerTranscriptDto transcript) =>
         new(transcript.SessionId, transcript.Entries.Select(MapTranscript).ToList(), transcript.LastSequence,

@@ -1,0 +1,165 @@
+import { useState } from 'react'
+import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core'
+import { useQuery } from '@tanstack/react-query'
+import { TbArrowLeft } from 'react-icons/tb'
+import { Link, useParams, useSearchParams } from 'react-router'
+import {
+  getReviewEvalScore,
+  getReviewEvalTraceDiff,
+  reviewEvalKeys,
+  type ReviewEvalCaseDiffDto,
+  type ReviewEvalCaseScoreDto,
+  type ReviewEvalTraceDiffCaseDto,
+} from '../../../api/reviewEvals'
+import { QueryErrorAlert } from '../components/ReviewProblem'
+import { fmtCost } from '../reviewFormat'
+import { EvalTraceDiffTable } from './EvalTraceDiffTable'
+
+function pct(value: number | null): string {
+  return value == null ? '—' : `${Math.round(value * 100)}%`
+}
+
+function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined; diff: ReviewEvalCaseDiffDto | undefined }) {
+  if (!score) return <Text size="xs" c="dimmed">Not in this eval's suite</Text>
+  return (
+    <Stack gap={2}>
+      <Group gap={6}>
+        <Badge size="sm" color={score.state !== 'scored' ? 'gray' : score.passed ? 'green' : 'red'} variant="light">
+          {score.state !== 'scored' ? score.state : score.passed ? 'passed' : 'failed'}
+        </Badge>
+        <Text size="xs" c="dimmed">
+          recall {pct(score.recall)} · noise {score.noise} · {fmtCost(score.costUsd)}
+        </Text>
+      </Group>
+      {score.checks
+        .filter((c) => !c.passed)
+        .map((c) => (
+          <Text key={c.expectation} size="xs" c="red">
+            ✗ {c.expectation}
+          </Text>
+        ))}
+      {diff?.regressions.map((r) => (
+        <Text key={`r:${r}`} size="xs" c="red">
+          regressed: {r}
+        </Text>
+      ))}
+      {diff?.improvements.map((r) => (
+        <Text key={`i:${r}`} size="xs" c="green">
+          improved: {r}
+        </Text>
+      ))}
+    </Stack>
+  )
+}
+
+function CaseTrace({ item, loading, showSame }: { item: ReviewEvalTraceDiffCaseDto | undefined; loading: boolean; showSame: boolean }) {
+  if (!item) return loading ? <Text size="xs" c="dimmed">Loading the trace diff…</Text> : null
+  if (item.state === 'run-missing') return <Text size="xs" c="dimmed">This eval has no run for the case.</Text>
+  if (item.state === 'baseline-missing' || !item.diff) return <Text size="xs" c="dimmed">The baseline eval has no run for the case.</Text>
+  return <EvalTraceDiffTable diff={item.diff} showSame={showSame} />
+}
+
+/**
+ * /reviews/evals/:evalId?baseline=<evalId> — GitHub #94's eval score, and with a baseline eval GitHub #130's trace diff
+ * beside each case: the case's run against the baseline eval's run, node by node.
+ */
+export function ReviewEvalPage() {
+  const { evalId = '' } = useParams<{ evalId: string }>()
+  const [params, setParams] = useSearchParams()
+  const baseline = params.get('baseline')?.trim() || null
+  const [draft, setDraft] = useState(baseline ?? '')
+  const [showSame, setShowSame] = useState(false)
+
+  const score = useQuery({
+    queryKey: reviewEvalKeys.score(evalId, baseline),
+    queryFn: () => getReviewEvalScore(evalId, baseline),
+    enabled: !!evalId,
+    retry: false,
+  })
+  const traceDiff = useQuery({
+    queryKey: reviewEvalKeys.traceDiff(evalId, baseline ?? ''),
+    queryFn: () => getReviewEvalTraceDiff(evalId, baseline!),
+    enabled: !!evalId && !!baseline,
+    retry: false,
+  })
+
+  const applyBaseline = () =>
+    setParams(
+      (p) => {
+        const value = draft.trim()
+        if (value) p.set('baseline', value)
+        else p.delete('baseline')
+        return p
+      },
+      { replace: true },
+    )
+
+  const data = score.data
+  const caseNames = [
+    ...new Set([...(data?.cases.map((c) => c.case) ?? []), ...(traceDiff.data?.cases.map((c) => c.case) ?? [])]),
+  ]
+
+  return (
+    <Stack gap="sm" p="md">
+      <Anchor component={Link} to="/reviews" size="xs" c="dimmed">
+        <Group gap={4}>
+          <TbArrowLeft size={12} /> Review runs
+        </Group>
+      </Anchor>
+      <Group justify="space-between" align="flex-end">
+        <Stack gap={0}>
+          <Title order={4}>Eval {evalId}</Title>
+          {data && (
+            <Text size="xs" c="dimmed">
+              {data.suite}: {data.passed} passed · {data.failed} failed · {data.pending} pending · recall {pct(data.recall)} · noise{' '}
+              {data.noise} · {fmtCost(data.costUsd)}
+            </Text>
+          )}
+        </Stack>
+        <Group gap="xs" align="flex-end">
+          <TextInput
+            size="xs"
+            label="Baseline eval"
+            placeholder="eval id"
+            value={draft}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') applyBaseline()
+            }}
+          />
+          <Button size="xs" variant="light" onClick={applyBaseline}>
+            Compare
+          </Button>
+          {baseline && (
+            <Switch size="xs" label="Show unchanged nodes" checked={showSame} onChange={(e) => setShowSame(e.currentTarget.checked)} />
+          )}
+        </Group>
+      </Group>
+
+      {score.isLoading && <Skeleton h={120} />}
+      {score.error && <QueryErrorAlert title="Could not load the eval" error={score.error} onRetry={() => void score.refetch()} retrying={score.isFetching} />}
+      {traceDiff.error && (
+        <QueryErrorAlert title="Could not load the trace diff" error={traceDiff.error} onRetry={() => void traceDiff.refetch()} retrying={traceDiff.isFetching} />
+      )}
+
+      {data &&
+        caseNames.map((name) => (
+          <Paper key={name} withBorder p="xs">
+            <Group align="flex-start" wrap="nowrap" gap="md">
+              <Stack gap={4} miw={220} maw={300}>
+                <Text size="sm" fw={600} ff="monospace">
+                  {name}
+                </Text>
+                <CaseScore score={data.cases.find((c) => c.case === name)} diff={data.diff?.find((d) => d.case === name)} />
+              </Stack>
+              {baseline && (
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <CaseTrace item={traceDiff.data?.cases.find((c) => c.case === name)} loading={traceDiff.isLoading} showSame={showSame} />
+                </div>
+              )}
+            </Group>
+          </Paper>
+        ))}
+    </Stack>
+  )
+}

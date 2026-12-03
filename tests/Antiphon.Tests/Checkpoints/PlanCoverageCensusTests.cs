@@ -224,6 +224,26 @@ public sealed class PlanCoverageCensusTests : CheckpointTestBase
         var disjoint = Make(source: "namespace One; class A { [Test] void First() {} } class B { [Test] void Second() {} }", roster: []);
         File.AppendAllText(disjoint.Plan, "| CP-2 | S1 | CP-1 | other | `/*/*/B/*` | V-1 | all | 1 | 1 |\n");
         Census(Run(disjoint)).ShouldBe(["One.A.First:selected method absent from checklist", "One.B.Second:selected method absent from checklist"], "c1005-pc-33");
+
+        const string growingRows = """
+            | CP-1 | S1 | `tests/Sample -> bin-demo/` | first | `/*/*/PolicyExistingTests/*` | V-1 | all | 1 | 1 |
+            | CP-2 | S1 | CP-1 | second | `/*/*/Policy*/*` | V-1 | all | 1 | 1 |
+            """;
+        var growing = Make(source: "namespace One; class PolicyExistingTests { [Test] void Listed() {} }",
+            roster: ["PolicyExistingTests.Listed"], rows: growingRows);
+        Run(growing).ExitCode.ShouldBe(0, "census-unchanged-project-is-clean");
+
+        var output = new StringWriter();
+        var exit = new CoverageCommand().Run(growing.Root, growing.Plan, [growing.Source], "text", growing.Checklist, output,
+            beforeCheckpoint: row =>
+            {
+                if (row.Id == "CP-2")
+                    Add(growing, "tests/Sample/PolicyAddedTests.cs", "namespace One; class PolicyAddedTests { [Test] void Unlisted() {} }");
+            });
+        exit.ShouldBe(1, "census-new-source-before-second-row\n" + output);
+        output.ToString().ShouldContain(
+            "COVERAGE code=CLASS_CENSUS_MISMATCH planLine=14 planColumn=3 id=CP-2 test=\"One.PolicyAddedTests.Unlisted\" name=\"\" testPath=\"tests/Sample/PolicyAddedTests.cs\" testLine=1 detail=\"selected method absent from checklist\"",
+            Case.Sensitive, "census-new-source-belongs-to-second-row");
     }
 
     [Test]

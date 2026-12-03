@@ -293,7 +293,8 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             CommandLineBudgetChars: spec.CommandLineBudgetChars,
             VerificationBinding: spec.VerificationBinding,
             AcceptedStartedAt: spec.AcceptedStartedAt,
-            RequiredPlatform: spec.RequiredPlatform);
+            RequiredPlatform: spec.RequiredPlatform,
+            TaskLaunch: spec.TaskLaunch);
         var path = RunnerPlatformWire.IsSpecific(spec.RequiredPlatform)
             ? "sessions/platform-constrained"
             : "sessions";
@@ -948,11 +949,32 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         return new(null, null, status, responseBody, authentication, request, sentAt, _time.GetUtcNow());
     }
 
-    public async Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
+    public async Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(
+        Guid sessionId, Guid taskId, CancellationToken ct)
+    {
+        using var response = await _httpClient.GetAsync($"sessions/{sessionId:D}/task-transcripts/{taskId:D}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return [];
+        await EnsureRunnerSuccessAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<RunnerTaskConversation[]>(JsonOptions, ct) ?? [];
+    }
+
+    public async Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(
+        Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct)
+    {
+        using var response = await _httpClient.PostAsJsonAsync($"sessions/{sessionId:D}/task-transcripts/read", request, JsonOptions, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        await EnsureRunnerSuccessAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<RunnerTranscriptRangePage>(JsonOptions, ct);
+    }
+
+    public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
+        SendTaskInputAsync(sessionId, new RunnerInputRequest(input), ct);
+
+    public async Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct)
     {
         var response = await _httpClient.PostAsJsonAsync(
             $"sessions/{sessionId:D}/input",
-            new RunnerInputRequest(input),
+            request,
             JsonOptions,
             ct);
         await EnsureRunnerSuccessAsync(response, ct);
@@ -1497,7 +1519,8 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             dto.GrokRulesReceipt,
             dto.AcceptedStartedAt,
             dto.LabelObservation is { Version: 1, Intent.Version: 1 } observation ? observation : null,
-            ExitSignal: dto.ExitSignal, ExitStopIntent: dto.ExitStopIntent);
+            ExitSignal: dto.ExitSignal, ExitStopIntent: dto.ExitStopIntent,
+            TaskConversations: dto.TaskConversations);
 
     private static AgentExitReason MapExitReason(string reason) =>
         Enum.TryParse<AgentExitReason>(reason, ignoreCase: true, out var parsed)

@@ -326,6 +326,7 @@ internal static class ClaudeCliScratch
                 {
                     CaptureOutput = output => capture.CliOutput = output,
                     CaptureEventLineAsync = capture.CaptureCliEventLineAsync,
+                    CaptureNativeEventLineAsync = capture.CaptureNativeCliEventLineAsync,
                 };
             }
             var result = await cli.RunAsync(request, ct);

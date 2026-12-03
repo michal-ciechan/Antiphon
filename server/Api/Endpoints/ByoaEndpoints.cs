@@ -23,8 +23,8 @@ public static class ByoaEndpoints
     {
         var byoa = app.MapGroup("/api/byoa").WithTags("BYOA");
 
-        byoa.MapGet("/", (HttpContext http, IOptions<ReviewSettings> review) =>
-            Results.Ok(Index(BaseUrl(http, review.Value, null)))).WithMetadata(new RepositoryReviewEndpoint());
+        byoa.MapGet("/", (string? q, HttpContext http, IOptions<ReviewSettings> review) =>
+            Results.Ok(Index(BaseUrl(http, review.Value, null), q))).WithMetadata(new RepositoryReviewEndpoint());
 
         byoa.MapGet("/guides/{area}", (string area, string? baseUrl, HttpContext http, IOptions<ReviewSettings> review) =>
             Guide(area, BaseUrl(http, review.Value, baseUrl))).WithMetadata(new RepositoryReviewEndpoint());
@@ -108,16 +108,23 @@ public static class ByoaEndpoints
         return Results.Text(ByoaGuides.Render(guide, baseUrl), MarkdownContentType);
     }
 
-    private static ByoaIndexDto Index(string baseUrl)
+    private static ByoaIndexDto Index(string baseUrl, string? query)
     {
         var root = baseUrl.TrimEnd('/');
+        var q = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         return new ByoaIndexDto(
             ByoaAuth.HeaderName,
             ByoaKeyFormat.EnvironmentVariable,
             $"{root}/api/byoa/scopes",
             $"{root}/api/byoa/auth",
             ByoaGuides.All.Select(g => new ByoaGuideSummaryDto(
-                g.Area, g.Title, g.Summary, g.Scopes, $"{root}/byoa/{g.Area}.md", $"{root}/byoa/{g.Area}")).ToList());
+                g.Area, g.Title, g.Summary, g.Scopes, $"{root}/byoa/{g.Area}.md", $"{root}/byoa/{g.Area}")).ToList(),
+            q,
+            q is null
+                ? null
+                : ByoaGuides.Search(q, root)
+                    .Select(h => new ByoaSearchHitDto(h.Guide.Area, h.Guide.Title, h.Action, h.Request, h.Scope, $"{root}/byoa/{h.Guide.Area}.md"))
+                    .ToList());
     }
 
     private static ByoaAuthModeDto AuthMode(HttpContext http, ReviewSettings review, ByoaSettings settings, ReviewViewer viewer)
@@ -126,17 +133,21 @@ public static class ByoaEndpoints
         var headerPresent = !string.IsNullOrWhiteSpace(http.Request.Headers[headerName].ToString());
         var mode = ByoaAuth.ResolveMode(settings.Gateway.Mode, review.Auth.IsGitHub, review.AllowViewerHeader && !review.Auth.IsGitHub, headerPresent);
         var keysReachApp = ByoaAuth.KeysReachApp(mode, settings.Gateway.PassesApiKeyHeader);
+        // GitHub #133: the page's own request carried a non-key Authorization (a company proxy): only its scheme.
+        var proxyScheme = ByoaRequest.ProxyAuthorizationScheme(http.Request);
         return new ByoaAuthModeDto(
             mode,
             ByoaAuth.HeaderName,
             ByoaKeyFormat.EnvironmentVariable,
             keysReachApp,
-            keysReachApp ? null : settings.Gateway.DeviceFlowCommand,
+            // Shown whenever the agent needs an identity-provider token: keys do not reach the app, or a proxy wants one.
+            keysReachApp && proxyScheme is null ? null : settings.Gateway.DeviceFlowCommand,
             string.IsNullOrWhiteSpace(settings.Gateway.TokenHeader) ? "Authorization" : settings.Gateway.TokenHeader.Trim(),
             ByoaAuth.TokenEnvironmentVariable,
             string.IsNullOrWhiteSpace(review.PublicBaseUrl) ? null : review.PublicBaseUrl.TrimEnd('/'),
             viewer.Login,
-            ByoaRequest.IsKeyRequest(http));
+            ByoaRequest.IsKeyRequest(http),
+            proxyScheme);
     }
 
     /// <summary>

@@ -53,3 +53,7 @@ Pre-cut sweep `609130a6` at `2592ccc824f04dd85f71396fff02b23b4704f893` found bot
 ## Lane category guard read a diff fixture as source
 
 Review fix-verification commit `42fbbc12e625e3eac979c732e14d402fd8523ff4` landed a raw-string diff fixture containing the context line `public class LeaseTests { }`. The lane category guard read that line as a class declaration and counted a later real `[Test]` as one of its members. The land had no lane category guard run, so post-land verification task `48941c9d` caught the false positive on master.
+
+## Linux-only evaluator in a Windows rc chunk
+
+Windows rc run `0d35e335` scheduled `EvaluationBudgetRefusesSlowDotnet` alone in `antiphon/ordinary-all-profile-940`. The test had skipped on Windows since October 29, and the expected-skip roster already matched its reason. The Windows planner uses the execution policy to decide which methods to schedule. One sibling already had a Windows exclusion, so the profile split the remaining methods into individual launches. The evaluator's only result was `NotExecuted`, and Microsoft.Testing.Platform returned exit 8. The roster census could verify the skip text while the test still lacked a Windows exclusion. The Linux-only marker and method-level exclusion now put the evaluator under the existing marker-to-policy census, and the roster invariant checks that the evaluator is excluded on Windows and stays required on Linux.

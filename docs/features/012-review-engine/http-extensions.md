@@ -94,8 +94,99 @@ Enable the script backend at startup with `Review:ScriptExtensionsEnabled`. It d
 
 The child starts without shell interpretation in a fresh temporary working directory. It inherits only the environment variables named in `Review:ScriptEnvironmentAllowlist`. Allowlist only non-secret runtime variables. The node sends `arguments` and review `context` as one JSON value on stdin and expects a single JSON value on stdout. The request, stdout, and stderr each have a 16 KiB limit. Stderr is discarded. A timeout or oversized stream requests termination of the running process tree. A nonzero exit records `process-error`, and an empty temporary directory is removed after the call.
 
-This is process isolation, not a security sandbox. The program runs with the server account's OS permissions and can access its files and network. Enable this backend only for trusted administrator-managed programs that are safe to invoke during dry runs. Programs that write to the temporary directory are responsible for cleaning up their own files.
+### Script isolation
 
-Direct template and policy calls, resolver integration, findings and decision outputs, and registry discovery and testing are follow-up work.
+Set `Review:Extensions:<name>:Isolation` to `none`, `job-limits`, or `sandbox`.
+Existing configurations use `none`. Every mode uses explicit arguments, bounded
+JSON pipes and a scrubbed environment populated from the administrator's allowlist.
+Use administrator-owned runtimes and scripts in all modes.
+
+On Windows, `job-limits` starts the process inside a Job Object with a 512 MiB
+commit limit, one active process, a CPU-time budget equal to the extension
+timeout, and kill-on-close. The launcher gives the process only its three
+standard pipe handles. `sandbox` also uses a privilege-stripped, low-integrity
+token. That token limits writes to higher-integrity objects. It can still read
+resources available to the service account and use the network.
+
+On Linux, `sandbox` requires an absolute `Review:ScriptBubblewrapExecutable`.
+Bubblewrap uses separate namespaces, including the network namespace, and a
+fresh filesystem with private scratch space at `/work` and `/tmp`. It mounts the
+configured executable and each absolute `SandboxReadOnlyPaths` entry read-only
+at its original path. Include any loader, libraries, runtime or script files the
+program needs. Use a bubblewrap build that supports `--disable-userns` and a
+host that allows the required namespaces. Linux supports `none` and `sandbox`.
+A requested mode that cannot start fails the call. The audit records the active
+mechanism as `none`, `windows-job`, `windows-job-low-integrity` or
+`linux-bubblewrap` when a process starts.
+
+### Bundled path check
+
+`path_check` is a reserved name and appears in the registry by default with kind `builtin`. To admit a
+repository, add its key to `Review:Extensions:path_check:Repositories`. To use
+the test button, set `Review:Extensions:path_check:AllowTest` to `true`.
+
+Call the operation with a repository-relative `path` and an optional file
+`suffix` (default `.pem`). A case-insensitive match yields one typed minor
+finding on line 1 and a `needs-human` decision. A nonmatch yields an empty
+finding list and an advisory `approve` decision. The operation only examines
+the supplied path string.
+
+Use `{{ ext.path_check({"path":"config/example.pem"}) }}` in a state template,
+or add `ext.path_check({"path":"config/example.pem"})` to
+`Review:Policy:ApprovalExtensionCalls`. The registry test accepts
+`{"path":"config/example.pem"}` and the admitted repository key. The same
+input schema and repository admission apply in every caller.
+
+### Resolving and verifying findings
+
+Set `Review:Policy:FixVerify:Extension` to a registered extension name and
+admit each applicable repository on that extension. Fix Verify and the resolver used by
+reconcile and finish consult the extension before the model for each finding
+that would otherwise reach the model. The arguments are `key`, `path`, `line`,
+`title` and `anchor` (its current state and line). Requests also include
+the repository key, pull request, base and head SHAs, and round.
+
+Use a JSON string result of `"fixed"` to close the finding or `"not-fixed"` to
+keep it open. An error, refusal or other result falls back to the existing
+model path. File deletion and untouched-file rules still take precedence.
+The fix-check report includes extension name, argument hash, latency, status,
+cache hit and active isolation. It does not store the submitted arguments.
 
 Agents authoring an extension can use the [Antiphon review extensions skill](../../../.claude/skills/antiphon-review-extensions/SKILL.md).
+# Direct calls and typed review evidence
+
+Pinned state templates can render a registered extension with a JSON object of named arguments.
+For example, `{{ ext.catalog({"service":"billing","includeInactive":false}) }}` calls `catalog`.
+A top-level argument such as `{"$ref":"pr.title"}` reads the current review value. The available
+references are `pr.title`, `pr.author`, `pr.number` and `run.round`. Responses render as bounded
+untrusted data. A failed call fails the template's workflow step and records its status.
+
+Set `Review:Policy:ApprovalExtensionCalls` to an array of up to eight calls using the same syntax.
+A boolean `true` asks for human approval and `false` leaves the other policy rules in effect.
+Failed calls and unexpected response types require a human. A typed `block` fails the approval
+step, `needs-human` requires the human path, and `approve` leaves the existing approval checks in
+effect. Direct calls use the workflow registry's repository allowlist and record the name,
+argument hash, latency, status and cache hit on their workflow execution. Identical calls share
+an in-memory result within the current review iteration while the executor retains its cache.
+
+Set an extension's `ResultContract` to `review` for an object with `findings`, `decision`, or
+both. Each finding needs `severity` (`nit`, `minor`, `major`, or `blocker`), `file`, a
+one-based `line`, `message` and `ruleId`. An extension workflow node upstream of collation
+contributes those findings to normal anchor validation, deduplication, verification and
+publishing. An unavailable line is recorded among the dropped findings. An upstream workflow
+decision reaches the approval checks. Invalid evidence fails the call and follows the workflow
+node's failure policy. Configure `InputSchema` and `Schema` as JSON strings for additional
+validation of the named argument object and result.
+
+The Extensions dialog on Review Runs lists the same metadata as `GET /api/review-extensions`.
+Both registry actions require instance-wide review access. Set `AllowTest` on a specific
+extension to enable `POST /api/review-extensions/{name}/test` with an `arguments` object and
+`context.repositoryKey`. Test calls use the configured backend and leave review records untouched.
+Enable this button only for tools safe to call with sample inputs.
+
+For MCP, `Review:McpBearerSecrets:<server>` names a configuration key holding that server's bearer
+credential. `Review:McpToolListCacheSeconds` enables bounded tool discovery and caches the
+advertised tool names per server. Set an MCP extension's `Idempotent` to true and `CacheSeconds`
+to a positive TTL to reuse its successful results. Cache keys include server identity and
+credential, and result keys also include the extension, tool, arguments and review context.
+Both TTLs default to zero and accept up to 3600 seconds.

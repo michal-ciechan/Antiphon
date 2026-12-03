@@ -290,7 +290,9 @@ public class TaskProgressStallSweepTests
         var youngDir = world.Directory("young");
         var idleDir = world.Directory("idle");
         var remoteDir = world.Directory("main");
-        var localDir = world.Directory("local");
+        var originalDir = world.Directory("local");
+        var localDir = world.Directory("local-wt");
+        var activeDir = world.Directory("active-wt");
         var sharedDir = world.Directory("shared");
         var sharedAlias = sharedDir + Path.DirectorySeparatorChar;
 
@@ -300,13 +302,18 @@ public class TaskProgressStallSweepTests
             remoteDir, dispatchedMinutesAgo: stallMinutes + 20, runnerId: "server2",
             worktreePath: world.Directory("remote-wt"));
         var local = await world.SeedWorkingAsync(
-            localDir, dispatchedMinutesAgo: stallMinutes + 20, workspace: WorkspaceMode.Worktree);
+            originalDir, dispatchedMinutesAgo: stallMinutes + 20, worktreePath: localDir);
+        var active = await world.SeedWorkingAsync(
+            originalDir, dispatchedMinutesAgo: stallMinutes + 20, worktreePath: activeDir);
         var sharedA = await world.SeedWorkingAsync(
             sharedDir, dispatchedMinutesAgo: stallMinutes + 20, workspace: WorkspaceMode.Worktree);
         var sharedB = await world.SeedWorkingAsync(
             sharedAlias, dispatchedMinutesAgo: stallMinutes + 20, workspace: WorkspaceMode.Worktree);
 
+        var recent = DateTime.UtcNow.AddMinutes(-1);
+        probe.Arm(originalDir, new WorkspaceProgressArm(true, null, recent, false));
         probe.Arm(localDir, quiet);
+        probe.Arm(activeDir, new WorkspaceProgressArm(true, recent, null, false));
         probe.Arm(sharedDir, quiet);
 
         await harness.DetectStalledProgressAsync(CancellationToken.None);
@@ -314,7 +321,14 @@ public class TaskProgressStallSweepTests
         probe.Count(youngDir).ShouldBe(0);
         probe.Count(idleDir).ShouldBe(0);
         probe.Count(remoteDir).ShouldBe(0);
+        var localIncident = await world.IncidentAsync(local.SessionId);
+        localIncident.ShouldNotBeNull(
+            "a recent commit in the original checkout must not hide the worktree stall");
+        (await world.IncidentAsync(active.SessionId)).ShouldBeNull(
+            "the active worktree must not inherit the stalled worktree's cached probe");
+        probe.Count(originalDir).ShouldBe(0);
         probe.Count(localDir).ShouldBe(1);
+        probe.Count(activeDir).ShouldBe(1);
         probe.Count(sharedDir).ShouldBe(1);
         probe.SharedFlag(localDir).ShouldBe(false);
 
@@ -325,8 +339,6 @@ public class TaskProgressStallSweepTests
         remoteIncident.ShouldNotBeNull();
         remoteIncident.Message.ShouldContain("no workspace arm");
 
-        var localIncident = await world.IncidentAsync(local.SessionId);
-        localIncident.ShouldNotBeNull();
         localIncident.Message.ShouldContain("last file change");
         localIncident.Message.ShouldContain("last commit");
         localIncident.FailureReason.ShouldNotBeNull();

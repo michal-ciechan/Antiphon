@@ -670,13 +670,17 @@ public class DecisionChainTests
         result.Answers["reach"].ServedBy!.Provider.ShouldBe("secondary", "a missing answer key is a refusal");
         result.Calls.Select(c => c.Outcome).ShouldBe(["ok", "not-configured", "ok"]);
         result.Calls[2].Questions.ShouldBe(["change_kind", "reach"]);
+        result.Calls.ShouldAllBe(call => call.StartedAt != null, "GitHub #128: every call, a skipped entry included, records its start");
         var execution = new ReviewNodeExecution
         {
             Kind = ReviewNodeKind.Decision,
-            OutputJson = NodeDecisionFields.Write(new { changeKind = "bugfix" }, result.AnswerTraces),
+            OutputJson = NodeDecisionFields.Write(new { changeKind = "bugfix" }, result.AnswerTraces, result.Calls),
         };
         var decision = NodeDecisionFields.Read(execution)!;
         decision.ChangeKind.ShouldBe("bugfix");
+        decision.Calls!.Select(call => (call.Provider, call.Outcome, call.Entry)).ShouldBe([("primary", "ok", 0), ("seat", "not-configured", 1),
+            ("secondary", "ok", 2)], "GitHub #128: the calls are stored beside the answer traces");
+        decision.Calls![2].Questions.ShouldBe(["change_kind", "reach"]);
         var answers = decision.Answers!.ToDictionary(answer => answer.Question);
         answers["persistent_data"].Escalated.ShouldBeFalse();
         answers["persistent_data"].Threshold.ShouldBe(0.5);

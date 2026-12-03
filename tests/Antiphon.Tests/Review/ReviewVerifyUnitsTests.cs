@@ -323,6 +323,43 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Template_filters_diff_context_and_uses_optional_host_evidence()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """
+            {{ diff.base({"context":0,"hunks_only":true,"files":["*.cs"],"order":"path"}) }}
+            {{ repo.languages() }} {{ pr.checks() }}
+            """);
+        world.Host.TemplateEvidence = (_, kind, sha) => kind == CodeHostTemplateEvidence.Languages && sha == "head"
+            ? ["C#: 2000"] : null;
+
+        var (request, _) = await world.VerifyAsync();
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("Unlock();");
+        context.ShouldNotContain("Release();");
+        context.ShouldNotContain("diff --git");
+        context.ShouldContain("C#: 2000");
+        context.ShouldContain("(unavailable)");
+    }
+
+    [Test]
+    public async Task Template_omits_the_declared_low_priority_section_before_the_higher_priority_section()
+    {
+        var template = string.Concat(Enumerable.Repeat("{{low}}", 13)) + "{{high}}";
+        var sections = new Dictionary<string, Func<CancellationToken, Task<string>>>
+        {
+            ["low"] = _ => Task.FromResult(new string('L', 20_000)),
+            ["high"] = _ => Task.FromResult("retained"),
+        };
+        var truncated = new List<string>();
+        var (rendered, sizes) = await ReviewStateTemplate.RenderAsync(template, sections, CancellationToken.None,
+            truncationPriority: ["low", "high"], onTruncated: truncated.Add);
+
+        rendered.ShouldEndWith("retained");
+        truncated.ShouldBe(["low"]);
+        sizes["low"].ShouldBeLessThan(20_000);
+    }
+
+    [Test]
     public async Task Template_lists_pinned_files_and_renders_commit_and_thread_evidence()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """
@@ -411,6 +448,57 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Verify_scores_later_answers_and_reports_missing_facts(bool includeSecondPair)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100);
+        var walk = world.CreateWalk(secondFinding: true);
+        var firstPair = $"""
+            @abf 1 decision-response/1.0
+            === response verify-{walk.Run.Id:N}-1
+            === answer facts_c1
+            value: 0.9
+            confidence: 0.8
+            === answer worth_c1
+            value: 0.8
+            confidence: 0.8
+            === end
+            """;
+        const string secondPair = """
+            === answer facts_c2
+            value: 0.1
+            confidence: 0.8
+            === answer worth_c2
+            value: 0.8
+            confidence: 0.8
+            === end
+            """;
+        var answer = includeSecondPair ? firstPair + "\n\n" + secondPair : firstPair;
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(new(
+            answer, new DecisionUsage(10, 10), 0m, "actual", new DecisionServedBy(options.ProviderId, "Http", "fixture")));
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBe(includeSecondPair);
+        output.Decisions.ShouldNotBeNull().Select(decision => decision.Outcome)
+            .ShouldBe(["kept", includeSecondPair ? "dropped" : "unverified"]);
+        if (includeSecondPair)
+        {
+            output.Kept.ShouldBe(["C1"]);
+            output.Assessments.ShouldNotBeNull()["C2"].ShouldBe(new ReviewVerification(0.1, 0.8, null, null));
+            result.Degraded.ShouldBeNull();
+        }
+        else
+        {
+            output.Kept.ShouldBe(["C1", "C2"]);
+            result.Degraded.ShouldBe("Verifier answered 1 of 2 findings");
+            result.Summary.ShouldContain(result.Degraded!);
+        }
+    }
+
+    [Test]
     public async Task Verify_without_a_chain_records_pass_through_as_unverified_for_evals()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, configureChain: false);
@@ -421,6 +509,180 @@ public class ReviewVerifyUnitsTests
         output.Verified.ShouldBeFalse();
         output.Kept.ShouldBe(["C1"]);
         output.Decisions.ShouldNotBeNull().Single().ShouldBe(new VerifyDecision("Lease.cs", 2, "Release timing", "unverified"));
+    }
+
+    [Test]
+    public async Task Ranked_template_pins_the_finding_and_applies_unit_filters()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, """
+            {{ units.ranked("C1", 256, {"top":1,"path":"*.cs","kind":"member","tests":false,"pool":"changed-files"}) }}
+            """);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n void Release() { Unlock(); }\n void Unrelated() {}\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "class Caller { void Unrelated() { Release(); } }";
+        world.Host.FileContents[("base", "Lease.cs")] = "class Lease { void Stale() {} }";
+
+        var (request, output) = await world.VerifyAsync();
+
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        var ranked = output.ContextSelections.ShouldNotBeNull().Single();
+        ranked.Scorer.ShouldBe("template-heuristic");
+        ranked.Units.Single().Anchor.ShouldBeTrue();
+        context.ShouldContain("Lease.Release");
+        context.ShouldContain("finding hunk");
+        context.ShouldContain("score=");
+        context.ShouldNotContain("Unrelated");
+        context.ShouldNotContain("Stale");
+        context.Length.ShouldBeLessThanOrEqualTo(256 * 4);
+    }
+
+    [Test]
+    [Arguments("pkg/lease.py", "def release():\n    from . import helper as evidence\n    return evidence.open()",
+        "pkg/helper.py", "def open():\n    return 3", "tests/test_lease.py", 3, "function", "release")]
+    [Arguments("src/lease.c", "#include \"../include/witness.h\"\nint release(void) { return 3; }",
+        "include/witness.h", "int exported(void);", "tests/lease_test.c", 2, "function", "release")]
+    [Arguments("src/lease.cpp", "#include <external/witness.h>\nint release() { return 3; }",
+        "include/external/witness.h", "int exported();", "tests/lease_test.cpp", 2, "function", "release")]
+    [Arguments("src/Lease.cs", "using Other.Components;\nclass Lease {\n void Release() {}\n}",
+        "lib/Component.cs", "namespace Other.Components; class Component {}", "tests/LeaseTests.cs", 3, "member", "Lease.Release")]
+    public async Task Ranked_template_uses_language_units_and_discovers_related_files(
+        string seed, string seedText, string imported, string importedText, string paired, int line, string kind, string name)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100,
+            """{{ units.ranked("C1", 1000, {"pool":"changed+related"}) }}""", extraPath: seed, treeSitterEnabled: true);
+        world.Host.FileContents[("head", seed)] = seedText;
+        world.Host.FileContents[("head", imported)] = importedText;
+        world.Host.FileContents[("head", paired)] = "paired evidence";
+        world.Host.FileContents[("head", "lib/Unrelated.cs")] = "namespace Irrelevant; class Unrelated {}";
+        world.Host.FileContents[("base", "lib/Old.cs")] = "namespace Other.Components; class Old {}";
+        var reads = 0;
+        world.Host.ReadFailure = path => { if (path == imported) reads++; return null; };
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, seed, line,
+            null, true, "release", "Release timing", "The lease releases early.", null, [], "+ finding hunk");
+        var walk = world.CreateWalk(candidate);
+        var scope = await walk.ScopeAsync(CancellationToken.None);
+
+        var first = await walk.RelatedPathsAsync(["lease"], CancellationToken.None, scope, seed);
+        var second = await walk.RelatedPathsAsync(["lease"], CancellationToken.None, scope, seed);
+
+        first.ShouldContain(imported);
+        first.ShouldContain(paired);
+        first.ShouldNotContain("lib/Unrelated.cs");
+        first.ShouldNotContain("lib/Old.cs");
+        second.ShouldBe(first);
+        reads.ShouldBe(1);
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+        var ranked = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single().Units;
+        var firstUnit = ranked.First();
+        (firstUnit.Path, firstUnit.Kind, firstUnit.Name, firstUnit.Anchor).ShouldBe((seed, kind, name, true));
+        ranked.ShouldContain(unit => unit.Path == imported);
+        reads.ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments("yaml", "enabled: false", "key", "enabled")]
+    [Arguments("json", "{\"enabled\": false}", "key", "enabled")]
+    [Arguments("md", "# Enabled\nDisabled by default.", "heading", "Enabled")]
+    [Arguments("sql", "SELECT enabled FROM config;", "statement", "statement 1")]
+    public async Task Ranked_template_uses_text_splitters_and_declared_related_globs(
+        string extension, string content, string kind, string name)
+    {
+        var seed = $"config.{extension}";
+        var support = $"support/defaults.{extension}";
+        var template = "{{ units.ranked(\"C1\", 400, {\"kind\":\"" + kind + "\",\"pool\":\"changed+related\"}) }}";
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, template, extraPath: seed);
+        world.Host.FileContents[("head", seed)] = content;
+        world.Host.FileContents[("head", support)] = content;
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = $"""
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            relatedFiles: ['support/*.{extension}']
+            ---
+            # @model: Check
+            Check configuration.
+            """;
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, seed, 1,
+            null, true, "enabled", "Configuration", "Check the default.", null, [], null);
+
+        var (_, output) = await world.VerifyAsync(candidate);
+
+        var units = output.ContextSelections.ShouldNotBeNull().Single().Units;
+        (units[0].Path, units[0].Kind, units[0].Name, units[0].Anchor).ShouldBe((seed, kind, name, true));
+        units.ShouldContain(unit => unit.Path == support && unit.Kind == kind);
+    }
+
+    [Test]
+    [Arguments(ReviewPackContextMode.Diff)]
+    [Arguments(ReviewPackContextMode.UnitsPerCheck)]
+    public async Task Reviewer_packs_use_the_grouping_mode_and_isolate_ranked_evidence(ReviewPackContextMode mode)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, packMode: mode);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease { void ReleaseLease() {} }";
+        world.Host.FileContents[("head", "Caller.cs")] = "class Caller { void SaveCaller() {} }";
+        world.Host.FileContents[("head", "lib/LeaseEvidence.cs")] = "class LeaseEvidence { void Audit() { ReleaseLease(); } }";
+        foreach (var (id, path) in new[] { ("lease", "Lease.cs"), ("caller", "Caller.cs") })
+            world.Host.FileContents[("base", $".antiphon/review/checks/{id}.md")] = $"""
+                ---
+                id: {id}
+                title: Check {id}
+                severity: major
+                triggers:
+                  globs: [{path}]
+                ---
+                # @model: Check
+                Inspect {id} evidence.
+                """;
+
+        var walk = world.CreateWalk();
+        var selectNode = walk.Workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.SelectChecks);
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            NodeId = selectNode.Id, Status = ReviewNodeStatus.Succeeded, Iteration = 1, Sequence = 2,
+            OutputJson = ReviewWalk.ToJson(new SelectOutput("fixture", [],
+                [new("lease", "lease", "", ReviewSeverity.Major, null, true, ""),
+                 new("caller", "caller", "", ReviewSeverity.Major, null, true, "")])),
+        });
+
+        var groupNode = walk.Workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.GroupChecks);
+        var groups = (await ReviewSelectionSteps.GroupChecksAsync(walk, groupNode, new(), CancellationToken.None))
+            .Output.ShouldBeOfType<GroupOutput>();
+        groups.PackMode.ShouldBe(mode);
+        var checks = (await walk.ChecksAsync(CancellationToken.None)).Checks.ToDictionary(check => check.Id);
+        var perCheck = mode == ReviewPackContextMode.UnitsPerCheck;
+        var scope = perCheck ? await walk.ScopeAsync(CancellationToken.None) : null;
+        groups.Groups.Count.ShouldBe(perCheck ? 2 : 1);
+
+        foreach (var group in groups.Groups)
+        {
+            var (content, reference) = await ReviewSelectionSteps.ComposePackAsync(walk, group, checks, "shared\n", [],
+                "policy", scope, 256, CancellationToken.None);
+            if (perCheck)
+            {
+                var lease = group.CheckIds.Single() == "lease";
+                content.ShouldContain(lease ? "ReleaseLease" : "SaveCaller");
+                content.ShouldNotContain(lease ? "SaveCaller" : "ReleaseLease");
+                content.ShouldNotContain(lease ? "## Check caller" : "## Check lease");
+                reference.Units.ShouldNotBeNull().Any(unit => unit.Path == "lib/LeaseEvidence.cs").ShouldBe(lease);
+                var evidence = reference.Spans!.Single(span => span.Source == "check-context");
+                evidence.Length.ShouldBeLessThanOrEqualTo(256 * 4);
+                ReviewPromptArtifacts.Private(evidence.Source).ShouldBeTrue();
+            }
+            else
+            {
+                content.ShouldContain("## Check lease");
+                content.ShouldContain("## Check caller");
+                reference.Units.ShouldBeNull();
+            }
+        }
+
+        var output = new PacksOutput("prefix", [], 0, 0) { Mode = mode };
+        var run = new ReviewRun { Status = ReviewRunStatus.AwaitingFixes };
+        var recorded = ReviewEvalArtifactReplay.PackMode([new()
+            { OutputJson = ReviewWalk.ToJson(output), Status = ReviewNodeStatus.Succeeded }]);
+        var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0, recorded);
+        ReviewEvals.Score(new ReviewEvalCase { Name = "pack-mode" }, state).PackMode.ShouldBe(mode.ToString());
     }
 
     private sealed class VerifyWorld : IDisposable
@@ -434,7 +696,7 @@ public class ReviewVerifyUnitsTests
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
             ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs",
-            bool treeSitterEnabled = false)
+            bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
@@ -463,7 +725,8 @@ public class ReviewVerifyUnitsTests
                 .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
                     NullLogger<ReviewCheckCatalogue>.Instance))
                 .AddSingleton(Options.Create(new ReviewContextSelectionSettings
-                    { Verify = new() { Mode = mode, BudgetTokens = budget, Scorers = scorers ?? [], Pool = pool } }))
+                    { Verify = new() { Mode = mode, BudgetTokens = budget, Scorers = scorers ?? [], Pool = pool },
+                      Packs = new() { Mode = packMode, BudgetTokens = 256 } }))
                 .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))
                 .AddSingleton<IReviewUnitSplitter, ReviewCSharpUnitSplitter>()
                 .AddSingleton<IReviewUnitSplitter, ReviewTextUnitSplitter>();
@@ -480,6 +743,13 @@ public class ReviewVerifyUnitsTests
 
         public async Task<VerifyOutput> RunVerifyAsync(FindingCandidate? candidate = null)
         {
+            var walk = CreateWalk(candidate);
+            var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+            return result.Output.ShouldBeOfType<VerifyOutput>();
+        }
+
+        public ReviewWalk CreateWalk(FindingCandidate? candidate = null, bool secondFinding = false)
+        {
             var workflow = ReviewWorkflowYaml.LoadDefault();
             candidate ??= new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
                 "Unlock()", "Release timing", "Release runs too early.", null, [], "+ finding hunk");
@@ -487,7 +757,8 @@ public class ReviewVerifyUnitsTests
             {
                 NodeId = workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.CollateFindings).Id,
                 Sequence = 1, Iteration = 1, Status = ReviewNodeStatus.Succeeded,
-                OutputJson = ReviewWalk.ToJson(new CollateOutput([candidate], [], [])),
+                OutputJson = ReviewWalk.ToJson(new CollateOutput(secondFinding
+                    ? [candidate, candidate with { Cid = "C2", Line = 3 }] : [candidate], [], [])),
             };
             var run = new ReviewRun
             {
@@ -495,10 +766,8 @@ public class ReviewVerifyUnitsTests
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };
-            var walk = new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
+            return new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
                 workflow, TimeProvider.System);
-            var result = await ReviewReviewSteps.VerifyAsync(walk, workflow.Node("verify")!, new(), CancellationToken.None);
-            return result.Output.ShouldBeOfType<VerifyOutput>();
         }
 
         public void Dispose() => _services.Dispose();

@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,13 @@ public sealed class ReviewWorkflowExecutor(
 {
     private const int MaxRunsPerPass = 20;
     private const int MaxStepsPerWalk = 64;
+    private readonly MemoryCache _extensionCalls = new(new MemoryCacheOptions { SizeLimit = 64 });
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _extensionCalls.Dispose();
+    }
 
     /// <summary>The steps this executor implements, for diagnostics and tests.</summary>
     public static IReadOnlyCollection<string> StepNames => ReviewWorkflowSteps.Names;
@@ -203,10 +211,23 @@ public sealed class ReviewWorkflowExecutor(
             return reclaimed;
         }
 
-        var run = await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == runId, ct);
-        ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
-            new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun });
-        await db.SaveChangesAsync(ct);
+        var claim = await db.ReviewRuns.Where(r => r.Id == runId).Select(r => new
+        {
+            r.Status, r.Stage, r.Round, r.DryRun,
+            // Use the same frontier ordering as the walk, excluding reviewer children.
+            ResumingPoll = r.Nodes
+                .Where(n => n.ItemKey == null && !r.Iterations.Any(i => i.Iteration > n.Iteration))
+                .OrderByDescending(n => n.Sequence)
+                .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
+                .Select(n => n.Kind == ReviewNodeKind.FanOut && n.Status == ReviewNodeStatus.Waiting)
+                .FirstOrDefault(),
+        }).SingleAsync(ct);
+        if (!claim.ResumingPoll)
+        {
+            ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
+                new { status = claim.Status.ToString(), stage = claim.Stage.ToString(), claim.Round, claim.DryRun });
+            await db.SaveChangesAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         return queued;
     }
@@ -219,7 +240,13 @@ public sealed class ReviewWorkflowExecutor(
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new InvalidOperationException($"Review run {runId} has no iteration.");
         var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-        var walk = new ReviewWalk(services, db, run, iteration, workflow, time);
+        var calls = _extensionCalls.GetOrCreate((runId, iteration.Iteration), entry =>
+        {
+            entry.Size = 1;
+            entry.SlidingExpiration = TimeSpan.FromMinutes(30);
+            return new ReviewExtensionCallCache();
+        });
+        var walk = new ReviewWalk(services, db, run, iteration, workflow, time) { ExtensionCalls = calls!, PinTemplates = true };
 
         try
         {
@@ -287,9 +314,9 @@ public sealed class ReviewWorkflowExecutor(
     {
         var now = Now();
         execution.Kind = node.Kind;
+        execution.StartedAt ??= now;
         if (execution.Status != ReviewNodeStatus.Waiting)
         {
-            execution.StartedAt = now;
             execution.CompletedAt = null;
             execution.Outcome = null;
             execution.Summary = null;
@@ -305,12 +332,16 @@ public sealed class ReviewWorkflowExecutor(
 
         NodeResult result;
         walk.Warnings.Clear();
+        walk.TemplateRender = null;
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache);
+        var runId = walk.Run.Id;
         try
         {
             using (ReviewModelCallArtifacts.Enter(walk.Services.GetService<IReviewArtifactStore>(),
-                ReviewArtifactLocation.For(walk.Run, execution)))
+                ReviewArtifactLocation.For(walk.Run, execution),
+                walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true,
+                walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
@@ -326,6 +357,13 @@ public sealed class ReviewWorkflowExecutor(
             result = NodeResult.Fail(ex is CodeHostException ? $"Code host: {ex.Message}" : ex.Message);
         }
 
+        async Task RecordModelCallAsync(Guid? callId, object data)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>()
+                .CaptureModelCallAsync(runId, callId, data, CancellationToken.None);
+        }
+
         if (walk.Services.GetService<Cache.ReviewModelCache>() is { } modelCache)
             await modelCache.CommitAsync(cacheContext, ct);
         if (cacheContext.Summary() is { } cached)
@@ -337,6 +375,14 @@ public sealed class ReviewWorkflowExecutor(
 
         if (await SupersededAsync(walk, ct))
             return false;
+
+        if (walk.TemplateRender is { } render && walk.Services.GetService<IReviewArtifactStore>() is { Enabled: true } artifactStore
+            && walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText != true)
+        {
+            var snapshot = ReviewWalk.ToJson(render);
+            if (System.Text.Encoding.UTF8.GetByteCount(snapshot) <= artifactStore.MaxBytes)
+                await artifactStore.WriteAsync(ReviewArtifactLocation.For(walk.Run, execution), 1, ReviewArtifactParts.TemplateRender, snapshot, ct);
+        }
 
         // onFailure: continue (Review:Policy:OnFailure or the workflow) turns a failure into a fallback:
         // the run goes on along the node's fallback output, else its unlabelled edge.
@@ -355,10 +401,9 @@ public sealed class ReviewWorkflowExecutor(
         // Already-open browser bundles read refused statuses from the summary.
         if (execution.Warnings is { } warnings)
             execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
-        if (result.Usage?.AnswerTraces is { Count: > 0 } answers)
-            execution.OutputJson = NodeDecisionFields.Write(result.Output, answers);
-        else if (result.Output is not null)
-            execution.OutputJson = ReviewWalk.ToJson(result.Output);
+        // GitHub #104 answer traces and GitHub #128 chain calls (Decision and Completion only) ride beside the step's output.
+        if (NodeDecisionFields.StoredOutput(execution.Kind, result.Output, result.Usage) is { } stored)
+            execution.OutputJson = stored;
         if (result.Usage is { } usage)
         {
             execution.Provider = usage.Provider;
@@ -663,7 +708,6 @@ public sealed class ReviewWorkflowExecutor(
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             execution.Status = ReviewNodeStatus.Pending;
-            execution.StartedAt = null;
             walk.Run.Status = ReviewRunStatus.Queued;
             await walk.SaveIfOpenAsync(budget.Token);
         }
@@ -698,7 +742,39 @@ public sealed class ReviewWorkflowExecutor(
     {
         if (!await walk.SaveIfOpenAsync(ct))
             throw new RunFinishedUnderWalkException();
+        await CaptureEvalStateAsync(walk, ct);
         await PublishAsync(walk, ct);
+    }
+
+    private static async Task CaptureEvalStateAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var run = walk.Run;
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running
+            || ReviewEvals.ParseTrigger(run.Iterations.FirstOrDefault(i => i.Iteration == 1)?.Trigger) is null
+            || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts
+            || ReviewEvalArtifactReplay.Location(run) is not { } location)
+            return;
+
+        try
+        {
+            var findings = await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == run.Id).ToListAsync(ct);
+            var selected = ReviewWalk.Output<SelectOutput>(run.Nodes.Where(n => n.NodeId == "select"
+                && n.Kind == ReviewNodeKind.Decision && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).FirstOrDefault())?.Selected ?? [];
+            var verifyIds = walk.Workflow.Nodes.Where(n => n.Run == "VerifyFindings").Select(n => n.Id).ToHashSet();
+            var state = ReviewEvalArtifactReplay.Project(run, findings, selected,
+                ReviewEvalArtifactReplay.Decisions(run.Nodes.Where(n => verifyIds.Contains(n.NodeId))),
+                run.Nodes.Sum(n => n.CacheSavedUsd));
+            state = ReviewEvalArtifactReplay.WithPackEvidence(state, run,
+                run.Nodes.Where(n => walk.Workflow.Node(n.NodeId)?.Run == ReviewWorkflowSteps.BuildPacks));
+            var exclude = walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true;
+            await ReviewEvalArtifactReplay.SaveAsync(artifacts, location, state, exclude, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            walk.Services.GetRequiredService<ILogger<ReviewWorkflowExecutor>>().LogWarning(
+                "Could not retain eval state for {RunId}: {ErrorType}", run.Id, ex.GetType().Name);
+        }
     }
 
     /// <summary>The run was closed or merged while this walk ran; the walk ends without saving.</summary>

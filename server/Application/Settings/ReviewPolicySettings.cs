@@ -28,6 +28,9 @@ public sealed class ReviewPolicySettings
     /// <summary><c>approval.humanRequiredWhen.categories</c>, matched against the run's categories.</summary>
     public List<string>? HumanRequiredCategories { get; set; }
 
+    /// <summary>Extension calls evaluated at the human approval question and before bot approval.</summary>
+    public List<string> ApprovalExtensionCalls { get; set; } = [];
+
     /// <summary><c>approval.humanRequiredWhen.blastRadius.external_contract</c> on the 1-5 scale (p 0.6 maps to 3; 4 is p &gt;= 0.625).</summary>
     public int HumanRequiredExternalContractAtLeast { get; set; } = 4;
 
@@ -232,6 +235,7 @@ public sealed class ReviewPolicySettings
         var policy = (ReviewPolicySettings)MemberwiseClone();
         policy.Repos = new(StringComparer.OrdinalIgnoreCase);
         policy.HumanRequiredCategories = entry.HumanRequiredCategories ?? HumanRequiredCategories;
+        policy.ApprovalExtensionCalls = entry.ApprovalExtensionCalls ?? ApprovalExtensionCalls;
         policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
         policy.HumanRequiredExternalContractAtLeast = entry.HumanRequiredExternalContractAtLeast ?? HumanRequiredExternalContractAtLeast;
         policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
@@ -300,6 +304,7 @@ public sealed class ReviewPolicySettings
 public sealed class ReviewRepoPolicySettings
 {
     public List<string>? HumanRequiredCategories { get; set; }
+    public List<string>? ApprovalExtensionCalls { get; set; }
 
     public List<string>? LargeSizes { get; set; }
 
@@ -367,6 +372,9 @@ public sealed class ReviewFixVerifySettings
 
     /// <summary>The cheap decision chain asked first; a workflow node's <c>chain</c> param overrides it.</summary>
     public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>A repository-admitted extension name to consult before the model chain.</summary>
+    public string? Extension { get; set; }
 
     /// <summary>
     /// The strong decision chain a verdict below <see cref="Threshold"/> is escalated to. Not configured by default

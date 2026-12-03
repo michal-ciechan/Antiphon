@@ -30,6 +30,30 @@ public class GitHubCodeHostTests
         """;
 
     [Test]
+    public async Task Template_evidence_reads_repository_metadata_and_pinned_check_results()
+    {
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets" => Json(HttpStatusCode.OK, """{"default_branch":"trunk"}"""),
+            "/api/v3/repos/acme/widgets/languages" => Json(HttpStatusCode.OK, """{"C#":123}"""),
+            "/api/v3/repos/acme/widgets/commits/pinned/check-runs?per_page=100" => Json(HttpStatusCode.OK,
+                """{"check_runs":[{"name":"unit","status":"completed","conclusion":"failure"}]}"""),
+            "/api/v3/repos/acme/widgets/commits/pinned/status?per_page=100" => Json(HttpStatusCode.OK,
+                """{"state":"failure","statuses":[{"context":"build","state":"success"}]}"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+        var ct = CancellationToken.None;
+
+        (await host.ReadTemplateEvidenceAsync(Target, CodeHostTemplateEvidence.DefaultBranch, "pinned", ct))!.Single().ShouldBe("trunk");
+        (await host.ReadTemplateEvidenceAsync(Target, CodeHostTemplateEvidence.Languages, "pinned", ct))!.Single().ShouldBe("C#: 123");
+        var checks = await host.ReadTemplateEvidenceAsync(Target, CodeHostTemplateEvidence.Checks, "pinned", ct);
+        checks.ShouldNotBeNull();
+        checks.ShouldContain("unit: completed failure");
+        checks.ShouldContain("build: success");
+    }
+
+    [Test]
     public async Task Pull_request_and_paged_files_map_from_rest_with_the_token_and_enterprise_base_url()
     {
         var firstPage = "[" + string.Join(",", Enumerable.Range(0, 100).Select(i =>
