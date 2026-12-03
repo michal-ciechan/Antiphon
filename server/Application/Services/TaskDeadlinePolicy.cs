@@ -85,10 +85,9 @@ internal static class TaskDeadlinePolicy
     internal sealed record LastEntry(long Sequence, string Kind, DateTime At);
 
     /// <param name="Elapsed">
-    /// Time spent against THIS deadline: wall clock since dispatch for the ceiling, and for a phase
-    /// deadline the smaller of the last entry's age and that same wall clock — a warm-pool session's
-    /// inherited last entry can predate this task's dispatch by hours, and a task must never be
-    /// failed for time it did not own.
+    /// Time spent against this deadline: wall clock since dispatch for the ceiling, or the phase's
+    /// age capped at this task's own age. A boot phase ages from the accepted prompt. Other phases
+    /// use transcript activity, with the Codex heartbeat also considered for model wait.
     /// </param>
     /// <param name="Summary">
     /// One line naming the clock, the phase and the last entry's age — the failure reason and the
@@ -160,11 +159,8 @@ internal static class TaskDeadlinePolicy
 
         var elapsed = NonNegative(now - dispatched);
 
-        // The cheap gate that keeps this off the hot path. EVERY clock here is bounded below by the
-        // wall clock since dispatch (a phase deadline uses min(activity age, elapsed), and a Codex
-        // token_count can only make the model-wait age younger), so a task younger than the
-        // smallest armed limit cannot be near any of them and needs no query at all — which is the
-        // ordinary case on every 5 s tick.
+        // Every deadline's elapsed time is capped at the time since dispatch. A task below the
+        // preview threshold of the smallest armed limit can skip the transcript reads.
         var smallest = SmallestArmed(ceiling, modelWait, localExecution, bootWait);
         if (smallest <= TimeSpan.Zero || elapsed < smallest * PreviewFraction)
             return null;
@@ -214,24 +210,23 @@ internal static class TaskDeadlinePolicy
             if (phaseKind == DeadlineKind.LocalExecution && providerWait is { IsWait: true })
                 phaseKind = DeadlineKind.ProviderInputWait;
 
-            // The BOOT arm (CARD-0353 S1). Asked only where the general model-wait arm already
-            // applies, so it can only ever TIGHTEN the notice: a session that has produced nothing
-            // since its own first prompt is a first token that never came. Only for a task
-            // already past 80% of the smallest armed limit — the cheap gate above has already
-            // turned the ordinary tick away. Read even with the boot notice disabled: disabling
-            // it removes the eight-minute event, not the protection (CARD-1151 D-1).
-            if (phaseKind == DeadlineKind.ModelWait
-                && await ReadBootAsync() is not null
+            // A title can surface a boot deadline when the accepted prompt still awaits a reply
+            // (CARD-0356). The title remains the diagnostic tail. General model wait still reads
+            // the facts when the boot notice is disabled for detection-only handling (CARD-1151).
+            var phaseAge = age;
+            if ((phaseKind == DeadlineKind.ModelWait || (last.Kind == TranscriptKinds.TurnTitle && bootWait > TimeSpan.Zero))
+                && await ReadBootAsync() is { } boot
                 && bootWait > TimeSpan.Zero)
             {
                 (phaseKind, phaseLimit) = (DeadlineKind.BootModelWait, bootWait);
+                phaseAge = NonNegative(now - boot.PromptAt);
             }
 
             if (phaseLimit > TimeSpan.Zero)
             {
                 // A warm delegate's session carries the PREVIOUS task's tail, so the phase clock is
                 // capped at this task's own age: nothing is ever failed for a stall it inherited.
-                var phaseElapsed = Smaller(age, elapsed);
+                var phaseElapsed = Smaller(phaseAge, elapsed);
                 if (phaseKind == DeadlineKind.ModelWait)
                 {
                     var heartbeat = await LoadCodexTokenCountAsync(db, sessionId, ct);
@@ -283,11 +278,9 @@ internal static class TaskDeadlinePolicy
         Smaller(NonNegative(now - (heartbeat is { } hb && hb > lastAt ? hb : lastAt)), NonNegative(now - dispatched));
 
     /// <summary>
-    /// Which deadline a mid-turn session's last entry selects. <c>TurnEnd</c> is deliberately absent
-    /// — an idle tail is measured in DAYS (p99 39 732 s) and is
-    /// <see cref="AttentionKind.PastExpectedIdle"/>'s business — and so is every kind not named
-    /// here (<c>TurnTitle</c>, the compaction and restart boundaries): an unrecognised tail gets the
-    /// wall-clock ceiling and nothing tighter.
+    /// Which ordinary phase deadline a mid-turn session's last entry selects. An unrecognised
+    /// tail gets the wall-clock ceiling. <see cref="EvaluateAsync"/> checks a <c>TurnTitle</c> tail
+    /// separately for an unresolved boot prompt.
     /// </summary>
     internal static (DeadlineKind Kind, TimeSpan Limit) ClassifyPhase(
         string kind, TimeSpan modelWait, TimeSpan localExecution) => kind switch
