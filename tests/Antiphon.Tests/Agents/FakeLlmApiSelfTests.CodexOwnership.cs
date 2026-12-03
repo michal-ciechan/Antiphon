@@ -118,7 +118,7 @@ public partial class FakeLlmApiSelfTests
             var inputs = new CodexTestHomeInputs(sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"),
                 Path.Combine(sandbox.FullName, "profile"));
             var swapped = false;
-            DirectoryInfo? alias = null;
+            FileSystemInfo? alias = null;
             try
             {
                 var error = RecordCodexHomeRefusal(() => RealCliStubEnv.ForCodex(
