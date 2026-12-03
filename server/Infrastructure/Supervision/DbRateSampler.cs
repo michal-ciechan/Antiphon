@@ -53,7 +53,7 @@ public sealed class DbRateSampler : BackgroundService
         try
         {
             await SampleAsync(stoppingToken);
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(_settings.IntervalSecondsOrDefault));
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(_settings.IntervalSecondsOrDefault), _clock);
             while (await timer.WaitForNextTickAsync(stoppingToken))
                 await SampleAsync(stoppingToken);
         }
@@ -104,12 +104,12 @@ public sealed class DbRateSampler : BackgroundService
             if (missing.Count > 0)
             {
                 try { texts = await ReadTextsAsync(db, missing, ct); }
-                catch (OperationCanceledException) { throw; }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) { _logger.LogInformation("Database rate text read skipped ({Reason})", Reason(ex)); }
             }
             _window.Observe(DateTimeOffset.UtcNow, snapshot, texts, Process());
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             var reason = Reason(ex);
