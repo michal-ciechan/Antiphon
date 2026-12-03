@@ -20,6 +20,7 @@ using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Cache;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -167,6 +168,11 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
         builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
+        // GitHub #118: an unknown Review:ModelCache:Mode stops startup with its key.
+        builder.Services.AddOptions<ReviewModelCacheSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewModelCacheSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewModelCacheSettings>, ReviewModelCacheSettingsValidator>();
         builder.Services.Configure<ReviewPolicySettings>(builder.Configuration.GetSection(ReviewPolicySettings.SectionName));
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
@@ -1125,6 +1131,14 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ICompletionModel, ClaudeCliCompletionModel>();
         builder.Services.AddSingleton<IDecisionModel, ClaudeCliDecisionModel>();
         builder.Services.AddScoped<CompletionChain>();
+        // GitHub #118: the content-addressed model-call cache behind the chains' models and the reviewer runner. A host
+        // whose test composition drops the database resolves no store, and the cache then passes every call through.
+        builder.Services.AddSingleton<IClaudeCliVersionProbe>(sp =>
+            sp.GetRequiredService<IClaudeCli>() as IClaudeCliVersionProbe ?? NoClaudeCliVersionProbe.Instance);
+        builder.Services.AddSingleton<ReviewModelCachePruneGate>();
+        builder.Services.AddScoped<IReviewModelCacheStore>(sp =>
+            sp.GetService<AppDbContext>() is { } cacheDb ? new EfReviewModelCacheStore(cacheDb) : null!);
+        builder.Services.AddScoped<ReviewModelCache>();
         // Reviewers (design 4.7, Review:Agents): read-only Review delegate tasks in a worktree at the head, or with
         // Review:Agents:Transport = cli, one-shot claude -p on this server in a detached worktree (no session runner).
         builder.Services.AddSingleton<IReviewTaskGateway, AgentTaskReviewGateway>();

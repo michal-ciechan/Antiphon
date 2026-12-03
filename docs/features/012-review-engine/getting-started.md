@@ -199,6 +199,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `SourceWatchMinutes` (0) | GitHub #68. How often to compare each watched source's pin with its ref; 0 checks only on request. |
 | `SourceDraftChain` (none) | GitHub #119. The completion chain (`Review:Completions:Chains`) that drafts the conversion when a watched source with declared `outputs` moves. None: no draft, and the gate works on the diff alone. |
 | `EvalSuitesPath` (none) | GitHub #94. The folder of regression eval suites, one subfolder per suite with one YAML case per file. See "Regression evals". |
+| `ModelCache:Mode` (`off`) | GitHub #118. The model-call cache: `off`, `eval` (dry runs and eval runs only) or `always`; any other value refuses to start, naming the key. With `ModelCache:Epoch` (`1`), `TtlDays` (30), `MaxEntries` (20000), `MaxMegabytes` (512) and `PruneIntervalMinutes` (10). See "Model-call cache for replays and A/B evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
@@ -1342,7 +1343,7 @@ expect:
 ```
 
 - `GET /api/review-evals/suites` lists the suites and their cases.
-- `POST /api/review-evals/runs { suite }` starts one dry run (#88) per case and returns the eval id and the run ids. Nothing
+- `POST /api/review-evals/runs { suite, modelCache? }` starts one dry run (#88) per case (`modelCache`: see the model-call cache below) and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
 - `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
@@ -1353,6 +1354,60 @@ expect:
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
 are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
 before an activation, and importing labelled outcomes from past runs.
+
+### Model-call cache for replays and A/B evals (GitHub #118)
+
+Most calls in an A/B replay are identical to the baseline's: the same diff, the same categorise state, the same select
+questions. The model-call cache serves such a call from the earlier answer when every input that can change the answer is
+identical, so variant B pays only for the calls its change actually touched.
+
+```yaml
+Review:
+  ModelCache:
+    Mode: eval          # off (default) | eval | always
+    Epoch: "1"          # bump to invalidate every entry
+    TtlDays: 30         # 0 keeps entries until the size cap evicts them
+    MaxEntries: 20000   # 0 is no entry cap
+    MaxMegabytes: 512   # stored response bytes; 0 is no size cap
+    PruneIntervalMinutes: 10
+```
+
+- **Modes.** `off` reads, writes and records nothing; calls are made exactly as without the cache. `eval` caches dry runs
+  only, which includes every eval case run (#88, #94); live reviews call the model every time. `always` caches every review
+  run. An unknown mode stops startup with `Review:ModelCache:Mode must be one of off, eval, always (got '...')`.
+- **Per run.** `POST /api/review-runs` and `POST /api/review-evals/runs` take `modelCache`: `use` (the default) reads the
+  cache and stores good answers, `refresh` never reads but calls again and replaces the entry (the force re-run), and
+  `bypass` neither reads nor writes. Anything else is a 422 on `modelCache`. The run detail returns it as `modelCache`.
+- **What is cached.** Decision and completion calls through their chains (every dialect: Jev HTTP, OpenAI-compatible
+  chat, Anthropic Messages, seats, delegate seats and one-shot `claude-cli`), and whole reviewer sessions (the `cli` and
+  `delegation` transports), each as one unit keyed on its initial input and the repository commit. Calls outside a review
+  node step (for example intake text resolution) are never cached.
+- **The key** is a SHA-256 over a canonical JSON of: the call kind; the request-builder schema version (a constant in
+  `ReviewModelCacheKey`, bumped when a prompt template, CLI argument template or answer mapping changes); the epoch; the
+  provider id, dialect, transport, endpoint and requested model; for a CLI, the profile, its executable's `--version`, the
+  output mode, the read-only enforcement, the tools and the fixed isolation flags (no setting sources, no session
+  persistence, strict MCP config); the sampling parameters (`MaxOutputTokens`, `Effort`, `ApiVersion`); and the exact
+  request: the decision state and questions, the completion instructions and inputs, or the reviewer's brief (with the run
+  id, iteration, round and attempt blanked), pack, pack hash, assigned checks, group, tier, transport and agent (CLI
+  model, or the delegate's kind, level, role and runner), host, repo, PR number, head commit, and whether the reviewer has
+  a checkout. A reviewer reads a clean detached checkout of the head commit, so the commit stands for the worktree
+  content. Timeouts, prices, confidence thresholds, run ids and timestamps do not enter the key, and neither does any
+  credential: an API key is never hashed or stored.
+- **Correctness.** Only good answers are stored. A provider failure, timeout, rate limit, truncation (`max_tokens`,
+  `finish_reason: length`) or refusal is never cached, and neither is a decision with any refused answer, a completion the
+  chain rejects as the wrong shape, or a reviewer answer that does not parse (a cached answer that is rejected is deleted
+  and not served again). A CLI call whose `--version` cannot be read is not keyed, so it is made and recorded as
+  `bypassed`. An alias model name (`jev-latest`) is keyed by the requested name: when the alias moves, bump the epoch.
+- **Visibility.** Each node execution records `cacheStatus` (`hit`, `miss` or `bypassed`; absent when the cache was not in
+  play), `cacheKey` and `cacheSavedUsd` (what the hits cost when first made). A hit spends nothing, so `costUsd` stays what
+  was actually spent; the run detail adds `cacheSavedUsd` for the run, the node side panel shows
+  `cache hit <key prefix> saved $…`, and an eval score reports `costUsd` (spent) and `savedUsd` per case and in total.
+- **Storage and cleanup.** Entries live in the database table `ReviewModelCacheEntries`. After a step that stored
+  something, at most once per `PruneIntervalMinutes`, the server deletes expired entries, entries of another epoch or
+  schema version, and then the least recently used entries past `MaxEntries` or `MaxMegabytes`.
+- **Not built.** An object-storage backend (#110 artifact storage does not exist yet, so the database is the only store),
+  a variance option that keeps N samples per key, an HTTP proxy mode for external harnesses, and a UI to clear or browse
+  the cache (bump `Epoch` to invalidate).
 
 
 ## 10. Changing the workflow

@@ -179,3 +179,23 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getAllByText(/^cli /)).toHaveLength(1)
   })
 })
+
+describe('NodeSidePanel model-call cache (GitHub #118)', () => {
+  const reviewerDef: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+  const key = '1a2b3c4d5e6f'.padEnd(64, '0')
+
+  it('shows a hit with its key prefix and what it saved, a miss and a bypass, and nothing when the cache was not in play', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'hit', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', cacheStatus: 'hit', cacheKey: key, cacheSavedUsd: 0.0234 }),
+      execution({ id: 'miss', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'security', cacheStatus: 'miss', cacheKey: key }),
+      execution({ id: 'bypassed', nodeId: 'reviewer', kind: 'Agent', iteration: 3, itemKey: 'security', cacheStatus: 'bypassed' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 4, itemKey: 'correctness' }),
+    )
+
+    expect(screen.getByText('cache hit 1a2b3c4d5e6f saved $0.0234').getAttribute('title')).toContain(key)
+    expect(screen.getByText('cache miss 1a2b3c4d5e6f')).toBeTruthy()
+    expect(screen.getByText('cache bypassed')).toBeTruthy()
+    expect(screen.getAllByText(/^cache /)).toHaveLength(3)
+  })
+})
