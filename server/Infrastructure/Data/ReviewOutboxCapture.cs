@@ -52,11 +52,10 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                             && nodeEntry.Property(nameof(fanOut.Status)).IsModified
                             && Equals(nodeEntry.OriginalValues[nameof(fanOut.Status)], ReviewNodeStatus.Running));
                     if (Changed(nameof(run.Stage)) || (Changed(nameof(run.Status)) && !pollingRequeue))
-                    {
                         Enqueue(db, run.Id, "review.run.status_changed", state);
-                        if (Changed(nameof(run.Status)) && run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Failed)
-                            Enqueue(db, run.Id, "review.run.finished", state);
-                    }
+                    if ((added || Changed(nameof(run.Status))) &&
+                        run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Failed)
+                        Enqueue(db, run.Id, "review.run.finished", state);
                     if ((added || Changed(nameof(run.NeedsHumanApproval))) && run.NeedsHumanApproval is bool needed &&
                         !db.ReviewOutboxEvents.Local.Any(row => row.RunId == run.Id && row.Type == "review.needs_human.decided"
                             && db.Entry(row).State == EntityState.Added))

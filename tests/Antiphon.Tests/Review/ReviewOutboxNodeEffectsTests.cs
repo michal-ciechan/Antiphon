@@ -16,6 +16,27 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewOutboxNodeEffectsTests
 {
     [Test]
+    [Arguments(ReviewRunStatus.Closed)]
+    [Arguments(ReviewRunStatus.Merged)]
+    [Arguments(ReviewRunStatus.Failed)]
+    public void Runs_inserted_in_terminal_state_capture_created_and_finished(ReviewRunStatus status)
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid(), Status = status, Stage = ReviewStage.Done };
+        db.ReviewRuns.Add(run);
+
+        new ReviewOutboxCapture().Capture(db);
+
+        var events = db.ReviewOutboxEvents.Local.OrderBy(row => row.Type).ToArray();
+        events.Select(row => row.Type).ShouldBe(["review.run.created", "review.run.finished"]);
+        events.ShouldAllBe(row => row.RunId == run.Id);
+        events[1].Data.ShouldBe(events[0].Data);
+        using var payload = JsonDocument.Parse(events[1].Data);
+        payload.RootElement.GetProperty("status").GetString().ShouldBe(status.ToString());
+        payload.RootElement.GetProperty("stage").GetString().ShouldBe("Done");
+    }
+
+    [Test]
     public void Family_topics_override_the_default_only_for_configured_families()
     {
         var settings = new ReviewKafkaEventSettings
