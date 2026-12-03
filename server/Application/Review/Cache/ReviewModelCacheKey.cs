@@ -57,6 +57,8 @@ public static class ReviewModelCacheKey
         };
         if (isCli)
             material["cli"] = Cli(provider.CliProfile, cliVersion, tools: []);
+        if (provider.UseTokenLogprobs && provider.Dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase))
+            material["logprobs"] = true;
         material["request"] = new JsonObject
         {
             ["state"] = request.State,

@@ -335,6 +335,22 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
 
     /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
+    internal async Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct)
+    {
+        var baseSha = WholeRange.BaseSha;
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(baseSha))
+            return null;
+
+        try
+        {
+            return await Host.ReadFileAsync(Binding.Target, baseSha, path, ct).WaitAsync(ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported)
+        {
+            return null;
+        }
+    }
+
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
         var key = $"{range.BaseSha}|{range.HeadSha}|{range.SinceSha}";

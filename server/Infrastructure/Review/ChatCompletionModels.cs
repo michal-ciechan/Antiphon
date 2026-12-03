@@ -26,7 +26,7 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             request.Instructions, CompletionText.UserMessage(request), ct);
 
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
-        CompletionOptions options, string instructions, string userMessage, CancellationToken ct)
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false)
     {
         if (string.IsNullOrWhiteSpace(provider.BaseUrl))
             throw CompletionHttp.NotConfigured(options.ProviderId, "has no base URL");
@@ -45,6 +45,8 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         };
         if (provider.MaxOutputTokens > 0)
             body["max_tokens"] = provider.MaxOutputTokens;
+        if (requestLogprobs)
+            body["logprobs"] = true;
 
         using var message = new HttpRequestMessage(HttpMethod.Post, ChatEndpoint(provider.BaseUrl))
         {
@@ -70,8 +72,31 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
                     ? header
                     : CompletionHttp.PriceTable(usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
-            return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved));
+            return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
+            {
+                TokenConfidence = requestLogprobs ? TokenConfidence(choice) : null,
+            };
         }
+    }
+
+    private static double? TokenConfidence(JsonObject choice)
+    {
+        if (choice["logprobs"] is not JsonObject logprobs || logprobs["content"] is not JsonArray { Count: > 0 } tokens)
+            return null;
+
+        var mean = 0.0;
+        var count = 0;
+        foreach (var token in tokens)
+        {
+            // -9999 is the API's sentinel for an unavailable token probability.
+            if (token is not JsonObject entry || entry["logprob"] is not JsonValue value
+                || !value.TryGetValue<double>(out var logprob) || !(logprob is > -9999 and <= 0))
+                return null;
+
+            mean += (logprob - mean) / ++count;
+        }
+
+        return Math.Exp(mean);
     }
 
     /// <summary><c>{root}/v1/chat/completions</c>; a root that already ends in <c>/v1</c> or the full path is accepted.</summary>

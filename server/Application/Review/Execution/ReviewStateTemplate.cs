@@ -27,21 +27,9 @@ internal static class ReviewStateTemplate
         try
         {
             // Follow the reviewer instructions trust boundary: a PR cannot edit its own prompt.
-            var baseSha = walk.WholeRange.BaseSha;
-            if (walk.Host.Capabilities.CanReadFiles && baseSha.Length > 0)
-            {
-                try
-                {
-                    var repo = await walk.Host.ReadFileAsync(walk.Binding.Target, baseSha,
-                        $".antiphon/review/prompts/{name}.tpl", renderToken).WaitAsync(renderToken);
-                    if (repo is not null)
-                        (template, source) = (repo, "repo");
-                }
-                catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported)
-                {
-                    // No repository override.
-                }
-            }
+            var repo = await walk.ReadPinnedReviewFileAsync($".antiphon/review/prompts/{name}.tpl", renderToken);
+            if (repo is not null)
+                (template, source) = (repo, "repo");
 
             if (template is null)
                 return await defaultState(ct);

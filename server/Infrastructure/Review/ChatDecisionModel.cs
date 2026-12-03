@@ -31,7 +31,7 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
         try
         {
             result = provider.Dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase)
-                ? await OpenAiChatCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct)
+                ? await OpenAiChatCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct, provider.UseTokenLogprobs)
                 : await AnthropicMessagesCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct);
         }
         catch (CompletionProviderException ex)
@@ -39,7 +39,12 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
             throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode) { PublicDiagnostic = ex.PublicDiagnostic };
         }
 
-        return new DecisionResult(ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy),
-            result.Usage, result.CostUsd, result.CostBasis, result.ServedBy);
+        var answers = ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy);
+        if (result.TokenConfidence is { } cap)
+            answers = answers.ToDictionary(pair => pair.Key, pair => pair.Value.Confidence is { } confidence
+                ? pair.Value with { Confidence = Math.Min(confidence, cap) }
+                : pair.Value, StringComparer.Ordinal);
+
+        return new DecisionResult(answers, result.Usage, result.CostUsd, result.CostBasis, result.ServedBy);
     }
 }

@@ -72,6 +72,55 @@ public sealed class ReviewCategorisationTests
     }
 
     [Test]
+    public void Repository_policy_inherits_instance_fields_and_overrides_only_supplied_values()
+    {
+        var instance = new ReviewCategoriseSettings
+        {
+            Preamble = "Instance context",
+            ScoreReading = "mode",
+            Questions = new()
+            {
+                ["reversal_after_months"] = new()
+                {
+                    Instructions = "Instance instructions",
+                    LevelDescriptions = new() { ["Easy"] = "Simple revert", ["Hard"] = "Instance description" },
+                },
+            },
+        };
+
+        var effective = ReviewCategorisation.ApplyRepoPolicy(instance, """
+            {
+              "sectionOrder": ["diff", "description"],
+              "questions": {
+                "REVERSAL_AFTER_MONTHS": {
+                  "levelDescriptions": { "hard": "Grown volumes" },
+                  "scoreReading": "tail",
+                  "tailProbability": 0.45
+                }
+              }
+            }
+            """);
+
+        effective.Preamble.ShouldBe("Instance context");
+        effective.ScoreReading.ShouldBe("mode");
+        effective.SectionOrder.ShouldBe(["diff", "description"]);
+        effective.Questions["reversal_after_months"].TailProbability.ShouldBe(0.45);
+        var question = ReviewCategorisation.BuildQuestions(effective).Single(q => q.Name == "reversal_after_months");
+        question.Instructions.ShouldBe("Instance instructions");
+        question.Options[1].Description.ShouldBe("Simple revert");
+        question.Options[3].Description.ShouldBe("Grown volumes");
+        instance.Questions["reversal_after_months"].LevelDescriptions["Hard"].ShouldBe("Instance description");
+    }
+
+    [Test]
+    [Arguments("{\"tailProbability\":1.1}")]
+    [Arguments("{\"questions\":{\"reach\":null}}")]
+    public void Repository_policy_rejects_invalid_settings(string policy)
+    {
+        Should.Throw<FormatException>(() => ReviewCategorisation.ApplyRepoPolicy(new(), policy));
+    }
+
+    [Test]
     [Arguments("round-mean", 3)]
     [Arguments("mode", 4)]
     [Arguments("tail", 4)]

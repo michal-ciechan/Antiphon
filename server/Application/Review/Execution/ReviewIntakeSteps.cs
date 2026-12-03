@@ -108,6 +108,20 @@ public static class ReviewIntakeSteps
         DiffWindow? window = null;
         var settings = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>()
             .Value.Categorise;
+        using (var budget = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            budget.CancelAfter(TimeSpan.FromSeconds(10));
+            try
+            {
+                var policy = await walk.ReadPinnedReviewFileAsync(".antiphon/review/categorise.json", budget.Token);
+                if (policy is not null)
+                    settings = ReviewCategorisation.ApplyRepoPolicy(settings, policy);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
+            {
+                throw new TimeoutException("The categorise review policy exceeded its read deadline.");
+            }
+        }
         var state = await ReviewStateTemplate.BuildAsync(walk, "categorise", scope, async token =>
         {
             var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, token);

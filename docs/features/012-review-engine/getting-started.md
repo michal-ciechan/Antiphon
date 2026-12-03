@@ -440,7 +440,15 @@ So the shortest path to verification without the CLI is to set `Review:Secrets:A
 or `anthropic-messages`. Set `Model` and `ApiKeyConfigKey`, then add its ID to your decision chain
 with `Transport` set to `Http`. OpenAI-compatible endpoints require `BaseUrl`. Anthropic Messages
 defaults to the Anthropic API. These dialects use the same typed JSON answer as `claude-cli`.
-Confidence comes from the model's reported probability.
+Confidence comes from the model's reported probability. For an OpenAI-compatible endpoint that
+supports log probabilities, set `UseTokenLogprobs: true` on the decision provider. The geometric
+mean of the response's content-token probabilities caps confidence for each answer in that response.
+Missing or unusable log probabilities leave the model's reported confidence in use. The reported
+answer probabilities still drive the review gates.
+
+Set `QuestionConfidenceThresholds:<question-id>` on any decision provider to override its
+`ConfidenceThreshold` for that question. The chain uses the effective threshold to decide whether
+to ask the next provider and records it in the answer trace.
 
 **Categorise settings.** Under `Review:Decisions:Categorise`, set `Preamble` to add repository
 context for the instance or `SectionOrder` to reorder the state sections. The default order is
@@ -448,6 +456,26 @@ context for the instance or `SectionOrder` to reorder the state sections. The de
 Set `Questions:<question-id>:Instructions` to replace a question's text and
 `Questions:<question-id>:LevelDescriptions:<label>` to describe a level without renaming it.
 For example, use `reversal_after_months` as the question ID and `Hard` as the label.
+
+A repository can override these settings with `.antiphon/review/categorise.json` at the pinned
+base revision. Omitted fields inherit the instance settings, including individual question fields
+and level descriptions. For example, a GitOps repository could use:
+
+```json
+{
+  "preamble": "This repository contains GitOps deployment values.",
+  "sectionOrder": ["title", "diff", "description"],
+  "questions": {
+    "reversal_after_months": {
+      "instructions": "After months in production, how hard is it to undo this design? Consider grown volumes, schemas, stored formats and retained topics.",
+      "levelDescriptions": { "Hard": "Reversal requires data migration or replacement." }
+    }
+  }
+}
+```
+
+When a categorise state template is active, the template supplies the state layout and context.
+Repository question and score-reading overrides still apply.
 
 Set `ScoreReading` to `round-mean` (default), `mode`, or `tail`. Mode takes the highest-probability
 level, breaking ties toward higher risk. Tail takes the highest level whose probability of reaching

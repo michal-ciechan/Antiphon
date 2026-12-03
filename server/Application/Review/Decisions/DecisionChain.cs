@@ -122,7 +122,7 @@ public sealed class DecisionChain(
                 if (!result.Answers.TryGetValue(question.Name, out var answer))
                     answer = new DecisionAnswer(question.Name, question.Kind, null, null, null, Refused: true);
                 answer = answer with { ServedBy = result.ServedBy };
-                var threshold = provider.ConfidenceThreshold;
+                var threshold = provider.QuestionConfidenceThresholds.GetValueOrDefault(question.Name, provider.ConfidenceThreshold);
                 var trace = (answer, threshold, index);
                 var confident = !answer.Refused && (answer.Confidence ?? 0) >= threshold;
                 if (confident)
