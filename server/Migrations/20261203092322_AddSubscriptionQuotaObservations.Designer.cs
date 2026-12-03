@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Antiphon.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261203055625_AddSubscriptionQuotaObservations")]
+    [Migration("20261203092322_AddSubscriptionQuotaObservations")]
     partial class AddSubscriptionQuotaObservations
     {
         /// <inheritdoc />
@@ -12159,6 +12159,45 @@ namespace Antiphon.Server.Migrations
                         .HasFilter("\"ActionKey\" IS NOT NULL");
 
                     b.ToTable("WorktreeResidueRunCandidates", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewOutboxEvent", b =>
+                {
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Sequence");
+
+                    b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "Sequence" }, "IX_ReviewOutboxEvents_Pending")
+                        .HasFilter("\"PublishedAt\" IS NULL");
+
+                    b.ToTable("ReviewOutboxEvents");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Agent", b =>
