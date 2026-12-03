@@ -214,7 +214,7 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
                 return new(MasterCiReadOutcome.InvalidResponse);
 
             var runsById = new Dictionary<long, (long Workflow, string Branch, string Trigger, long Number, string Sha)>();
-            var idsByRunNumber = new Dictionary<long, long>();
+            var idsByRunNumber = new Dictionary<(long Workflow, long Number), long>();
             var terminals = new Dictionary<(long Id, int Attempt), string>();
             MasterCiRun? latest = null;
             foreach (var row in rows.EnumerateArray())
@@ -249,6 +249,11 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
                     return new(MasterCiReadOutcome.InvalidResponse);
                 runsById[runId] = identity;
 
+                var workflowRunNumber = (workflow, number);
+                if (idsByRunNumber.TryGetValue(workflowRunNumber, out var priorId) && priorId != runId)
+                    return new(MasterCiReadOutcome.InvalidResponse);
+                idsByRunNumber[workflowRunNumber] = runId;
+
                 var terminal = status == "completed" && conclusion.Length != 0;
                 if (terminal)
                 {
@@ -258,13 +263,7 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
                     terminals[attemptId] = conclusion;
                 }
 
-                if (workflow != _workflowId || branch != Branch || trigger != Trigger)
-                    continue;
-
-                if (idsByRunNumber.TryGetValue(number, out var priorId) && priorId != runId)
-                    return new(MasterCiReadOutcome.InvalidResponse);
-                idsByRunNumber[number] = runId;
-                if (!terminal)
+                if (workflow != _workflowId || branch != Branch || trigger != Trigger || !terminal)
                     continue;
 
                 MasterCiConclusion? verdict = conclusion switch
@@ -329,7 +328,6 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
     private async Task<GhCapture> RunOwnedProcessAsync(ProcessStartInfo start,
         TaskCompletionSource<MasterCiReadOutcome> refusal, CancellationToken cancellationToken)
     {
-        Task? exit = null;
         try
         {
             using var process = new Process { StartInfo = start };
@@ -344,40 +342,18 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
                 start.Environment.Remove("GH_TOKEN");
             }
 
-            exit = ObserveExitAsync(process);
-            using var drains = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task completion = exit;
-            StreamReader? output = null;
-            StreamReader? error = null;
+            var exit = ObserveExitAsync(process, refusal);
             try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                output = process.StandardOutput;
-                error = process.StandardError;
-                var stdout = DrainAsync(output.BaseStream, StdoutLimit, "stdout drain", refusal, drains.Token);
-                var stderr = DrainAsync(error.BaseStream, StderrLimit, "stderr drain", refusal, drains.Token);
-                completion = Task.WhenAll(exit, stdout, stderr);
-                process.StandardInput.Close();
-
-                await Task.WhenAny(completion, refusal.Task).WaitAsync(cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (refusal.Task.IsCompletedSuccessfully)
-                    return GhCapture.Unknown(await refusal.Task);
-
-                await completion;
-                return new(process.ExitCode, await stdout, await stderr);
-            }
-            catch (Exception exception) when (IsProcessUnavailable(exception))
-            {
-                refusal.TrySetResult(MasterCiReadOutcome.ProcessUnavailable);
-                return GhCapture.Unknown(MasterCiReadOutcome.ProcessUnavailable);
+                return await CaptureProcessAsync(process, exit, refusal, cancellationToken);
             }
             finally
             {
-                if (!completion.IsCompletedSuccessfully)
-                    await StopProcessAsync(process, completion, drains);
-                error?.Dispose();
-                output?.Dispose();
+                // An observer fault does not establish whether the child exited. Keep the handle
+                // and the admission gate until an independent status check confirms exit.
+                await exit.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                while (!exit.IsCompletedSuccessfully && !HasConfirmedExit(process))
+                    await Task.Delay(TimeSpan.FromSeconds(1));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -390,22 +366,68 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
         }
         finally
         {
-            // Only an actual exit observation releases ownership of a started child.
-            if (exit is null || exit.IsCompletedSuccessfully)
-                Volatile.Write(ref _processActive, 0);
+            Volatile.Write(ref _processActive, 0);
         }
     }
 
-    private async Task ObserveExitAsync(Process process)
+    private async Task<GhCapture> CaptureProcessAsync(Process process, Task exit,
+        TaskCompletionSource<MasterCiReadOutcome> refusal, CancellationToken cancellationToken)
+    {
+        using var drains = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task completion = exit;
+        StreamReader? output = null;
+        StreamReader? error = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            output = process.StandardOutput;
+            error = process.StandardError;
+            var stdout = DrainAsync(output.BaseStream, StdoutLimit, "stdout drain", refusal, drains.Token);
+            var stderr = DrainAsync(error.BaseStream, StderrLimit, "stderr drain", refusal, drains.Token);
+            completion = Task.WhenAll(exit, stdout, stderr);
+            process.StandardInput.Close();
+
+            await Task.WhenAny(completion, refusal.Task).WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (refusal.Task.IsCompletedSuccessfully)
+                return GhCapture.Unknown(await refusal.Task);
+
+            await completion;
+            return new(process.ExitCode, await stdout, await stderr);
+        }
+        catch (Exception exception) when (IsProcessUnavailable(exception))
+        {
+            refusal.TrySetResult(MasterCiReadOutcome.ProcessUnavailable);
+            return GhCapture.Unknown(MasterCiReadOutcome.ProcessUnavailable);
+        }
+        finally
+        {
+            if (!completion.IsCompletedSuccessfully)
+                await StopProcessAsync(process, completion, drains);
+            error?.Dispose();
+            output?.Dispose();
+        }
+    }
+
+    private async Task ObserveExitAsync(Process process, TaskCompletionSource<MasterCiReadOutcome> refusal)
     {
         var started = Stopwatch.GetTimestamp();
         try
         {
-            await process.WaitForExitAsync(CancellationToken.None);
+            try
+            {
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+            finally
+            {
+                LogPhase("process exit", started);
+            }
         }
-        finally
+        catch (Exception error) when (IsProcessUnavailable(error))
         {
-            LogPhase("process exit", started);
+            // Wake cleanup even if the child's pipes are still open.
+            refusal.TrySetResult(MasterCiReadOutcome.ProcessUnavailable);
+            throw;
         }
     }
 
@@ -452,7 +474,7 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
         var drainCancellation = drains.CancelAsync();
         try
         {
-            if (!process.HasExited)
+            if (!HasConfirmedExit(process))
                 _killProcessTree(process);
         }
         catch (Exception error) when (error is AggregateException || IsProcessUnavailable(error))
@@ -462,6 +484,12 @@ public sealed class GhMasterCiRunReader : IMasterCiRunReader
 
         await completion.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await drainCancellation.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private static bool HasConfirmedExit(Process process)
+    {
+        try { return process.HasExited; }
+        catch (Exception error) when (IsProcessUnavailable(error)) { return false; }
     }
 
     private async Task WaitForProcessCleanupAsync(Task<GhCapture> owned)
