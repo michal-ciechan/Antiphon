@@ -1298,6 +1298,48 @@ public partial class AttentionServiceTests
     }
 
     [Test]
+    public async Task C0318_Remote_checkout_cannot_hide_a_progress_stall()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
+        await using var scenario = new Scenario(clock);
+        var remoteSession = await scenario.AddSessionAsync();
+        var desktopSession = await scenario.AddSessionAsync();
+        var decoyDirectory = Path.Combine(Path.GetTempPath(), $"attention-decoy-{remoteSession:N}");
+        var desktopDirectory = Path.Combine(Path.GetTempPath(), $"attention-desktop-{desktopSession:N}");
+        var remoteTask = await scenario.AddTaskAsync(
+            remoteSession, AgentTaskStatus.Working, dispatchedMinutesAgo: 50, expectedMinutes: 240,
+            workingDirectory: decoyDirectory, runnerId: "remote-runner");
+        var desktopTask = await scenario.AddTaskAsync(
+            desktopSession, AgentTaskStatus.Working, dispatchedMinutesAgo: 50, expectedMinutes: 240,
+            workingDirectory: desktopDirectory, runnerId: " DeSkToP ");
+        await scenario.AddStallLoopAsync(remoteSession);
+        await scenario.AddStallLoopAsync(desktopSession);
+
+        var recent = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+        var probe = new RecordingWorkspaceProbe(new Dictionary<string, WorkspaceProgressArm>
+        {
+            [decoyDirectory] = new(true, LastFileChangeAt: null, LastCommitAt: recent, SharedCheckout: true),
+            [desktopDirectory] = new(true, LastFileChangeAt: recent, LastCommitAt: null, SharedCheckout: true),
+        });
+        var service = BuildService(new FakeRunnerClient(), workspaceProgress: probe, timeProvider: clock);
+
+        var summary = await service.GetAsync(CancellationToken.None, includeProgressProbe: false);
+        var remoteSummary = summary.Items.Single(i => i.TaskId == remoteTask);
+        remoteSummary.Kind.ShouldBe(AttentionKind.ProgressStalled);
+        summary.Items.Single(i => i.TaskId == desktopTask).Kind.ShouldBe(AttentionKind.ProgressStalled);
+        probe.Calls.ShouldBe(0);
+
+        var full = await service.GetAsync(CancellationToken.None, includeProgressProbe: true);
+        var remoteFull = full.Items.SingleOrDefault(i => i.TaskId == remoteTask);
+        (remoteFull?.Kind).ShouldBe(AttentionKind.ProgressStalled,
+            "a recent commit in the server checkout must not hide a remote delegate's stall");
+        remoteFull!.Headline.ShouldBe(remoteSummary.Headline);
+        probe.Directories.ShouldNotContain(decoyDirectory);
+        probe.Directories.Count(d => d == desktopDirectory).ShouldBe(1);
+        full.Items.ShouldNotContain(i => i.TaskId == desktopTask && i.Kind == AttentionKind.ProgressStalled);
+    }
+
+    [Test]
     public async Task ProgressStalled_beats_Overdue_and_loses_to_PastExpectedIdle_when_idle()
     {
         await using var scenario = new Scenario();
@@ -2570,8 +2612,9 @@ public partial class AttentionServiceTests
     /// makes every assertion in this file id-scoped; the deleting is what stops a half-dispatched
     /// task of ours from turning up in someone else's global sweep.
     /// </summary>
-    internal sealed class Scenario : IAsyncDisposable
+    internal sealed class Scenario(TimeProvider? timeProvider = null) : IAsyncDisposable
     {
+        private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
         private readonly List<Guid> _tasks = [];
         private readonly List<Guid> _sessions = [];
         private readonly List<Guid> _agents = [];
@@ -2627,6 +2670,7 @@ public partial class AttentionServiceTests
             Guid? cardId = null)
         {
             var id = Guid.NewGuid();
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             await using var db = CreateContext();
             db.AgentSessions.Add(new AgentSession
             {
@@ -2638,10 +2682,10 @@ public partial class AttentionServiceTests
                 Cwd = Path.GetTempPath(),
                 Cols = 120,
                 Rows = 30,
-                CreatedAt = createdAt ?? DateTime.UtcNow.AddHours(-1),
-                StartedAt = startedAt ?? DateTime.UtcNow.AddHours(-1),
-                LastSeenAt = DateTime.UtcNow,
-                EndedAt = endedMinutesAgo is { } ago ? DateTime.UtcNow.AddMinutes(-ago) : null,
+                CreatedAt = createdAt ?? now.AddHours(-1),
+                StartedAt = startedAt ?? now.AddHours(-1),
+                LastSeenAt = now,
+                EndedAt = endedMinutesAgo is { } ago ? now.AddMinutes(-ago) : null,
                 FailureReason = status == SessionStatus.Failed ? "the process vanished" : null,
                 ComposedBundleStamp = composedBundleStamp,
             });
@@ -2746,10 +2790,12 @@ public partial class AttentionServiceTests
             Guid? agentId = null,
             DateTime? reportNudgedAt = null,
             AgentTaskRole role = AgentTaskRole.Code,
-            string? standingAuthority = null)
+            string? standingAuthority = null,
+            string? runnerId = null)
         {
             var id = Guid.NewGuid();
-            var dispatched = DateTime.UtcNow.AddMinutes(-dispatchedMinutesAgo);
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var dispatched = now.AddMinutes(-dispatchedMinutesAgo);
             await using var db = CreateContext();
             db.AgentTasks.Add(new AgentTask
             {
@@ -2762,6 +2808,7 @@ public partial class AttentionServiceTests
                 ModelLevel = AgentModelLevel.High,
                 Workspace = WorkspaceMode.Shared,
                 WorkingDirectory = workingDirectory ?? Path.GetTempPath(),
+                RunnerId = runnerId,
                 AgentId = agentId,
                 AgentSessionId = neverDispatched ? null : sessionId,
                 Status = status,
@@ -2775,7 +2822,7 @@ public partial class AttentionServiceTests
                 CostUsd = costUsd,
                 CreatedAt = dispatched,
                 DispatchedAt = neverDispatched ? null : dispatched,
-                CompletedAt = completedMinutesAgo is { } done ? DateTime.UtcNow.AddMinutes(-done) : null,
+                CompletedAt = completedMinutesAgo is { } done ? now.AddMinutes(-done) : null,
                 ReportNudgedAt = reportNudgedAt,
                 StandingAuthority = standingAuthority,
             });
@@ -2803,6 +2850,7 @@ public partial class AttentionServiceTests
 
         public async Task AddStallLoopAsync(Guid sessionId)
         {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             await using var db = CreateContext();
             var seq = ((await db.TranscriptEntries
                 .Where(e => e.AgentSessionId == sessionId)
@@ -2810,7 +2858,7 @@ public partial class AttentionServiceTests
             for (var i = 0; i < 14; i++)
             {
                 var ago = 42 - i;
-                var at = DateTime.UtcNow.AddMinutes(-ago);
+                var at = now.AddMinutes(-ago);
                 var kind = i % 3 == 0 ? TranscriptKinds.ToolCall
                     : i % 3 == 1 ? TranscriptKinds.ToolResult
                     : TranscriptKinds.Thinking;
@@ -3550,7 +3598,8 @@ public partial class AttentionServiceTests
         }
     }
 
-    private sealed class RecordingWorkspaceProbe : IWorkspaceProgressProbe
+    private sealed class RecordingWorkspaceProbe(
+        IReadOnlyDictionary<string, WorkspaceProgressArm>? arms = null) : IWorkspaceProgressProbe
     {
         public int Calls { get; private set; }
         public List<string> Directories { get; } = [];
@@ -3560,7 +3609,11 @@ public partial class AttentionServiceTests
         {
             Calls++;
             if (workingDirectory is not null)
+            {
                 Directories.Add(workingDirectory);
+                if (arms is not null && arms.TryGetValue(workingDirectory, out var arm))
+                    return Task.FromResult(arm with { SharedCheckout = sharedCheckout });
+            }
             return Task.FromResult(new WorkspaceProgressArm(false, null, null, sharedCheckout));
         }
     }
