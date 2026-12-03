@@ -259,8 +259,51 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `CliTelemetry` (false) | Also turn on Claude Code's own beta trace export for Claude Code reviewers (a `cli` reviewer on the `claude-code` profile, or a `delegation` reviewer with `Kind` ClaudeCode): `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` = `OtlpEndpoint` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Only traces are exported: `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` are set to `none`, and inherited OTLP headers, per-signal endpoints and headers, and TLS client settings are cleared (`ReviewTracePropagation.InheritedOtlpSettings`), so the server's own collector settings and credentials do not reach this endpoint. `OtlpEndpoint` may not carry user information, a query or a fragment, and the startup error never repeats its value. Its spans (`claude_code.interaction`, `claude_code.llm_request`, `claude_code.tool`, ...) then nest under the reviewer's span. Requires `Enabled` and `OtlpEndpoint`; `CliTelemetry` without an endpoint stops startup. Codex reads its trace exporter only from an `[otel]` section in its `config.toml`, which Antiphon does not write, so a Codex reviewer gets `TRACEPARENT` alone. |
 | `IncludeContent` (false) | With `CliTelemetry`, set `OTEL_LOG_USER_PROMPTS=1` and `OTEL_LOG_TOOL_DETAILS=1`, so prompts and tool details reach the endpoint. Off: both are cleared, including any inherited value. |
 
-Nothing in Antiphon exports spans to `OtlpEndpoint` yet (the OTLP exporter is GitHub #125). Until then, load the run's own
-spans from `GET /api/review-runs/{id}/trace` into the same backend: the CLI's spans then hang off the reviewer span by id.
+This section only points the reviewer CLI's own spans somewhere. Antiphon's own run spans go out through
+`Review:Trace:Otlp` below (GitHub #125), or can be loaded by hand from `GET /api/review-runs/{id}/trace`. Either way the CLI's
+spans hang off the reviewer span by id.
+
+**`Review:Trace:Otlp`** (GitHub #125: the run's spans to an OTLP receiver, off by default)
+
+| Key | Meaning |
+|---|---|
+| `Enabled` (false) | Export review run spans. Off: the exporter reads nothing and sends nothing. |
+| `Endpoint` (none) | The OTLP/HTTP base URL, as for `OTEL_EXPORTER_OTLP_ENDPOINT`. The exporter adds `/v1/traces`. For example: `http://collector:4318` (an OpenTelemetry Collector or Jaeger), `http://phoenix:6006` (Phoenix, with `http/protobuf`), or `https://cloud.langfuse.com/api/public/otel` (Langfuse). It must be an absolute `http` or `https` URL with no user name, password, query or fragment. It is required with `Enabled`. A bad value stops the server at startup; the error names the key and never repeats the value. |
+| `Protocol` (`http/json`) | `http/json`, or `http/protobuf` (binary protobuf, written without a protobuf package). `grpc` is not supported and stops startup. To reach a gRPC-only receiver, relay through a Collector. |
+| `HeadersConfigKey` (none) | The configuration key that holds the request headers, in the `OTEL_EXPORTER_OTLP_HEADERS` form `name=value,name2=value2`, with percent-encoded values. For example, set it to `Review:Secrets:OtlpHeaders`, then put `Authorization=Basic%20<base64 of public:secret>` there for Langfuse, through user secrets or the environment (`Review__Secrets__OtlpHeaders`), never in `appsettings.json`. The value is read at startup and never logged. It is sent only to `Endpoint`, never to a reviewer. A key with no value, or a value that is not in that form, stops startup without repeating it. |
+| `IncludeContent` (false) | Also export free text: node summaries (`antiphon.summary`), a failed node's status message, warning messages, and session tool arguments. Off: those are removed. Ids, names, kinds, times, outcomes, models, usage, cost and counts still go. |
+| `IncludeSessions` (false) | Also export each delegated reviewer's session spans (`chat` and `execute_tool`, GitHub #127) under its `invoke_agent` span. |
+| `ReconcileOnFinish` (false) | When a run finishes, send its whole trace again, not just the root and iterations. This repairs anything a failed export or a long outage lost. |
+| `PollSeconds` (5), `StartupLookbackMinutes` (60) | How often to scan for new completions, and how far back the first scan after startup looks |
+| `TimeoutSeconds` (10), `MaxAttempts` (5), `InitialBackoffMilliseconds` (500), `MaxBackoffSeconds` (30) | Per request. The exporter retries 408, 429, 502, 503 and 504 responses, transport errors and timeouts, doubling the delay up to the cap. It uses a `Retry-After` header instead when the header's wait fits under the cap. Any other status is not retried. After the last attempt the spans are dropped and counted. |
+| `MaxSpansPerRequest` (512), `MaxNodesPerPass` (500) | Batch limits. A larger span set is sent in several requests, and the next scan picks up the remaining completions. |
+
+How it works:
+
+- **What is sent and when.** When a node execution completes, the exporter sends that execution's spans: the node span, its
+  chain-call spans and, with `IncludeSessions`, its session spans. These are exactly what `ReviewTraceMapper` gives
+  `GET /api/review-runs/{id}/trace`, with the same trace and span ids, so they line up with `TRACEPARENT` and with a manual
+  export. A fan-out's items are their own executions and are sent when each one completes. The root and iteration spans are
+  sent when the run finishes, because only then do they end. Until then a backend shows the node spans under a parent that
+  has not arrived yet.
+- **Durability, with no new table.** The exporter scans committed review state: node executions with a new `CompletedAt`, and
+  runs with a new terminal status. So a span is never sent before its state change has committed. The scan position is kept
+  in memory. After a restart the exporter looks back `StartupLookbackMinutes` and sends that window again with the same ids;
+  backends that key spans by id (Langfuse, Phoenix) keep one copy. A completion older than that window when the server comes
+  back is not sent unless `ReconcileOnFinish` sends the whole trace later. A finished run that is updated again, or a retried
+  node, is sent again under the same ids. With several server replicas, each replica exports.
+- **No effect on runs.** The exporter is its own background service. It only reads, never takes part in the executor's
+  transaction, and treats every failure as something to log by type and count. A failure never changes, delays or fails a run.
+- **Metrics** (meter `Antiphon.Review.Trace`):
+  - `review.trace.otlp.spans.exported`
+  - `review.trace.otlp.spans.dropped`, tagged with `reason`: `rejected` or `exhausted`
+  - `review.trace.otlp.export.failures`, tagged with `reason`: `http_<status>`, `timeout`, `transport`, `error`, `map` or `pass`
+  - `review.trace.otlp.export.lag`, a histogram in seconds from the completion to the receiver's acceptance, tagged with
+    `kind`: `node` or `run`
+- **Logs** carry the run id, span count, reason and attempt. They never carry the endpoint, headers or span content.
+- **Relationship to `Review:Trace:Propagation:OtlpEndpoint`.** The two sections are separate. Both may name the same
+  Collector; propagation's endpoint takes a base URL in the same form. The exporter never reads propagation's endpoint, and
+  propagation never sends the exporter's headers to a reviewer.
 
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 

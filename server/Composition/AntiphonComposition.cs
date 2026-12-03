@@ -213,6 +213,17 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewTracePropagationSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewTracePropagationSettings>, ReviewTracePropagationSettingsValidator>();
+        // GitHub #125: the OTLP trace exporter (off by default). Its headers are read through a config key only and never logged;
+        // a bad endpoint, protocol, headers value or limit stops startup with its key, never its value.
+        builder.Services.AddOptions<ReviewTraceOtlpSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewTraceOtlpSettings.SectionName))
+            .PostConfigure(s =>
+            {
+                if (!string.IsNullOrWhiteSpace(s.HeadersConfigKey))
+                    s.ResolvedHeaders = builder.Configuration[s.HeadersConfigKey.Trim()];
+            })
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewTraceOtlpSettings>, ReviewTraceOtlpSettingsValidator>();
         // GitHub #117: a bad rationale template, facts path pattern, change-ticket pattern or RequireFacts entry stops startup with its key.
         builder.Services.AddOptions<ReviewPolicySettings>()
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))
@@ -1329,6 +1340,13 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
         builder.Services.AddHostedService<ReviewKafkaEventPublisher>();
         builder.Services.AddHostedService<ReviewCodeHostWriteReconciler>();
+        // GitHub #125: review run spans to an OTLP receiver, read from committed review state. No redirects (the headers may hold
+        // a credential) and no client loggers (they would log the endpoint).
+        builder.Services.AddScoped<IReviewTraceExportFeed, ReviewTraceExportFeed>();
+        builder.Services.AddHttpClient(ReviewTraceOtlpExporter.ClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            .RemoveAllLoggers();
+        builder.Services.AddHostedService<ReviewTraceOtlpExporter>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
@@ -1451,7 +1469,8 @@ internal static class AntiphonComposition
                 .AddConsoleExporter())
             .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
             .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName))
-            .WithMetrics(metrics => metrics.AddMeter(ReviewArtifactPruner.MeterName));
+            .WithMetrics(metrics => metrics.AddMeter(ReviewArtifactPruner.MeterName))
+            .WithMetrics(metrics => metrics.AddMeter(ReviewTraceOtlpExporter.MeterName));
 
         return hangfirePostgres;
     }

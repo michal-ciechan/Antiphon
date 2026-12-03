@@ -341,8 +341,21 @@ Not created; these are drafts.
    - Add a Trace tab on the run page that renders `GET /api/review-runs/{id}/trace?format=jsonl` as a waterfall (run → iteration → node → call), with tokens, cost and latency per bar.
    - Each reviewer bar links to its task's session in `SessionTranscriptPanel`, through the `antiphon.agent_task` event's task id → `AgentSessionId`.
    - When `Review:Trace:ViewerUrl` is set, add an "Open in Phoenix/Langfuse" link built from the trace id.
-2. **OTLP trace exporter for review runs, off by default.**
-   - Add `Review:Trace:Otlp` with `Enabled` (default false), `Endpoint`, `Protocol` (`http/json`, `http/protobuf`, `grpc`), `Headers` from a secret reference, and `IncludeContent` (default false).
+2. **OTLP trace exporter for review runs, off by default.** Done in GitHub #125. The reference is the review engine's getting-started settings tables (`Review:Trace:Otlp`).
+   - **Code:** `server/Application/Review/ReviewTraceOtlpExport.cs` holds:
+     - `ReviewTraceOtlpPayload`, which picks the spans a node completion or a run finish carries;
+     - `ReviewTraceProtobufWriter`, a hand-written OTLP protobuf encoding;
+     - `ReviewTraceOtlpExporter`, the hosted service.
+   - **Other code:** `server/Application/Settings/ReviewTraceOtlpSettings.cs` holds the settings, and `server/Infrastructure/Data/ReviewTraceExportFeed.cs` the scan. Tests: `ReviewTraceOtlpExporterTests`.
+   - **Trigger:** a poll of committed review state, not the #106 outbox.
+     - The outbox records events only while Kafka events are on.
+     - It has one `PublishedAt` cursor, which the Kafka publisher owns.
+     - A second consumer would need a migration.
+     - The scan position is in memory, with a startup lookback, so a restart re-sends with the same ids rather than losing spans. Completions older than the lookback are lost unless `ReconcileOnFinish` sends the whole trace again.
+   - **Protocols:** `http/json` and `http/protobuf`. `grpc` is refused at startup.
+   - **Headers** come from a configuration key (`HeadersConfigKey`) and are never logged.
+   - **Not done:** live export of a run's root and iteration spans before the run finishes, and coordination between replicas.
+   - The original scope: add `Review:Trace:Otlp` with `Enabled` (default false), `Endpoint`, `Protocol` (`http/json`, `http/protobuf`, `grpc`), `Headers` from a secret reference, and `IncludeContent` (default false).
    - On each node completion, export that node's spans with the same deterministic ids, after the state change commits (or from the #106 outbox), with retry and no effect on the run.
    - Reuse `ReviewTraceMapper`. Add metrics for lag and failures.
 3. **Capture one-shot CLI event streams and native session transcripts as run artifacts (#111 slice).**
@@ -354,7 +367,7 @@ Not created; these are drafts.
    - Tool spans are siblings of the chat spans under `invoke_agent`; Task sidechains are not nested as sub-agents.
    - One-shot (`cli`) reviewers get none: the #111 snapshot keeps raw stream events without per-event times, and drops the middle of a long stream.
    - Codex transcripts record no tool calls (one `chat` span per turn only), and Grok's record results only for question tools.
-   - The exporter (#125) does not include them yet.
+   - The exporter (#125) includes them only with `Review:Trace:Otlp:IncludeSessions`, which is off by default.
    - Map `TranscriptEntry` rows to child spans as specified above: one chat span per `ApiCallId`, tool spans paired by `ToolUseId`, and compaction, thinking and turn-end events.
    - Include them in the trace export and the exporter when the session belongs to a reviewer or delegate task of the run.
    - Codex and Grok rows follow the same mapping where their transcript kinds allow.
