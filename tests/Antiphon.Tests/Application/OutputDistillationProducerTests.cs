@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.Logging;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -34,6 +36,13 @@ public class OutputDistillationProducerTests
             if (scenario != "missing") s.AddSingleton<OutputDistillationQueue>();
             s.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             s.AddScoped<OutputDistillerProvisioner>();
+            s.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+            s.AddScoped(sp => new SpecialistTaskRunner(
+                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
+                sp.GetService<IModelAvailability>()));
+            s.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             s.AddScoped<OutputDistillationService>();
             s.AddSingleton<CompletionNoteFlushQueue>();
         });

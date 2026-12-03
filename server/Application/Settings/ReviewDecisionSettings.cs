@@ -11,6 +11,11 @@ public sealed class ReviewDecisionSettings
 {
     public const string SectionName = "Review:Decisions";
 
+    public ReviewCategoriseSettings Categorise { get; set; } = new();
+
+    /// <summary>Instance state templates keyed by categorise or select.</summary>
+    public Dictionary<string, string> StateTemplates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Providers by id.</summary>
     public Dictionary<string, ReviewDecisionProvider> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -56,6 +61,30 @@ public sealed class ReviewDecisionSettings
 
     /// <summary>One-shot <c>claude -p</c> on the local Claude Code sign-in: needs a model, no base URL and no key.</summary>
     public const string ClaudeCliDialect = "claude-cli";
+}
+
+public sealed class ReviewCategoriseSettings
+{
+    public Dictionary<string, ReviewCategoriseQuestionSettings> Questions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public List<string> SectionOrder { get; set; } = [];
+
+    public string? Preamble { get; set; }
+
+    public string ScoreReading { get; set; } = "round-mean";
+
+    public double TailProbability { get; set; } = 0.5;
+}
+
+public sealed class ReviewCategoriseQuestionSettings
+{
+    public string? Instructions { get; set; }
+
+    public Dictionary<string, string> LevelDescriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? ScoreReading { get; set; }
+
+    public double? TailProbability { get; set; }
 }
 
 public static class JevDialects

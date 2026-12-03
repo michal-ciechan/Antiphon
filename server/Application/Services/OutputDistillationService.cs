@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,7 +14,9 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class OutputDistillationService
 {
-    private readonly AppDbContext _db;
+    private readonly IOutputDistillationStore _store;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ISetBasedWriter _writer;
     private readonly OutputDistillerProvisioner _provisioner;
     private readonly DelegationSettings _settings;
     private readonly TimeProvider _timeProvider;
@@ -26,23 +26,25 @@ public sealed class OutputDistillationService
     private readonly SpecialistFailureQueue? _failures;
 
     public OutputDistillationService(
-        AppDbContext db,
+        IOutputDistillationStore store,
+        IUnitOfWork unitOfWork,
+        ISetBasedWriter writer,
         OutputDistillerProvisioner provisioner,
         IOptions<DelegationSettings> settings,
         TimeProvider timeProvider,
         ILogger<OutputDistillationService> logger,
-        IAlertService? alerts = null,
-        SpecialistTaskRunner? runner = null,
-        IModelAvailability? modelAvailability = null,
+        SpecialistTaskRunner runner,
         SessionMessageQueueService? messageQueue = null,
         SpecialistFailureQueue? failures = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
+        _writer = writer;
         _provisioner = provisioner;
         _settings = settings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
-        _runner = runner ?? new SpecialistTaskRunner(db, timeProvider, logger, alerts, modelAvailability);
+        _runner = runner;
         _messageQueue = messageQueue;
         _failures = failures;
     }
@@ -89,7 +91,7 @@ public sealed class OutputDistillationService
         try
         {
             var token = execution.Token;
-            source = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == request.TaskId, token);
+            source = await _store.FindSourceAsync(request.TaskId, token);
             if (source is null || !ShouldRequest(source, _settings)) { writeLedger = false; return; }
             var report = source.Result ?? source.FailureReason ?? "";
             if (report.Length < _settings.DistillMinChars) { outcome = DistillationOutcome.SkippedShort; return; }
@@ -155,7 +157,7 @@ public sealed class OutputDistillationService
                 var decision = _timeProvider.GetUtcNow();
                 using var cleanupPhase = new RuntimePhase(_logger, _timeProvider,
                     source?.ParentSessionId ?? Guid.Empty, "distiller.cleanup", request.TaskId);
-                _db.ChangeTracker.Clear();
+                _unitOfWork.Discard();
                 var cleanupDeadline = request.DeadlineAt <= dequeued || admissionFailure is not null
                     ? dequeued.AddSeconds(2) : decision.AddSeconds(2);
                 using var cleanup = new ExecutionBudget(cleanupDeadline, _timeProvider, ct);
@@ -169,8 +171,7 @@ public sealed class OutputDistillationService
                             "Optional work expired before execution.", cleanup.Token);
                         if (!canceled && outcome is (DistillationOutcome.DegradedExpired or DistillationOutcome.DegradedTimeout))
                         {
-                            var current = await _db.AgentTasks.AsNoTracking().Where(t => t.Id == runId)
-                                .Select(t => new { t.Status, t.DispatchedAt, t.FailureReason }).SingleOrDefaultAsync(cleanup.Token);
+                            var current = await _store.FindRunStateAsync(runId, cleanup.Token);
                             if (current?.Status == AgentTaskStatus.Canceled
                                 && current.FailureReason == "Optional work expired before execution.")
                             { outcome = DistillationOutcome.DegradedExpired; expiryPhase = "dispatch-queue"; }
@@ -181,7 +182,7 @@ public sealed class OutputDistillationService
                     await ReleaseHoldAsync(request.QueuedMessageId, cleanup.Token);
                     if (writeLedger && source is not null)
                     {
-                        _db.OutputDistillations.Add(new OutputDistillationRecord
+                        _store.AddRecord(new OutputDistillationRecord
                         {
                             Id = Guid.NewGuid(), TaskId = source.Id, DistillTaskId = run?.RunTaskId,
                             QueuedMessageId = request.QueuedMessageId,
@@ -198,7 +199,7 @@ public sealed class OutputDistillationService
                             Reason = reason, ExpiryPhase = expiryPhase, AvailabilityAlias = run?.AvailabilityAlias,
                             AvailabilityKind = run?.AvailabilityKind, AvailabilityObservedAt = run?.AvailabilityObservedAt,
                         });
-                        await _db.SaveChangesAsync(cleanup.Token);
+                        await _unitOfWork.SaveAsync(cleanup.Token);
                     }
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -220,14 +221,7 @@ public sealed class OutputDistillationService
             return;
         try
         {
-            var session = await _db.SessionQueuedMessages.Where(m => m.Id == id)
-                .Select(m => (Guid?)m.AgentSessionId).SingleOrDefaultAsync(ct);
-            await _db.SessionQueuedMessages
-                // CARD-0544 D-9: a Completion obligation's hold is released like a direct note's.
-                .Where(m => m.Id == id && m.HoldUntil != null && (m.SourceLandNotificationId == null
-                    || _db.AgentTaskLandNotifications.Any(n => n.Id == m.SourceLandNotificationId
-                        && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null)))
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.HoldUntil, (DateTime?)null), ct);
+            var session = await _store.ReleaseHoldAsync(id, ct);
             if (session is Guid sessionId) _messageQueue?.CompletionHoldReleased(sessionId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -240,17 +234,14 @@ public sealed class OutputDistillationService
     public async Task RecordFeedbackAsync(
         Guid taskId, DistillationFeedback verdict, string? note, string? by, CancellationToken ct)
     {
-        var row = await _db.OutputDistillations
-            .Where(d => d.TaskId == taskId)
-            .OrderByDescending(d => d.CreatedAt)
-            .FirstOrDefaultAsync(ct)
+        var row = await _store.FindLatestAsync(taskId, ct)
             ?? throw new ConflictException("This task has no distillation to flag.");
 
         row.Feedback = verdict;
         row.FeedbackNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         row.FeedbackBy = string.IsNullOrWhiteSpace(by) ? null : by.Trim();
         row.FeedbackAt = _timeProvider.GetUtcNow().UtcDateTime;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     public async Task<IReadOnlyList<DistillationDto>> ListAsync(
@@ -261,29 +252,10 @@ public sealed class OutputDistillationService
         CancellationToken ct)
     {
         var take = Math.Clamp(limit ?? 50, 1, 200);
-        var query = _db.OutputDistillations.AsNoTracking().AsQueryable();
-        if (since is DateTime sinceUtc)
-        {
-            var start = DateTime.SpecifyKind(sinceUtc.ToUniversalTime(), DateTimeKind.Utc);
-            query = query.Where(d => d.CreatedAt >= start);
-        }
-
-        if (outcome is DistillationOutcome o)
-            query = query.Where(d => d.Outcome == o);
-        if (feedback is DistillationFeedback f)
-            query = query.Where(d => d.Feedback == f);
-
-        var rows = await query
-            .OrderByDescending(d => d.CreatedAt)
-            .Take(take)
-            .ToListAsync(ct);
-
+        var start = since?.ToUniversalTime();
+        var rows = await _store.ListAsync(start, outcome, feedback, take, ct);
         var taskIds = rows.Select(d => d.TaskId).Distinct().ToList();
-        var tasks = taskIds.Count == 0
-            ? new Dictionary<Guid, AgentTask>()
-            : await _db.AgentTasks.AsNoTracking()
-                .Where(t => taskIds.Contains(t.Id))
-                .ToDictionaryAsync(t => t.Id, ct);
+        var tasks = await _store.FindTasksAsync(taskIds, ct);
 
         return rows.Select(d =>
         {
@@ -322,15 +294,8 @@ public sealed class OutputDistillationService
 
     public async Task<DistillationStatsDto> StatsAsync(DateTime? since, CancellationToken ct)
     {
-        var query = _db.OutputDistillations.AsNoTracking().AsQueryable();
-        DateTime? start = null;
-        if (since is DateTime sinceUtc)
-        {
-            start = DateTime.SpecifyKind(sinceUtc.ToUniversalTime(), DateTimeKind.Utc);
-            query = query.Where(d => d.CreatedAt >= start);
-        }
-
-        var rows = await query.ToListAsync(ct);
+        var start = since?.ToUniversalTime();
+        var rows = await _store.ListAsync(start, null, null, null, ct);
         var byOutcome = rows
             .GroupBy(d => d.Outcome.ToString())
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
@@ -379,11 +344,9 @@ public sealed class OutputDistillationService
 
     public async Task MarkFullReadAsync(Guid taskId, DateTime now, CancellationToken ct)
     {
-        await _db.OutputDistillations
-            .Where(d => d.TaskId == taskId
-                && d.Outcome == DistillationOutcome.Applied
-                && d.FullReadAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(d => d.FullReadAt, now), ct);
+        await _writer.UpdateAsync<OutputDistillationRecord>(
+            d => d.TaskId == taskId && d.Outcome == DistillationOutcome.Applied && d.FullReadAt == null,
+            [ColumnValue<OutputDistillationRecord>.Of(d => d.FullReadAt, (DateTime?)now)], ct);
     }
 
     private async Task StampDistilledAsync(
@@ -391,7 +354,7 @@ public sealed class OutputDistillationService
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         source.DistilledResult = distilled;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = source.Id,
@@ -402,7 +365,7 @@ public sealed class OutputDistillationService
                 : $"distiller: task {DelegationReportFormatter.Short(run.RunTaskId ?? Guid.Empty)}",
             At = now,
         });
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     private static double Percentile(IReadOnlyList<double> sorted, double p)

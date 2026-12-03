@@ -268,7 +268,7 @@ public sealed class HostStatsPollService : BackgroundService
     {
         RunnerDescriptor? descriptor = null;
         try { descriptor = await _directory.DescribeForPollingAsync(id, ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Host stats descriptor poll fault for {HostId}", id);
         }

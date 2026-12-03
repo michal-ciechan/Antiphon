@@ -2,9 +2,11 @@ using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -26,6 +28,11 @@ public static class ReviewIntakeSteps
             walk.Run.Subject.Title = snapshot.PullRequest.Title;
         ReviewIntake.Apply(walk.Run.Subject, walk.Iteration, execution, snapshot, execution.StartedAt ?? walk.Now());
         walk.Run.BaseTipSha = snapshot.PullRequest.BaseSha;
+        if (ReviewIntake.EndedStatus(snapshot.PullRequest) is { } ended && walk.Run.Subject.PrNumber is not null)
+        {
+            var outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
+            return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");
+        }
         return NodeResult.Ok(null, execution.Summary ?? "");
     }
 
@@ -98,16 +105,22 @@ public static class ReviewIntakeSteps
     public static async Task<NodeResult> CategoriseAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var scope = await walk.ScopeAsync(ct);
-        var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, ct);
-        var diff = await walk.DiffAsync(scope.Range, ct);
-        var diffNote = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
-        var window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
-        var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, diffNote);
+        DiffWindow? window = null;
+        var settings = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>()
+            .Value.Categorise;
+        var state = await ReviewStateTemplate.BuildAsync(walk, "categorise", scope, async token =>
+        {
+            var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, token);
+            var diff = await walk.DiffAsync(scope.Range, token);
+            var note = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
+            window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
+            return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
+        }, ct);
         var chain = ReviewWorkflowSteps.ChainName(node);
         var decided = await walk.Services.GetRequiredService<DecisionChain>()
-            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.Questions), ct);
+            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings)), ct);
         var usage = NodeUsage.From(decided);
-        var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered);
+        var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered, settings);
         if (outcome is null)
             return NodeResult.Fail($"Chain '{chain}' gave no answer for {string.Join(", ", unanswered)} (refused by every entry).", usage);
 

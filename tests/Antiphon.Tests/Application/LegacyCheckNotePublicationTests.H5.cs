@@ -16,39 +16,12 @@ namespace Antiphon.Tests.Application;
 public partial class LegacyCheckNotePublicationTests
 {
     [Test]
-    public async Task Legacy_capture_retry_does_not_probe_again()
-    {
-        var world = await SeedAsync();
-        await using (world.Schema)
-        await using (world.Harness)
-        {
-            var probes = 0;
-            var publisher = Publisher(world.Db);
-            await publisher.CaptureOnceAsync(world.Subject, 1, world.Dispatched, 1, world.Episode,
-                world.Harness.SessionId, world.Generation, world.Harness.SessionId, world.RunId,
-                _ => { probes++; return Task.CompletedTask; }, CancellationToken.None);
-            await publisher.CaptureOnceAsync(world.Subject, 1, world.Dispatched, 1, world.Episode,
-                world.Harness.SessionId, world.Generation, world.Harness.SessionId, world.RunId,
-                _ => { probes++; return Task.CompletedTask; }, CancellationToken.None);
-            probes.ShouldBe(1);
-        }
-    }
+    public Task Legacy_capture_retry_does_not_probe_again() =>
+        new LegacyCheckNotePublicationUnitTests().Legacy_capture_retry_does_not_probe_again();
 
     [Test]
-    public async Task Legacy_capture_rejects_a_changed_execution()
-    {
-        var world = await SeedAsync();
-        await using (world.Schema)
-        await using (world.Harness)
-        {
-            world.Subject.CheckCount = 2;
-            await world.Db.SaveChangesAsync();
-            var captured = await Publisher(world.Db).CaptureAsync(world.Subject, 1, world.Dispatched, 1, world.Episode,
-                world.Harness.SessionId, world.Generation, world.Harness.SessionId, world.RunId, CancellationToken.None);
-            captured.ShouldBeNull();
-            (await world.Db.LegacyCheckNotePublications.CountAsync()).ShouldBe(0);
-        }
-    }
+    public Task Legacy_capture_rejects_a_changed_execution() =>
+        new LegacyCheckNotePublicationUnitTests().Legacy_capture_rejects_a_changed_execution();
 
     [Test]
     public async Task Legacy_capture_and_interpretation_link_commit_together()
@@ -251,7 +224,7 @@ public partial class LegacyCheckNotePublicationTests
         {
             var publication = await CapturedWithoutRunAsync(world);
             var settings = Options.Create(new DelegationSettings { Enabled = true, CheckEnabled = false, CheckInterpreterEnabled = true });
-            await new LegacyCheckNotePublicationService(world.Db, TimeProvider.System, settings: settings)
+            await new LegacyCheckNotePublicationService(new LegacyCheckNotePublicationStore(world.Db), new EfUnitOfWork(world.Db), TimeProvider.System, settings: settings)
                 .RecoverCapturedAsync(publication.Id, CancellationToken.None);
             await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(world.Schema.ConnectionString));
             (await verify.AgentTasks.CountAsync(t => t.Title == "captured check")).ShouldBe(0);
@@ -291,7 +264,7 @@ public partial class LegacyCheckNotePublicationTests
     }
 
     private static LegacyCheckNotePublicationService Publisher(AppDbContext db, CheckCompactionBoundary? boundary = null) =>
-        new(db, TimeProvider.System, boundary: boundary);
+        new(new LegacyCheckNotePublicationStore(db), new EfUnitOfWork(db), TimeProvider.System, boundary: boundary);
 
     private static async Task<LegacyCheckNotePublication> CapturedWithoutRunAsync(World world, DateTime? deadline = null, int checkNumber = 1)
     {

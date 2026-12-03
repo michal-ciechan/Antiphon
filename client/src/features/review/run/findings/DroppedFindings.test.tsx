@@ -21,6 +21,7 @@ test('GH79_dropped_section_loads_only_when_opened_and_links_the_export', async (
             iteration: 1, stage: 'verify', group: 'correctness', checkId: 'SEED-0001', filePath: 'src/Lease.cs', line: 13,
             anchor: 'finally { _lock.Release(); }', title: 'The release can run twice', severity: 'major', confidence: 0.85,
             verifierProbability: 0.1, reason: 'disproved by the verifier (p=0.10)',
+            verification: { facts: 0.1, worth: 0.9, factsReason: 'The path is unreachable', worthReason: 'The failure would matter' },
           },
         ],
       })
@@ -36,6 +37,8 @@ test('GH79_dropped_section_loads_only_when_opened_and_links_the_export', async (
   await userEvent.click(screen.getByRole('button', { name: /Dropped before posting/ }))
   expect(await screen.findByText('The release can run twice')).toBeInTheDocument()
   expect(screen.getByText(/disproved by the verifier \(p=0\.10\)/)).toBeInTheDocument()
+  expect(screen.getByText('Facts hold 0.10 · The path is unreachable')).toBeInTheDocument()
+  expect(screen.getByText('Worth raising 0.90 · The failure would matter')).toBeInTheDocument()
   expect(calls).toBe(1)
 })
 

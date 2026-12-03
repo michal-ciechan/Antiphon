@@ -95,9 +95,12 @@ public static class ReviewSelectionSteps
             try
             {
             var chain = ReviewWorkflowSteps.ChainName(node);
-            window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
-            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(ct), scope.Description, scope.Files, window, null)
-                + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
+            var state = await ReviewStateTemplate.BuildAsync(walk, "select", scope, async token =>
+            {
+                window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
+                return ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(token),
+                    scope.Description, scope.Files, window, null) + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
+            }, ct);
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
             foreach (var chunk in candidates.Chunk(MaxQuestionsPerCall))
             {

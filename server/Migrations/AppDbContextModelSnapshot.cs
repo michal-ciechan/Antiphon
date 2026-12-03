@@ -12107,6 +12107,45 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("WorktreeResidueRunCandidates", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewOutboxEvent", b =>
+                {
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Sequence");
+
+                    b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "Sequence" }, "IX_ReviewOutboxEvents_Pending")
+                        .HasFilter("\"PublishedAt\" IS NULL");
+
+                    b.ToTable("ReviewOutboxEvents");
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Agent", b =>
                 {
                     b.HasOne("Antiphon.Server.Domain.Entities.Board", "Board")

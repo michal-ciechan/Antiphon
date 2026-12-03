@@ -70,12 +70,16 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #90: the gate the run is parked on, or null.</summary>
     public ReviewOpenGateDto? OpenGate { get; init; }
 
+    public IReadOnlyList<ReviewActiveExecutionDto> ActiveExecutions { get; init; } = [];
+
     /// <summary>GitHub #88: a dry run sends nothing to the code host.</summary>
     public bool DryRun { get; init; }
 
     /// <summary>GitHub #118: the run's model-call cache directive (<c>use</c>, <c>refresh</c>, <c>bypass</c>); null is <c>use</c>.</summary>
     public string? ModelCache { get; init; }
 }
+
+public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, DateTime? StartedAt);
 
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
 public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
@@ -182,7 +186,8 @@ public sealed record NodeDecisionDto(
     string? ChangeKind,
     DecisionScoresDto? Scores,
     IReadOnlyList<string>? Categories,
-    IReadOnlyList<DecisionCheckDto>? SelectedChecks);
+    IReadOnlyList<DecisionCheckDto>? SelectedChecks,
+    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
@@ -237,7 +242,10 @@ public sealed record ReviewFindingDto(
     bool Posted,
     ReviewSyncState SyncState,
     string? ExternalThreadUrl,
-    IReadOnlyList<FindingEventDto> Events);
+    IReadOnlyList<FindingEventDto> Events)
+{
+    public Execution.ReviewVerification? Verification { get; init; }
+}
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an
@@ -256,7 +264,8 @@ public sealed record DroppedFindingDto(
     string? Severity,
     double? Confidence,
     double? VerifierProbability,
-    string Reason);
+    string Reason,
+    Execution.ReviewVerification? Verification = null);
 
 /// <summary><c>GET /api/review-runs/{id}/findings/export</c>: posted, kept below the bar (not posted), and dropped.</summary>
 public sealed record ReviewFindingsExportDto(

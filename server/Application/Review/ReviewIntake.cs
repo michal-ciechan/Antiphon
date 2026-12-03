@@ -89,6 +89,13 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         node.Summary = Summary(snapshot.Files, $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}", note);
     }
 
+    internal static ReviewRunStatus? EndedStatus(CodeHostPullRequest pr) => pr.State switch
+    {
+        CodeHostPullRequestState.Merged => ReviewRunStatus.Merged,
+        CodeHostPullRequestState.Closed => ReviewRunStatus.Closed,
+        _ => null,
+    };
+
     private static readonly System.Text.Json.JsonSerializerOptions OutputJson = new(System.Text.Json.JsonSerializerDefaults.Web);
 
     /// <summary>Where the subject's owners came from, from the latest intake output; null before an intake recorded one.</summary>

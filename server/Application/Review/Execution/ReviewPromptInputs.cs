@@ -65,6 +65,9 @@ internal static partial class ReviewPromptInputs
     {
         if (producer is { Kind: ReviewNodeKind.Prompt } && row is { Kind: ReviewNodeKind.Prompt, Status: ReviewNodeStatus.Succeeded })
             return PromptRecords(producer, ReviewInputResolver.Read<PromptOutput>(row));
+        if (producer is { Kind: ReviewNodeKind.Extension } && row is { Kind: ReviewNodeKind.Extension, Status: ReviewNodeStatus.Succeeded }
+            && ReviewInputResolver.Read<ReviewExtensionOutput>(row)?.Value is { } value)
+            return [value];
         if (producer is not { Run: { } step } || row is null || row.Kind != producer.Kind
             || ReviewWorkflowSteps.Find(step)?.Contract.Kind != producer.Kind)
             return null;

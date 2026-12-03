@@ -557,7 +557,7 @@ public sealed partial class ScriptedCompletions : ICompletionModel
 
     public ConcurrentQueue<CompletionRequest> Requests { get; } = new();
 
-    /// <summary>The probability each <c>holds_cN</c> answer gives; 0.9 (every finding holds) unless a test sets it.</summary>
+    /// <summary>The probability each <c>facts_cN or worth_cN</c> answer gives; 0.9 (every finding holds) unless a test sets it.</summary>
     public Func<string, double> Probability { get; set; } = _ => 0.9;
 
     /// <summary>GH-63: answers a Prompt-node request when it returns non-null; verify requests keep the scripted ABF answer.</summary>
@@ -568,8 +568,8 @@ public sealed partial class ScriptedCompletions : ICompletionModel
     [GeneratedRegex("request (?<id>verify-[0-9a-f]+-\\d+)")]
     private static partial Regex RequestId();
 
-    [GeneratedRegex("holds_c\\d+")]
-    private static partial Regex Holds();
+    [GeneratedRegex("(?:facts|worth)_c\\d+")]
+    private static partial Regex VerifyQuestions();
 
     public async Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
     {
@@ -577,9 +577,9 @@ public sealed partial class ScriptedCompletions : ICompletionModel
         if (Prompted is { } prompted && await prompted(request, options, ct) is { } answer)
             return answer;
         var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response ").Append(RequestId().Match(request.Instructions).Groups["id"].Value).Append('\n');
-        foreach (var name in Holds().Matches(request.Instructions).Select(m => m.Value).Distinct())
+        foreach (var name in VerifyQuestions().Matches(request.Instructions).Select(m => m.Value).Distinct())
             text.Append("=== answer ").Append(name).Append("\nvalue: ")
-                .Append(Probability(name).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("\nconfidence: 0.8\n");
+                .Append(Probability(name).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("\nconfidence: 0.8\nreason: scripted evidence\n");
         text.Append("=== end\n");
         return new CompletionResult(text.ToString(), new DecisionUsage(500, 50), 0.001m, "actual",
             new DecisionServedBy(options.ProviderId, "Http", Model));

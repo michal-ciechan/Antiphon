@@ -8,7 +8,7 @@ import { CostText } from './components/CostText'
 import { FakeApiBanner, FakeDataSwitch } from './components/FakeApiBanner'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { useReviewLiveUpdates } from './reviewApi'
-import { GATE_KIND_META, RUN_STATUS_META, modelShort } from './reviewMeta'
+import { displayedRunStatus, GATE_KIND_META, RUN_STATUS_META, modelShort } from './reviewMeta'
 import { IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
 import { NewReviewModal } from './runs/NewReviewModal'
 import { PollingStrip } from './runs/PollingStrip'
@@ -145,7 +145,10 @@ export function ReviewRunsPage() {
   const repos = useMemo(() => [...new Set(allRuns.map((r) => r.subject.repo))].sort(), [allRuns])
   const counts = useMemo(() => {
     const c = new Map<string, number>()
-    for (const r of base) c.set(r.status, (c.get(r.status) ?? 0) + 1)
+    for (const r of base) {
+      const status = displayedRunStatus(r)
+      c.set(status, (c.get(status) ?? 0) + 1)
+    }
     return c
   }, [base])
 

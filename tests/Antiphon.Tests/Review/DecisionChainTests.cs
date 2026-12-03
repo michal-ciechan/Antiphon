@@ -3,6 +3,9 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Review;
@@ -637,6 +640,24 @@ public class DecisionChainTests
         result.Answers["reach"].ServedBy!.Provider.ShouldBe("secondary", "a missing answer key is a refusal");
         result.Calls.Select(c => c.Outcome).ShouldBe(["ok", "not-configured", "ok"]);
         result.Calls[2].Questions.ShouldBe(["change_kind", "reach"]);
+        var execution = new ReviewNodeExecution
+        {
+            Kind = ReviewNodeKind.Decision,
+            OutputJson = NodeDecisionFields.Write(new { changeKind = "bugfix" }, result.AnswerTraces),
+        };
+        var decision = NodeDecisionFields.Read(execution)!;
+        decision.ChangeKind.ShouldBe("bugfix");
+        var answers = decision.Answers!.ToDictionary(answer => answer.Question);
+        answers["persistent_data"].Escalated.ShouldBeFalse();
+        answers["persistent_data"].Threshold.ShouldBe(0.8);
+        var choice = answers["change_kind"];
+        choice.Value.ShouldBe("bugfix");
+        choice.Provider.ShouldBe("secondary");
+        choice.Model.ShouldBe("typesafe/jev-1.13.0");
+        choice.Confidence.ShouldBe(0.9);
+        choice.Escalated.ShouldBeTrue();
+        choice.Escalations.ShouldHaveSingleItem().ShouldBe(new DecisionEscalation("primary", "secondary", 0.55, 0.8));
+        answers["reach"].Probabilities!["A few"].ShouldBe(0.7);
         var secondBody = JsonNode.Parse(handler.Requests[1].Body)!["questions"]!.AsObject();
         secondBody.Select(q => q.Key).ShouldBe(["change_kind", "reach"]);
     }
