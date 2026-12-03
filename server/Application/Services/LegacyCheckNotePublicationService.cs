@@ -1,10 +1,9 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -15,20 +14,23 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class LegacyCheckNotePublicationService
 {
-    private readonly AppDbContext _db;
+    private readonly ILegacyCheckNotePublicationStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _time;
     private readonly AgentTaskLandNotificationService? _notifications;
     private readonly CheckCompactionBoundary _boundary;
     private readonly DelegationSettings _settings;
 
     public LegacyCheckNotePublicationService(
-        AppDbContext db,
+        ILegacyCheckNotePublicationStore store,
+        IUnitOfWork unitOfWork,
         TimeProvider time,
         AgentTaskLandNotificationService? notifications = null,
         CheckCompactionBoundary? boundary = null,
         IOptions<DelegationSettings>? settings = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _time = time;
         _notifications = notifications;
         _boundary = boundary ?? new CheckCompactionBoundary();
@@ -55,29 +57,20 @@ public sealed class LegacyCheckNotePublicationService
         if (checkedTask.ParentSessionId is not Guid parent)
             return PublishResult.NotAssociated;
 
-        var run = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == runId, ct);
+        var run = await _store.FindTaskAsync(runId, ct);
         if (run?.AgentId is not Guid seat || run.AgentSessionId is not Guid interpreterSession)
             return PublishResult.NotAssociated;
-        var session = await _db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == interpreterSession, ct);
+        var session = await _store.FindSessionAsync(interpreterSession, ct);
         if (session is null)
             return PublishResult.NotAssociated;
         var generation = SessionGeneration.Normalize(session.StartedAt);
-        var episode = await _db.CheckCompactionRecoveries.FirstOrDefaultAsync(r =>
-            r.Id == recoveryId
-            && r.State == CheckCompactionRecoveryState.AwaitingCheck
-            && r.PhysicalAgentId == seat
-            && r.ResumeSessionId == interpreterSession
-            && r.ResumeAcceptedStartedAt == generation, ct);
+        var episode = await _store.FindAwaitingRecoveryAsync(recoveryId, seat, interpreterSession, generation, ct);
         if (episode is null)
             return PublishResult.NotAssociated;
 
         var attempt = checkedTask.Attempt;
         var dispatchedAt = SessionGeneration.Normalize(dispatched);
-        var existing = await _db.LegacyCheckNotePublications.FirstOrDefaultAsync(p =>
-            p.CheckedTaskId == checkedTask.Id
-            && p.CheckedTaskAttempt == attempt
-            && p.CheckedTaskDispatchedAt == dispatchedAt
-            && p.CheckNumber == checkNumber, ct);
+        var existing = await _store.FindExecutionAsync(checkedTask.Id, attempt, dispatchedAt, checkNumber, ct);
         var publication = existing ?? await CaptureAsync(
             checkedTask, attempt, dispatchedAt, checkNumber, episode, interpreterSession, generation, parent, runId, ct);
         if (publication is null)
@@ -104,7 +97,7 @@ public sealed class LegacyCheckNotePublicationService
         Func<CancellationToken, Task>? probe,
         CancellationToken ct)
     {
-        var existing = await FindAsync(checkedTask.Id, attempt, dispatchedAt, checkNumber, ct);
+        var existing = await _store.FindExecutionAsync(checkedTask.Id, attempt, dispatchedAt, checkNumber, ct);
         if (existing is not null)
             return existing;
         if (probe is not null)
@@ -126,7 +119,7 @@ public sealed class LegacyCheckNotePublicationService
         Guid interpretationTaskId,
         CancellationToken ct)
     {
-        await _db.Entry(checkedTask).ReloadAsync(ct);
+        await _store.ReloadTaskAsync(checkedTask, ct);
         if (checkedTask.Attempt != attempt
             || checkedTask.CheckCount != checkNumber
             || checkedTask.DispatchedAt is not DateTime dispatched
@@ -156,8 +149,8 @@ public sealed class LegacyCheckNotePublicationService
             NotificationId = Guid.NewGuid(),
             NextAttemptAt = now,
         };
-        _db.LegacyCheckNotePublications.Add(publication);
-        await _db.SaveChangesAsync(ct);
+        _store.AddPublication(publication);
+        await _unitOfWork.SaveAsync(ct);
         await _boundary.ReachedAsync("legacy-capture-committed", publication.Id, ct);
         return publication;
     }
@@ -171,7 +164,7 @@ public sealed class LegacyCheckNotePublicationService
         CancellationToken ct,
         ISet<Guid>? busySessions = null)
     {
-        await _db.Entry(publication).ReloadAsync(ct);
+        await _store.ReloadPublicationAsync(publication, ct);
         if (publication.State == LegacyCheckNoteState.Produced)
             return;
         if (publication.State == LegacyCheckNoteState.Suppressed)
@@ -180,7 +173,7 @@ public sealed class LegacyCheckNotePublicationService
         var canonical = Canonical(body);
         var now = UtcNow();
         var detail = eventDetail ?? canonical;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.AddEvent(new AgentTaskEvent
         {
             Id = publication.SourceEventId,
             AgentTaskId = publication.CheckedTaskId,
@@ -203,7 +196,7 @@ public sealed class LegacyCheckNotePublicationService
             publication.Body = canonical;
             publication.ContentDigest = digest;
             publication.EventDetail = detail;
-            _db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+            _store.AddNotification(new AgentTaskLandNotification
             {
                 Id = publication.NotificationId,
                 IsLegacy = false,
@@ -222,7 +215,7 @@ public sealed class LegacyCheckNotePublicationService
 
         publication.ConcurrencyToken = Guid.NewGuid();
         await _boundary.ReachedAsync("legacy-before-produce-commit", publication.Id, ct);
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await _boundary.ReachedAsync("legacy-note-produced", publication.Id, ct);
         if (publication.State == LegacyCheckNoteState.Produced && _notifications is not null)
             await _notifications.ReconcileAsync(publication.NotificationId, ct, busySessions);
@@ -230,11 +223,11 @@ public sealed class LegacyCheckNotePublicationService
 
     public async Task BindInterpretationAsync(Guid publicationId, CancellationToken ct)
     {
-        var publication = await _db.LegacyCheckNotePublications.FirstAsync(p => p.Id == publicationId, ct);
+        var publication = await _store.GetPublicationAsync(publicationId, ct);
         if (publication.State != LegacyCheckNoteState.Captured)
             return;
         if (publication.InterpretationTaskId is Guid linked
-            && await _db.AgentTasks.AnyAsync(t => t.Id == linked, ct))
+            && await _store.TaskExistsAsync(linked, ct))
         {
             await _boundary.ReachedAsync("legacy-run-link-committed", publication.Id, ct);
             return;
@@ -248,7 +241,7 @@ public sealed class LegacyCheckNotePublicationService
         var now = UtcNow();
         var runId = Guid.NewGuid();
         var deadline = publication.InterpretationDeadlineAt;
-        _db.AgentTasks.Add(new AgentTask
+        _store.AddTask(new AgentTask
         {
             Id = runId,
             RootTaskId = runId,
@@ -265,7 +258,7 @@ public sealed class LegacyCheckNotePublicationService
             WorkingDirectory = "",
             CreatedAt = now,
         });
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = runId,
@@ -276,34 +269,27 @@ public sealed class LegacyCheckNotePublicationService
         publication.InterpretationTaskId = runId;
         publication.InterpretationDeadlineAt = deadline;
         publication.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await _boundary.ReachedAsync("legacy-run-link-committed", publication.Id, ct);
     }
 
     public async Task SelectOutcomeAsync(Guid publicationId, string snapshot, CancellationToken ct)
     {
-        var publication = await _db.LegacyCheckNotePublications.FirstAsync(p => p.Id == publicationId, ct);
-        await _db.Entry(publication).ReloadAsync(ct);
+        var publication = await _store.GetPublicationAsync(publicationId, ct);
+        await _store.ReloadPublicationAsync(publication, ct);
         if (!string.IsNullOrEmpty(publication.InterpretationSnapshotJson))
             return;
         publication.InterpretationSnapshotJson = snapshot;
         publication.ConcurrencyToken = Guid.NewGuid();
         await _boundary.ReachedAsync("legacy-outcome-selected", publication.Id, ct);
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            _db.ChangeTracker.Clear();
-        }
+        if (!await _store.TrySaveSelectionAsync(ct))
+            _unitOfWork.Discard();
     }
 
     public async Task<string?> ConflictingReplayAsync(
         Guid publicationId, string? body, int? checkNumber, int? attempt, DateTime? dispatchedAt, CancellationToken ct)
     {
-        var publication = await _db.LegacyCheckNotePublications.AsNoTracking()
-            .FirstAsync(p => p.Id == publicationId, ct);
+        var publication = await _store.GetPublicationSnapshotAsync(publicationId, ct);
         var canonical = body is null ? null : Canonical(body);
         var changed = (checkNumber is int number && number != publication.CheckNumber)
             || (attempt is int nextAttempt && nextAttempt != publication.CheckedTaskAttempt)
@@ -320,18 +306,18 @@ public sealed class LegacyCheckNotePublicationService
     public async Task RecoverCapturedAsync(Guid publicationId, CancellationToken ct, ISet<Guid>? busySessions = null)
     {
         await _boundary.ReachedAsync("legacy-captured-scan", publicationId, ct);
-        var publication = await _db.LegacyCheckNotePublications.FirstOrDefaultAsync(p => p.Id == publicationId, ct);
+        var publication = await _store.FindPublicationAsync(publicationId, ct);
         if (publication is null || publication.State != LegacyCheckNoteState.Captured)
             return;
 
         if (publication.InterpretationTaskId is Guid runId)
         {
-            var run = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == runId, ct);
+            var run = await _store.FindTaskAsync(runId, ct);
             if (run?.Status == AgentTaskStatus.Succeeded && !string.IsNullOrWhiteSpace(run.Result))
             {
                 if (string.IsNullOrEmpty(publication.InterpretationSnapshotJson))
                     await SelectOutcomeAsync(publication.Id, run.Result, ct);
-                await _db.Entry(publication).ReloadAsync(ct);
+                await _store.ReloadPublicationAsync(publication, ct);
                 if (publication.State == LegacyCheckNoteState.Captured)
                     await ProduceAsync(publication, publication.InterpretationSnapshotJson ?? run.Result!, "recovered", false, null, ct, busySessions);
             }
@@ -346,20 +332,11 @@ public sealed class LegacyCheckNotePublicationService
         }
     }
 
-    private async Task<LegacyCheckNotePublication?> FindAsync(
-        Guid checkedTaskId, int attempt, DateTime dispatchedAt, int checkNumber, CancellationToken ct) =>
-        await _db.LegacyCheckNotePublications.FirstOrDefaultAsync(p =>
-            p.CheckedTaskId == checkedTaskId
-            && p.CheckedTaskAttempt == attempt
-            && p.CheckedTaskDispatchedAt == dispatchedAt
-            && p.CheckNumber == checkNumber, ct);
-
     private bool ChecksEnabled() => _settings.Enabled && _settings.CheckEnabled && _settings.CheckInterpreterEnabled;
 
     private async Task<bool> AdmissionStillHoldsAsync(LegacyCheckNotePublication publication, CancellationToken ct)
     {
-        var session = await _db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == publication.InterpreterSessionId, ct);
+        var session = await _store.FindSessionAsync(publication.InterpreterSessionId, ct);
         return session is not null
             && SessionGeneration.Equal(session.StartedAt, publication.InterpreterAcceptedStartedAt);
     }

@@ -166,6 +166,11 @@ public class ClaudeCliTransportTests
         ClaudeCliProcess.Arguments(new ClaudeCliRequest("p", "opus", CliReviewAgentRunner.ReviewerTools, ".", TimeSpan.FromMinutes(1)))
             .ShouldBe(["-p", "--model", "opus", "--output-format", "json", "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
                 "--setting-sources", "", "--no-session-persistence", "--strict-mcp-config"]);
+        ClaudeCliProcess.Arguments(new ClaudeCliRequest("p", "haiku", [], ".", TimeSpan.FromMinutes(1))
+        {
+            CaptureEventLineAsync = _ => Task.CompletedTask,
+        }).ShouldContain("--verbose");
+        ClaudeCliProcess.Parse(0, "{\"type\":\"system\"}\n" + ok.ReplaceLineEndings(" "), "").Text.ShouldBe("pong");
     }
 
     [Test]
@@ -173,24 +178,51 @@ public class ClaudeCliTransportTests
     {
         var root = NewRoot();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cli = new FakeClaudeCli(async _ =>
+        var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cli = new FakeClaudeCli(async call =>
         {
+            await call.CaptureEventLineAsync!("""
+                {"type":"system","session_id":"a21a6466-7681-47ce-aca0-b7bb7c4330bd","token":"fixture-secret"}
+                """);
+            captured.SetResult();
             await release.Task;
+            await call.CaptureEventLineAsync("""{"type":"result","result":"raw answer"}""");
+            call.CaptureOutput?.Invoke(new(0, """{"result":"raw answer"}""", "diagnostic"));
             return new ClaudeCliResult(Findings, "claude-opus-5-5", 12_000, 300, 0.42m);
         });
         var checkout = new FakeCheckout();
+        var artifactSettings = Options.Create(new ReviewArtifactSettings
+        {
+            Path = Path.Combine(root, "artifacts"),
+        });
+        var artifacts = new FileReviewArtifactStore(artifactSettings, TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
         using var runner = new CliReviewAgentRunner(cli, checkout,
             Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual", PriceMultiplier = 0.5 } }), TimeProvider.System,
-            NullLogger<CliReviewAgentRunner>.Instance, root);
-        var pack = "## Diff\n" + new string('x', 25_000);
-        var request = Request(pack, tier: "deep");
+            NullLogger<CliReviewAgentRunner>.Instance, root, artifacts);
+        var token = "ghp_" + new string('a', 36);
+        var pack = "## Diff\n" + new string('x', 25_000) + token;
+        var request = Request(pack, tier: "deep") with { NodeExecutionId = Guid.NewGuid(), NodeStartedAt = DateTime.UtcNow };
+        var location = new ReviewArtifactLocation(request.RunId, request.NodeExecutionId.Value, request.Iteration, request.NodeStartedAt.Value);
 
         var started = await runner.RunAsync(request, CancellationToken.None);
         started.Status.ShouldBe(ReviewAgentStatus.Pending);
         started.Handle.ShouldStartWith(CliReviewAgentRunner.HandlePrefix);
         (await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None)).Status.ShouldBe(ReviewAgentStatus.Pending);
 
-        release.SetResult();
+        try
+        {
+            await captured.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var partial = await artifacts.ReadAsync(location, request.Attempt, "transcript", CancellationToken.None);
+            partial.ShouldNotBeNull();
+            partial.ShouldContain("\"status\":\"partial\"");
+            partial.ShouldContain("\"sessionId\":\"a21a6466-7681-47ce-aca0-b7bb7c4330bd\"");
+            partial.ShouldContain("\"token\":\"***\"");
+            partial.ShouldNotContain("fixture-secret");
+        }
+        finally
+        {
+            release.SetResult();
+        }
         await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
         var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
 
@@ -212,6 +244,19 @@ public class ClaudeCliTransportTests
         cli.DirectoryExisted.ShouldBe([true]);
         Directory.Exists(sent.WorkingDirectory).ShouldBeFalse();
         checkout.Calls.ShouldBeEmpty();
+        artifacts.Attempts(location, "input").ShouldBe([request.Attempt]);
+        artifacts.Attempts(location, "output").ShouldBe([request.Attempt]);
+        (await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None))
+            .ShouldBe(sent.Prompt.Replace(token, "ghp_***", StringComparison.Ordinal));
+        var retained = await artifacts.ReadAsync(location, request.Attempt, "output", CancellationToken.None);
+        retained!.ShouldContain(Findings);
+        retained.ShouldContain("diagnostic");
+        retained.ShouldContain("Tokens: 12000 in, 300 out");
+        var transcript = await artifacts.ReadAsync(location, request.Attempt, "transcript", CancellationToken.None);
+        transcript.ShouldNotBeNull();
+        transcript.ShouldContain("\"status\":\"completed\"");
+        transcript.ShouldContain("\"eventOffset\":2");
+        transcript.ShouldContain("""{"type":"result","result":"raw answer"}""");
         Directory.Delete(root, recursive: true);
     }
 
@@ -258,6 +303,60 @@ public class ClaudeCliTransportTests
 
         if (Directory.Exists(root))
             Directory.Delete(root, recursive: true);
+    }
+
+    [Test]
+    public async Task One_shot_activity_reports_capacity_and_streamed_usage_without_artifact_storage()
+    {
+        var root = NewRoot();
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cli = new FakeClaudeCli(async call =>
+        {
+            await call.CaptureEventLineAsync!("not JSON");
+            await call.CaptureEventLineAsync("""
+                {"type":"assistant","message":{"id":"msg-1","model":"sonnet-resolved","usage":{"input_tokens":20,"cache_read_input_tokens":80,"output_tokens":3}}}
+                """);
+            await call.CaptureEventLineAsync("""
+                {"type":"assistant","message":{"id":"msg-1","model":"sonnet-resolved","usage":{"input_tokens":20,"cache_read_input_tokens":80,"output_tokens":5}}}
+                """);
+            reported.TrySetResult();
+            await release.Task;
+            return new ClaudeCliResult(Findings, "sonnet-resolved", 123, 7, 0m);
+        });
+        var settings = new ReviewAgentSettings();
+        settings.Cli.MaxParallel = 1;
+        using var runner = new CliReviewAgentRunner(cli, new FakeCheckout(), Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root);
+        var request = Request("## Diff\n+ x");
+        var first = (await runner.RunAsync(request, CancellationToken.None)).Handle!;
+        string? second = null;
+        try
+        {
+            await reported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            second = (await runner.RunAsync(request, CancellationToken.None)).Handle!;
+            runner.GetActivity(second)!.Status.ShouldBe(ReviewNodeStatus.Pending);
+            runner.GetActivity(second)!.StartedAt.ShouldBeNull();
+            var active = runner.GetActivity(first)!;
+            active.Status.ShouldBe(ReviewNodeStatus.Running);
+            active.StartedAt.ShouldNotBeNull();
+            active.Model.ShouldBe("sonnet-resolved");
+            active.InputTokens.ShouldBe(100);
+            active.OutputTokens.ShouldBe(5);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await runner.Completion(first)!.WaitAsync(TimeSpan.FromSeconds(10));
+            if (second is not null)
+                await runner.Completion(second)!.WaitAsync(TimeSpan.FromSeconds(10));
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+
+        runner.GetActivity(first)!.Status.ShouldBe(ReviewNodeStatus.Waiting);
+        runner.GetActivity(first)!.InputTokens.ShouldBe(123);
+        runner.GetActivity("cli:lost").ShouldBeNull();
     }
 
     [Test]

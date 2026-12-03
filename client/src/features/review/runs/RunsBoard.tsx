@@ -4,8 +4,9 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
 import { ModelBadges, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
+import { RunActivity } from '../components/RunActivity'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
-import { RUN_STATUS_META } from '../reviewMeta'
+import { displayedRunStatus, RUN_STATUS_META } from '../reviewMeta'
 import { AuthorLine, OpenFindingsCell } from './RunsTable'
 import { BOARD_COLUMNS } from './runFilters'
 
@@ -35,6 +36,7 @@ function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
           )}
         </Group>
         <Box mt={4}>
+          <RunActivity run={run} now={now} />
           <OpenFindingsCell run={run} />
         </Box>
         <Group justify="space-between" mt={6} wrap="nowrap" gap={4}>
@@ -62,7 +64,7 @@ export function RunsBoard({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
     <ScrollArea type="auto" offsetScrollbars>
       <Box style={{ display: 'grid', gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))`, gap: 8, minWidth: columns.length * 228 }}>
         {columns.map((col) => {
-          const items = runs.filter((r) => col.statuses.includes(r.status))
+          const items = runs.filter((r) => col.statuses.includes(displayedRunStatus(r)))
           const cost = items.reduce((sum, r) => sum + r.costUsd, 0)
           const split = { actual: items.reduce((sum, r) => sum + r.costActualUsd, 0), estimate: items.reduce((sum, r) => sum + r.costEstimatedUsd, 0) }
           return (

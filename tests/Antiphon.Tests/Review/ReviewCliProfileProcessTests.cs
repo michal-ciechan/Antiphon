@@ -36,13 +36,22 @@ public sealed class ReviewCliProfileProcessTests
             var settings = new ReviewAgentSettings();
             settings.Cli.Profiles["codex"] = new ReviewCliProfileSettings { Command = command };
             var cli = new ClaudeCliProcess(Options.Create(settings), NullLogger<ClaudeCliProcess>.Instance);
-            var request = new ClaudeCliRequest("ping", "gpt-5.6-mini", [], directory, TimeSpan.FromMinutes(1), "codex");
+            var lines = new List<string>();
+            var request = new ClaudeCliRequest("ping", "gpt-5.6-mini", [], directory, TimeSpan.FromMinutes(1), "codex")
+            {
+                CaptureEventLineAsync = line =>
+                {
+                    lines.Add(line);
+                    return Task.CompletedTask;
+                },
+            };
 
             var result = await cli.RunAsync(request, CancellationToken.None);
-            var again = await cli.RunAsync(request, CancellationToken.None);
+            var again = await cli.RunAsync(request with { CaptureEventLineAsync = null }, CancellationToken.None);
 
             result.ShouldBe(new ClaudeCliResult("pong", "gpt-5.6-mini", 120, 4, 0m, "codex", "0.172.0"));
             again.CliVersion.ShouldBe("0.172.0");
+            lines.ShouldBe(Events.ReplaceLineEndings("\n").Split('\n'));
             File.ReadAllLines(Path.Combine(directory, "calls.txt")).Count(l => l.Trim() == "version").ShouldBe(1,
                 "the version is read once per command");
         }

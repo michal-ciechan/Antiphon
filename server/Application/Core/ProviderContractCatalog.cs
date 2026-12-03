@@ -18,14 +18,17 @@ public static class ProviderContractCatalog
     private static readonly IReadOnlyDictionary<string, LocalCommandFact> EmptyCommands =
         new Dictionary<string, LocalCommandFact>(StringComparer.OrdinalIgnoreCase);
 
-    public static ProviderContract For(AgentKind kind) => kind switch
+    public static ProviderContract For(AgentKind kind) =>
+        Find(kind) ?? throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown agent kind.");
+
+    internal static ProviderContract? Find(AgentKind kind) => kind switch
     {
         AgentKind.ClaudeCode => Claude,
         AgentKind.Grok => Grok,
         AgentKind.Codex => Codex,
         AgentKind.OpenCode => OpenCode,
         AgentKind.Raw => Raw,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown agent kind.")
+        _ => null
     };
 
     private static readonly ProviderContract Claude = new(

@@ -42,6 +42,8 @@ public partial class CheckNoteDeliveryHandoffTests
         await using var h = await Handoff.CreateAsync(withInterpreter: true, configureServices: services =>
         {
             services.AddScoped<AgentTaskLandNotificationService>();
+            services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<LegacyCheckNotePublicationService>();
         });
         await h.EnsureInterpreterAsync();

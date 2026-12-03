@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -24,7 +25,7 @@ public sealed class ReviewExecutionArtifactApiTests(AntiphonWebAppFactory factor
         var token = "ghp_" + new string('a', 36);
         var brief = $"Review the pack 🚀 with {token} then answer.";
         const string answer = "@abf review-findings/1\r\nsummary: clean ✓";
-        const string pack = "# Pack\nfiles: a.cs";
+        var pack = $"# Pack\nfiles: a.cs\n{token}";
         var now = DateTime.UtcNow;
         var reviewer = Execution("reviewer", ReviewNodeKind.Agent, "security",
             ReviewWalk.ToJson(new ReviewerOutput([], [], "clean", [], null, 2)));
@@ -83,7 +84,9 @@ public sealed class ReviewExecutionArtifactApiTests(AntiphonWebAppFactory factor
             foreach (var part in parts)
             {
                 part.GetProperty("available").GetBoolean().ShouldBeFalse(unretained.NodeId);
-                part.GetProperty("reason").GetString()!.ShouldContain("keeps no raw input or output");
+                part.GetProperty("reason").GetString().ShouldBe(unretained == publish
+                    ? "A Code step keeps no raw input or output."
+                    : "No model call artifacts are available for this execution.");
             }
             await ShouldBeNotFoundAsync(client, $"{ArtifactsUrl(run, unretained)}/input");
             await ShouldBeNotFoundAsync(client, $"{ArtifactsUrl(run, unretained)}/output");
@@ -92,6 +95,20 @@ public sealed class ReviewExecutionArtifactApiTests(AntiphonWebAppFactory factor
         // An execution id paired with another run's id is not found.
         await ShouldBeNotFoundAsync(client, ArtifactsUrl(other, reviewer));
         await ShouldBeNotFoundAsync(client, $"{ArtifactsUrl(other, reviewer)}/input?attempt=2");
+
+        using var download = await client.GetAsync($"/api/review-runs/{run.Id}/artifacts.zip");
+        download.EnsureSuccessStatusCode();
+        download.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        download.Content.Headers.ContentType!.MediaType.ShouldBe("application/zip");
+        await using var stream = await download.Content.ReadAsStreamAsync();
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        var prefix = $"1/{reviewer.Id:N}/";
+        zip.Entries.Select(entry => entry.FullName).ShouldBe([prefix + "pack.txt", prefix + "2-input.txt", prefix + "2-output.txt"]);
+        using var reader = new StreamReader(zip.GetEntry(prefix + "2-input.txt")!.Open());
+        (await reader.ReadToEndAsync()).ShouldBe(input);
+        using var packReader = new StreamReader(zip.GetEntry(prefix + "pack.txt")!.Open());
+        (await packReader.ReadToEndAsync()).ShouldBe("# Pack\nfiles: a.cs\nghp_***");
+        await ShouldBeNotFoundAsync(client, $"/api/review-runs/{Guid.NewGuid()}/artifacts.zip");
     }
 
     private static string Describe(JsonElement item) =>

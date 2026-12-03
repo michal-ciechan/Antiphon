@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -13,9 +16,16 @@ namespace Antiphon.Server.Application.Review;
 /// </summary>
 public static class NodeDecisionFields
 {
+    internal static string Write(object? output, IReadOnlyList<DecisionAnswerTrace> answers)
+    {
+        var root = output is null ? new JsonObject() : JsonSerializer.SerializeToNode(output, ReviewWalk.Json)!.AsObject();
+        root["decisionAnswers"] = JsonSerializer.SerializeToNode(answers, ReviewWalk.Json);
+        return ReviewWalk.ToJson(root);
+    }
+
     public static NodeDecisionDto? Read(ReviewNodeExecution execution)
     {
-        if (execution.Kind != ReviewNodeKind.Decision || execution.OutputJson is not { Length: > 0 } json)
+        if (execution.OutputJson is not { Length: > 0 } json)
             return null;
 
         try
@@ -25,13 +35,19 @@ public static class NodeDecisionFields
             if (root.ValueKind != JsonValueKind.Object)
                 return null;
 
+            var answers = root.TryGetProperty("decisionAnswers", out var stored) && stored.ValueKind == JsonValueKind.Array
+                ? stored.Deserialize<IReadOnlyList<DecisionAnswerTrace>>(ReviewWalk.Json)
+                : null;
+            if (execution.Kind != ReviewNodeKind.Decision)
+                return answers is { Count: > 0 } ? new NodeDecisionDto(null, null, null, null, answers) : null;
+
             var changeKind = String(root, "changeKind");
             var scores = Scores(root);
             var categories = Strings(root, "categories");
             var selected = SelectedChecks(root);
-            return changeKind is null && scores is null && categories is null && selected is null
+            return changeKind is null && scores is null && categories is null && selected is null && answers is null
                 ? null
-                : new NodeDecisionDto(changeKind, scores, categories, selected);
+                : new NodeDecisionDto(changeKind, scores, categories, selected, answers);
         }
         catch (JsonException)
         {

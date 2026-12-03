@@ -28,6 +28,23 @@ public class ReviewEvalsTests
         """;
 
     [Test]
+    public void Verify_expectations_distinguish_summary_only_from_dropped_and_missing_candidates()
+    {
+        var c = ReviewEvals.Parse("""
+            expect:
+              verify:
+                - file: Sync.cs
+                  title: aborts the loop
+                  outcome: summary-only
+            """);
+        var run = Run() with { VerifyDecisions = [new("src/Sync.cs", 40, "One failed call aborts the loop", "summary-only")] };
+        ReviewEvals.Score(c, run).Passed.ShouldBeTrue();
+        ReviewEvals.Score(c, run with { VerifyDecisions = [run.VerifyDecisions[0] with { Outcome = "dropped" }] })
+            .Passed.ShouldBeFalse();
+        ReviewEvals.Score(c, run with { VerifyDecisions = [] }).Passed.ShouldBeFalse();
+    }
+
+    [Test]
     public void A_case_parses_and_a_matching_run_passes_with_full_recall_and_no_noise()
     {
         var c = ReviewEvals.Parse(Case);

@@ -470,7 +470,7 @@ and the remaining routes.
 
 | Method | Route | Returns |
 |---|---|---|
-| GET | `/api/review-runs` | `{ items, total }` of run summaries. Optional query filters are `status`, `repo`, `stage` and `q`. |
+| GET | `/api/review-runs` | `{ items, total, finished, finishedHidden, ... }` of run summaries. Optional query filters are `status` (one or a comma-separated list), `active=true` (leave finished runs out), `repo`, `stage` and `q`. |
 | GET | `/api/review-runs/{id}/findings` | `{ items, total }` of findings with their response history. Optional query filter `status`. |
 | GET | `/api/review-runs/{id}/findings/dropped` | Candidates collate or the verifier dropped, and why, with the verifier probability (GitHub #79). |
 | GET | `/api/review-runs/{id}/findings/export` | Posted, not posted (below the bar) and dropped findings as one JSON document. |

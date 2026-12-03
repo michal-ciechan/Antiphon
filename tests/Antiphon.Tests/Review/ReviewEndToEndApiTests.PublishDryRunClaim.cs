@@ -24,7 +24,7 @@ public partial class ReviewEndToEndApiTests
     private const string ShadowRepo = "acme/shadow";
 
     [Test]
-    public async Task A_clean_dry_run_records_the_approval_branch_update_and_merge_and_publish_with_approve_sends_them_once()
+    public async Task A_clean_dry_run_stops_at_the_merge_gate_and_can_publish_the_recorded_review_and_approval()
     {
         const int number = 2380;
         var pr = OpenMinorPr(number);
@@ -35,12 +35,13 @@ public partial class ReviewEndToEndApiTests
         {
             policy.Approval = new() { BlockAtLeast = "major" };
             var id = await StartDryRunAsync(client, "acme/widgets", number);
-            var run = await WaitForAsync(client, id, "AwaitingMerge");
+            var run = await WaitForAsync(client, id, "Closed");
 
             Node(run, 1, "merge-gate").GetProperty("summary").GetString()!.ShouldStartWith("Dry run: would wait for a person at merge-gate");
-            Node(run, 1, "base-moved").GetProperty("outcome").GetString().ShouldBe("moved");
-            Node(run, 1, "merge").GetProperty("summary").GetString()!.ShouldStartWith("Dry run: would merge");
-            WriteKinds(run).ShouldBe(["review", "approve", "update-branch", "merge"], ignoreOrder: true);
+            Node(run, 1, "merge-gate").GetProperty("outcome").GetString().ShouldBe("would-wait");
+            Outcomes(run, 1).ShouldNotContain(n => n.Node == "base-moved");
+            run.GetProperty("gates").GetArrayLength().ShouldBe(0);
+            WriteKinds(run).ShouldBe(["review", "approve"], ignoreOrder: true);
             pr.Read(p => (p.Reviews.Count, p.Approvals.Count, p.BranchUpdates.Count, p.Merges.Count, p.State))
                 .ShouldBe((0, 0, 0, 0, CodeHostPullRequestState.Open), "a dry run sends no review, approval, update or merge");
 
@@ -62,6 +63,24 @@ public partial class ReviewEndToEndApiTests
     }
 
     [Test]
+    [Arguments(2386, true, CodeHostPullRequestState.Merged, "Merged", "merged")]
+    [Arguments(2387, false, CodeHostPullRequestState.Closed, "Closed", "closed")]
+    public async Task A_finished_pull_request_stops_at_intake(int number, bool dryRun, CodeHostPullRequestState state, string status, string outcome)
+    {
+        var pr = factory.Host.Open(number, "Finished pull request", "dana", BaseSha, HeadSha, Files, Diff);
+        pr.State = state;
+        using var client = factory.CreateClient();
+
+        var id = dryRun ? await StartDryRunAsync(client, "acme/widgets", number) : await StartAsync(client, "acme/widgets", number);
+        var run = await WaitForAsync(client, id, status);
+
+        Outcomes(run, 1).ShouldBe([("intake", "Succeeded", outcome)]);
+        Node(run, 1, "intake").GetProperty("summary").GetString().ShouldBe($"PR is {outcome}.");
+        run.GetProperty("stage").GetString().ShouldBe("Done");
+        pr.Read(p => (p.Reviews.Count, p.Statuses.Count)).ShouldBe((0, 0));
+    }
+
+    [Test]
     public async Task A_repo_with_policy_dry_run_makes_its_runs_dry()
     {
         const int number = 2381;
@@ -74,11 +93,11 @@ public partial class ReviewEndToEndApiTests
         {
             policy.Repos[ShadowRepo] = new() { DryRun = true };
             var id = await StartAsync(client, ShadowRepo, number);
-            var run = await WaitForAsync(client, id, "AwaitingMerge");
+            var run = await WaitForAsync(client, id, "Closed");
 
             run.GetProperty("dryRun").GetBoolean().ShouldBeTrue("the repo entry makes the run dry without dryRun on the request");
             WriteKinds(run).ShouldContain("approve");
-            WriteKinds(run).ShouldContain("merge");
+            WriteKinds(run).ShouldNotContain("merge");
             pr.Read(p => (p.Reviews.Count, p.Statuses.Count, p.Approvals.Count, p.Merges.Count)).ShouldBe((0, 0, 0, 0));
 
             // Nothing was reviewed, so there is nothing to publish.
@@ -122,7 +141,7 @@ public partial class ReviewEndToEndApiTests
         {
             policy.Approval = new() { BlockAtLeast = "major" };
             var id = await StartDryRunAsync(client, "acme/widgets", number);
-            await WaitForAsync(client, id, "AwaitingMerge");
+            await WaitForAsync(client, id, "Closed");
 
             var failures = 1;
             pr.ApproveFailure = () => Interlocked.Decrement(ref failures) >= 0
@@ -153,7 +172,7 @@ public partial class ReviewEndToEndApiTests
         var pr = OpenMajorPr(number);
         using var client = factory.CreateClient();
         var id = await StartDryRunAsync(client, "acme/widgets", number);
-        await WaitForAsync(client, id, "AwaitingFixes");
+        await WaitForAsync(client, id, "Closed");
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = 0;
@@ -188,7 +207,7 @@ public partial class ReviewEndToEndApiTests
         var pr = OpenMajorPr(number);
         using var client = factory.CreateClient();
         var id = await StartDryRunAsync(client, "acme/widgets", number);
-        await WaitForAsync(client, id, "AwaitingFixes");
+        await WaitForAsync(client, id, "Closed");
 
         var runId = Guid.Parse(id);
         await SetRunStatusAsync(runId, ReviewRunStatus.Running);
@@ -201,7 +220,7 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
-            await SetRunStatusAsync(runId, ReviewRunStatus.AwaitingFixes);
+            await SetRunStatusAsync(runId, ReviewRunStatus.Closed);
         }
     }
 

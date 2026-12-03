@@ -1,7 +1,20 @@
 import type { ReviewRunStatus, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import type { RunsFilters } from '../useReviewUiStore'
+import { displayedRunStatus } from '../reviewMeta'
 
 export const IN_REVIEW_STATUSES: ReviewRunStatus[] = ['Queued', 'Running']
+
+/** GitHub #116: always finished; a Failed run is finished only after the failed window (`isFinishedRun`). */
+export const FINISHED_STATUSES: ReviewRunStatus[] = ['Merged', 'Closed']
+
+/** GitHub #116: the server's default for `Review:RunsList:FailedActiveDays`. */
+export const DEFAULT_FAILED_ACTIVE_DAYS = 7
+
+/** GitHub #116: the server's active/finished rule (ReviewRunActivityRule), for the fake API. */
+export function isFinishedRun(run: Pick<ReviewRunSummaryDto, 'status' | 'updatedAt'>, now: number, failedActiveDays = DEFAULT_FAILED_ACTIVE_DAYS): boolean {
+  if (FINISHED_STATUSES.includes(run.status)) return true
+  return run.status === 'Failed' && Date.parse(run.updatedAt) < now - failedActiveDays * 24 * 60 * 60_000
+}
 
 export const STATUS_ORDER: ReviewRunStatus[] = ['Queued', 'Running', 'AwaitingFixes', 'AtGate', 'Approved', 'AwaitingMerge', 'Merged', 'Closed', 'Failed']
 
@@ -28,7 +41,7 @@ export function toggleStatuses(filters: RunsFilters, statuses: ReviewRunStatus[]
 /** The client-side filters (search and repo go to the server as `q` and `repo`). */
 export function applyRunFilters(runs: ReviewRunSummaryDto[], filters: RunsFilters): ReviewRunSummaryDto[] {
   return runs
-    .filter((r) => filters.statuses.length === 0 || filters.statuses.includes(r.status))
+    .filter((r) => filters.statuses.length === 0 || filters.statuses.includes(displayedRunStatus(r)))
     .filter((r) => !filters.humans || r.waitingOn === 'Humans')
     .filter((r) => !filters.deepRounds || r.round >= 3)
     .filter((r) => filters.models.length === 0 || r.models.some((m) => filters.models.includes(m)))

@@ -11,6 +11,14 @@ public sealed class ReviewDecisionSettings
 {
     public const string SectionName = "Review:Decisions";
 
+    public ReviewCategoriseSettings Categorise { get; set; } = new();
+
+    /// <summary>Instance state templates keyed by categorise, select, packs, verify or publish.</summary>
+    public Dictionary<string, string> StateTemplates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Optional lower estimated token limits by input name for prompt templates.</summary>
+    public Dictionary<string, int> StateTemplateTokenBudgets { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>Providers by id.</summary>
     public Dictionary<string, ReviewDecisionProvider> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -58,6 +66,30 @@ public sealed class ReviewDecisionSettings
     public const string ClaudeCliDialect = "claude-cli";
 }
 
+public sealed class ReviewCategoriseSettings
+{
+    public Dictionary<string, ReviewCategoriseQuestionSettings> Questions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public List<string> SectionOrder { get; set; } = [];
+
+    public string? Preamble { get; set; }
+
+    public string? ScoreReading { get; set; }
+
+    public double? TailProbability { get; set; }
+}
+
+public sealed class ReviewCategoriseQuestionSettings
+{
+    public string? Instructions { get; set; }
+
+    public Dictionary<string, string> LevelDescriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? ScoreReading { get; set; }
+
+    public double? TailProbability { get; set; }
+}
+
 public static class JevDialects
 {
     public const string TypeSafeNative = "typesafe-native";
@@ -88,6 +120,12 @@ public sealed class ReviewDecisionProvider
 
     /// <summary>Answers below this confidence escalate that question to the next entry (design 7.4, 7.5).</summary>
     public double ConfidenceThreshold { get; set; }
+
+    /// <summary>Overrides <see cref="ConfidenceThreshold"/> for named questions.</summary>
+    public Dictionary<string, double> QuestionConfidenceThresholds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>OpenAI chat only: request token log probabilities as a cap on answer confidence.</summary>
+    public bool UseTokenLogprobs { get; set; }
 
     public int TimeoutSeconds { get; set; } = 30;
 
@@ -462,6 +500,25 @@ public sealed class ReviewSettings
 
     /// <summary>Sign-in (<c>Review:Auth</c>); off by default.</summary>
     public ReviewAuthSettings Auth { get; set; } = new();
+
+    /// <summary>GitHub #116: the runs list (<c>Review:RunsList</c>): which runs count as active.</summary>
+    public ReviewRunsListSettings RunsList { get; set; } = new();
+}
+
+/// <summary>GitHub #116: the runs list's settings, section <c>Review:RunsList</c>.</summary>
+public sealed class ReviewRunsListSettings
+{
+    /// <summary>
+    /// How many days a failed run stays active (shown by default, <c>GET /api/review-runs?active=true</c>) after its last
+    /// update; after that it counts as finished. 0: a failed run is finished at once. A negative value refuses to start.
+    /// </summary>
+    public int FailedActiveDays { get; set; } = 7;
+
+    /// <summary>Why the settings cannot work, each naming its configuration key; empty when they can.</summary>
+    public IReadOnlyList<string> Problems() =>
+        FailedActiveDays < 0
+            ? [$"{ReviewSettings.SectionName}:RunsList:FailedActiveDays is {FailedActiveDays}; it must be 0 or more (days a failed run stays active)."]
+            : [];
 }
 
 public sealed class ReviewViewerSettings

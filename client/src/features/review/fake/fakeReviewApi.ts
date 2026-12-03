@@ -28,6 +28,7 @@ import type {
   ReviewRoundRequest,
   ReviewRunDetailDto,
   ReviewRunFilter,
+  ReviewRunListResult,
   ReviewIterationTrigger,
   ReviewRunSummaryDto,
   ReviewStage,
@@ -41,6 +42,7 @@ import type {
 } from '../../../api/reviewEngine'
 import { prRef } from '../reviewFormat'
 import { RUN_STATUS_META } from '../reviewMeta'
+import { DEFAULT_FAILED_ACTIVE_DAYS, isFinishedRun } from '../runs/runFilters'
 import { fakeIntakeUsedModel, resolveFakeIntake } from './fakeIntake'
 import {
   BOT_LOGIN,
@@ -327,6 +329,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   }
 
   function rawText(execution: NodeExecutionDto, part: ExecutionArtifactPart, attempt: number | null): string | null {
+    if (part === 'transcript') return null
     if (noRawReason(execution) || (attempt !== null && (part === 'pack' || attempt !== 1))) return null
     const group = execution.itemKey ?? ''
     if (part === 'pack') return `# Context pack: ${group}\n\nThe changed files and the checks for the ${group} reviewer.\n`
@@ -593,10 +596,11 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     },
 
     listRuns: (filter: ReviewRunFilter = {}) =>
-      respond((): ListResult<ReviewRunSummaryDto> => {
+      respond((): ReviewRunListResult => {
         const q = filter.q?.trim().toLowerCase()
-        const items = [...runs.values()]
-          .filter((r) => !filter.status || r.status === filter.status)
+        const statuses = filter.statuses?.length ? filter.statuses : filter.status ? [filter.status] : []
+        const matching = [...runs.values()]
+          .filter((r) => statuses.length === 0 || statuses.includes(r.status))
           .filter((r) => !filter.stage || r.stage === filter.stage)
           .filter((r) => !filter.gate || openGateOf(r)?.kind === filter.gate)
           .filter((r) => !filter.repo || r.subject.repo === filter.repo || r.subject.repo.endsWith(`/${filter.repo}`))
@@ -608,8 +612,11 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
                 .includes(q),
           )
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-          .map(summaryOf)
-        return { items, total: items.length }
+        // GitHub #116: the server's active/finished split, with the default failed window.
+        const finished = matching.filter((r) => isFinishedRun(r, now())).length
+        const activeOnly = !!filter.active
+        const items = (activeOnly ? matching.filter((r) => !isFinishedRun(r, now())) : matching).map(summaryOf)
+        return { items, total: items.length, activeOnly, finished, finishedHidden: activeOnly ? finished : 0, failedActiveDays: DEFAULT_FAILED_ACTIVE_DAYS }
       }),
 
     getKpis: () =>

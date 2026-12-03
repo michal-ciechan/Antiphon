@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Antiphon.Observability;
 using Antiphon.Postgres;
 using Serilog.Extensions.Logging;
@@ -62,7 +63,18 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<DbCommandMetrics>();
         builder.Services.AddSingleton<DbCallSiteMetrics>();
         builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
+        builder.Services.AddSingleton(services => new ReviewOutboxCapture(
+            services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.IncludeBodies));
+        builder.Services.AddScoped<IReviewOutboxDispatcher, ReviewOutboxDispatcher>();
+        builder.Services.AddOptions<ReviewKafkaEventSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
+            .Validate(s => !s.Enabled || (!string.IsNullOrWhiteSpace(s.BootstrapServers) && !string.IsNullOrWhiteSpace(s.Topic)),
+                "Review Kafka events require BootstrapServers and Topic when enabled.")
+            .ValidateOnStart();
         builder.Services.AddDbContext<AppDbContext>((services, options) =>
+        {
+            if (services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.Enabled)
+                options.AddInterceptors(services.GetRequiredService<ReviewOutboxCapture>());
             options.AddInterceptors(services.GetRequiredService<SessionStateCommandMetrics>(),
                 services.GetRequiredService<DbCommandMetrics>(),
                 services.GetRequiredService<DbCallSiteMetrics>(),
@@ -73,7 +85,8 @@ internal static class AntiphonComposition
                     npgsqlOptions.MigrationsAssembly("Antiphon.Server.Persistence");
                     // Transaction isolation to prevent concurrent writes to the same workflow stage (NFR15)
                     npgsqlOptions.SetPostgresVersion(16, 0);
-                }));
+                });
+        });
 
         builder.Services.AddOptions<PostgresConnectionSettings>().Bind(postgresSection)
             .Validate(settings => settings.SeedLockTimeoutSeconds is >= 1 and <= PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds,
@@ -108,6 +121,8 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         // GitHub #119: an unknown Review:Sources mode, or a broken RepoReviewerInstructions entry, refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
+        // GitHub #116: a negative Review:RunsList:FailedActiveDays refuses to start.
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewRunsListSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.
         builder.Services.AddAuthentication(ReviewViewer.AuthScheme)
@@ -127,7 +142,18 @@ internal static class AntiphonComposition
                     c.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return Task.CompletedTask;
                 };
-            });
+            })
+            // GitHub #113: X-Antiphon-Api-Key. Not a default scheme: ByoaKeyMiddleware runs it only when the header is present.
+            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, Antiphon.Server.Api.Byoa.ByoaKeyAuthenticationHandler>(
+                Antiphon.Server.Application.Core.ByoaAuth.Scheme, null);
+        // GitHub #113: BYOA keys, their rate limit and the gateway mode (docs/features/014-byoa/reference.md).
+        builder.Services.AddOptions<ByoaSettings>()
+            .Bind(builder.Configuration.GetSection(ByoaSettings.SectionName))
+            .Validate(s => s.Problems().Count == 0, "Byoa settings are not valid; see docs/features/014-byoa/reference.md (Settings).")
+            .ValidateOnStart();
+        builder.Services.AddScoped<ByoaKeyService>();
+        builder.Services.AddSingleton<ByoaKeyRateLimiter>();
+        builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ByoaKeyRateLimiter>());
         builder.Services.AddSingleton<ReviewSignInProtection>();
         builder.Services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(ReviewViewer.AuthScheme)
             .Configure<IOptions<ReviewSettings>, ReviewSignInProtection>((o, review, protection) =>
@@ -178,6 +204,22 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewPolicySettings>, ReviewPolicySettingsValidator>();
+        builder.Services.AddOptions<ReviewContextSelectionSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
+            .Validate(s => Enum.IsDefined(s.Verify.Mode)
+                && Enum.IsDefined(s.Verify.Pool)
+                && s.Verify.BudgetTokens is > 0 and <= int.MaxValue / 4
+                && s.Splitters.MaxUnitTokens is > 0 and <= int.MaxValue / 4
+                && s.Verify.Scorers.All(scorer => Enum.IsDefined(scorer.Kind)
+                    && (scorer.Kind == ReviewContextScorerKind.Heuristic ||
+                        (Enum.IsDefined(scorer.Question) && Enum.IsDefined(scorer.ScoreReading)
+                            && !string.IsNullOrWhiteSpace(scorer.Chain) && !string.IsNullOrWhiteSpace(scorer.Instructions)
+                            && scorer.MaxStateTokens is >= 64 and <= 30_000 && scorer.MaxQuestionChars is > 0 and <= 150_000
+                            && (scorer.Question != ReviewContextQuestionKind.Score || scorer.LevelDescriptions is null ||
+                                (scorer.LevelDescriptions.Length == 5 && scorer.LevelDescriptions.All(level => !string.IsNullOrWhiteSpace(level))))))),
+                "Review context selection requires known modes, valid scorers and positive token budgets.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
         builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
@@ -646,6 +688,11 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OutputDistillationQueue>();
         builder.Services.AddSingleton<CompletionNoteFlushQueue>();
         builder.Services.AddSingleton<SpecialistFailureQueue>();
+        builder.Services.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+        builder.Services.AddScoped(sp => new SpecialistTaskRunner(
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
+            sp.GetService<IModelAvailability>()));
         builder.Services.AddScoped<OutputDistillationService>();
         builder.Services.AddScoped<DiagnoseService>();
         builder.Services.AddScoped<CardDiagnosisSweep>();
@@ -711,6 +758,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CheckCompactionBoundary>();
         builder.Services.AddScoped<ICompactionContinuationResume>(sp => sp.GetRequiredService<AgentControlService>());
         builder.Services.AddScoped<CheckCompactionContinuationService>();
+        builder.Services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
         builder.Services.AddScoped<LegacyCheckNotePublicationService>();
         // The CLAUDE.md floor every agent's working directory carries (CARD-0059). Singleton: it holds no
         // state, touches no database and its only dependency is a logger. Idempotent and never-clobbering,
@@ -1097,6 +1145,15 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewStore, ReviewStore>();
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
+        builder.Services.AddSingleton<IReviewExtensionRegistry, HttpReviewExtensionRegistry>();
+        builder.Services.AddHttpClient(HttpReviewExtensionRegistry.ClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false,
+            })
+            .RemoveAllLoggers();
         builder.Services.AddSingleton<ReviewIdentityMapper>();
         // GitHub #117: approval facts. Sources answer in registration order after the path and change-ticket facts; a GitHub #103
         // extension or a catalog resolver adds its own IReviewFactsSource after the built-in static one.
@@ -1104,6 +1161,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewFactsResolver>();
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
+        builder.Services.Configure<ReviewArtifactSettings>(builder.Configuration.GetSection(ReviewArtifactSettings.Section));
+        builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+        builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
@@ -1135,6 +1195,8 @@ internal static class AntiphonComposition
         builder.Services.AddHttpClient<JevSystemOneClient>();
         builder.Services.AddTransient<IDecisionModel>(sp => sp.GetRequiredService<JevSystemOneClient>());
         builder.Services.AddSingleton<IDecisionModel, StandingSeatDecisionModel>();
+        builder.Services.AddHttpClient<ChatDecisionModel>(c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
+        builder.Services.AddTransient<IDecisionModel>(sp => sp.GetRequiredService<ChatDecisionModel>());
         // Completion providers (design 7.2): OpenAI-compatible chat (LiteLLM), the Anthropic Messages API and a
         // delegate seat. The chain's own budget times each call, so the HTTP clients never time out first.
         builder.Services.AddHttpClient<OpenAiChatCompletionModel>(c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
@@ -1190,6 +1252,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IReviewTriggerActions, ReviewTriggerActions>();
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();
         builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
+        builder.Services.AddHostedService<ReviewKafkaEventPublisher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
@@ -1310,7 +1373,8 @@ internal static class AntiphonComposition
                 // Existing request tracing is unchanged; live phase export is explicitly enabled.
                 .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
                 .AddConsoleExporter())
-            .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics());
+            .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
+            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName));
 
         return hangfirePostgres;
     }

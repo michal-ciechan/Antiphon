@@ -1,5 +1,8 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -21,6 +24,12 @@ public sealed record CategorisationOutcome(
 /// </summary>
 public static class ReviewCategorisation
 {
+    private const int MaxRepoPolicyChars = 16_384;
+    private static readonly JsonSerializerOptions RepoPolicyJson = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
     public const string DefaultChain = "decisions-default";
     public const int MaxDescriptionChars = 4_000;
     public const int MaxStateFiles = 300;
@@ -49,6 +58,73 @@ public static class ReviewCategorisation
             "Internal only", "Low", "Medium", "High", "Critical path"),
     ];
 
+    public static IReadOnlyList<DecisionQuestion> BuildQuestions(ReviewCategoriseSettings settings) =>
+        Questions.Select(question =>
+        {
+            if (!settings.Questions.TryGetValue(question.Name, out var policy))
+                return question;
+
+            return question with
+            {
+                Instructions = policy.Instructions ?? question.Instructions,
+                Options = question.Options.Select(option => option with
+                {
+                    Description = policy.LevelDescriptions.GetValueOrDefault(option.Value) ?? option.Description,
+                }).ToList(),
+            };
+        }).ToList();
+
+    internal static ReviewCategoriseSettings ApplyRepoPolicy(ReviewCategoriseSettings instance, string json)
+    {
+        if (json.Length > MaxRepoPolicyChars)
+            throw new FormatException("The categorise review policy exceeds the length limit.");
+
+        ReviewCategoriseSettings repo;
+        try
+        {
+            repo = JsonSerializer.Deserialize<ReviewCategoriseSettings>(json, RepoPolicyJson)
+                ?? throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            throw new FormatException("The categorise review policy is not a valid settings object.");
+        }
+
+        if (repo.Questions is null || repo.SectionOrder is null || repo.SectionOrder.Any(string.IsNullOrWhiteSpace)
+            || repo.Questions.Any(pair => pair.Value?.LevelDescriptions is null)
+            || !ValidScorePolicy(repo.ScoreReading, repo.TailProbability)
+            || repo.Questions.Values.Any(question => !ValidScorePolicy(question.ScoreReading, question.TailProbability)))
+            throw new FormatException("The categorise review policy contains invalid settings.");
+
+        var questions = new Dictionary<string, ReviewCategoriseQuestionSettings>(instance.Questions, StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, question) in repo.Questions)
+        {
+            var inherited = questions.GetValueOrDefault(name) ?? new ReviewCategoriseQuestionSettings();
+            var descriptions = new Dictionary<string, string>(inherited.LevelDescriptions, StringComparer.OrdinalIgnoreCase);
+            foreach (var (level, description) in question.LevelDescriptions)
+                descriptions[level] = description;
+            questions[name] = new ReviewCategoriseQuestionSettings
+            {
+                Instructions = question.Instructions ?? inherited.Instructions,
+                LevelDescriptions = descriptions,
+                ScoreReading = question.ScoreReading ?? inherited.ScoreReading,
+                TailProbability = question.TailProbability ?? inherited.TailProbability,
+            };
+        }
+
+        return new ReviewCategoriseSettings
+        {
+            Questions = questions,
+            SectionOrder = repo.SectionOrder.Count > 0 ? repo.SectionOrder : instance.SectionOrder,
+            Preamble = repo.Preamble ?? instance.Preamble,
+            ScoreReading = repo.ScoreReading ?? instance.ScoreReading,
+            TailProbability = repo.TailProbability ?? instance.TailProbability,
+        };
+    }
+
+    private static bool ValidScorePolicy(string? reading, double? tailProbability) =>
+        (reading is null or "round-mean" or "mode" or "tail") && (tailProbability is null or (>= 0 and <= 1));
+
     /// <summary>
     /// The decision state: title, description, scope, the file list with stats, and a window of the diff (GitHub #77):
     /// production code first, tests next, generated files and lockfiles last, with the files left out named.
@@ -58,32 +134,48 @@ public static class ReviewCategorisation
         BuildState(title, description, scope, files, string.IsNullOrEmpty(diff) ? null : ReviewDiffWindow.Build(diff, diffBudget), diffNote);
 
     public static string BuildState(string title, string? description, string scope, IReadOnlyList<CodeHostChangedFile> files, DiffWindow? window,
-        string? diffNote)
+        string? diffNote, ReviewCategoriseSettings? settings = null)
     {
         var additions = files.Sum(f => f.Additions);
         var deletions = files.Sum(f => f.Deletions);
-        var state = new StringBuilder()
-            .Append("Title: ").AppendLine(title)
-            .AppendLine()
-            .AppendLine("Description:")
-            .AppendLine(string.IsNullOrWhiteSpace(description) ? "(none)" : Truncate(description.Trim(), MaxDescriptionChars))
-            .AppendLine()
-            .Append("Scope: ").AppendLine(scope)
+        var changedFiles = new StringBuilder()
             .Append("Changed files: ").Append(files.Count).Append(", +").Append(additions).Append(" -").Append(deletions)
             .Append(", size ").AppendLine(ReviewIntake.SizeBucket(additions + deletions));
         foreach (var file in files.Take(MaxStateFiles))
-            state.AppendLine(ReviewIntake.FileLine(file));
+            changedFiles.AppendLine(ReviewIntake.FileLine(file));
         if (files.Count > MaxStateFiles)
-            state.Append("... and ").Append(files.Count - MaxStateFiles).AppendLine(" more files");
-        state.AppendLine();
+            changedFiles.Append("... and ").Append(files.Count - MaxStateFiles).AppendLine(" more files");
+        changedFiles.AppendLine();
+        var diff = new StringBuilder();
         if (diffNote is not null)
-            state.AppendLine(diffNote);
+            diff.AppendLine(diffNote);
         if (window is { Files: > 0 })
         {
-            state.AppendLine(window.Complete
+            diff.AppendLine(window.Complete
                     ? "Diff:"
                     : $"Diff ({window.Describe()}; production code first, then tests and docs, then generated files and lockfiles):")
                 .AppendLine(window.Text);
+        }
+
+        var sections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["title"] = new StringBuilder().Append("Title: ").AppendLine(title).AppendLine().ToString(),
+            ["description"] = new StringBuilder().AppendLine("Description:")
+                .AppendLine(string.IsNullOrWhiteSpace(description) ? "(none)" : Truncate(description.Trim(), MaxDescriptionChars))
+                .AppendLine().ToString(),
+            ["scope"] = new StringBuilder().Append("Scope: ").AppendLine(scope).ToString(),
+            ["files"] = changedFiles.ToString(),
+            ["diff"] = diff.ToString(),
+        };
+        var state = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(settings?.Preamble))
+            state.AppendLine(settings.Preamble.Trim()).AppendLine();
+
+        var order = (settings?.SectionOrder ?? []).Concat(sections.Keys).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in order)
+        {
+            if (sections.TryGetValue(name, out var section))
+                state.Append(section);
         }
 
         return state.ToString();
@@ -93,7 +185,8 @@ public static class ReviewCategorisation
     /// The outcome, or null with the questions that have no answer: refused by every entry of the
     /// chain. A yes/no probability maps to 1-5 as <c>1 + round(4p)</c>; a score is its level's position.
     /// </summary>
-    public static CategorisationOutcome? Read(IReadOnlyDictionary<string, DecisionAnswer> answers, out IReadOnlyList<string> unanswered)
+    public static CategorisationOutcome? Read(IReadOnlyDictionary<string, DecisionAnswer> answers, out IReadOnlyList<string> unanswered,
+        ReviewCategoriseSettings? settings = null)
     {
         var missing = new List<string>();
         string? Choice(string name) => Answer(name) is { Value: { } value } ? value : Missing(name);
@@ -103,7 +196,34 @@ public static class ReviewCategorisation
         int Level(string name)
         {
             var question = Questions.Single(q => q.Name == name);
-            var index = Answer(name) is { Value: { } value } ? question.Options.ToList().FindIndex(o => o.Value == value) : -1;
+            var answer = Answer(name);
+            var policy = settings?.Questions.GetValueOrDefault(name);
+            var reading = policy?.ScoreReading ?? settings?.ScoreReading;
+            if (answer?.Probabilities is { Count: > 0 } probabilities && reading is "mode" or "tail")
+            {
+                var mass = question.Options.Select(option => probabilities.GetValueOrDefault(option.Value)).ToArray();
+                var total = mass.Sum();
+                if (total > 0)
+                {
+                    // Resolve mode ties toward the higher risk level.
+                    if (reading == "mode")
+                        return Array.LastIndexOf(mass, mass.Max()) + 1;
+
+                    // Pick the highest level whose upper-tail mass meets the configured probability.
+                    var requiredMass = (policy?.TailProbability ?? settings?.TailProbability ?? 0.5) * total;
+                    var tail = 0.0;
+                    for (var level = mass.Length; level > 1; level--)
+                    {
+                        tail += mass[level - 1];
+                        if (tail >= requiredMass)
+                            return level;
+                    }
+
+                    return 1;
+                }
+            }
+
+            var index = answer?.Value is { } value ? question.Options.ToList().FindIndex(o => o.Value == value) : -1;
             return index >= 0 ? index + 1 : MissingScore(name);
         }
 

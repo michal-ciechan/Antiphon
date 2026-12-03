@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -605,6 +606,13 @@ public class OutputDistillationDeliveryTests
                     s.AddScoped(p => new OutputDistillerProvisioner(new Antiphon.Server.Infrastructure.Data.StandingSpecialistStore(p.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>()),
                         Options.Create(f.Settings), TimeProvider.System, NullLogger<OutputDistillerProvisioner>.Instance,
                         claudeConfigJsonPath: Path.Combine(f.Workspace.Root, "test-claude.json")));
+                    s.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+                    s.AddScoped(sp => new SpecialistTaskRunner(
+                        sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+                        sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
+                        sp.GetService<IModelAvailability>()));
+                    s.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                    s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                     s.AddScoped<OutputDistillationService>(); s.AddSingleton<OutputDistillationQueue>();
                     s.AddSingleton<CompletionNoteFlushQueue>(); s.AddSingleton<SpecialistFailureQueue>();
                     configure?.Invoke(s);

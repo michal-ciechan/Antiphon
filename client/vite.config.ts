@@ -51,6 +51,12 @@ const sharedServerConfig = {
       changeOrigin: true,
       ws: true,
     },
+    // GitHub #113: the BYOA guides as Markdown for agents (`/byoa/reviews.md`). Only `.md` paths: `/byoa/reviews` and
+    // `/byoa/keys` are pages of this client.
+    '^/byoa/[^/]+\\.md$': {
+      target: serverUrl,
+      changeOrigin: true,
+    },
   },
 }
 

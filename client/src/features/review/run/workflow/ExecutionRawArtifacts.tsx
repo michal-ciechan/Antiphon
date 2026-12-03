@@ -23,15 +23,17 @@ function NotRetained({ reason }: { reason: string | null }) {
   )
 }
 
-function PartList({ runId, executionId }: { runId: string; executionId: string }) {
+function PartList({ runId, executionId, status }: { runId: string; executionId: string; status: NodeExecutionDto['status'] }) {
   const [open, setOpen] = useState<ExecutionArtifactDto | null>(null)
   const query = useQuery({
-    queryKey: reviewEngineKeys.executionArtifacts(runId, executionId),
+    queryKey: [...reviewEngineKeys.executionArtifacts(runId, executionId), status],
     queryFn: () => reviewApi().listExecutionArtifacts(runId, executionId),
+    refetchInterval: status === 'Running' ? 3000 : false,
   })
   if (!query.data) return <Text size="xs" c={query.isError ? 'danger.4' : 'dimmed'}>{query.isError ? 'Could not load the raw parts.' : 'Loading…'}</Text>
 
   const items = query.data.items
+  if (!items.length) return <NotRetained reason={null} />
   if (items.every((item) => !item.available && item.reason && !(item.reason in REASONS))) return <NotRetained reason={items[0].reason} />
   return (
     <Stack gap={4}>
@@ -55,8 +57,9 @@ function PartList({ runId, executionId }: { runId: string; executionId: string }
         <Paper role="region" aria-label={partLabel(open)} withBorder p="xs" style={{ background: 'var(--mantine-color-default)' }}>
           <ServerPagedText
             key={partLabel(open)}
-            queryKey={reviewEngineKeys.executionText(runId, executionId, open.part, open.attempt)}
+            queryKey={[...reviewEngineKeys.executionText(runId, executionId, open.part, open.attempt), status]}
             load={(offset) => reviewApi().getExecutionArtifactPage(runId, executionId, open.part, open.attempt, offset)}
+            refetchInterval={open.part === 'transcript' && status === 'Running' ? 3000 : false}
           />
         </Paper>
       )}
@@ -70,10 +73,8 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
   return (
     <Box role="group" aria-label={`Raw parts of ${label}`}>
       <Text size="xs" fw={600} mb={2}>{label}</Text>
-      {execution.kind !== 'Agent' ? (
-        <NotRetained reason={`A ${execution.kind} step keeps no raw input or output.`} />
-      ) : shown ? (
-        <PartList runId={runId} executionId={execution.id} />
+      {shown ? (
+        <PartList runId={runId} executionId={execution.id} status={execution.status} />
       ) : (
         <Button variant="subtle" size="compact-xs" onClick={() => setShown(true)}>Show raw input and output</Button>
       )}
@@ -82,9 +83,7 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
 }
 
 /**
- * GH-61: the raw input and output kept for each execution. Only a reviewer (Agent) run through delegation keeps
- * any: its context pack and, per attempt, its brief and answer, listed and read from the server on demand.
- * Decision, Completion and Publish steps build their prompts in memory and keep none.
+ * Model call artifacts and reviewer transcript snapshots.
  */
 export function ExecutionRawArtifacts({ runId, executions }: { runId: string; executions: NodeExecutionDto[] }) {
   return (

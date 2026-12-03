@@ -3,7 +3,9 @@ import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { ApiError } from '../../api/client'
+import { ApiError, getApiErrorMessage } from '../../api/client'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { reviewRunContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GateKindBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
@@ -13,6 +15,7 @@ import { CloseRunModal } from './run/CloseRunModal'
 import { openGate, viewerBlockReason } from './run/gateRules'
 import { RequestRoundModal } from './run/RequestRoundModal'
 import { RunHeader } from './run/RunHeader'
+import { RunActivity } from './components/RunActivity'
 import { TimelineTab } from './run/TimelineTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
 import { useNow } from './useNow'
@@ -87,6 +90,16 @@ export function ReviewRunPage() {
       { replace: true },
     )
 
+  // GitHub #113: what this page shows, for the header's BYOA drawer. The findings and workflow tabs add their selection.
+  const byoaErrors = [run.error, findings.error, me.error].filter((e) => !!e).map((e) => getApiErrorMessage(e, 'An error is shown on the page.'))
+  useByoaPageContext(
+    run.data
+      ? reviewRunContribution(run.data, findings.data?.items ?? [], tab, byoaErrors)
+      : runId
+        ? { area: 'reviews', title: 'Review run', route: '/reviews/:runId', guide: 'reviews', tab, ids: { runId }, errors: byoaErrors, apiRoutes: [{ method: 'GET', path: `/api/review-runs/${runId}`, description: 'the run', scope: 'reviews.read' }] }
+        : null,
+  )
+
   if (run.isLoading || me.isLoading) return <RunSkeleton />
   if (!run.data) {
     const missing = run.error instanceof ApiError && run.error.status === 404
@@ -118,6 +131,7 @@ export function ReviewRunPage() {
       <FakeApiBanner />
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending} onRequestRound={() => setRoundOpen(true)} onCloseRun={() => setCloseOpen(true)} />
+      <RunActivity run={r} now={now} />
       <RequestRoundModal runId={r.id} opened={roundOpen} onClose={() => setRoundOpen(false)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
       {gate && tab !== 'findings' && (

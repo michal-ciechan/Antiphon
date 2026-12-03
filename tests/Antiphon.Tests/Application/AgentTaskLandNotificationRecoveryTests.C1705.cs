@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -105,6 +106,8 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
                 services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<LegacyCheckNotePublicationService>();
                 services.AddSingleton<LandDeliveryBoundary>(scans);
             } });
@@ -307,6 +310,8 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
                 services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<LegacyCheckNotePublicationService>();
                 services.AddSingleton<LandDeliveryBoundary>(scans);
             } });
@@ -394,7 +399,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         // so a slow first publish cannot spend it before the wait begins.
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var boundary = new ScanSignal { BeforeEnqueue = _ => waiting.TrySetResult() };
-        var publisher = new LegacyCheckNotePublicationService(db, TimeProvider.System,
+        var publisher = new LegacyCheckNotePublicationService(new LegacyCheckNotePublicationStore(db), new EfUnitOfWork(db), TimeProvider.System,
             new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, boundary));
         var subject = await db.AgentTasks.SingleAsync(t => t.Id == checkedId);
 

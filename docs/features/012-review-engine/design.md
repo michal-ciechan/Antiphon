@@ -240,15 +240,14 @@ dismissal, prompt layers), the D-n row wins.
 ### 3.2 Cycle rule
 
 The graph may contain cycles. Saving a revision fails unless **every cycle contains at least one
-`gate` or `wait` node, or is closed by a back edge with `maxIterations`**. Each back edge has
-`maxIterations`; going over it **always** routes to a gate (D-2). An over-limit target that is not a
-gate fails validation. A run is long-lived (one per PR, kept
-open until merge or close). Each pass round a loop is a numbered **iteration** with its own node
+`gate` or `wait` node, or is closed by a back edge with `maxIterations`**. A limited edge closes the run with a
+`loop-limit` outcome naming the edge when its budget is exhausted. A live workflow may configure
+an overflow gate to handle the limit instead (D-2). A configured overflow target must be a gate. Each pass round a loop is a numbered **iteration** with its own node
 executions.
 
 - **Bounded loops without a human.** `bot-approve → base-moved → base-drift[affected] → intake` has
   no gate or wait. It is valid because `base-drift[affected]` carries `maxIterations: 10`, which
-  opens `human-review` when exceeded. Each pass also needs a new base commit (4.12).
+  closes the run when exceeded. Each pass also needs a new base commit (4.12).
 - **Gate automatic passes.** A gate may declare `autoRetries` (0–3, counted per item, such as a
   finding) and an `autoDecision`. The first `autoRetries` arrivals of an item take `autoDecision`
   without opening a queue item; the next arrival opens the gate. A gate breaks a cycle only while
@@ -259,8 +258,7 @@ executions.
   other change and validated again:
   - **Insert gate:** route the closing edge through a new gate, with decisions that go back into the
     loop or leave it.
-  - **Add iteration limit:** put `maxIterations` on the closing edge, so the configured gate opens
-    over the limit.
+  - **Add iteration limit:** put `maxIterations` on the closing edge, so the run can end at the limit or open an optional overflow gate.
 
 ### 3.3 Definition and revisions
 
@@ -303,6 +301,7 @@ sections:
 nodes:
   intake:        { kind: code, run: Intake }
   delta:         { kind: code, run: Delta }            # full on first iteration, delta afterwards
+  fix-verify:    { kind: code, run: FixVerify, onFailure: continue }  # a verdict per open finding before route counts them (4.2.1)
   categorise:    { kind: decision, run: Categorise, chain: decisions-default }
   select:        { kind: decision, run: SelectChecks }
   group:         { kind: code, run: GroupChecks }
@@ -324,7 +323,7 @@ nodes:
   update-branch: { kind: code, run: UpdateBranch }     # outputs: approved | open; after base-drift or an author opt-in; rebase or merge base in, AI conflict resolution
   await-merge:   { kind: wait, on: [merge, close, push, base-moved], description: "Holds the approved PR until it's merged or closed. Keeps the approval while only the base branch moves." }
 edges:
-  - intake -> delta -> categorise -> select -> group -> packs -> review -> collate -> verify -> publish -> route
+  - intake -> delta -> fix-verify -> categorise -> select -> group -> packs -> review -> collate -> verify -> publish -> route
   - route[bot-round-limit] -> human-review
   - route[findings] -> await-fixes
   - route[clean] -> needs-human-approval
@@ -338,13 +337,13 @@ edges:
   - base-moved[moved|behind] -> base-drift
   - update-branch[approved] -> await-merge
   - update-branch[open] -> await-fixes          # after an author opt-in; its own push is base-only
-  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, overflow: human-review } # Delta re-runs the drift check if a drift is recorded.
-  - { edge: "await-merge[push] -> intake", maxIterations: 20, overflow: human-review } # Revokes the approval.
+  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20 } # Delta re-runs the drift check if a drift is recorded.
+  - { edge: "await-merge[push] -> intake", maxIterations: 20 } # Revokes the approval.
   - await-fixes[base-moved] -> record-drift     # D-19: no branch update while fixes are awaited
   - record-drift -> await-fixes
   - await-fixes[update-requested] -> update-branch   # the author opts in (D-19)
   - await-merge[base-moved] -> base-drift
-  - { edge: "base-drift[affected] -> intake", maxIterations: 10, overflow: human-review } # Carries a rebase steer.
+  - { edge: "base-drift[affected] -> intake", maxIterations: 10 } # Carries a rebase steer.
   - base-drift[unaffected] -> update-branch     # approval carried forward (patch ids unchanged)
 ```
 
@@ -423,6 +422,7 @@ rest of the summary verbatim.
 |---|---|---|---|---|---|
 | PR snapshot | JSON record | `intake` | delta, categorise, packs, approval, publish | SHAs pinned in the mirror; config read at base (D-8) | `antiphon.areas.json`, `policy.yaml` intake tags, CODEOWNERS |
 | Change delta | JSON record | `delta` | categorise, select, packs, collate | every open finding re-anchored or outdated, with a `still_present` answer | `.antiphon/review/questions/recheck.yaml` |
+| Fix verdicts | decision | `fix-verify` | packs, collate, publish, route | every open finding judged fixed, partly, not fixed, outdated, unverified or untouched, with its evidence and model (4.2.1) | `Review:Policy:FixVerify` |
 | Categorisation | decision | `categorise` | select, group, packs, approval, publish, gates | every question answered or refused; served-by recorded; escalations below threshold | `.antiphon/review/questions/categorise.yaml`; provider chain settings |
 | Check selection | decision | `select` | group, approval | every candidate recorded with its probability; ≤ 128 questions per call | check `# @model: Selector` sections and triggers; `policy.yaml` `rounds.post` |
 | Reviewer groups | JSON record | `group` | packs, review | each check in exactly one group; bypass groups alone; suffix budget | `.antiphon/review/groups/` |
@@ -476,6 +476,53 @@ rest of the summary verbatim.
    categorise, select and review again. Cached decisions and pack chunks are reused by hash.
 5. **Brief reviewers.** Their packs list the outstanding findings, so they don't re-report them and
    can confirm fixes.
+
+With a `fix-verify` node in the graph (the default) and `Review:Policy:FixVerify:Enabled` on (the
+default), steps 2 and 3 are done by that node (4.2.1) on every iteration after the first, whatever
+the range; delta's own `still_present` recheck runs only without it.
+
+### 4.2.1 Fix verification (GitHub #115)
+
+Before, a moved base (the base merged into, or rebased under, the PR) made delta review the whole
+change and skip its `still_present` recheck, so fixed findings stayed `Open` and route kept counting
+them. The `fix-verify` node runs after delta and before categorise, select and review, on every
+iteration after the first, so route counts findings only after it.
+
+1. **The author's own change since each finding was raised.** One listing of the commits since the
+   oldest open finding's head (`ICodeHost.ListCommitsAsync`, one `git log` on a local host, one
+   compare call on GitHub), walked along the head's first-parent chain: commits a merge of the base
+   brought in are left out. A merge on that chain is diffed against its PR-side (first) parent and
+   keeps only the files the base side did not change. When the reviewed head is not an ancestor (a
+   rebase or force push), the PR's commits are matched to the earlier ones by patch id and only new
+   patches count. When the host lists no commits, or there are more than `MaxCommits`, one diff from
+   the last reviewed head is used, limited to the findings' files. Each finding sees only the commits
+   after the head it was raised at.
+2. **Evidence per finding.** Hunks touching its anchor, near its original place, elsewhere in its
+   file, and in related files (its test file and files its body names), each with its commit SHA and
+   message; where its anchor is now (same line, moved, reformatted, gone, file deleted, unknown); its
+   original hunk; and the thread replies (#64). Callers and callees of the anchored symbol come with
+   structural context selection (#107). A file deleted at the head makes the finding `Outdated` with no
+   model call; a finding whose files the author did not touch is `untouched` and keeps its status.
+3. **Cheap model first.** One batched call through `Review:Policy:FixVerify:Chain` (the node's
+   `chain` param overrides it) asks, per finding, `fixed`, `partly`, `not-fixed` or `outdated`, and
+   which listed line at the head shows it. At or above `Threshold` (0.8): `fixed` sets `Fixed` with a
+   bot `Fixed` event naming the commit and `file:line`, which finding sync replies with and resolves
+   the thread by; `partly` and `not-fixed` stay open with a reply saying what is left; `outdated` sets
+   `Outdated`. Below it, the finding is asked again through `EscalationChain` (`decisions-strong`, not
+   configured by default); still below it, the finding stays open with an "unverified" note. No
+   answer at all is recorded on the node only.
+4. **Feed the re-review.** The packs carry a "Fix check" section (verified fixed, partly fixed, still
+   present, not verified), and a reviewer may answer with an optional `outstanding` record in
+   review-findings/1 (`<finding-key> fixed|still-present [<detail>]`). At collate a `fixed` row closes
+   a finding the check left unverified, partly fixed or untouched (the round's reviewer is the
+   escalation); a `still-present` row reopens a finding the check fixed this iteration. The round's PR
+   summary lists the verdicts, and is posted even with no new finding when the check closed, outdated or
+   partly fixed one, so a summary-only finding with no thread still gets its verdict on the PR.
+5. **Route after verification.** The node records each finding's verdict, confidence, evidence,
+   commit, citation and model; route reads the statuses it left.
+6. **Reconcile and the finish check** run the same check first when the head moved since the last
+   review; the anchor rule (#65) backs it up for findings it could not judge, and a confident
+   `not-fixed` or `partly` is not overridden by a missing anchor line.
 
 ### 4.3 Categorisation and blast radius
 
@@ -608,6 +655,23 @@ Files are included in score order until the budget is spent.
   plus one summary comment that is edited in place each iteration.
 - Below-bar findings are stored but not posted. Round-1 nits are listed in the summary comment only.
 - With no PR (a commit range), findings go to an Antiphon review gate instead (D-9).
+- **Run cost on the PR (GitHub #114).** `Review:Policy:ShowCost` (per instance and per repo) is
+  `off` (default), `summary` or `footer`. The figures come from the usage already stored on the
+  run's node executions (provider, model, tokens, cost and cost basis), so showing them never calls
+  a model. Actual (billed) and estimated (API-equivalent, D-20) cost are always shown apart. A call
+  is an execution that recorded usage and was not a model-call cache hit. `summary` fills the
+  summary-template usage slots (`cost.*`, `tokens.*`, `calls`, `models`; `duration.*` and `runLink`
+  need no setting). `footer` also ends the default summary with one fixed line and the bot approval
+  body with another. A clean run posts no summary, so its cost reaches the PR on the approval.
+  Publish runs before route and decide, so the summary figures are labelled **cost up to publish**.
+  The approval line, written later, says **cost up to approval**. `off` leaves every posted body
+  byte for byte as before. Amounts have 2 decimal places, or 4 under 0.01, behind a configurable
+  symbol, and the by-stage and by-model breakdowns are a list or a table (`CostLayout`). An unknown
+  `ShowCost` or `CostLayout`, or an unusable symbol, stops startup. Not built: editing the summary
+  in place when the run finishes (`ShowCost:UpdateOnComplete`), because `ICodeHost` has no
+  operation to edit a posted review body. The escalations slot `decisions.escalations` is reserved
+  for GitHub #104 and renders Unavailable. Exposing the same figures as data functions (#102),
+  events (#106) and per-call records (#110) is not built.
 
 ### 4.10 Needs human approval
 
@@ -659,8 +723,9 @@ terms, for example "Simple production image bump of a risk category C applicatio
   approval review body. With none configured, the body is unchanged.
 - **Extension points not built yet.** A GitHub #103 extension or a catalog/CMDB/change-system
   resolver plugs in as another `IReviewFactsSource`; a ticket's risk class comes only from such a
-  source. The summary-template slot `{{approval.rationale}}` (GitHub #114) and the event field
-  (GitHub #106) are reserved; neither is wired, because neither feature is built.
+  source. The summary-template slot `{{approval.rationale}}` and the event field (GitHub #106) are
+  reserved and not wired. Publish runs before the approval question, so the summary has no
+  rationale to show yet. GitHub #114 added the usage slots but not this one.
 
 ### 4.11 Status checks
 

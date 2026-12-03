@@ -55,6 +55,11 @@ public sealed record NodeResult(NodeResultKind Kind, string? Outcome, string Sum
 
     public static NodeResult Skip(string summary, object? output = null) => new(NodeResultKind.Skipped, null, summary, output);
 
+    public ReviewRunStatus? FinalStatus { get; init; }
+
+    public static NodeResult Stop(ReviewRunStatus status, string outcome, string summary, object? output = null) =>
+        Ok(outcome, summary, output) with { FinalStatus = status };
+
     public static NodeResult Poll(string summary) => new(NodeResultKind.Polling, null, summary);
 }
 
@@ -75,7 +80,12 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             cost, first?.CostBasis ?? "actual");
     }
 
-    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd);
+    public IReadOnlyList<DecisionAnswerTrace> AnswerTraces { get; init; } = [];
+
+    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
+    {
+        AnswerTraces = result.AnswerTraces,
+    };
 
     public static NodeUsage? Add(NodeUsage? a, NodeUsage? b) => (a, b) switch
     {
@@ -89,6 +99,7 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             InputTokens = a.InputTokens + b.InputTokens,
             OutputTokens = a.OutputTokens + b.OutputTokens,
             CostUsd = a.CostUsd + b.CostUsd,
+            AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
         },
     };
 }
@@ -117,6 +128,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private CodeHostBinding? _binding;
     private ReviewCheckSet? _checks;
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
+    private IReadOnlyList<CodeHostReviewThread>? _reviewThreads;
 
     public IServiceProvider Services { get; } = services;
     public AppDbContext Db { get; } = db;
@@ -192,25 +205,28 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// <summary>GH-62 S4: the run's pinned revision changed as a round started; the walk ends so the next one loads the new graph.</summary>
     public bool GraphSwitched { get; set; }
 
-    private string? _description;
-    private bool _descriptionRead;
+    private CodeHostPullRequest? _pullRequest;
+    private bool _pullRequestRead;
 
     /// <summary>GitHub #71: the PR description from the code host, read once per walk; null when there is none or it cannot be read.</summary>
-    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct)
+    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct) =>
+        (await PullRequestAsync(ct))?.Description;
+
+    internal async Task<CodeHostPullRequest?> PullRequestAsync(CancellationToken ct)
     {
-        if (_descriptionRead)
-            return _description;
+        if (_pullRequestRead)
+            return _pullRequest;
         try
         {
-            _description = (await Host.GetPullRequestAsync(Binding.Target, ct)).Description;
+            _pullRequest = await Host.GetPullRequestAsync(Binding.Target, ct);
         }
         catch (CodeHostException)
         {
-            _description = null;
+            _pullRequest = null;
         }
 
-        _descriptionRead = true;
-        return _description;
+        _pullRequestRead = true;
+        return _pullRequest;
     }
 
     private ReviewFactSet? _facts;
@@ -257,6 +273,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         Iteration = next;
         _scope = null;
         _diffs.Clear();
+        _reviewFiles.Clear();
+        _reviewThreads = null;
+        _pullRequestRead = false;
     }
 
     /// <summary>The latest top-level execution of the iteration: where the walk stands.</summary>
@@ -323,6 +342,35 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct) =>
         _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
 
+    internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
+        ReadReviewFileAsync(WholeRange.BaseSha, path, ct);
+
+    internal async Task<string?> ReadReviewFileAsync(string sha, string path, CancellationToken ct)
+    {
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(sha))
+            return null;
+
+        var key = (sha, path);
+        if (_reviewFiles.TryGetValue(key, out var cached))
+            return cached;
+
+        string? content;
+        try
+        {
+            content = await Host.ReadFileAsync(Binding.Target, sha, path, ct).WaitAsync(ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported or CodeHostFailureKind.TooLarge)
+        {
+            content = null;
+        }
+        if (_reviewFiles.Count < 128 && (content?.Length ?? 0) <= 256_000)
+            _reviewFiles[key] = content;
+        return content;
+    }
+
+    internal async Task<IReadOnlyList<CodeHostReviewThread>> ReviewThreadsAsync(CancellationToken ct) =>
+        _reviewThreads ??= await Host.ListReviewThreadsAsync(Binding.Target, ct).WaitAsync(ct);
+
     /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
@@ -385,8 +433,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). Until interdiffs by patch
-        // id exist, a moved base reviews the whole change again.
+        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files), so a moved base reviews the whole
+        // change again. Open findings are still checked against the author's own commits by fix-verify (GitHub #115).
         if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
         {
             note = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)}), so the change since "

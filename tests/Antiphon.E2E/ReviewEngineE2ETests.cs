@@ -167,7 +167,7 @@ public class ReviewEngineE2ETests
             Node(atGate, 2, "route").GetProperty("outcome").GetString().ShouldBe("clean");
             Node(atGate, 2, "needs-human-approval").GetProperty("outcome").GetString().ShouldBe("yes");
             Node(atGate, 2, "human-approve").GetProperty("status").GetString().ShouldBe("Waiting");
-            (await FindingsAsync(runId))["F1"].GetProperty("status").GetString().ShouldBe("Fixed", "still_present said no");
+            (await FindingsAsync(runId))["F1"].GetProperty("status").GetString().ShouldBe("Fixed", "the fix check said fixed");
             var gate = atGate.GetProperty("gates").EnumerateArray().ShouldHaveSingleItem();
             gate.GetProperty("kind").GetString().ShouldBe("ApprovalGate");
             gate.GetProperty("viewerCanDecide").GetBoolean().ShouldBeFalse();
@@ -240,7 +240,7 @@ public class ReviewEngineE2ETests
             Node(done, 2, "await-merge").GetProperty("status").GetString().ShouldBe("Waiting");
             _scenario.Reviewer1.Requests.Where(r => r.Round == 1).ShouldContain(r => r.AssignedChecks.Contains("SEED-0004"));
             _scenario.Reviewer1.Requests.ShouldContain(r => r.Round == 2);
-            _scenario.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "still_present_f1"));
+            _scenario.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "fix_f1"));
 
             diagnostics.Note($"[review-e2e] scenario finished at {clock.Elapsed.TotalSeconds:0.0}s");
             passed = true;

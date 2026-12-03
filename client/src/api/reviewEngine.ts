@@ -139,6 +139,7 @@ export interface ReviewRunSummaryDto {
   startedAt: string
   updatedAt: string
   waitingOn: WaitingOn | null
+  activeExecutions?: { nodeId: string; itemKey: string | null; startedAt: string | null }[]
   /** GitHub #90: the gate the run is parked on, or null */
   openGate?: ReviewOpenGateDto | null
   /** GitHub #88: a dry run sends nothing to the code host */
@@ -174,6 +175,7 @@ export interface DryRunWriteDto {
 }
 
 export interface NodeExecutionDto {
+  reviewerTaskId?: string | null
   id: string
   nodeId: string
   iteration: number
@@ -229,7 +231,7 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output'
+export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript'
 
 export interface ExecutionArtifactDto {
   part: ExecutionArtifactPart
@@ -272,6 +274,25 @@ export interface NodeDecisionDto {
   scores: DecisionScoresDto | null
   categories: string[] | null
   selectedChecks: DecisionCheckDto[] | null
+  answers?: DecisionAnswerTrace[] | null
+}
+
+export interface DecisionAnswerTrace {
+  question: string
+  value?: string | null
+  confidence?: number | null
+  probabilities?: Record<string, number> | null
+  refused: boolean
+  provider?: string | null
+  model?: string | null
+  threshold?: number | null
+  escalated: boolean
+  escalations: {
+    fromProvider: string
+    toProvider: string
+    confidence?: number | null
+    threshold: number
+  }[]
 }
 
 /** One completion-chain call a Prompt execution made: which entry, its outcome code and its spend. */
@@ -382,7 +403,15 @@ export interface FindingEventDto {
   createdAt: string
 }
 
+export interface ReviewVerification {
+  facts: number | null
+  worth: number | null
+  factsReason: string | null
+  worthReason: string | null
+}
+
 export interface ReviewFindingDto {
+  verification?: ReviewVerification | null
   id: string
   runId: string
   /** F1 */
@@ -414,6 +443,7 @@ export interface ReviewFindingDto {
 
 /** A candidate dropped before publishing (GitHub #79): by collate (duplicate, anchor not found) or the verifier. */
 export interface DroppedFindingDto {
+  verification?: ReviewVerification | null
   iteration: number
   stage: 'collate' | 'verify' | (string & {})
   group: string
@@ -620,8 +650,24 @@ export interface ListResult<T> {
   total: number
 }
 
+/**
+ * GitHub #116: `GET /api/review-runs`. `finished` counts the finished runs that match the other filters; with
+ * `activeOnly` they are left out of `items` and `finishedHidden` is that count. Optional: an older server omits them.
+ */
+export interface ReviewRunListResult extends ListResult<ReviewRunSummaryDto> {
+  activeOnly?: boolean
+  finished?: number
+  finishedHidden?: number
+  /** `Review:RunsList:FailedActiveDays`: a failed run stays active this many days after its last update */
+  failedActiveDays?: number
+}
+
 export interface ReviewRunFilter {
   status?: ReviewRunStatus
+  /** GitHub #116: any of these statuses; sent as one comma-separated `status` */
+  statuses?: ReviewRunStatus[]
+  /** GitHub #116: leave finished runs out (server-side, `active=true`) */
+  active?: boolean
   repo?: string
   stage?: ReviewStage
   q?: string
@@ -803,7 +849,7 @@ export interface ReviewPollingDto {
 
 /** One method per contract route. Both implementations reject with `ApiError` on 404/409/422. */
 export interface ReviewApi {
-  listRuns(filter?: ReviewRunFilter): Promise<ListResult<ReviewRunSummaryDto>>
+  listRuns(filter?: ReviewRunFilter): Promise<ReviewRunListResult>
   getKpis(): Promise<ReviewKpisDto>
   createRun(request: CreateReviewRunRequest): Promise<ReviewRunDetailDto>
   /**
@@ -884,7 +930,16 @@ const enc = encodeURIComponent
 /** The contract routes, through the shared client helpers (Problem Details → `ApiError`). */
 export const httpReviewApi: ReviewApi = {
   listRuns: (filter = {}) =>
-    apiGet(`/review-runs${query({ status: filter.status, repo: filter.repo, stage: filter.stage, q: filter.q, gate: filter.gate })}`),
+    apiGet(
+      `/review-runs${query({
+        status: filter.statuses?.length ? [...new Set(filter.statuses)].join(',') : filter.status,
+        active: filter.active ? 'true' : undefined,
+        repo: filter.repo,
+        stage: filter.stage,
+        q: filter.q,
+        gate: filter.gate,
+      })}`,
+    ),
   getKpis: () => apiGet('/review-runs/kpis'),
   createRun: (request) => apiPost('/review-runs', request),
   resolveIntake: (text) => apiPost('/review-runs/resolve', { text }),

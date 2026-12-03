@@ -501,6 +501,9 @@ public class AgentTask
     /// <summary>How many check-ins have been claimed for this task; drives the backoff and the cap.</summary>
     public int CheckCount { get; set; }
 
+    /// <summary>Frozen facts for the latest Check, retained across caller enqueue failures.</summary>
+    public string? CheckFactsSnapshotJson { get; set; }
+
     /// <summary>
     /// A land is wanted and has not reached an outcome (CARD-0331). Non-null is the durable
     /// queue; the in-process channel is only a hand-off. Cleared with every terminal land

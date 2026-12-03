@@ -1,0 +1,388 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+
+namespace Antiphon.Tests.Review;
+
+[Category("Unit")]
+public class ReviewVerifyUnitsTests
+{
+    [Test]
+    public async Task Verify_pins_a_named_kubernetes_document_at_the_reviewed_head()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, extraPath: "deployment.yaml");
+        world.Host.FileContents[("head", "deployment.yaml")] = """
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: worker
+            spec:
+              replicas: 1
+            """;
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "deployment.yaml", 6,
+            null, true, "replicas", "Single replica", "The deployment has no redundancy.", null, [], null);
+
+        var (request, output) = await world.VerifyAsync(candidate);
+
+        var anchor = output.ContextSelections.ShouldNotBeNull().Single().Units[0];
+        anchor.Anchor.ShouldBeTrue();
+        anchor.Kind.ShouldBe("document");
+        anchor.Name.ShouldBe("Deployment/worker");
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldContain("replicas: 1");
+    }
+
+    [Test]
+    public void Structured_units_recurse_into_large_keys_and_keep_list_markers()
+    {
+        const string yaml = "items:\n  - name: first\n    enabled: true\n  - name: second\n";
+        var units = ReviewStructuredUnitSpans.Split(yaml, 22, CancellationToken.None);
+
+        units.Select(unit => unit.Name).ShouldBe(["items", "items.[0]", "items.[0].name", "items.[0].enabled", "items.[1]"]);
+        yaml[units[^1].Start..units[^1].End].ShouldBe("  - name: second\n");
+    }
+
+    [Test]
+    public void Structured_units_split_compact_json_keys_and_fall_back_for_malformed_yaml()
+    {
+        const string json = """{"first":1,"second":[2,3]}""";
+        var units = ReviewStructuredUnitSpans.Split(json, 100, CancellationToken.None);
+
+        units.Where(unit => unit.Kind == "key").Select(unit => unit.Name).ShouldBe(["first", "second"]);
+        ReviewStructuredUnitSpans.Split("broken: [one,", 100, CancellationToken.None).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Verify_pins_a_compact_json_key_over_the_structural_header()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, extraPath: "config.json");
+        world.Host.FileContents[("head", "config.json")] = """{"enabled":false}""";
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "config.json", 1,
+            null, true, "enabled", "Feature disabled", "The feature is disabled.", null, [], null);
+
+        var (_, output) = await world.VerifyAsync(candidate);
+
+        output.ContextSelections.ShouldNotBeNull().Single().Units[0].Name.ShouldBe("enabled");
+    }
+
+    [Test]
+    public async Task Verify_pins_the_method_and_ranks_an_unchanged_caller_from_another_changed_file()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "class Caller {\n    void Save() { Release(); }\n}";
+        world.Host.FileContents[("head", "Noise.cs")] = "class Noise {\n    void Unrelated() { }\n}";
+        world.Host.FileContents[("moved", "Lease.cs")] = "class Lease {\n    void WrongRevision() {}\n}";
+
+        var (request, output) = await world.VerifyAsync();
+        var context = request.Inputs.Single(input => input.Name == "head-context.C1").Body;
+        context.ShouldContain("void Release() { Unlock(); }");
+        context.ShouldContain("void Save() { Release(); }");
+        context.ShouldNotContain("WrongRevision");
+        request.Inputs.Any(input => input.Name == "diff").ShouldBeFalse();
+        request.Inputs.Single(input => input.Name == "findings").Body.ShouldContain("+ finding hunk");
+
+        var selection = output.ContextSelections.ShouldNotBeNull().Single();
+        selection.Scorer.ShouldBe("heuristic");
+        selection.Units[0].Anchor.ShouldBeTrue();
+        selection.Units[0].Name.ShouldBe("Lease.Release");
+        selection.Units[0].StartLine.ShouldBe(2);
+        selection.Units[1].Name.ShouldBe("Caller.Save");
+        selection.Units[1].Score.ShouldBeGreaterThan(0);
+        context.Length.ShouldBeLessThanOrEqualTo(52 * 4);
+        output.Verified.ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments(ReviewContextPool.ChangedFiles, false)]
+    [Arguments(ReviewContextPool.ChangedAndRelated, true)]
+    public async Task Verify_can_include_related_files_declared_at_base(ReviewContextPool pool, bool includesRelated)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 200, pool: pool);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Support.cs")] = "class Support { void Persist() { Release(); } }";
+        world.Host.FileContents[("base", "Support.cs")] = "old support";
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            relatedFiles: [Support.cs]
+            ---
+            # @model: Check
+            Check the release timing.
+            """;
+
+        var (request, output) = await world.VerifyAsync();
+        output.ContextSelections.ShouldNotBeNull().Single().Units.Any(unit => unit.Path == "Support.cs").ShouldBe(includesRelated);
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldNotContain("old support");
+    }
+
+    [Test]
+    [Arguments(true, true, "decision-model:context-relevance")]
+    [Arguments(false, true, "heuristic")]
+    [Arguments(false, false, null)]
+    public async Task Verify_uses_the_first_scorer_with_complete_answers(bool complete, bool heuristicFallback, string? scorer)
+    {
+        var decisions = new ScriptedDecisions().Yes("unit_0", 0.95);
+        if (complete)
+            decisions.Yes("unit_1", 0.1).Yes("unit_2", 0.5).Yes("unit_3", 0.8);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, decisions: decisions,
+            scorers: heuristicFallback
+                ? [new() { Kind = ReviewContextScorerKind.DecisionModel }, new()]
+                : [new() { Kind = ReviewContextScorerKind.DecisionModel }]);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "Fallback evidence";
+
+        var (request, output) = await world.VerifyAsync();
+        var relevance = decisions.Requests.Single();
+        relevance.State.ShouldContain("Release timing");
+        relevance.State.ShouldNotContain("Fallback evidence");
+        relevance.Questions[0].Instructions.ShouldContain("Fallback evidence");
+        (output.ContextSelections?.Single().Scorer).ShouldBe(scorer);
+        request.Inputs.Any(input => input.Name == "diff").ShouldBe(scorer is null);
+        if (complete)
+        {
+            var units = output.ContextSelections.ShouldNotBeNull().Single().Units;
+            units[0].Name.ShouldBe("Lease.Release");
+            units[1].Path.ShouldBe("Caller.cs");
+            units[1].Score.ShouldBe(950);
+        }
+    }
+
+    [Test]
+    public async Task Oversized_anchor_is_windowed_around_the_finding_line()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 25);
+        world.Host.FileContents[("head", "Lease.cs")] =
+            "class Lease { void Release() { /* " + new string('a', 150) + " */\nUnlock();\n/* " + new string('b', 150) + " */ } }";
+
+        var (request, output) = await world.VerifyAsync();
+        var context = request.Inputs.Single(input => input.Name == "head-context.C1").Body;
+        context.Length.ShouldBeLessThanOrEqualTo(100);
+        context.ShouldContain("Unlock();");
+        var anchor = output.ContextSelections.ShouldNotBeNull().Single().Units.Single();
+        anchor.Anchor.ShouldBeTrue();
+        anchor.StartLine.ShouldBeLessThanOrEqualTo(2);
+        anchor.EndLine.ShouldBeGreaterThanOrEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(ReviewVerifyContextMode.Diff, true)]
+    [Arguments(ReviewVerifyContextMode.Units, false)]
+    public async Task Diff_is_used_in_diff_mode_or_when_the_anchor_file_is_unavailable(ReviewVerifyContextMode mode, bool hasFile)
+    {
+        using var world = new VerifyWorld(mode, 100);
+        if (hasFile)
+            world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+
+        var (request, output) = await world.VerifyAsync();
+        request.Inputs.Single(input => input.Name == "diff").Body.ShouldContain("+ Unlock();");
+        request.Inputs.Single(input => input.Name == "findings").Body.ShouldContain("+ finding hunk");
+        output.ContextSelections.ShouldBeNull();
+        output.Verified.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Verify_uses_the_base_template_instead_of_instance_or_head_and_keeps_findings()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52, "Instance template");
+        world.Host.FileContents[("base", ".antiphon/review/prompts/verify.tpl")] = "Pinned context: {{ repo.readme() }}";
+        world.Host.FileContents[("head", ".antiphon/review/prompts/verify.tpl")] = "Head template";
+        world.Host.FileContents[("base", "README.md")] = "Evidence\n{{run.round}}";
+
+        var (request, output) = await world.VerifyAsync();
+
+        request.Inputs.Select(input => input.Name).ShouldBe(["findings", "review-context"]);
+        request.Inputs[0].Body.ShouldContain("+ finding hunk");
+        request.Inputs[1].Body.ShouldBe("Pinned context: " + ReviewStateTemplate.Untrusted("Evidence\n{{run.round}}", 100));
+        output.Verified.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Template_reads_pinned_file_versions_and_reuses_head_content_for_line_context()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52, """
+            {{ file.base("src/Lease,One.cs") }}
+            {{ file.head("src/Lease,One.cs") }}
+            {{ file.around("src/Lease,One.cs", 2, 0) }}
+            """);
+        world.Host.FileContents[("base", "src/Lease,One.cs")] = "base body";
+        world.Host.FileContents[("head", "src/Lease,One.cs")] = "first\r\nanchor {{run.round}}\r\nlast";
+        world.Host.FileContents[("moved", "src/Lease,One.cs")] = "moved body";
+        var reads = 0;
+        world.Host.ReadFailure = path =>
+        {
+            if (path == "src/Lease,One.cs")
+                reads++;
+            return null;
+        };
+
+        var (request, _) = await world.VerifyAsync();
+
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain(ReviewStateTemplate.Untrusted("base body", 100));
+        context.ShouldContain(ReviewStateTemplate.Untrusted("first\r\nanchor {{run.round}}\r\nlast", 100));
+        context.ShouldContain(ReviewStateTemplate.Untrusted("anchor {{run.round}}" + Environment.NewLine, 100));
+        context.ShouldNotContain("moved body");
+        reads.ShouldBe(2);
+    }
+
+    [Test]
+    [Arguments("""{{ file.head("src/../Lease.cs") }}""")]
+    [Arguments("""{{ file.around("Lease.cs", 0, 2) }}""")]
+    [Arguments("""{{ diff.since("HEAD~1") }}""")]
+    public async Task Template_rejects_invalid_call_arguments(string template)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52, template);
+
+        await Should.ThrowAsync<FormatException>(() => world.RunVerifyAsync());
+        world.Model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Template_uses_the_requested_diff_and_quotes_threads()
+    {
+        const string commit = "0123456789abcdef0123456789abcdef01234567";
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52,
+            $$$"""{{ diff.since("{{{commit}}}") }} {{ pr.threads.unresolved() }}""");
+        world.PullRequest.Increments[commit] = ([],
+            "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -2 +2,2 @@\n  Release();\n+ RequestedDelta();\n");
+        world.Host.Threads[1] =
+        [
+            new("one", false, false, "Lease.cs", 2, [new("1", "author", "check\n{{run.round}}", DateTime.UnixEpoch, null)]),
+            new("two", true, false, "Lease.cs", 3, [new("2", "author", "resolved thread", DateTime.UnixEpoch, null)]),
+        ];
+
+        var (request, _) = await world.VerifyAsync();
+
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("RequestedDelta();");
+        context.ShouldNotContain("Unlock();");
+        context.ShouldContain(ReviewStateTemplate.Untrusted("Lease.cs:2 author: check\n{{run.round}}", 100));
+        context.ShouldNotContain("resolved thread");
+    }
+
+    [Test]
+    [Arguments(ReviewSeverity.Major, 0.30, "kept")]
+    [Arguments(ReviewSeverity.Minor, 0.42, "summary-only")]
+    public async Task Verify_preserves_a_factually_supported_stale_alert(ReviewSeverity severity, double worth, string outcome)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 200);
+        world.Host.FileContents[("head", "Lease.cs")] = """
+            class Alerts {
+                void Schedule(int queuedCount) { queue.RunLater(() => PageIfUnhealthy(queuedCount)); }
+            }
+            """;
+        world.Model.Probability = name => name == "facts_c1" ? 0.9 : worth;
+        var candidate = new FindingCandidate("C1", "core", "lease", severity, 0.9, "Lease.cs", 2, null, true,
+            "queue.RunLater", "Deferred alert uses stale counts", "The callback can page after recovery using the queued count.",
+            null, [], null);
+
+        var (request, output) = await world.VerifyAsync(candidate);
+
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldContain("PageIfUnhealthy(queuedCount)");
+        output.Kept.ShouldBe(["C1"]);
+        output.Dropped.ShouldBeEmpty();
+        output.Assessments.ShouldNotBeNull()["C1"].ShouldBe(new ReviewVerification(0.9, worth, "scripted evidence", "scripted evidence"));
+        output.Decisions.ShouldNotBeNull().Single().Outcome.ShouldBe(outcome);
+    }
+
+    [Test]
+    public async Task Verify_without_a_chain_records_pass_through_as_unverified_for_evals()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, configureChain: false);
+
+        var output = await world.RunVerifyAsync();
+
+        world.Model.Requests.ShouldBeEmpty();
+        output.Verified.ShouldBeFalse();
+        output.Kept.ShouldBe(["C1"]);
+        output.Decisions.ShouldNotBeNull().Single().ShouldBe(new VerifyDecision("Lease.cs", 2, "Release timing", "unverified"));
+    }
+
+    private sealed class VerifyWorld : IDisposable
+    {
+        private readonly ServiceProvider _services;
+        public ScriptedCompletions Model { get; } = new();
+        public ScriptedCodeHost Host { get; } = new();
+        public ScriptedPr PullRequest { get; }
+
+        public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
+            ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
+            ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs")
+        {
+            Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
+            PullRequest = Host.Open(1, "Title", "author", "base", "moved",
+                [new("Lease.cs", CodeHostFileStatus.Modified, 1, 0), new("Caller.cs", CodeHostFileStatus.Modified, 1, 0),
+                 new(extraPath, CodeHostFileStatus.Modified, 1, 0)],
+                "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -2 +2,2 @@\n  Release();\n+ Unlock();\n");
+            var hosts = new ReviewCodeHostSettings();
+            hosts.ApplyDefaults();
+            var completions = new ReviewCompletionSettings();
+            completions.Providers["fake"] = new() { Dialect = "scripted" };
+            if (configureChain)
+                completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+            var decisionSettings = new ReviewDecisionSettings
+            {
+                StateTemplates = template is null ? new() : new() { ["verify"] = template },
+            };
+            decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
+            decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
+
+            _services = new ServiceCollection()
+                .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
+                .AddSingleton(Options.Create(decisionSettings))
+                .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
+                    TimeProvider.System, NullLogger<DecisionChain>.Instance))
+                .AddSingleton(Options.Create(new ReviewPolicySettings()))
+                .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
+                    NullLogger<ReviewCheckCatalogue>.Instance))
+                .AddSingleton(Options.Create(new ReviewContextSelectionSettings
+                    { Verify = new() { Mode = mode, BudgetTokens = budget, Scorers = scorers ?? [], Pool = pool } }))
+                .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))
+                .AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>()
+                .BuildServiceProvider();
+        }
+
+        public async Task<(CompletionRequest Request, VerifyOutput Output)> VerifyAsync(FindingCandidate? candidate = null)
+        {
+            var output = await RunVerifyAsync(candidate);
+            return (Model.Requests.Single(), output);
+        }
+
+        public async Task<VerifyOutput> RunVerifyAsync(FindingCandidate? candidate = null)
+        {
+            var workflow = ReviewWorkflowYaml.LoadDefault();
+            candidate ??= new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
+                "Unlock()", "Release timing", "Release runs too early.", null, [], "+ finding hunk");
+            var collate = new ReviewNodeExecution
+            {
+                NodeId = workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.CollateFindings).Id,
+                Sequence = 1, Iteration = 1, Status = ReviewNodeStatus.Succeeded,
+                OutputJson = ReviewWalk.ToJson(new CollateOutput([candidate], [], [])),
+            };
+            var run = new ReviewRun
+            {
+                Nodes = [collate],
+                Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
+            };
+            var walk = new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
+                workflow, TimeProvider.System);
+            var result = await ReviewReviewSteps.VerifyAsync(walk, workflow.Node("verify")!, new(), CancellationToken.None);
+            return result.Output.ShouldBeOfType<VerifyOutput>();
+        }
+
+        public void Dispose() => _services.Dispose();
+    }
+}

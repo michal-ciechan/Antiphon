@@ -52,6 +52,7 @@ public enum ReviewNodeKind
 
     /// <summary>An authored prompt over named input blocks, answered by a completion chain as a flat string object (GH-63).</summary>
     Prompt,
+    Extension,
 }
 
 public enum ReviewNodeStatus

@@ -8,6 +8,7 @@ import type {
   QueueItemStatus,
   ReasonCategory,
   ReviewRunStatus,
+  ReviewRunSummaryDto,
   ReviewStage,
   Severity,
   SlaState,
@@ -29,6 +30,10 @@ export function tolerant<K extends string, V>(known: Record<K, V>, fallback: (va
 }
 
 const plain = (value: string) => ({ label: value, color: 'gray' })
+
+export function displayedRunStatus(run: ReviewRunSummaryDto): ReviewRunStatus {
+  return run.status === 'Queued' && run.activeExecutions?.length ? 'Running' : run.status
+}
 
 export const RUN_STATUS_META: Record<ReviewRunStatus, { label: string; color: string; hint: string }> = tolerant({
   Queued: { label: 'Queued', color: 'gray', hint: 'Picked up; waiting for an executor lease' },

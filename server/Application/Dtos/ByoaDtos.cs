@@ -1,0 +1,87 @@
+namespace Antiphon.Server.Application.Dtos;
+
+/// <summary>
+/// GitHub #113: <c>POST /api/byoa/keys</c>. <see cref="ExpiresInMinutes"/> null takes <c>Byoa:Keys:DefaultLifetime</c>
+/// (none: the key does not expire); <see cref="NeverExpires"/> asks for no expiry explicitly (refused when the instance
+/// sets <c>Byoa:Keys:MaxLifetime</c>). A <see cref="OneOff"/> key lives at most <c>Byoa:Keys:OneOffLifetimeMinutes</c>.
+/// </summary>
+public sealed record CreateByoaKeyRequest(
+    string? Name,
+    IReadOnlyList<string>? Scopes,
+    int? ExpiresInMinutes = null,
+    bool NeverExpires = false,
+    int? RateLimitPerMinute = null,
+    bool OneOff = false);
+
+/// <summary>A BYOA key as listed. Never carries the key or its hash.</summary>
+public sealed record ByoaKeyDto(
+    Guid Id,
+    string Name,
+    string Prefix,
+    IReadOnlyList<string> Scopes,
+    string OwnerLogin,
+    string? OwnerDisplayName,
+    int RateLimitPerMinute,
+    bool OneOff,
+    DateTime CreatedAt,
+    DateTime? ExpiresAt,
+    DateTime? RevokedAt,
+    DateTime? LastUsedAt,
+    long RequestCount,
+    string Status);
+
+/// <summary>The create response: the key, shown this once, beside its listing.</summary>
+public sealed record ByoaKeyCreatedDto(ByoaKeyDto Key, string Secret, string EnvironmentVariable, string Header);
+
+/// <summary>One request made with a key (the key list's history and a run's BYOA activity).</summary>
+public sealed record ByoaKeyRequestDto(
+    Guid Id,
+    Guid KeyId,
+    string KeyName,
+    string KeyPrefix,
+    string OwnerLogin,
+    string Method,
+    string Path,
+    int StatusCode,
+    string? Scope,
+    string Outcome,
+    Guid? ReviewRunId,
+    DateTime At,
+    long DurationMs);
+
+public sealed record ByoaScopeDto(string Name, string Area, string Description, IReadOnlyList<string> Routes);
+
+/// <summary>
+/// <c>GET /api/byoa/auth</c>: how an agent authenticates to this instance, so the drawer shows the right line.
+/// </summary>
+public sealed record ByoaAuthModeDto(
+    string Mode,
+    string KeyHeader,
+    string KeyEnvironmentVariable,
+    bool KeysReachApp,
+    string? DeviceFlowCommand,
+    string TokenHeader,
+    string TokenEnvironmentVariable,
+    string? BaseUrl,
+    string? ViewerLogin,
+    bool KeyAuthenticated);
+
+/// <summary><c>GET /api/byoa/me</c> for a key-authenticated caller: which key it is and what it may do.</summary>
+public sealed record ByoaWhoAmIDto(
+    string Login,
+    string? DisplayName,
+    Guid? KeyId,
+    string? KeyName,
+    IReadOnlyList<string> Scopes,
+    DateTime? ExpiresAt,
+    int? RateLimitPerMinute);
+
+public sealed record ByoaGuideSummaryDto(string Area, string Title, string Summary, IReadOnlyList<string> Scopes, string MarkdownUrl, string PageUrl);
+
+/// <summary><c>GET /api/byoa</c>: the guide index.</summary>
+public sealed record ByoaIndexDto(
+    string KeyHeader,
+    string KeyEnvironmentVariable,
+    string ScopesUrl,
+    string AuthUrl,
+    IReadOnlyList<ByoaGuideSummaryDto> Guides);

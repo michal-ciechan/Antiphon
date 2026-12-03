@@ -1069,6 +1069,9 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
+                    b.Property<string>("CheckFactsSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("CommitBaselineSha")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -3804,6 +3807,145 @@ namespace Antiphon.Server.Migrations
                         .HasDatabaseName("IX_BoardWorkflowDefinitions_BoardId_Version");
 
                     b.ToTable("BoardWorkflowDefinitions", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ByoaKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("OneOff")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("OwnerDisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("OwnerIdentity")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("OwnerIssuer")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("OwnerLogin")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("RateLimitPerMinute")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RepositoryKeysJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<long>("RequestCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ScopesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ByoaKeys_KeyHash");
+
+                    b.HasIndex("Prefix")
+                        .HasDatabaseName("IX_ByoaKeys_Prefix");
+
+                    b.HasIndex("OwnerLogin", "CreatedAt")
+                        .HasDatabaseName("IX_ByoaKeys_OwnerLogin_CreatedAt");
+
+                    b.ToTable("ByoaKeys", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ByoaKeyRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DurationMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("KeyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("OwnerLogin")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("ReviewRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Scope")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyId", "At")
+                        .HasDatabaseName("IX_ByoaKeyRequests_KeyId_At");
+
+                    b.HasIndex("ReviewRunId", "At")
+                        .HasDatabaseName("IX_ByoaKeyRequests_ReviewRunId_At")
+                        .HasFilter("\"ReviewRunId\" IS NOT NULL");
+
+                    b.ToTable("ByoaKeyRequests", (string)null);
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.CapacityRecoveryProviderState", b =>
@@ -12107,6 +12249,45 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("WorktreeResidueRunCandidates", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewOutboxEvent", b =>
+                {
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Sequence");
+
+                    b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "Sequence" }, "IX_ReviewOutboxEvents_Pending")
+                        .HasFilter("\"PublishedAt\" IS NULL");
+
+                    b.ToTable("ReviewOutboxEvents");
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Agent", b =>
                 {
                     b.HasOne("Antiphon.Server.Domain.Entities.Board", "Board")
@@ -12547,6 +12728,17 @@ namespace Antiphon.Server.Migrations
                         .IsRequired();
 
                     b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ByoaKeyRequest", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.ByoaKey", "Key")
+                        .WithMany("Requests")
+                        .HasForeignKey("KeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Key");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.CapacityRecoveryWaitHold", b =>
@@ -13610,6 +13802,11 @@ namespace Antiphon.Server.Migrations
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.BoardColumn", b =>
                 {
                     b.Navigation("Cards");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ByoaKey", b =>
+                {
+                    b.Navigation("Requests");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.CapacityRecoveryWait", b =>
