@@ -65,7 +65,7 @@ Use one witness before the combined fix, then CP-1 on the committed fix. Commit 
 
 For the round-1 repairs, select the three R-3 through R-5 methods in one red row on the witness-only commit, then run CP-1 on the repair commit. Use the provisional 26-minute red and 28-minute green execution deadlines above. The repairs add no test infrastructure or native OS branches.
 
-Round 3 retains the same build and database fixture. Use one red row for the three new witness methods and reuse the green build across the settings and endpoint checks. The existing CLI exit-1 witness remains part of rc qualification.
+Round 3 retains the same application test build and database fixture. Use one red row for the three new witness methods and reuse the green build across the settings, endpoint and lane classification checks. The changed test files also select the repository invariant that checks fixture cleanup. The two guard selectors each target one class. The existing CLI exit-1 witness remains part of rc qualification.
 
 | ID | Round 3 proof |
 |---|---|
@@ -82,6 +82,8 @@ Single namespace-qualified class selectors and the repair witness methods have n
 | CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8 | direct class, 0 failed | 48 | 14 |
 | CP-3 | S1-S2 | CP-1 | portable-server-tracker-settings | `/*/Antiphon.Tests.Application/TrackerSettingsValidationTests/*` | R-6 | direct settings class, 0 failed | 5 | 1 |
 | CP-4 | S1-S2 | CP-1 | portable-server-tracker-endpoints | `/*/Antiphon.Tests.Application/TrackerSyncEndpointTests/*` | R-8 | endpoint and notification behavior, 0 failed | 8 | 1 |
+| CP-5 | S1-S2 | CP-1 | tracker-test-lane-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | test-lane-category | one lane classification per test class, 0 failed | 2 | 1 |
+| CP-6 | S1-S2 | `tests/Antiphon.Tests.Invariants -> bin-c0363-fixture-guard/` | tracker-test-fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | test-fixture-cleanup | fixture cleanup guard, 0 failed | 1 | 2 |
 
 ### Optional S3 checkpoint
 
