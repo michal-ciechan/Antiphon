@@ -81,7 +81,7 @@ public sealed record ReviewRunHeader(ReviewHost Host, string Repo, string Author
 
 /// <summary>One node execution's identity and stored reviewer output, for the raw-artifact reads.</summary>
 public sealed record ReviewExecutionRef(Guid Id, Guid RunId, int Iteration, ReviewNodeKind Kind, string? ItemKey,
-    ReviewTransport? Transport, string? OutputJson, DateTime? StartedAt = null);
+    ReviewTransport? Transport, string? OutputJson, ReviewArtifactLocation Location);
 
 /// <summary>A reviewer attempt's task: its brief (goal) and answer.</summary>
 public sealed record ReviewerTaskText(Guid Id, AgentTaskStatus Status, string Goal, string? Result, string? ResultFilePath);

@@ -147,6 +147,8 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                 node.Iteration, node.Outcome, node.Provider, node.Model, node.InputTokens, node.OutputTokens,
                 node.CostUsd, durationMs = (node.CompletedAt - node.StartedAt)?.TotalMilliseconds,
                 decisionAnswers = includeDecisionAnswers ? DecisionAnswers(node.OutputJson) : null,
+                artifactsUrl = node.Kind is ReviewNodeKind.Agent or ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt
+                    ? $"/api/review-runs/{node.RunId}/nodes/{node.Id}/artifacts" : null,
             });
     }
 

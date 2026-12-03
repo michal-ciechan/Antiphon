@@ -186,10 +186,13 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
     public Task<ReviewExecutionRef?> FindExecutionAsync(ReviewRunScope scope, Guid runId, Guid executionId, CancellationToken ct)
     {
         var runIds = RunIds(scope);
-        return db.ReviewNodeExecutions.AsNoTracking()
-            .Where(execution => execution.Id == executionId && execution.RunId == runId && runIds.Contains(execution.RunId))
-            .Select(execution => new ReviewExecutionRef(execution.Id, execution.RunId, execution.Iteration, execution.Kind,
-                execution.ItemKey, execution.Transport, execution.OutputJson, execution.StartedAt))
+        return (from execution in db.ReviewNodeExecutions.AsNoTracking()
+                join run in db.ReviewRuns on execution.RunId equals run.Id
+                where execution.Id == executionId && execution.RunId == runId && runIds.Contains(execution.RunId)
+                select new ReviewExecutionRef(execution.Id, execution.RunId, execution.Iteration, execution.Kind,
+                    execution.ItemKey, execution.Transport, execution.OutputJson,
+                    new ReviewArtifactLocation(run.Id, execution.Id, execution.Iteration, execution.StartedAt,
+                        run.StartedAt, run.Subject.Repo, run.Subject.PrNumber, execution.NodeId, execution.ItemKey)))
             .SingleOrDefaultAsync(ct);
     }
 

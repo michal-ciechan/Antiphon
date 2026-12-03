@@ -16425,9 +16425,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 632,
+      "classes": 633,
       "reason": "cap",
-      "owed": 607,
+      "owed": 608,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -16712,6 +16712,7 @@
         "ExpectationSchedulingTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "FileReviewArtifactStoreTests",
         "FileSystemEvidenceRetentionTests",
         "FirstWriteRaceTests",
         "GatewayMonitorStatusTests",
@@ -30334,7 +30335,8 @@
     {
       "path": "server/Application/Settings/ReviewArtifactSettings.cs",
       "classes": [
-        "ClaudeCliTransportTests"
+        "ClaudeCliTransportTests",
+        "FileReviewArtifactStoreTests"
       ]
     },
     {
@@ -34662,7 +34664,8 @@
     {
       "path": "server/Infrastructure/Review/FileReviewArtifactStore.cs",
       "classes": [
-        "ClaudeCliTransportTests"
+        "ClaudeCliTransportTests",
+        "FileReviewArtifactStoreTests"
       ]
     },
     {

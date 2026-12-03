@@ -310,7 +310,7 @@ public sealed class ReviewWorkflowExecutor(
         try
         {
             using (ReviewModelCallArtifacts.Enter(walk.Services.GetService<IReviewArtifactStore>(),
-                new ReviewArtifactLocation(walk.Run.Id, execution.Id, execution.Iteration, execution.StartedAt ?? now)))
+                ReviewArtifactLocation.For(walk.Run, execution)))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }

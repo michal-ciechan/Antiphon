@@ -144,8 +144,10 @@ internal sealed class InMemoryReviewStore : IReviewStore
     }
 
     public Task<ReviewExecutionRef?> FindExecutionAsync(ReviewRunScope scope, Guid runId, Guid executionId, CancellationToken ct) =>
-        Task.FromResult(Nodes.Where(n => n.Id == executionId && n.RunId == runId && RunInScope(scope, n.RunId))
-            .Select(n => new ReviewExecutionRef(n.Id, n.RunId, n.Iteration, n.Kind, n.ItemKey, n.Transport, n.OutputJson))
+        Task.FromResult(Scoped(scope).Where(run => run.Id == runId)
+            .SelectMany(run => run.Nodes.Where(n => n.Id == executionId)
+                .Select(n => new ReviewExecutionRef(n.Id, n.RunId, n.Iteration, n.Kind, n.ItemKey, n.Transport, n.OutputJson,
+                    ReviewArtifactLocation.For(run, n))))
             .SingleOrDefault());
 
     public Task<bool> ContextPackExistsAsync(Guid runId, int iteration, string group, CancellationToken ct) =>

@@ -20,7 +20,7 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
 
     public async Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
     {
-        if (DirectoryFor(location) is not { } directory)
+        if (DirectoryFor(location) is not { } directory || !ValidPart(part) || attempt < 1)
             return;
         var path = Path.Combine(directory, FileName(attempt, part));
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -44,6 +44,7 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
                 else
                     await gzip.WriteAsync(bytes, ct);
             }
+            File.SetLastWriteTimeUtc(temporary, time.GetUtcNow().UtcDateTime);
             File.Move(temporary, path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -59,14 +60,47 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
 
     public IReadOnlyList<int> Attempts(ReviewArtifactLocation location, string part)
     {
-        if (DirectoryFor(location) is not { } directory || !Directory.Exists(directory))
+        if (!ValidPart(part))
+            return [];
+        var cutoff = Cutoff;
+        return ReadDirectories(location).SelectMany(directory => List(directory, part, cutoff))
+            .Distinct().Order().ToArray();
+    }
+
+    public async Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
+    {
+        if (!ValidPart(part) || attempt < 1)
+            return null;
+        var cutoff = Cutoff;
+        foreach (var directory in ReadDirectories(location))
+        {
+            var path = Path.Combine(directory, FileName(attempt, part));
+            try
+            {
+                if (File.GetLastWriteTimeUtc(path) < cutoff)
+                    continue;
+                await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                await using var gzip = new GZipStream(file, CompressionMode.Decompress);
+                using var reader = new StreamReader(gzip);
+                return await reader.ReadToEndAsync(ct);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+        }
+        return null;
+    }
+
+    private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-_retentionDays);
+
+    private static IReadOnlyList<int> List(string directory, string part, DateTime cutoff)
+    {
+        if (!Directory.Exists(directory))
             return [];
         try
         {
-            return Directory.EnumerateFiles(directory, $"*-{part}.txt.gz")
-                .Select(path => int.TryParse(Path.GetFileName(path).Split('-')[0], out var attempt) ? attempt : 0)
+            return new DirectoryInfo(directory).EnumerateFiles($"*-{part}.txt.gz")
+                .Where(file => file.LastWriteTimeUtc >= cutoff)
+                .Select(file => AttemptNumber(file.Name))
                 .Where(attempt => attempt > 0)
-                .Order()
                 .ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -75,33 +109,43 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         }
     }
 
-    public async Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
+    private static int AttemptNumber(string name) =>
+        int.TryParse(name.AsSpan(0, name.IndexOf('-')), NumberStyles.None, CultureInfo.InvariantCulture, out var attempt)
+            ? attempt : 0;
+
+    private IEnumerable<string> ReadDirectories(ReviewArtifactLocation location)
     {
-        if (DirectoryFor(location) is not { } directory)
-            return null;
-        try
-        {
-            await using var file = new FileStream(Path.Combine(directory, FileName(attempt, part)),
-                FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            await using var gzip = new GZipStream(file, CompressionMode.Decompress);
-            using var reader = new StreamReader(gzip);
-            return await reader.ReadToEndAsync(ct);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
+        if (DirectoryFor(location) is { } current)
+            yield return current;
+        if (location.RunStartedAt is not null && DirectoryFor(location with { RunStartedAt = null }) is { } legacy)
+            yield return legacy;
     }
 
     private string? DirectoryFor(ReviewArtifactLocation location)
     {
-        if (string.IsNullOrWhiteSpace(_root) || location.StartedAt < time.GetUtcNow().UtcDateTime.AddDays(-_retentionDays))
+        if (string.IsNullOrWhiteSpace(_root) || (location.RunStartedAt ?? location.StartedAt) is not { } date)
             return null;
-        var date = location.StartedAt;
-        return Path.Combine(_root, date.ToString("yyyy", CultureInfo.InvariantCulture),
-            date.ToString("MM", CultureInfo.InvariantCulture), date.ToString("dd", CultureInfo.InvariantCulture),
-            location.RunId.ToString("N"), location.Iteration.ToString(CultureInfo.InvariantCulture), location.ExecutionId.ToString("N"));
+        var day = Path.Combine(_root, date.ToString("yyyy", CultureInfo.InvariantCulture),
+            date.ToString("MM", CultureInfo.InvariantCulture), date.ToString("dd", CultureInfo.InvariantCulture));
+        var run = location.RunId.ToString("N");
+        var iteration = location.Iteration.ToString(CultureInfo.InvariantCulture);
+        var execution = location.ExecutionId.ToString("N");
+        if (location.RunStartedAt is null)
+            return Path.Combine(day, run, iteration, execution);
+
+        var repo = Slug(location.Repo ?? "unknown");
+        var pr = location.PrNumber?.ToString(CultureInfo.InvariantCulture) ?? "local";
+        var node = Slug(location.NodeId ?? "node");
+        var item = location.ItemKey is { Length: > 0 } key ? "-" + Slug(key) : "";
+        return Path.Combine(day, repo, pr, run, iteration, $"{node}{item}-{execution}");
     }
 
-    private static string FileName(int attempt, string part) => $"{attempt}-{part}.txt.gz";
+    // A fixed prefix and a bounded alphabet make these safe path segments on Windows and Linux.
+    private static string Slug(string value) =>
+        "_" + new string(value.Take(48).Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+
+    private static bool ValidPart(string part) => part is "input" or "output" or "transcript";
+
+    private static string FileName(int attempt, string part) =>
+        $"{attempt.ToString(CultureInfo.InvariantCulture)}-{part}.txt.gz";
 }

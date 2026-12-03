@@ -31,6 +31,27 @@ public sealed class ReviewOutboxNodeEffectsTests
     }
 
     [Test]
+    [Arguments(ReviewNodeKind.Agent, true)]
+    [Arguments(ReviewNodeKind.Decision, true)]
+    [Arguments(ReviewNodeKind.Code, false)]
+    public void Node_events_link_the_scoped_artifact_listing(ReviewNodeKind kind, bool hasArtifactLink)
+    {
+        using var db = CreateContext();
+        var node = new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = Guid.NewGuid(), Kind = kind, Status = ReviewNodeStatus.Succeeded,
+        };
+        ReviewOutboxCapture.CaptureNode(db, node);
+
+        var row = db.ReviewOutboxEvents.Local.ShouldHaveSingleItem();
+        row.Type.ShouldBe("review.node.completed");
+        using var payload = JsonDocument.Parse(row.Data);
+        payload.RootElement.GetProperty("artifactsUrl").GetString().ShouldBe(hasArtifactLink
+            ? $"/api/review-runs/{node.RunId}/nodes/{node.Id}/artifacts"
+            : null);
+    }
+
+    [Test]
     public void Policy_results_enqueue_structured_events_without_saving()
     {
         using var db = CreateContext();

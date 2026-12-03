@@ -42,7 +42,8 @@ public sealed record ReviewAgentRequest(
     string? LocalPath = null,
     Guid? NodeExecutionId = null,
     string? CliProfile = null,
-    DateTime? NodeStartedAt = null);
+    DateTime? NodeStartedAt = null,
+    ReviewArtifactLocation? ArtifactLocation = null);
 
 public enum ReviewAgentStatus
 {

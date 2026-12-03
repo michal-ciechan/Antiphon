@@ -143,7 +143,8 @@ public static class ReviewReviewSteps
                 {
                     var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
-                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt), ct);
+                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
+                        ReviewArtifactLocation.For(walk.Run, child)), ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
                     if (result.Status == ReviewAgentStatus.Retry)

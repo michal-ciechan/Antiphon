@@ -1588,9 +1588,11 @@ The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answe
 metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
 The scoped API lists the same parts at
 `GET /api/review-runs/{id}/nodes/{executionId}/artifacts`.
-Download all available execution artifacts for a run with
-`GET /api/review-runs/{id}/artifacts.zip`. Entries are grouped by iteration and
-execution ID, with the attempt number in the filename when applicable.
+Select **Download artifacts** in the run header to save all available execution artifacts as a ZIP.
+The same download is available at `GET /api/review-runs/{id}/artifacts.zip`. Entries are grouped by
+iteration and execution ID, with the attempt number in the filename when applicable. Kafka node
+events for agent, decision, completion and prompt steps include the relative `artifactsUrl` for
+the scoped listing. The listing reports which parts are available at the time of the request.
 
 While a workflow node runs, its decision and completion chains retain each submitted HTTP body
 or CLI prompt, the HTTP response body or CLI streams when available, and the parsed result or
@@ -1606,10 +1608,13 @@ records the call status, capture time, event offset, and CLI session ID when emi
 **Transcript** for the corresponding attempt. Streamed decision and completion stdout is
 stored in that transcript part, with stderr and the parsed result or failure in the output part.
 
-Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
-start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults
-to 1 MiB. `Review:Artifacts:RetentionDays` defaults to 30 and controls API availability. Configure the
-share's lifecycle policy to remove expired files from disk.
+New gzip files are stored under `yyyy/MM/dd/repo/pr/runId/iteration/node-item-executionId`.
+The date is the run's UTC start date, so a retry after midnight can still find its earlier parts.
+Repository, node and item labels are shortened and made filesystem-safe. Local runs use `local`
+in the PR segment. The server also reads legacy files at the execution's recorded start date.
+`Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults to 1 MiB.
+`Review:Artifacts:RetentionDays` defaults to 30 and controls API availability from each file's last
+write. Configure the share's lifecycle policy to remove expired files from disk.
 
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.

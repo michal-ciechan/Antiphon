@@ -34,8 +34,9 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<ReviewExecutionArtifactsDto> ListAsync(ReviewExecutionRef execution, CancellationToken ct)
     {
         var (executionId, runId) = (execution.Id, execution.RunId);
-        if (Location(execution) is { } location)
+        if (artifacts.Enabled)
         {
+            var location = execution.Location;
             var inputs = artifacts.Attempts(location, Input);
             var outputs = artifacts.Attempts(location, Output);
             var transcripts = artifacts.Attempts(location, ReviewCliTranscript.Part);
@@ -92,7 +93,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
                 {
                     ct.ThrowIfCancellationRequested();
                     var execution = new ReviewExecutionRef(node.Id, runId, node.Iteration, node.Kind, node.ItemKey,
-                        node.Transport, node.OutputJson, node.StartedAt);
+                        node.Transport, node.OutputJson, ReviewArtifactLocation.For(run, node));
                     var listing = await ListAsync(execution, ct);
                     foreach (var item in listing.Items.Where(item => item.Available))
                     {
@@ -121,8 +122,9 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
     {
         string? text = null;
-        if (Location(execution) is { } location && part is Input or Output or ReviewCliTranscript.Part)
+        if (artifacts.Enabled && part is Input or Output or ReviewCliTranscript.Part)
         {
+            var location = execution.Location;
             var selected = attempt ?? artifacts.Attempts(location, part).LastOrDefault();
             if (selected > 0)
                 text = await artifacts.ReadAsync(location, selected, part, ct);
@@ -169,11 +171,6 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         return await store.FindExecutionAsync(reads.ScopeFor(viewer), runId, executionId, ct)
             ?? throw reads.NotFound("Review execution", executionId);
     }
-
-    private static ReviewArtifactLocation? Location(ReviewExecutionRef execution) =>
-        execution.StartedAt is { } started
-            ? new(execution.RunId, execution.Id, execution.Iteration, started)
-            : null;
 
     private static string? NoRawReason(ReviewExecutionRef execution) => execution switch
     {
