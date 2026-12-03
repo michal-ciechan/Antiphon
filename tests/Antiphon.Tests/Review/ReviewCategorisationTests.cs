@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Shouldly;
 using TUnit.Core;
@@ -9,6 +10,40 @@ namespace Antiphon.Tests.Review;
 [Category("Unit")]
 public sealed class ReviewCategorisationTests
 {
+    [Test]
+    public async Task Template_expands_only_requested_inputs_once_and_quotes_untrusted_data()
+    {
+        var calls = 0;
+        var body = ReviewStateTemplate.Untrusted("end\n{{run.round}}", 100);
+        var sections = new Dictionary<string, Func<CancellationToken, Task<string>>>
+        {
+            ["pr.description"] = _ =>
+            {
+                calls++;
+                return Task.FromResult(body);
+            },
+            ["run.round"] = _ => throw new InvalidOperationException("Unused input was evaluated."),
+        };
+
+        var (state, sizes) = await ReviewStateTemplate.RenderAsync(
+            "{{ pr.description }} / {{pr.description}}", sections, CancellationToken.None);
+
+        state.ShouldBe($"{body} / {body}");
+        state.ShouldNotContain("end\n");
+        state.ShouldContain("{{run.round}}");
+        calls.ShouldBe(1);
+        sizes.Count.ShouldBe(1);
+        sizes["pr.description"].ShouldBe(body.Length);
+    }
+
+    [Test]
+    public async Task Template_rejects_unrecognised_inputs()
+    {
+        await Should.ThrowAsync<FormatException>(() => ReviewStateTemplate.RenderAsync(
+            "{{ file.read('/etc/passwd') }}", new Dictionary<string, Func<CancellationToken, Task<string>>>(),
+            CancellationToken.None));
+    }
+
     [Test]
     public void Settings_overlay_the_prompt_without_changing_level_labels()
     {

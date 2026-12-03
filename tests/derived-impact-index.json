@@ -22462,6 +22462,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewStateTemplate.cs",
+      "classes": [
+        "ReviewCategorisationTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewSummaryRenderer.cs",
       "classes": [
         "ReviewEndToEndApiTests",
