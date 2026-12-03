@@ -12,10 +12,13 @@ public sealed class TreeSitterReviewUnitSplitter : IReviewUnitSplitter
     public bool Supports(string path) => Grammar(path) is not null;
 
     public IReadOnlyList<ReviewUnitSpan> Split(string path, string text, int preferredMaxChars, CancellationToken ct)
+        => Parse(path, text, preferredMaxChars, ct).Spans;
+
+    public ReviewUnitParse Parse(string path, string text, int preferredMaxChars, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (Grammar(path) is not { } grammar || text.Length > MaxSourceChars)
-            return [];
+            return new([], [], []);
 
         try
         {
@@ -24,18 +27,49 @@ public sealed class TreeSitterReviewUnitSplitter : IReviewUnitSplitter
             using var tree = parser.Parse(text);
             ct.ThrowIfCancellationRequested();
             if (tree is null || tree.RootNode.HasError)
-                return [];
+                return new([], [], []);
 
             var spans = new List<ReviewUnitSpan>();
             foreach (var node in tree.RootNode.NamedChildren)
                 Visit(node, "", false, 0, text, spans, ct);
-            return spans;
+            return new(spans, Imports(tree.RootNode, 0, ct).Distinct(StringComparer.Ordinal).ToArray(), []);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException
             or FileNotFoundException or InvalidOperationException or PlatformNotSupportedException)
         {
-            return [];
+            return new([], [], []);
         }
+    }
+
+    private static IEnumerable<string> Imports(Node node, int depth, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        switch (node.Type)
+        {
+            case "preproc_include":
+                if (node.GetChildForField("path") is { } include)
+                    yield return include.Text.Trim('"', '<', '>');
+                yield break;
+            case "import_from_statement":
+                if (node.GetChildForField("module_name") is { } module)
+                {
+                    yield return module.Text;
+                    var separator = module.Text.EndsWith('.') ? "" : ".";
+                    foreach (var child in node.NamedChildren.Where(child => child.StartIndex >= module.EndIndex
+                                 && child.Type is "dotted_name" or "aliased_import"))
+                        yield return module.Text + separator + (child.GetChildForField("name") ?? child).Text;
+                }
+                yield break;
+            case "import_statement":
+                foreach (var child in node.NamedChildren)
+                    yield return (child.GetChildForField("name") ?? child).Text;
+                yield break;
+        }
+
+        if (depth < MaxContainerDepth)
+            foreach (var child in node.NamedChildren)
+            foreach (var import in Imports(child, depth + 1, ct))
+                yield return import;
     }
 
     private static string? Grammar(string path) => Path.GetExtension(path).ToLowerInvariant() switch

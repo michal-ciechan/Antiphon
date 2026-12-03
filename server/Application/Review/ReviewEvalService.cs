@@ -269,19 +269,19 @@ public sealed class ReviewEvalService(
             {
                 state = ReviewEvalArtifactReplay.Project(run, findings[run.Id], selects.GetValueOrDefault(run.Id) ?? [],
                     [], saved.GetValueOrDefault(run.Id));
-                if (c.Expect.Verify.Count > 0)
+                var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+                var packIds = workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToList();
+                var verifyIds = workflow.Nodes.Where(n => c.Expect.Verify.Count > 0 && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
+                var evidenceIds = packIds.Concat(verifyIds).Distinct().ToList();
+                var rows = await db.ReviewNodeExecutions.AsNoTracking()
+                    .Where(n => n.RunId == runId && evidenceIds.Contains(n.NodeId) && n.ItemKey == null
+                        && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                    .ToListAsync(ct);
+                state = state with
                 {
-                    var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-                    var verifyIds = workflow.Nodes.Where(n => n.Run == "VerifyFindings").Select(n => n.Id).ToList();
-                    var rows = await db.ReviewNodeExecutions.AsNoTracking()
-                        .Where(n => n.RunId == runId && verifyIds.Contains(n.NodeId) && n.ItemKey == null
-                            && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
-                        .ToListAsync(ct);
-                    state = state with
-                    {
-                        VerifyDecisions = ReviewEvalArtifactReplay.Decisions(rows),
-                    };
-                }
+                    VerifyDecisions = ReviewEvalArtifactReplay.Decisions(rows.Where(n => verifyIds.Contains(n.NodeId))),
+                    PackMode = ReviewEvalArtifactReplay.PackMode(rows.Where(n => packIds.Contains(n.NodeId)))?.ToString(),
+                };
             }
 
             scores.Add(ReviewEvals.Score(c, state));

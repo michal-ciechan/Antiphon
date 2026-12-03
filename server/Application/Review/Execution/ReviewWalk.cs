@@ -140,6 +140,10 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private ReviewCheckSet? _checks;
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
+    internal const int MaxContextFiles = 64;
+    private const int MaxContextDocuments = 192;
+    private readonly Dictionary<string, ReviewContextDocument?> _contextDocuments = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<string>> _relatedDiscoveries = new(StringComparer.Ordinal);
     private IReadOnlyList<CodeHostReviewThread>? _reviewThreads;
     private IReadOnlyList<CodeHostCommit>? _templateCommits;
     private bool _templateCommitsRead;
@@ -300,6 +304,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         _scope = null;
         _diffs.Clear();
         _reviewFiles.Clear();
+        _contextDocuments.Clear();
+        _relatedDiscoveries.Clear();
         _reviewThreads = null;
         _templateCommitsRead = false;
         _templateHeadPaths = null;
@@ -430,18 +436,54 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             .Order(StringComparer.Ordinal).ToArray();
     }
 
-    internal async Task<IReadOnlyList<string>> RelatedPathsAsync(IEnumerable<string> checkIds, CancellationToken ct)
+    internal async Task<IReadOnlyList<ReviewVerifyUnits.Unit>> ContextUnitsAsync(string path, CancellationToken ct) =>
+        (await ContextDocumentAsync(path, ct))?.Units ?? [];
+
+    internal async Task<ReviewContextDocument?> ContextDocumentAsync(string path, CancellationToken ct)
+    {
+        if (_contextDocuments.TryGetValue(path, out var cached))
+            return cached;
+        if (_contextDocuments.Count >= MaxContextDocuments)
+            return null;
+
+        string? content;
+        try
+        {
+            content = await ReadReviewFileAsync(WholeRange.HeadSha, path, ct);
+        }
+        catch (CodeHostException)
+        {
+            content = null;
+        }
+        ReviewContextDocument? document = null;
+        if (content is { Length: <= 256_000 } && !string.IsNullOrWhiteSpace(content) && !content.Contains('\0'))
+        {
+            var text = content.ReplaceLineEndings("\n");
+            var maxChars = (Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Splitters.MaxUnitTokens ?? 1500) * 4;
+            var parsed = Services.GetServices<IReviewUnitSplitter>().FirstOrDefault(splitter => splitter.Supports(path))
+                ?.Parse(path, text, maxChars, ct) ?? new ReviewUnitParse([], [], []);
+            var units = ReviewVerifyUnits.Split(path, text, maxChars, parsed.Spans, ct).ToArray();
+            document = new(text, parsed, units, ReviewVerifyUnits.Words(text));
+        }
+        return _contextDocuments[path] = document;
+    }
+
+    internal async Task<IReadOnlyList<string>> RelatedPathsAsync(IEnumerable<string> checkIds, CancellationToken ct,
+        DeltaScope? scope = null, string? anchorPath = null)
     {
         var ids = checkIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var declarations = (await ChecksAsync(ct)).Checks.Where(check => ids.Contains(check.Id))
-            .SelectMany(check => check.RelatedFiles)
+        var checks = (await ChecksAsync(ct)).Checks.Where(check => ids.Contains(check.Id)).ToArray();
+        if (checks.Length == 0 && anchorPath is null)
+            return [];
+        var declarations = checks.SelectMany(check => check.RelatedFiles)
             .Where(path => path.Length <= 1024 && path.Split('/').All(segment => segment is not ("" or "." or ".."))
                 && !path.Contains('\\') && !path.Contains(':') && !path.Any(char.IsControl))
             .Distinct(StringComparer.Ordinal).ToArray();
-        var literals = declarations.Where(path => !path.Contains('*'));
+        var literals = declarations.Where(path => !path.Contains('*')).Take(ReviewRelatedFiles.MaxRelatedPaths).ToArray();
         var globs = declarations.Where(path => path.Contains('*')).ToArray();
-        if (globs.Length == 0)
-            return literals.ToArray();
+        if (literals.Length == ReviewRelatedFiles.MaxRelatedPaths || !Host.Capabilities.CanReadFiles
+            || (globs.Length == 0 && scope is null))
+            return literals;
 
         IReadOnlyList<string>? headPaths;
         try
@@ -456,8 +498,33 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var matcher = new Matcher(StringComparison.Ordinal);
         foreach (var glob in globs)
             matcher.AddInclude(glob);
-        return literals.Concat((headPaths ?? []).Where(path => matcher.Match(path).HasMatches).Take(100))
-            .Distinct(StringComparer.Ordinal).ToArray();
+        var declared = literals.Concat((headPaths ?? []).Where(path => matcher.Match(path).HasMatches))
+            .Distinct(StringComparer.Ordinal).Take(ReviewRelatedFiles.MaxRelatedPaths).ToArray();
+        if (scope is null || headPaths is null || declared.Length == ReviewRelatedFiles.MaxRelatedPaths)
+            return declared;
+
+        var changed = scope.Files.Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
+        var existing = scope.Files.Where(file => file.Status != CodeHostFileStatus.Deleted).ToArray();
+        var sections = ReviewDiffAnchors.Sections(await DiffAsync(scope.Range, ct));
+        var matched = existing.Where(file => checks.Any(check => ReviewSelectionSteps.MatchesContextPath(
+            check, file.Path, sections.GetValueOrDefault(file.Path)))).ToArray();
+        var hasPathTriggers = checks.Any(check => check.Triggers.Globs.Count + check.Triggers.Languages.Count
+            + check.Triggers.Symbols.Count > 0);
+        var seeds = (hasPathTriggers ? matched : existing)
+            .OrderByDescending(file => (long)file.Additions + file.Deletions).ThenBy(file => file.Path, StringComparer.Ordinal)
+            .Select(file => file.Path);
+        if (anchorPath is not null)
+            seeds = [anchorPath];
+        var orderedSeeds = seeds.Concat(declared).Where(ReviewRelatedFiles.IsSource)
+            .Distinct(StringComparer.Ordinal).Take(ReviewRelatedFiles.MaxSeeds).ToArray();
+        var key = ToJson(new { scope.Range, Seeds = orderedSeeds });
+        if (!_relatedDiscoveries.TryGetValue(key, out var discovered))
+        {
+            discovered = await ReviewRelatedFiles.DiscoverAsync(this, orderedSeeds, headPaths, changed, ct);
+            if (_relatedDiscoveries.Count < MaxContextFiles)
+                _relatedDiscoveries[key] = discovered;
+        }
+        return declared.Concat(discovered).Distinct(StringComparer.Ordinal).Take(ReviewRelatedFiles.MaxRelatedPaths).ToArray();
     }
 
     internal async Task<IReadOnlyList<CodeHostChangedFile>> WholeFilesAsync(CancellationToken ct) =>

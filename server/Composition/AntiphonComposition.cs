@@ -217,6 +217,8 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
             .Validate(s => Enum.IsDefined(s.Verify.Mode)
                 && Enum.IsDefined(s.Verify.Pool)
+                && Enum.IsDefined(s.Packs.Mode)
+                && s.Packs.BudgetTokens is >= 32 and <= 16_000
                 && s.Verify.BudgetTokens is > 0 and <= int.MaxValue / 4
                 && s.Splitters.MaxUnitTokens is > 0 and <= int.MaxValue / 4
                 && s.Verify.Scorers.All(scorer => Enum.IsDefined(scorer.Kind)

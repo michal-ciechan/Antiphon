@@ -14,7 +14,7 @@ internal static class ReviewPromptArtifacts
 
     internal static bool Private(string source) => source is "pr-title" or "pr-description" or "pr-comment"
         or "template-context" or "unknown-context" or "decision-context" or "model-evidence"
-        or "analyzer-output" or "extension-output";
+        or "analyzer-output" or "extension-output" or "check-context";
 
     internal static async Task WriteAsync(IReviewArtifactStore store, ReviewArtifactLocation location, int attempt,
         string prompt, IReadOnlyList<ReviewPromptSpan> spans, bool exclude, string? credential, CancellationToken ct, string part = "input")

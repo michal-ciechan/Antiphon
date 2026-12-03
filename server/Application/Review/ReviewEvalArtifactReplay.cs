@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -24,10 +25,15 @@ internal static class ReviewEvalArtifactReplay
             : null;
 
     internal static ReviewEvalRunState Project(ReviewRun run, IEnumerable<ReviewFinding> findings,
-        IReadOnlyList<string> selected, IEnumerable<VerifyDecision> decisions, decimal saved) =>
+        IReadOnlyList<string> selected, IEnumerable<VerifyDecision> decisions, decimal saved, ReviewPackContextMode? packMode = null) =>
         new(run.Id, run.Status, run.Categories, selected,
             findings.Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)).ToList(),
-            run.CostUsd, saved) { VerifyDecisions = decisions.ToList() };
+            run.CostUsd, saved) { VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString() };
+
+    internal static ReviewPackContextMode? PackMode(IEnumerable<ReviewNodeExecution> executions) =>
+        ReviewWalk.Output<PacksOutput>(executions.Where(n => n.ItemKey == null
+            && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).FirstOrDefault())?.Mode;
 
     internal static IReadOnlyList<VerifyDecision> Decisions(IEnumerable<ReviewNodeExecution> executions) =>
         executions.Where(n => n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)

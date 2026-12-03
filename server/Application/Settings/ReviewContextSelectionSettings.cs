@@ -5,7 +5,16 @@ public sealed class ReviewContextSelectionSettings
     public const string SectionName = "Review:ContextSelection";
 
     public ReviewVerifyContextSettings Verify { get; set; } = new();
+    public ReviewPackContextSettings Packs { get; set; } = new();
     public ReviewSplitterSettings Splitters { get; set; } = new();
+}
+
+public enum ReviewPackContextMode { Diff, UnitsPerCheck }
+
+public sealed class ReviewPackContextSettings
+{
+    public ReviewPackContextMode Mode { get; set; }
+    public int BudgetTokens { get; set; } = 4_000;
 }
 
 public enum ReviewVerifyContextMode { Diff, Units }

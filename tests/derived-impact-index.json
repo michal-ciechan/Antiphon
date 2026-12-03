@@ -23358,6 +23358,7 @@
         "ReviewEndToEndApiTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests"
       ]
     },
@@ -23504,7 +23505,8 @@
     {
       "path": "server/Application/Review/ReviewEvalArtifactReplay.cs",
       "classes": [
-        "ReviewEvalsTests"
+        "ReviewEvalsTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -23518,7 +23520,8 @@
       "classes": [
         "ReviewCliProfileTests",
         "ReviewEvalImportTests",
-        "ReviewEvalsTests"
+        "ReviewEvalsTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -23627,6 +23630,12 @@
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewPromptArtifacts.cs",
+      "classes": [
+        "ReviewVerifyUnitsTests"
       ]
     },
     {

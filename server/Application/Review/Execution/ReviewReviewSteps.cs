@@ -411,7 +411,8 @@ public static class ReviewReviewSteps
             new AbfQuestion(FactsName(c.Cid), "noul", $"Are the behaviour and trigger of {c.Cid} real at head?", []),
             new AbfQuestion(WorthName(c.Cid), "noul", $"Assuming the facts hold, is {c.Cid} worth raising?", []),
         }).ToList();
-        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct);
+        var templateSelections = new List<ReviewFindingContext>();
+        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct, findingContexts: templateSelections);
         var prDescription = templateContext is not null || walk.Run.Subject.PrNumber is null
             ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
@@ -422,9 +423,11 @@ public static class ReviewReviewSteps
             var related = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             if (settings.Verify.Pool == ReviewContextPool.ChangedAndRelated)
             {
+                var scope = await walk.ScopeAsync(ct);
                 foreach (var candidate in candidates)
                 {
-                    related[candidate.Cid] = await walk.RelatedPathsAsync((candidate.AlsoChecks ?? []).Prepend(candidate.Check), ct);
+                    related[candidate.Cid] = await walk.RelatedPathsAsync((candidate.AlsoChecks ?? []).Prepend(candidate.Check),
+                        ct, scope: scope, anchorPath: candidate.File);
                 }
             }
             (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
@@ -435,7 +438,8 @@ public static class ReviewReviewSteps
         var fallback = candidates.Where(candidate => !covered.Contains(candidate.Cid)).ToList();
         var diff = templateContext is not null || fallback.Count == 0 ? null
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
-        var selections = units.Count == 0 ? null : units.Select(context => context.Selection).ToList();
+        var allSelections = units.Select(context => context.Selection).Concat(templateSelections).ToList();
+        var selections = allSelections.Count == 0 ? null : allSelections;
         var description = templateContext is not null ? "the configured verify template"
             : units.Count == 0 ? diff!.Describe() + " of the findings' files"
             : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings"

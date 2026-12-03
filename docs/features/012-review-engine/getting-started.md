@@ -1382,7 +1382,7 @@ supplies the content.
 
 Set `Review:ContextSelection:Verify:Mode` to `Units` to rank structural context at the
 reviewed head for each finding when using the default verify builder. `Diff` is the
-default, and reviewer packs use their existing diff context. Unit mode keeps each
+default. Unit mode keeps each
 finding's hunk and uses a diff window when it cannot select an anchor or rank the context.
 
 YAML and JSON contribute mapping keys and list items. Large collections are split into
@@ -1406,11 +1406,32 @@ their bodies. Top-level code such as macro definitions is available as statement
 units. `.h` files use the C++ grammar. Unavailable parsers, files with syntax
 errors, and files over 1,000,000 characters use paragraph units.
 
-The `ChangedAndRelated` verify pool adds `relatedFiles` from the finding's checks
-as declared at the pinned base. Literal paths are read at the pinned head.
-Case-sensitive `*` and `**` patterns expand against the pinned head's file listing,
-with up to 100 glob matches per finding in ordinal path order. Literal paths still
-work when the host cannot list files.
+The `ChangedAndRelated` verify pool adds paths declared by the finding's checks
+at the pinned base and discovers links from the finding's file at the pinned head.
+For check-based lookups, discovery starts from changed files that match the check's
+path, language or symbol triggers, or from changed files for checks without those triggers.
+Declared paths also seed discovery. Case-sensitive `*` and `**` patterns expand in
+ordinal path order. Literal declarations work when the host cannot list files.
+
+Discovery uses C# using directives and namespaces, Python imports and C/C++ includes,
+with lexical fallback when parsing is unavailable. It also matches test/source names
+across directories such as `src`, `test`, `tests` and `*.Tests`, and looks for shared
+references to declared symbols. Results cap at 100 paths, with declarations first.
+Each lookup examines up to 24 seed paths, an 8,000-path source catalog, and up to
+64 nearby checkout candidates plus 24 import or test-pair matches for symbol scanning.
+The review walk caches discoveries and up to 192 parsed head files per iteration.
+Ranking and discovery skip binary files and files over 256,000 characters.
+
+Reviewer packs default to `Review:ContextSelection:Packs:Mode: Diff`. For the
+per-check experiment, set the mode to `UnitsPerCheck` and optionally set
+`Review:ContextSelection:Packs:BudgetTokens` (4,000 by default). Each selected check
+gets its own reviewer and an evidence section with ranked head units, related files
+and a scoped diff excerpt. Up to three quarters of the evidence budget goes to units.
+PR metadata, reviewer instructions, shipped ranges and analyzer output still accompany
+each pack. The experimental mode builds the evidence directly and replaces the
+`packs` template for that run. It records the mode and ranked unit metadata in the
+BuildPacks output. Run the same eval suite under each setting and compare the cases'
+`packMode`, recall, noise and cost, using the same model-cache policy for both runs.
 
 The first four templates use plain text with named placeholders and a fixed list of
 literal-argument calls.
@@ -1449,8 +1470,17 @@ Patch for the current review scope: {{ diff.scope() }}
   100 units with names, line ranges, IDs and estimated tokens.
   `file.unit("src/Lease.cs", "Lease.Release")` reads the content of units with that
   exact name, including parts of oversized units, subject to the template budget.
-  `files.related("lease")` lists the paths resolved from the named check's
-  `relatedFiles` declarations.
+  `files.related("lease")` lists declared and discovered related paths for the named check.
+  `units.ranked("lease", 4000, {"top":12,"path":"src/**/*.cs","kind":"member","tests":false,"pool":"changed+related"})`
+  returns scored whole units with content from the current scope at the pinned head.
+  Use a candidate ID such as `"C1"` after collate to rank for a finding and prioritize
+  its anchor. The optional token budget is 32–5,000 (default 4,000). The optional
+  object accepts `top` (1–100, default 100), a case-sensitive `path` glob, a splitter
+  `kind`, a `tests` boolean, and `pool` (`changed+related` by default, or `changed-files`).
+  Ranking considers matching identifiers and check triggers, changed head lines,
+  change size, additions paired with deletions as a churn signal, related links, and
+  file type, favoring production code. Equal ranks use ordinal path and source order.
+  The token budget includes JSON quoting, and the template's per-input cap can lower it.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
   location, author and comment text returned by the code host. `pr.threads.by("author")`
   selects threads opened by the PR opener. Use `"antiphon"` for the host's posting

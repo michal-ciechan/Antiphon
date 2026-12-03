@@ -49,6 +49,26 @@ public static partial class ReviewDiffAnchors
         return sections;
     }
 
+    internal static IReadOnlyList<int> ChangedHeadLines(string? section)
+    {
+        if (section is null)
+            return [];
+        var result = new List<int>();
+        var number = 0;
+        foreach (var line in Lines(section))
+        {
+            if (HunkHeader().Match(line) is { Success: true } header)
+                int.TryParse(header.Groups["start"].Value, out number);
+            else if (number > 0 && line.Length > 0 && line[0] is '+' or ' ')
+            {
+                if (line[0] == '+')
+                    result.Add(number);
+                number++;
+            }
+        }
+        return result;
+    }
+
     public static ReviewAnchorLocation? Locate(string? diff, string path, string anchor, string? fileText = null)
     {
         var wanted = anchor.Trim();
