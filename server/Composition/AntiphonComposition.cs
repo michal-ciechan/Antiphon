@@ -523,6 +523,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IVerificationWorkspaceDirectory,
             Antiphon.Server.Infrastructure.Agents.SessionRunner.VerificationWorkspaceDirectory>();
         builder.Services.AddScoped<VerificationExecutionService>();
+        builder.Services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
         builder.Services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
         builder.Services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
         builder.Services.AddScoped<VerificationCleanupService>();
@@ -930,6 +931,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<BootReplyWatchdogService>();
         // Compaction recovery (incident + workspace re-read note); dispatched lazily from the runtime
         // on CompactBoundary transcript entries.
+        builder.Services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        builder.Services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         builder.Services.AddSingleton<CompactionRecoveryService>();
         builder.Services.AddOptions<Antiphon.SessionRunner.Contracts.GrokRulesSettings>()
             .Bind(builder.Configuration.GetSection("GrokRules"))

@@ -257,6 +257,8 @@ public sealed class BootWedgeRelaunchParityTests
         services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         services.AddScoped<SourceLandingAdmission>();
         services.AddScoped<VerificationExecutionService>();
+        services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
+        services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();
