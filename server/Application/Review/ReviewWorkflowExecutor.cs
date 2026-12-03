@@ -396,8 +396,42 @@ public sealed class ReviewWorkflowExecutor(
                 break;
         }
 
+        if (walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true)
+            CaptureNodeEffects(walk.Db, execution, result.Output);
+
         await SaveAndPublishAsync(walk, ct);
         return proceed;
+    }
+
+    internal static void CaptureNodeEffects(AppDbContext db, ReviewNodeExecution execution, object? output)
+    {
+        switch (output)
+        {
+            case ApprovalVerdict approval:
+                ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.needs_human.decided",
+                    new { execution.NodeId, execution.Iteration, needed = approval.Required, approval.Reasons, approval.PolicySource });
+                break;
+            case SimpleChangeOutput simple:
+                ReviewOutboxCapture.Enqueue(db, execution.RunId,
+                    simple.Simple ? "review.simple_change.matched" : "review.simple_change.rejected",
+                    new
+                    {
+                        execution.NodeId, execution.Iteration, simple.PolicySource, simple.RuleIds,
+                        simple.Broken,
+                        files = simple.Files.Select(file => new { file.Path, file.RuleId, file.Keys, file.Values }),
+                        mismatches = simple.Mismatches?.Select(m => new { m.RuleId, m.Path, m.Key, m.Value, m.Kind, m.RequiresHuman }),
+                    });
+                break;
+            case VerifyOutput verify:
+                foreach (var (drop, index) in verify.Dropped.Select((drop, index) => (drop, index)))
+                    ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.finding.dropped_by_verifier",
+                        new
+                        {
+                            executionId = execution.Id, execution.NodeId, execution.Iteration, index,
+                            drop.Group, drop.Check, drop.File, drop.Line, drop.Anchor, drop.VerifierProbability,
+                        });
+                break;
+        }
     }
 
     /// <summary>

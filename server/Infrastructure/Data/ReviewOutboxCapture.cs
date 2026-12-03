@@ -49,7 +49,9 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                         if (Changed(nameof(run.Status)) && run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Failed)
                             Enqueue(db, run.Id, "review.run.finished", state);
                     }
-                    if ((added || Changed(nameof(run.NeedsHumanApproval))) && run.NeedsHumanApproval is bool needed)
+                    if ((added || Changed(nameof(run.NeedsHumanApproval))) && run.NeedsHumanApproval is bool needed &&
+                        !db.ReviewOutboxEvents.Local.Any(row => row.RunId == run.Id && row.Type == "review.needs_human.decided"
+                            && db.Entry(row).State == EntityState.Added))
                         Enqueue(db, run.Id, "review.needs_human.decided", new { needed });
                     // The list is append-only. Bodies and host request payloads stay in the review store.
                     var recorded = added ? 0 : ((List<string>)entry.OriginalValues[nameof(run.DryRunWrites)]!).Count;
@@ -74,6 +76,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                             node.Id, node.NodeId, kind = node.Kind.ToString(), status = node.Status.ToString(),
                             node.Iteration, node.Outcome, node.Provider, node.Model, node.InputTokens, node.OutputTokens,
                             node.CostUsd, durationMs = (node.CompletedAt - node.StartedAt)?.TotalMilliseconds,
+                            decisionAnswers = added || Changed(nameof(node.OutputJson)) ? DecisionAnswers(node.OutputJson) : null,
                         });
                     break;
                 case ReviewFinding finding:
@@ -90,6 +93,17 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                     if (Changed(nameof(finding.Status)))
                         Enqueue(db, finding.RunId, "review.finding.status_changed", details);
                     break;
+                case ReviewFindingEvent response when added &&
+                    response.Action is ReviewFindingAction.Reply or ReviewFindingAction.Question:
+                    // Both the UI response path and the thread importer track the parent finding.
+                    if (db.ReviewFindings.Local.FirstOrDefault(f => f.Id == response.FindingId) is { } parent)
+                        Enqueue(db, parent.RunId, "review.finding.reply_received", new
+                        {
+                            response.Id, response.FindingId, parent.Key, parent.ExternalThreadUrl,
+                            parent.ExternalCommentId, parent.ExternalThreadId,
+                            action = response.Action.ToString(), response.ActorLogin,
+                        });
+                    break;
                 case ReviewGate gate:
                     var gateDetails = new
                     {
@@ -102,8 +116,29 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                         Enqueue(db, gate.RunId, "review.gate.assigned", gateDetails);
                     if (Changed(nameof(gate.Decision)) && gate.Decision is not null)
                         Enqueue(db, gate.RunId, "review.gate.decided", gateDetails);
+                    if (Changed(nameof(gate.Status)) && gate.Status == ReviewQueueItemStatus.Done && gate.Decision is null)
+                        Enqueue(db, gate.RunId, "review.gate.superseded", gateDetails);
                     break;
             }
+        }
+    }
+
+    private static JsonElement? DecisionAnswers(string? output)
+    {
+        if (output is null)
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(output);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("decisionAnswers", out var answers) && answers.ValueKind == JsonValueKind.Array
+                    ? answers.Clone()
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

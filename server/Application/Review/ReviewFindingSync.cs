@@ -18,7 +18,8 @@ namespace Antiphon.Server.Application.Review;
 /// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged.
 /// </summary>
 public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IEventBus events, TimeProvider time,
-    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger)
+    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger,
+    IOptions<ReviewKafkaEventSettings>? eventSettings = null)
 {
     public const int MaxEventsPerPass = 50;
 
@@ -74,7 +75,12 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                     var resolves = Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
+                    {
                         await binding.Host.ResolveThreadAsync(binding.Target, thread, ct);
+                        if (eventSettings?.Value.Enabled == true)
+                            ReviewOutboxCapture.Enqueue(db, finding.RunId, "review.finding.thread_resolved",
+                                new { findingId = finding.Id, responseId = evt.Id, finding.Key, threadId = thread, finding.ExternalThreadUrl });
+                    }
                     evt.SyncState = ReviewSyncState.Synced;
                 }
                 catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unavailable or CodeHostFailureKind.RateLimited)
