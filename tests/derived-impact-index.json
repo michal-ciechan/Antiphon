@@ -19813,6 +19813,17 @@
       ]
     },
     {
+      "path": "server/Application/Core/CodexModelLadder.cs",
+      "classes": [
+        "CodexCliObservationTests",
+        "CodexDelegateDispatchTests",
+        "CodexGpt62LadderTests",
+        "ModelAliasTests",
+        "ModelLevelAliasDisplayTests",
+        "PhoneHomeTaskDispatchProjectionTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ColumnText.cs",
       "classes": [
         "ColumnTextTests"
@@ -26160,9 +26171,7 @@
         "DelegationSequencingE2ETests",
         "InstructionBundleTests",
         "LaunchModelArgumentAppenderTests",
-        "ModelAliasTests",
         "ModelLevelAliasDisplayTests",
-        "PhoneHomeTaskDispatchProjectionTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests"
@@ -35363,6 +35372,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/CodexCliVersion.cs",
       "classes": [
+        "AgentProtocolAdapterFactoryTests",
         "CodexCliVersionProbeTests",
         "CodexGpt62LadderTests",
         "CodexProcessSpawnLimitTests",
