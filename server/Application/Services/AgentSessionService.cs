@@ -3064,11 +3064,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// <summary>
     /// Rung 1 of the delivery evidence ladder: did a process paint a composer and go quiet?
     ///
-    /// <para>CARD-0312 S3 / CARD-0311 item 1: when the failure happens on a session whose context
-    /// fullness is known, the message NAMES it. "Agent process did not become ready" was true and
-    /// useless on 2026-08 when an Antiphon-Orchestrator resume at 168% context failed the 60-second
-    /// readiness budget twice and succeeded on the third try — the fullness was the whole
-    /// explanation and it was nowhere in the sentence a human read.</para>
+    /// <para>CARD-0312 S3 / CARD-0311: include context fullness as an observation when a failed
+    /// readiness wait has an available reading.</para>
     /// </summary>
     private async Task WaitForReadyOrThrowAsync(
         IAgentProtocolAdapter adapter, Guid sessionId, CancellationToken ct)
@@ -3094,17 +3091,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             : NotReadyBase;
 
     /// <summary>
-    /// Context fullness for one session, or null when it cannot be computed. Never throws: a
-    /// diagnostic that fails must not replace the launch failure it was decorating.
+    /// Best-effort context fullness for an already-failed readiness wait.
     /// </summary>
     private async Task<double?> TryReadFullnessAsync(Guid sessionId, CancellationToken ct)
     {
         try
         {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(1));
             var session = await _db.AgentSessions.AsNoTracking()
                 .Where(s => s.Id == sessionId)
                 .Select(s => new { s.Id, s.EffectiveModelId, s.AgentKind })
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefaultAsync(deadline.Token);
             if (session is null)
                 return null;
 
@@ -3113,10 +3111,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 [(session.Id, session.EffectiveModelId, session.AgentKind)],
                 _contextWindow,
                 _logger,
-                ct);
-            return usage.TryGetValue(session.Id, out var snapshot) ? snapshot.Fullness : null;
+                deadline.Token);
+            return !deadline.IsCancellationRequested && usage.TryGetValue(session.Id, out var snapshot)
+                ? snapshot.Fullness
+                : null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             _logger.LogDebug(ex, "Could not read context fullness for session {SessionId}", sessionId);
             return null;
