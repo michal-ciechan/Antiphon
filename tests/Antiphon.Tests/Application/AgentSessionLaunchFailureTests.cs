@@ -1652,6 +1652,113 @@ public class AgentSessionLaunchFailureTests
             "336 000 tokens against the 200 000 default ceiling is 168% — the whole explanation");
     }
 
+    [Test]
+    [Timeout(10_000)]
+    public async Task Cancellation_during_readiness_enrichment_preserves_failure(CancellationToken ct)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookup = new ReadinessFullnessRead(async queryToken =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ct);
+            queryToken.ThrowIfCancellationRequested();
+        });
+        var adapter = new FakeAgentProtocolAdapter { ReadyResult = false };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(lookup));
+        var cardId = await fixture.PrepareDirectResumeAsync();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var resume = fixture.ResumeDirectAsync(caller.Token);
+        try
+        {
+            var first = await Task.WhenAny(entered.Task, resume).WaitAsync(TimeSpan.FromSeconds(5), ct);
+            first.ShouldBe(entered.Task, "the readiness failure should reach the optional fullness query");
+            caller.Cancel();
+            release.SetResult();
+
+            (await Should.ThrowAsync<InvalidOperationException>(resume.WaitAsync(ct))).Message
+                .ShouldBe(AgentSessionService.NotReadyBase);
+
+            await using var observer = fixture.CreateObserverContext();
+            var session = await observer.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId, ct);
+            session.Status.ShouldBe(SessionStatus.Failed);
+            session.FailureReason.ShouldBe(AgentSessionService.NotReadyBase);
+            adapter.StartedAcceptedGeneration.ShouldBe(session.StartedAt);
+            adapter.KillGenerationCalls.ShouldBe([session.StartedAt]);
+            adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
+            (await observer.Cards.SingleAsync(c => c.Id == cardId, ct)).OwnerSessionId.ShouldBeNull();
+            fixture.Services.GetRequiredService<ILaunchOwnership>().Owns(fixture.SessionId).ShouldBeFalse();
+        }
+        finally
+        {
+            caller.Cancel();
+            release.TrySetResult();
+            await Task.WhenAny(resume).WaitAsync(ct);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(10_000)]
+    public async Task Unavailable_readiness_enrichment_preserves_failure(bool expire, CancellationToken ct)
+    {
+        var lookup = new ReadinessFullnessRead(queryToken => expire
+            ? Task.Delay(Timeout.InfiniteTimeSpan, queryToken)
+            : Task.FromException(new InvalidOperationException("Fullness query unavailable")));
+        var adapter = new FakeAgentProtocolAdapter { ReadyResult = false };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(lookup));
+        await fixture.PrepareDirectResumeAsync();
+
+        (await Should.ThrowAsync<InvalidOperationException>(fixture.ResumeDirectAsync(ct).WaitAsync(ct))).Message
+            .ShouldBe(AgentSessionService.NotReadyBase);
+        lookup.Entered.ShouldBeTrue();
+        ct.IsCancellationRequested.ShouldBeFalse();
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task Cancellation_in_the_ready_wait_remains_cancellation(CancellationToken ct)
+    {
+        using var canceledWait = new CancellationTokenSource();
+        canceledWait.Cancel();
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ready.SetCanceled(canceledWait.Token);
+        var lookup = new ReadinessFullnessRead(_ => Task.CompletedTask);
+        var adapter = new FakeAgentProtocolAdapter { ReadyHold = ready };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(lookup));
+        var cardId = await fixture.PrepareDirectResumeAsync();
+
+        (await Should.ThrowAsync<OperationCanceledException>(fixture.ResumeDirectAsync(ct).WaitAsync(ct)))
+            .CancellationToken.ShouldBe(canceledWait.Token);
+        lookup.Entered.ShouldBeFalse();
+        await using var observer = fixture.CreateObserverContext();
+        var session = await observer.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId, ct);
+        session.Status.ShouldBe(SessionStatus.Stopped);
+        session.FailureReason.ShouldBeNull();
+        adapter.KillGenerationCalls.ShouldBe([session.StartedAt]);
+        adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
+        (await observer.Cards.SingleAsync(c => c.Id == cardId, ct)).OwnerSessionId.ShouldBeNull();
+    }
+
+    private sealed class ReadinessFullnessRead(Func<CancellationToken, Task> onRead) : DbCommandInterceptor
+    {
+        public bool Entered { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            if (command.CommandText.StartsWith("SELECT a.\"Id\", a.\"EffectiveModelId\", a.\"AgentKind\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("FROM \"AgentSessions\"", StringComparison.Ordinal))
+            {
+                Entered = true;
+                await onRead(ct);
+            }
+            return result;
+        }
+    }
+
     /// <summary>
     /// CARD-1190: a ready-gate kill (exit code 0, KilledByRequest) and the launch-failure write
     /// both lock the session. The launch catch takes the session first, matching
