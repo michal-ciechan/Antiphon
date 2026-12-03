@@ -39,12 +39,12 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         const string relative = "obj/build.props";
         var path = Path.Combine(root, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, "<Project><!-- A --></Project>");
+        File.WriteAllText(path, "<Project><PropertyGroup><DefineConstants>ALPHA</DefineConstants></PropertyGroup></Project>");
         var modified = File.GetLastWriteTimeUtc(path);
         var ledger = Capture(root);
         ledger.Files[relative].ShouldBe(Expected(path));
 
-        File.WriteAllText(path, "<Project><!-- B --></Project>");
+        File.WriteAllText(path, "<Project><PropertyGroup><DefineConstants>BRAVO</DefineConstants></PropertyGroup></Project>");
         File.SetLastWriteTimeUtc(path, modified);
 
         AssertTampered(BuildConfinement.VerifyLedger(ledger), relative);
