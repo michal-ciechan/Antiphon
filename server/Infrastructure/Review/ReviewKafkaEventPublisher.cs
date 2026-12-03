@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
 using Confluent.Kafka;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Review;
@@ -63,24 +62,14 @@ internal sealed class ReviewKafkaEventPublisher(
         IProducer<string, string> producer, ReviewKafkaEventSettings settings, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
+        return await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, row, token), ct);
+    }
 
-        // A single drainer across server replicas keeps retries ahead of later events.
-        if (!await db.Database.SqlQuery<bool>($"""
-            SELECT pg_try_advisory_xact_lock(106, 1) AS "Value"
-            """).SingleAsync(ct))
-            return false;
-
-        var row = await db.ReviewOutboxEvents.Where(row => row.PublishedAt == null)
-            .OrderBy(row => row.Sequence).FirstOrDefaultAsync(ct);
-        if (row is null)
-            return false;
-
-        var subject = await db.ReviewRuns.Where(run => run.Id == row.RunId)
-            .Select(run => new { run.Subject.Repo, run.Subject.PrNumber, run.Subject.Url })
-            .SingleOrDefaultAsync(ct);
-        var repo = subject?.Repo;
+    private static async Task PublishAsync(
+        IProducer<string, string> producer, ReviewKafkaEventSettings settings, ReviewOutboxMessage row, CancellationToken ct)
+    {
+        var repo = row.Repo;
         if ((settings.EventTypes.Length == 0 || settings.EventTypes.Contains(row.Type, StringComparer.Ordinal))
             && (settings.Repos.Length == 0 || settings.Repos.Contains(repo, StringComparer.OrdinalIgnoreCase)))
         {
@@ -94,7 +83,7 @@ internal sealed class ReviewKafkaEventPublisher(
                     { "ce_id", Encoding.UTF8.GetBytes(row.Id.ToString()) },
                     { "schema_version", Encoding.UTF8.GetBytes("1") },
                     { "repo", Encoding.UTF8.GetBytes(repo ?? "") },
-                    { "pr", Encoding.UTF8.GetBytes(subject?.PrNumber?.ToString(CultureInfo.InvariantCulture) ?? "") },
+                    { "pr", Encoding.UTF8.GetBytes(row.PrNumber?.ToString(CultureInfo.InvariantCulture) ?? "") },
                 },
                 Value = JsonSerializer.Serialize(new
                 {
@@ -106,15 +95,10 @@ internal sealed class ReviewKafkaEventPublisher(
                     subject = row.RunId,
                     datacontenttype = "application/json",
                     dataschema = $"urn:{Schema}",
-                    data = new { repo, pr = subject?.PrNumber, url = subject?.Url, change = payload.RootElement },
+                    data = new { repo, pr = row.PrNumber, url = row.Url, change = payload.RootElement },
                 }, Json),
             };
             await producer.ProduceAsync(settings.Topic, message, ct);
         }
-
-        row.PublishedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return true;
     }
 }

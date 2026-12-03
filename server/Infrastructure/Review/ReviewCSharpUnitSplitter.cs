@@ -1,4 +1,4 @@
-using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Interfaces;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;

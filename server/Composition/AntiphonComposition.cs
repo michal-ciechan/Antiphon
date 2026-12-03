@@ -64,6 +64,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<DbCallSiteMetrics>();
         builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
         builder.Services.AddSingleton<ReviewOutboxCapture>();
+        builder.Services.AddScoped<IReviewOutboxDispatcher, ReviewOutboxDispatcher>();
         builder.Services.AddOptions<ReviewKafkaEventSettings>()
             .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
             .Validate(s => !s.Enabled || (!string.IsNullOrWhiteSpace(s.BootstrapServers) && !string.IsNullOrWhiteSpace(s.Topic)),

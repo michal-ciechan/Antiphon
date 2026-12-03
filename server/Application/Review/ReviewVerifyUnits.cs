@@ -5,13 +5,6 @@ using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review;
 
-internal interface IReviewCSharpUnitSplitter
-{
-    IReadOnlyList<ReviewUnitSpan> Split(string text, CancellationToken ct);
-}
-
-internal sealed record ReviewUnitSpan(string Kind, string Name, int Start, int End);
-
 public sealed record ReviewSelectedUnit(string Id, string Kind, string Name, string Path, int StartLine, int EndLine,
     int Tokens, int Score, bool Anchor);
 
