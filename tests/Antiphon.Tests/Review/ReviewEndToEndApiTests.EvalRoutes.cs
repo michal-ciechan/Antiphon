@@ -76,7 +76,7 @@ public partial class ReviewEndToEndApiTests
         probe.StatusCode.ShouldBe(HttpStatusCode.Created, await probe.Content.ReadAsStringAsync());
         var probeRun = await probe.Content.ReadFromJsonAsync<JsonElement>();
         var revision = probeRun.GetProperty("workflowRevisionId").GetString()!;
-        await WaitForAsync(client, probeRun.GetProperty("id").GetString()!, "AwaitingFixes");
+        await WaitForAsync(client, probeRun.GetProperty("id").GetString()!, "Closed");
 
         using var root = new EvalRoot(EvalSettings);
         root.Write("pinned", "lease", $"""
@@ -99,7 +99,7 @@ public partial class ReviewEndToEndApiTests
         var body = await started.Content.ReadFromJsonAsync<JsonElement>();
         var first = body.GetProperty("evalId").GetString()!;
         var runId = body.GetProperty("cases").EnumerateArray().Single().GetProperty("runId").GetString()!;
-        var run = await WaitForAsync(client, runId, "AwaitingFixes");
+        var run = await WaitForAsync(client, runId, "Closed");
         run.GetProperty("workflowRevisionId").GetString().ShouldBe(revision, "the case's pinned revision");
 
         var score = await ScoreWhenSettledAsync(client, $"/api/review-evals/runs/{first}");
@@ -139,7 +139,7 @@ public partial class ReviewEndToEndApiTests
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-        await WaitForAsync(client, id, "AwaitingFixes");
+        await WaitForAsync(client, id, "Closed");
         using var root = new EvalRoot(EvalSettings);
         const string route = "/api/review-evals/suites/imported/import";
 

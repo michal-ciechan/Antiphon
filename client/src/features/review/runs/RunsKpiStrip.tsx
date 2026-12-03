@@ -6,7 +6,11 @@ import { fmtCost } from '../reviewFormat'
 import { useReviewUiStore } from '../useReviewUiStore'
 import { IN_REVIEW_STATUSES, gateBreakdown, hasAllStatuses, toggleStatuses } from './runFilters'
 
-/** The KPI cards. "In review", "Waiting on humans", "Avg rounds" and each model row are toggle filters. */
+/**
+ * The KPI cards. "In review", "Waiting on humans", "Avg rounds" and each model row are toggle filters.
+ * GitHub #116: "In review" and "Waiting on humans" are about runs in progress; "Avg rounds", "Cost today",
+ * "Per accepted finding" and the model usage are over all runs, and the first three say so ("all runs, incl. finished").
+ */
 export function RunsKpiStrip({ kpis, runs }: { kpis: ReviewKpisDto | undefined; runs: ReviewRunSummaryDto[] }) {
   const filters = useReviewUiStore((s) => s.runsFilters)
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
@@ -44,12 +48,21 @@ export function RunsKpiStrip({ kpis, runs }: { kpis: ReviewKpisDto | undefined; 
         label="Avg rounds"
         value={kpis.averageRounds.toFixed(1)}
         accent="gray"
-        sub={`to approval · ${deep} run${deep === 1 ? '' : 's'} at round 3+`}
+        sub={
+          <span data-testid="review-kpi-rounds-sub">
+            all runs, incl. finished · {deep} listed run{deep === 1 ? '' : 's'} at round 3+
+          </span>
+        }
         selected={filters.deepRounds}
         onToggle={() => patch({ deepRounds: !filters.deepRounds })}
         hint="runs at round 3 or later"
       />
-      <KpiCard label="Cost today" value={<Text span fw={700} size="xl" ff="monospace">{fmtCost(kpis.costTodayUsd)}</Text>} accent="cyan" sub="actual API + seat estimate" />
+      <KpiCard
+        label="Cost today"
+        value={<Text span fw={700} size="xl" ff="monospace">{fmtCost(kpis.costTodayUsd)}</Text>}
+        accent="cyan"
+        sub="all runs, incl. finished · actual API + seat estimate"
+      />
       <KpiCard
         label="Per accepted finding"
         value={
@@ -58,11 +71,11 @@ export function RunsKpiStrip({ kpis, runs }: { kpis: ReviewKpisDto | undefined; 
           </Text>
         }
         accent="success"
-        sub="cost ÷ findings fixed or accepted"
+        sub="all runs, incl. finished · cost ÷ findings fixed or accepted"
       />
       <Paper withBorder p="xs" radius="md" style={{ gridColumn: 'span 2', minWidth: 300, borderTopWidth: 2, borderTopColor: 'var(--mantine-color-grape-6)' }}>
         <Text size="xs" c="dimmed" tt="uppercase" fw={600} style={{ letterSpacing: 0.5 }} mb={4}>
-          Models in use · click to filter
+          Models in use · all runs · click to filter
         </Text>
         {kpis.modelUsage.length === 0 && (
           <Text size="xs" c="dimmed">

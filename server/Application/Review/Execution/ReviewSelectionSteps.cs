@@ -95,9 +95,12 @@ public static class ReviewSelectionSteps
             try
             {
             var chain = ReviewWorkflowSteps.ChainName(node);
-            window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
-            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(ct), scope.Description, scope.Files, window, null)
-                + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
+            var state = await ReviewStateTemplate.BuildAsync(walk, "select", scope, async token =>
+            {
+                window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
+                return ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(token),
+                    scope.Description, scope.Files, window, null) + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
+            }, ct);
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
             foreach (var chunk in candidates.Chunk(MaxQuestionsPerCall))
             {
@@ -165,14 +168,23 @@ public static class ReviewSelectionSteps
     public static async Task<NodeResult> BuildPacksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var groups = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [];
-        var scope = await walk.ScopeAsync(ct);
-        var diff = await walk.DiffAsync(scope.Range, ct);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
-        // GitHub #71: the PR description, and optionally whole changed files, so a reviewer without a checkout can judge intent.
-        var description = await walk.PullRequestDescriptionAsync(ct);
-        var wholeFiles = await WholeFilesAsync(walk, scope, ct);
-        var (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+        var prefix = await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
+        List<ReviewPackLedgerEntry> ledger = [];
+        if (prefix is null)
+        {
+            var scope = await walk.ScopeAsync(ct);
+            var diff = await walk.DiffAsync(scope.Range, ct);
+            var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
+            // GitHub #71: the description and optional whole files help reviewers without a checkout.
+            var description = await walk.PullRequestDescriptionAsync(ct);
+            var wholeFiles = await WholeFilesAsync(walk, scope, ct);
+            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+        }
+        else
+        {
+            prefix = prefix.TrimEnd() + "\n\n";
+        }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
@@ -340,6 +352,14 @@ public static class ReviewSelectionSteps
             text.Append("- ").Append(finding.Key).Append(" [").Append(finding.Severity).Append(", ").Append(finding.Status).Append("] ")
                 .Append(finding.FilePath).Append(": ").AppendLine(finding.Title);
         }
+
+        // GitHub #115: what the fix check found this iteration, so reviewers do not re-raise a fixed finding and can challenge a verdict.
+        var fixCheck = ReviewFixVerifySteps.PackSection(ReviewFixVerifySteps.Report(walk));
+        if (fixCheck.Length > 0)
+            text.Append(fixCheck);
+        else if (open.Count > 0)
+            text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
+                + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
 
         text.AppendLine().AppendLine("## Changed files");
         foreach (var file in scope.Files)

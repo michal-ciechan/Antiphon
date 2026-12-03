@@ -228,7 +228,7 @@ public sealed class WorktreeDefaultCallerTests
                 NextAttemptAt = now,
             });
             await db.SaveChangesAsync();
-            await new LegacyCheckNotePublicationService(db, TimeProvider.System)
+            await new LegacyCheckNotePublicationService(new LegacyCheckNotePublicationStore(db), new EfUnitOfWork(db), TimeProvider.System)
                 .BindInterpretationAsync(
                     db.LegacyCheckNotePublications.Local.Single().Id, CancellationToken.None);
         }

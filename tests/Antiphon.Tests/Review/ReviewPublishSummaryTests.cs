@@ -156,6 +156,25 @@ public class ReviewPublishSummaryTests
     }
 
     [Test]
+    public void Publish_override_takes_precedence_and_records_the_rendered_sections()
+    {
+        var walk = Walk();
+        var node = ReviewWorkflowYaml.LoadDefault().Node("publish")! with
+        {
+            Params = new Dictionary<string, object?> { [ReviewPublishConfiguration.TemplateField] = "Workflow heading\n\n{{findings}}" },
+        };
+        var finding = new ReviewFinding { Key = "F1", Title = "Missing guard", FilePath = "source.cs", Severity = ReviewSeverity.Major };
+
+        var result = ReviewSummaryRenderer.Render(walk, node, null, null, [finding], [], 0, null, false,
+            templateOverride: ("Repo heading\n\n{{findings}}", "repo"));
+
+        result.Body.ShouldStartWith("Repo heading");
+        result.Body.ShouldContain("Missing guard");
+        walk.Warnings.Single().ShouldContain("publish template (repo, SHA-256");
+        walk.Warnings.Single().ShouldContain("findings=");
+    }
+
+    [Test]
     public void C2110_S1_unit_Oversized_custom_render_falls_back_without_a_partial_body()
     {
         var walk = Walk();

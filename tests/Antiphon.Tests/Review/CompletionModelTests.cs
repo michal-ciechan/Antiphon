@@ -29,6 +29,81 @@ public class CompletionModelTests
     private const string Answer = "@abf 1 decision-response/1.0\n=== response verify-1\n=== answer holds_c1\nvalue: 0.9\nconfidence: 0.8\n=== end\n";
 
     [Test]
+    [Arguments(ReviewCompletionDialects.OpenAiChat, "/v1/chat/completions")]
+    [Arguments(ReviewCompletionDialects.AnthropicMessages, "/v1/messages")]
+    public async Task Http_decisions_send_the_typed_prompt_and_parse_the_cli_answer_contract(string dialect, string path)
+    {
+        const string answer = """{"answers":[{"name":"risk","value":"Hard","p":0.8}]}""";
+        var handler = new Handler(_ => Json(HttpStatusCode.OK, dialect == ReviewCompletionDialects.OpenAiChat
+            ? JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { content = answer }, finish_reason = "stop" } },
+                usage = new { prompt_tokens = 12, completion_tokens = 8 },
+            })
+            : JsonSerializer.Serialize(new
+            {
+                content = new[] { new { type = "text", text = answer } },
+                usage = new { input_tokens = 12, output_tokens = 8 },
+            })));
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["chat"] = new() { Dialect = dialect, BaseUrl = "https://llm.example", ApiKey = "test-key", Model = "test-model" };
+        using var http = new HttpClient(handler);
+        var model = new ChatDecisionModel(http, Options.Create(settings));
+        var request = new DecisionRequest("A deployment change",
+            [new("risk", DecisionQuestionKind.Score, "How hard to undo?", [new("Easy"), new("Hard", "A grown volume")])]);
+
+        var result = await model.DecideAsync(request, new DecisionOptions("chat"), CancellationToken.None);
+
+        model.Serves(dialect).ShouldBeTrue();
+        var sent = handler.Sent.ShouldHaveSingleItem();
+        sent.Uri.ShouldBe("https://llm.example" + path);
+        sent.Body.ShouldContain("A grown volume");
+        sent.Body.ShouldContain("A deployment change");
+        result.Answers["risk"].Value.ShouldBe("Hard");
+        result.Answers["risk"].Confidence.ShouldBe(0.8);
+        result.Usage.ShouldBe(new DecisionUsage(12, 8));
+    }
+
+    [Test]
+    [Arguments(true, -2.0, 0.36787944117144233)]
+    [Arguments(true, -9999.0, 0.8)]
+    [Arguments(false, -2.0, 0.8)]
+    public async Task OpenAi_decision_token_confidence_is_opt_in_and_leaves_the_answer_probability_intact(
+        bool enabled, double logprob, double expected)
+    {
+        const string answer = """{"answers":[{"name":"risk","value":"yes","p":0.8}]}""";
+        var handler = new Handler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            choices = new[]
+            {
+                new
+                {
+                    message = new { content = answer },
+                    logprobs = new { content = new[] { new { logprob = 0.0 }, new { logprob } } },
+                },
+            },
+        })));
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["chat"] = new()
+        {
+            Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example", ApiKey = "test-key",
+            Model = "test-model", UseTokenLogprobs = enabled,
+        };
+        using var http = new HttpClient(handler);
+        var request = new DecisionRequest("state", [DecisionQuestion.Noul("risk", "Risk?")]);
+
+        var result = await new ChatDecisionModel(http, Options.Create(settings))
+            .DecideAsync(request, new DecisionOptions("chat"), CancellationToken.None);
+
+        using var body = JsonDocument.Parse(handler.Sent.ShouldHaveSingleItem().Body);
+        body.RootElement.TryGetProperty("logprobs", out var sent).ShouldBe(enabled);
+        if (enabled)
+            sent.GetBoolean().ShouldBeTrue();
+        result.Answers["risk"].Confidence.GetValueOrDefault().ShouldBe(expected, tolerance: 1e-10);
+        result.Answers["risk"].Probabilities!["yes"].ShouldBe(0.8);
+    }
+
+    [Test]
     public async Task The_chat_adapter_posts_system_and_user_messages_to_the_proxy_and_reads_the_answer_usage_and_cost()
     {
         var handler = new Handler(_ =>

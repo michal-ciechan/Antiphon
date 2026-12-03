@@ -57,6 +57,8 @@ public sealed class ReviewPolicySettings
 
     /// <summary>The verifier drops a finding when p(holds) is below this (never a bypass finding alone).</summary>
     public double VerifyDropBelow { get; set; } = 0.5;
+    public double? FactsDropBelow { get; set; }
+    public double WorthSummaryBelow { get; set; } = 0.5;
 
     /// <summary>The group suffix budget: the selected checks' <c>@model</c> sections, in estimated tokens.</summary>
     public int GroupTokenBudget { get; set; } = 6000;
@@ -192,6 +194,26 @@ public sealed class ReviewPolicySettings
     public bool FinishComment { get; set; }
 
     /// <summary>
+    /// GitHub #115: the fix check. On every re-review (the <c>fix-verify</c> node), and in reconcile and the finish check, each
+    /// still-open finding is judged against the author's own change since it was raised. On by default.
+    /// </summary>
+    public ReviewFixVerifySettings FixVerify { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #114: run cost, tokens, models and duration on the PR, from the usage stored on the node executions (no model
+    /// call). <c>off</c> (the default) posts every body exactly as before and renders the usage slots empty; <c>summary</c>
+    /// renders the <c>cost.*</c>, <c>tokens.*</c>, <c>calls</c> and <c>models</c> slots in a Publish summary template;
+    /// <c>footer</c> also adds one fixed line to the default summary and to the bot approval body. Any other value stops startup.
+    /// </summary>
+    public string ShowCost { get; set; } = "off";
+
+    /// <summary>GitHub #114: the symbol in front of every amount (at most 8 characters). Amounts are USD.</summary>
+    public string CostCurrencySymbol { get; set; } = "$";
+
+    /// <summary>GitHub #114: <c>compact</c> (a list, the default) or <c>table</c> for the <c>cost.byStage</c> and <c>cost.byModel</c> slots.</summary>
+    public string CostLayout { get; set; } = "compact";
+
+    /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty
@@ -225,6 +247,9 @@ public sealed class ReviewPolicySettings
         policy.Sarif = entry.Sarif ?? Sarif;
         policy.Facts = entry.Facts ?? Facts;
         policy.NoHuman = entry.NoHuman ?? NoHuman;
+        policy.ShowCost = entry.ShowCost ?? ShowCost;
+        policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
+        policy.CostLayout = entry.CostLayout ?? CostLayout;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -305,6 +330,49 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #117: replaces the instance <c>NoHuman</c> whole.</summary>
     public ReviewNoHumanSettings? NoHuman { get; set; }
+
+    /// <summary>GitHub #114: <c>off</c>, <c>summary</c> or <c>footer</c> for this repo.</summary>
+    public string? ShowCost { get; set; }
+
+    /// <summary>GitHub #114: the currency symbol for this repo.</summary>
+    public string? CostCurrencySymbol { get; set; }
+
+    /// <summary>GitHub #114: <c>compact</c> or <c>table</c> for this repo.</summary>
+    public string? CostLayout { get; set; }
+}
+
+/// <summary>
+/// GitHub #115: <c>Review:Policy:FixVerify</c>. Each still-open finding (Open, WillFix, Disputed) whose file or related files the
+/// author changed since it was raised is asked "fixed, partly, not fixed or outdated?" through <see cref="Chain"/>, given the
+/// author's own commits (base commits left out), the hunks around the finding, where its anchor is now and the thread replies.
+/// An answer at or above <see cref="Threshold"/> is accepted; a lower one is asked again through <see cref="EscalationChain"/>,
+/// and a finding still below it stays open with an "unverified" note.
+/// </summary>
+public sealed class ReviewFixVerifySettings
+{
+    /// <summary>
+    /// On by default: GitHub #115 is a bug (fixed findings stayed open and kept blocking the run), and the check costs one
+    /// batched cheap-model call per re-review only when an open finding's files changed. False restores the delta-only recheck.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The confidence a verdict needs to be acted on (0 to 1).</summary>
+    public double Threshold { get; set; } = 0.8;
+
+    /// <summary>The cheap decision chain asked first; a workflow node's <c>chain</c> param overrides it.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>
+    /// The strong decision chain a verdict below <see cref="Threshold"/> is escalated to. Not configured by default
+    /// (<c>Review:Decisions:Chains</c>); without it a low-confidence verdict leaves the finding open, noted as unverified.
+    /// </summary>
+    public string? EscalationChain { get; set; } = "decisions-strong";
+
+    /// <summary>The most author commits read one by one; a longer range falls back to one diff over it.</summary>
+    public int MaxCommits { get; set; } = 30;
+
+    /// <summary>The evidence shown per finding, in characters.</summary>
+    public int EvidenceChars { get; set; } = 6000;
 }
 
 /// <summary>

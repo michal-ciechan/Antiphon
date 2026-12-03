@@ -31,6 +31,6 @@ public partial class ReviewEndToEndApiTests
             new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, workflowRevisionId = revision });
         second.StatusCode.ShouldBe(HttpStatusCode.Created, await second.Content.ReadAsStringAsync());
         (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("workflowRevisionId").GetString().ShouldBe(revision);
-        await WaitForAsync(client, firstRun.GetProperty("id").GetString()!, "AwaitingFixes");
+        await WaitForAsync(client, firstRun.GetProperty("id").GetString()!, "Closed");
     }
 }

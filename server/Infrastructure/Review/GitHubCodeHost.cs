@@ -149,6 +149,26 @@ public sealed class GitHubCodeHost(
             ? GetAsync(target, $"{RepoPath(target)}/pulls/{number}", DiffMediaType, ct)
             : GetAsync(target, ComparePath(target, range), DiffMediaType, ct);
 
+    /// <summary>
+    /// GitHub #115: <c>GET compare/{base}...{head}</c>'s <c>commits</c>: the commits on head and not on base, oldest first, each with
+    /// its parents and message (GitHub lists up to 250).
+    /// </summary>
+    public async Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
+    {
+        var body = await GetAsync(target, $"{RepoPath(target)}/compare/{EscapeRef(baseSha)}...{EscapeRef(headSha)}", JsonMediaType, ct);
+        using var doc = Parse(body, "comparison");
+        if (!doc.RootElement.TryGetProperty("commits", out var commits) || commits.ValueKind != JsonValueKind.Array)
+            return [];
+        return commits.EnumerateArray()
+            .Select(c => new CodeHostCommit(Text(c, "sha") ?? "",
+                c.TryGetProperty("parents", out var parents) && parents.ValueKind == JsonValueKind.Array
+                    ? parents.EnumerateArray().Select(p => Text(p, "sha")).OfType<string>().ToList()
+                    : [],
+                c.TryGetProperty("commit", out var commit) && commit.ValueKind == JsonValueKind.Object ? Text(commit, "message") ?? "" : ""))
+            .Where(c => c.Sha.Length > 0)
+            .ToList();
+    }
+
     /// <summary><c>GET compare/{from}...{to}</c>: <c>merge_base_commit</c>, <c>ahead_by</c>, <c>behind_by</c> and up to 300 files.</summary>
     public async Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
     {

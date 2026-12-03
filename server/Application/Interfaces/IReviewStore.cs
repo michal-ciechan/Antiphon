@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -30,9 +31,42 @@ public enum ReviewRunGraph
     Detail,
 }
 
-/// <summary>The run list filters; null or blank means no filter. <see cref="Search"/> matches title, repo, author (case-insensitive) or PR number.</summary>
+/// <summary>
+/// The run list filters; null or blank means no filter. <see cref="Search"/> matches title, repo, author (case-insensitive) or PR number.
+/// GitHub #116: <see cref="Statuses"/> keeps runs with any of the listed statuses (null or empty: no filter), and
+/// <see cref="Activity"/> keeps only active or only finished runs (<see cref="ReviewRunActivityRule"/>); a failed run is
+/// active while its last update is at or after <see cref="FailedActiveSince"/>.
+/// </summary>
 public sealed record ReviewRunFilter(
-    ReviewGateKind? Gate = null, ReviewRunStatus? Status = null, ReviewStage? Stage = null, string? Repo = null, string? Search = null);
+    ReviewGateKind? Gate = null, ReviewRunStatus? Status = null, ReviewStage? Stage = null, string? Repo = null, string? Search = null,
+    IReadOnlyCollection<ReviewRunStatus>? Statuses = null, ReviewRunActivity? Activity = null, DateTime? FailedActiveSince = null);
+
+/// <summary>GitHub #116: whether a run still needs attention on the runs list (active) or is history (finished).</summary>
+public enum ReviewRunActivity
+{
+    Active,
+    Finished,
+}
+
+/// <summary>
+/// GitHub #116: the runs list's active/finished split. <c>Merged</c> and <c>Closed</c> (closed dry runs included) are
+/// finished; <c>Failed</c> is active while its last update is at or after the window start
+/// (<c>Review:RunsList:FailedActiveDays</c> before now), then finished; every other status is active. One expression, so the
+/// database store and the in-memory test store agree, and Postgres can use the <c>(Status, UpdatedAt)</c> index.
+/// </summary>
+public static class ReviewRunActivityRule
+{
+    public static Expression<Func<ReviewRun, bool>> Active(DateTime failedActiveSince) =>
+        r => r.Status != ReviewRunStatus.Merged && r.Status != ReviewRunStatus.Closed
+            && (r.Status != ReviewRunStatus.Failed || r.UpdatedAt >= failedActiveSince);
+
+    public static Expression<Func<ReviewRun, bool>> Finished(DateTime failedActiveSince) =>
+        r => r.Status == ReviewRunStatus.Merged || r.Status == ReviewRunStatus.Closed
+            || (r.Status == ReviewRunStatus.Failed && r.UpdatedAt < failedActiveSince);
+
+    public static Expression<Func<ReviewRun, bool>> For(ReviewRunActivity activity, DateTime failedActiveSince) =>
+        activity == ReviewRunActivity.Active ? Active(failedActiveSince) : Finished(failedActiveSince);
+}
 
 /// <summary>The open-gate queue: every open gate, the viewer's (assigned to <c>Me</c>, or unassigned and owned by one of its teams), or team-owned ones.</summary>
 public enum ReviewGateQueue
@@ -47,7 +81,7 @@ public sealed record ReviewRunHeader(ReviewHost Host, string Repo, string Author
 
 /// <summary>One node execution's identity and stored reviewer output, for the raw-artifact reads.</summary>
 public sealed record ReviewExecutionRef(Guid Id, Guid RunId, int Iteration, ReviewNodeKind Kind, string? ItemKey,
-    ReviewTransport? Transport, string? OutputJson);
+    ReviewTransport? Transport, string? OutputJson, DateTime? StartedAt = null);
 
 /// <summary>A reviewer attempt's task: its brief (goal) and answer.</summary>
 public sealed record ReviewerTaskText(Guid Id, AgentTaskStatus Status, string Goal, string? Result, string? ResultFilePath);
@@ -77,6 +111,9 @@ public interface IReviewStore
 
     /// <summary>The matching runs in scope with their subjects, untracked, most recently updated first.</summary>
     Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct);
+
+    /// <summary>GitHub #116: how many runs in scope match the filter, without loading them.</summary>
+    Task<int> CountRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct);
 
     /// <summary>The named runs in scope with their subjects, untracked, most recently updated first.</summary>
     Task<List<ReviewRun>> RunsAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, CancellationToken ct);

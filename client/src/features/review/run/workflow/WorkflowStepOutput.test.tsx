@@ -68,7 +68,7 @@ function renderCard(e: NodeExecutionDto) {
       type="step"
       data={{
         def, status: e.status, execs: [graphExecution(e)], items: [], iterationsRun: 1, dir: 'ltr', selected: false,
-        item: null, expandable: false, expanded: false, agentCount: 0, diagnostics: [],
+        item: null, expandable: false, expanded: false, agentCount: 0, diagnostics: [], now: 0,
       }}
       positionAbsoluteX={0}
       positionAbsoluteY={0}

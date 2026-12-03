@@ -87,6 +87,9 @@ internal static class AbfTypeRules
             .Select(r => new AbfContextItem((string)r.TypedColumns[0]!, r.Columns![1], r.Columns.Count > 2 ? r.Columns[2] : null, r.Line))
             .ToList();
         var summary = document.RecordsOf("summary").Select(r => r.TypedValue<string>("body")).LastOrDefault(b => b is not null);
+        var outstanding = new Dictionary<string, AbfOutstanding>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in document.RecordsOf("outstanding").SelectMany(r => r.Rows).Where(r => r.Valid && r.Columns is not null))
+            outstanding[row.Columns![0]] = new AbfOutstanding(row.Columns[0], (string)row.TypedColumns[1]!, row.Columns.Count > 2 ? row.Columns[2] : null, row.Line);
 
         document.Projection = new ReviewFindingsDocument
         {
@@ -94,6 +97,7 @@ internal static class AbfTypeRules
             Checks = checks.Values.OrderBy(c => c.Line).ToList(),
             Context = context,
             Summary = summary,
+            Outstanding = outstanding.Values.OrderBy(o => o.Line).ToList(),
         };
     }
 

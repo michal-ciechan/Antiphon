@@ -6,10 +6,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { TbArrowsMaximize, TbArrowsMinimize, TbChevronDown, TbChevronRight, TbInfoCircle, TbMaximize, TbMinimize, TbShieldCheck } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../../api/client'
-import type { NodeExecutionDto, NodeKind, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import type { NodeExecutionDto, NodeKind, NodeStatus, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { useByoaSelection } from '../../../byoa/byoaContext'
+import { workflowNodeSelection } from '../../../byoa/pageContexts'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { SectionLabel } from '../../components/SectionLabel'
-import { NODE_STATUS_META } from '../../reviewMeta'
 import { shaRange, triggerLabel } from '../../reviewFormat'
 import { useReviewWorkflow, useReviewWorkflowPolicy, useValidateWorkflow } from '../../useReview'
 import { useReviewUiStore } from '../../useReviewUiStore'
@@ -17,7 +18,7 @@ import { graphExecution } from './executionOutput'
 import { FloatingWindow } from './FloatingWindow'
 import { useDocumentFullscreen } from './useDocumentFullscreen'
 import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
-import { backEdgeTaken, edgeTakenIn, execsIn, groupByItem, iterationInfo, iterationsOf, rollupStatus } from './overlay'
+import { backEdgeTaken, edgeTakenIn, execsIn, fanOutStatus, groupByItem, iterationInfo, iterationsOf, rollupStatus, workflowStatusMeta } from './overlay'
 import { NODE_H, NODE_W, layoutWorkflow, parseNodeId, sectionNodeId, type LaidEdge } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
 import { WorkflowDraftComparison } from './WorkflowDraftComparison'
@@ -42,16 +43,24 @@ function edgeColor(e: LaidEdge, graph: WorkflowGraphDto, taken: boolean): string
   return EDGE_GREY
 }
 
+const LEGEND_STATES: [NodeStatus, NodeKind?][] = [
+  ['Succeeded'], ['Running'], ['Waiting', 'Gate'], ['Waiting', 'Wait'],
+  ['Failed'], ['FailedContinued'], ['Pending'], ['NotReached'],
+]
+
 function WorkflowLegend({ hint }: { hint: string }) {
   return (
     <Stack gap={6}>
       <SectionLabel>Legend</SectionLabel>
-      {(['Succeeded', 'Running', 'Waiting', 'Failed', 'FailedContinued', 'Pending', 'NotReached'] as const).map((s) => (
-        <Group key={s} gap={6}>
-          <Box w={14} h={10} style={{ borderRadius: 2, border: `2px ${s === 'NotReached' || s === 'Pending' ? 'dashed' : 'solid'} ${NODE_STATUS_META[s].hex}` }} />
-          <Text size="xs">{NODE_STATUS_META[s].label}</Text>
-        </Group>
-      ))}
+      {LEGEND_STATES.map(([status, kind]) => {
+        const { hex, label } = workflowStatusMeta(status, kind)
+        return (
+          <Group key={label} gap={6}>
+            <Box w={14} h={10} style={{ borderRadius: 2, border: `2px ${status === 'NotReached' || status === 'Pending' ? 'dashed' : 'solid'} ${hex}` }} />
+            <Text size="xs">{label}</Text>
+          </Group>
+        )
+      })}
       <Group gap={6}>
         <Box w={18} h={3} style={{ background: EDGE_TAKEN, borderRadius: 2 }} />
         <Text size="xs">edge taken in this iteration (from each step's outcome)</Text>
@@ -309,6 +318,10 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
 
   const flowNodes = useMemo(() => {
     const out: Node[] = []
+    const childrenOf = (def: WorkflowNodeDto) => def.kind === 'FanOut'
+      ? (execs.get(typeof def.params.node === 'string' ? def.params.node : 'reviewer') ?? []).filter((e) => e.itemKey)
+      : []
+    const defs = new Map(shownGraph.nodes.map((def) => [def.id, def]))
     for (const s of layout.sections) {
       const section: SectionNode = {
         id: sectionNodeId(s.id),
@@ -324,7 +337,11 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           title: s.title,
           collapsed: s.collapsed,
           dir: s.dir,
-          members: s.nodeIds.map((id) => ({ id, status: rollupStatus(execs.get(id)) })),
+          members: s.nodeIds.map((id) => {
+            const def = defs.get(id)
+            const status = rollupStatus(execs.get(id))
+            return { id, kind: def?.kind, status: def ? fanOutStatus(status, childrenOf(def)) : status }
+          }),
           diagnostics: [...new Set(s.nodeIds.flatMap((id) => nodeDiagnostics.get(id) ?? []))],
           onToggle: () => setCollapsed(graph.name, s.id, !s.collapsed),
         },
@@ -335,6 +352,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       const stepExecs = execs.get(n.stepId) ?? []
       const mine = n.item ? stepExecs.filter((x) => x.itemKey === n.item) : stepExecs
       const agents = agentsByStep.get(n.stepId) ?? []
+      const children = childrenOf(n.def)
       const step: StepNode = {
         id: n.id,
         type: 'step',
@@ -345,10 +363,11 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
         data: {
           def: n.def,
           diagnostics: nodeDiagnostics.get(n.stepId) ?? [],
-          status: rollupStatus(mine),
+          status: fanOutStatus(rollupStatus(mine), children),
           execs: mine.map(graphExecution),
-          items: n.item ? [] : groupByItem(mine).filter((g) => g.itemKey !== null)
-            .map(({ itemKey, execs, status }) => ({ itemKey, model: execs[0].model, status })),
+          items: n.item ? [] : groupByItem(n.def.kind === 'FanOut' ? children : mine).filter((g) => g.itemKey !== null)
+            .map(({ itemKey, execs, status }) => ({ ...execs.find((e) => e.status === status)!, itemKey, status })),
+          now,
           iterationsRun: draftView ? 0 : new Set(run.nodes.filter((x) => x.nodeId === n.stepId && (!n.item || x.itemKey === n.item)).map((x) => x.iteration)).size,
           dir: n.dir,
           selected: false,
@@ -362,7 +381,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       out.push(step)
     }
     return out
-  }, [layout, execs, draftView, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics])
+  }, [layout, execs, draftView, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics, shownGraph.nodes, now])
 
   const selectedNodes = useMemo(() => selectedId === null ? flowNodes : flowNodes.map((node) =>
     node.id === selectedId ? { ...node, data: { ...node.data, selected: true } } : node
@@ -431,6 +450,8 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const selectedExecs = (draftView ? [] : run.nodes)
     .filter((n) => selection && n.nodeId === selection.stepId && (!selection.item || n.itemKey === selection.item))
     .sort((a, b) => a.iteration - b.iteration || Date.parse(a.startedAt ?? '') - Date.parse(b.startedAt ?? ''))
+  // GitHub #113: the selected node and its latest execution go into the BYOA drawer's context.
+  useByoaSelection(selection ? workflowNodeSelection(run.id, selection.stepId, selection.item, selectedExecs) : null)
 
   const inspector = (isFullscreen: boolean) => selectedDef && (
     <NodeSidePanel

@@ -49,7 +49,7 @@ public partial class ReviewEndToEndApiTests
             var body = await started.Content.ReadFromJsonAsync<JsonElement>();
             var evalId = body.GetProperty("evalId").GetString()!;
             var runId = body.GetProperty("cases").EnumerateArray().Single().GetProperty("runId").GetString()!;
-            var run = await WaitForAsync(client, runId, "AwaitingFixes");
+            var run = await WaitForAsync(client, runId, "Closed");
             run.GetProperty("dryRun").GetBoolean().ShouldBeTrue();
             pr.Read(p => p.Reviews.Count).ShouldBe(0, "an eval posts nothing");
 

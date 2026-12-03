@@ -202,6 +202,16 @@ user-secrets, and are JSON arrays in appsettings.
 | `ModelCache:Mode` (`off`) | GitHub #118. The model-call cache: `off`, `eval` (dry runs and eval runs only) or `always`; any other value refuses to start, naming the key. With `ModelCache:Epoch` (`1`), `TtlDays` (30), `MaxEntries` (20000), `MaxMegabytes` (512) and `PruneIntervalMinutes` (10). See "Model-call cache for replays and A/B evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
+| `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
+
+**The runs page hides finished runs** (GitHub #116). By default `/reviews` lists only active runs: `Queued`,
+`Running`, `AwaitingFixes`, `AtGate`, `Approved`, `AwaitingMerge`, and `Failed` within `RunsList:FailedActiveDays`.
+`Merged` and `Closed` runs (closed dry runs included), and older failures, are left out on the server
+(`GET /api/review-runs?active=true`), and the **Show finished** switch beside the status chips says how many
+("42 finished hidden"). The choice is kept in this browser and in the address (`?finished=show` or `?finished=hide`),
+so a copied link opens the same view. The KPI cards do not follow the switch: "In review" (queued, running, awaiting
+fixes or at a gate) and "Waiting on humans" are about runs in progress, and "Avg rounds", "Cost today", "Per accepted
+finding" and "Models in use" are over all runs, finished ones included, which their labels say.
 
 **`Review:Auth`** (sign-in, section 7.1)
 
@@ -307,7 +317,7 @@ The engine makes three kinds of model call:
 | Call | What it is | Used by | Settings | Options |
 |---|---|---|---|---|
 | Reviewers | Agents that can read the repo at the PR's head | The review step, one reviewer per group of checks | `Review:Agents` | `cli` or `delegation` |
-| Decisions | Typed questions (yes/no, choice, score) with a probability per answer | Delta, categorise, select checks, base drift | `Review:Decisions` | Jev, `claude-cli` |
+| Decisions | Typed questions (yes/no, choice, score) with a probability per answer | Delta, categorise, select checks, base drift | `Review:Decisions` | Jev, `claude-cli`, `openai-chat`, `anthropic-messages` |
 | Completions | One structured answer per question | Verifying findings | `Review:Completions` | `anthropic`, `openai-chat` (any OpenAI-compatible endpoint), `claude-cli`, `delegation` |
 
 When nothing can answer, the default workflow carries on rather than stopping:
@@ -435,6 +445,60 @@ built-in providers are always present, and `completions-cheap` is built from whi
 | `haiku-delegate`, `luna-delegate` | A session runner is available. These are seats, so put them in a chain with `Transport: Seat`. | Claude Haiku, Codex Luna |
 
 So the shortest path to verification without the CLI is to set `Review:Secrets:AnthropicApiKey`.
+
+**HTTP decisions.** Set a provider under `Review:Decisions:Providers` to dialect `openai-chat`
+or `anthropic-messages`. Set `Model` and `ApiKeyConfigKey`, then add its ID to your decision chain
+with `Transport` set to `Http`. OpenAI-compatible endpoints require `BaseUrl`. Anthropic Messages
+defaults to the Anthropic API. These dialects use the same typed JSON answer as `claude-cli`.
+Confidence comes from the model's reported probability. For an OpenAI-compatible endpoint that
+supports log probabilities, set `UseTokenLogprobs: true` on the decision provider. The geometric
+mean of the response's content-token probabilities caps confidence for each answer in that response.
+Missing or unusable log probabilities leave the model's reported confidence in use. The reported
+answer probabilities still drive the review gates.
+
+Set `QuestionConfidenceThresholds:<question-id>` on any decision provider to override its
+`ConfidenceThreshold` for that question. The chain uses the effective threshold to decide whether
+to ask the next provider and records it in the answer trace.
+
+For escalation dashboards, collect the `Antiphon.Review.Decisions` meter and divide the increase in
+`review.decision.answers.escalated` by the increase in `review.decision.answers.evaluated` over the
+same interval, grouped by `chain`, `question` and `provider`. Treat an absent escalation series as
+zero when the corresponding evaluated series is present. The evaluated count includes refusals
+and omitted answers from responding providers. The escalation count is attributed to the source
+provider once the next provider responds, even if the chain ultimately keeps the original answer.
+
+**Categorise settings.** Under `Review:Decisions:Categorise`, set `Preamble` to add repository
+context for the instance or `SectionOrder` to reorder the state sections. The default order is
+`title`, `description`, `scope`, `files`, `diff`. Any omitted sections follow in default order.
+Set `Questions:<question-id>:Instructions` to replace a question's text and
+`Questions:<question-id>:LevelDescriptions:<label>` to describe a level without renaming it.
+For example, use `reversal_after_months` as the question ID and `Hard` as the label.
+
+A repository can override these settings with `.antiphon/review/categorise.json` at the pinned
+base revision. Omitted fields inherit the instance settings, including individual question fields
+and level descriptions. For example, a GitOps repository could use:
+
+```json
+{
+  "preamble": "This repository contains GitOps deployment values.",
+  "sectionOrder": ["title", "diff", "description"],
+  "questions": {
+    "reversal_after_months": {
+      "instructions": "After months in production, how hard is it to undo this design? Consider grown volumes, schemas, stored formats and retained topics.",
+      "levelDescriptions": { "Hard": "Reversal requires data migration or replacement." }
+    }
+  }
+}
+```
+
+When a categorise state template is active, the template supplies the state layout and context.
+Repository question and score-reading overrides still apply.
+
+Set `ScoreReading` to `round-mean` (default), `mode`, or `tail`. Mode takes the highest-probability
+level, breaking ties toward higher risk. Tail takes the highest level whose probability of reaching
+that level or higher meets `TailProbability` (default `0.5`). The level feeds the existing gate rules.
+Set either option on an individual question to override the instance value. Answers without a
+distribution keep the provider's selected level.
 
 **`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
 and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For
@@ -879,9 +943,12 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change, fenced so the suggestion is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
-| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and runs every step, but sends nothing to the code host. Statuses, the review, the approval, thread replies, branch updates and the merge are recorded on the run (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). A gate passes itself and records who it would have waited for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
+| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. It ends at the first enabled gate or event wait, or before branch maintenance. It records the writes from the steps it reaches (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). The stopping step records what the run would wait for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
+| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · round 2 · 3m12s · [run](link)`. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
+| `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
+| `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000 | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed) on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
@@ -918,7 +985,8 @@ values:
 - The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
-  `SimpleChange` (next section), and `Facts` and `NoHuman` (approval rationale, GitHub #117).
+  `SimpleChange` (next section), `Facts` and `NoHuman` (approval rationale, GitHub #117), and
+  `ShowCost`, `CostCurrencySymbol` and `CostLayout` (run cost on the PR, GitHub #114).
 - An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
   Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
   configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
@@ -1271,6 +1339,49 @@ two layers conflict, the later one wins:
 The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
 records the section's hash.
 
+### Review prompt templates (GitHub #102)
+
+Set `Review:Decisions:StateTemplates:<name>` on the instance or commit
+`.antiphon/review/prompts/<name>.tpl` to the repository's base branch. The file at the
+iteration's recorded base revision takes precedence. The supported names are `categorise`,
+`select`, `packs`, `verify`, and `publish`. With neither override, the existing builder
+supplies the content.
+
+- `categorise` and `select` replace the decision state. Decision questions and check triggers
+  keep their existing configuration.
+- `packs` replaces the shared context prefix. Shipped changes, analyzer findings, group checks,
+  and reviewer instructions are still appended. The default prefix's file inclusion ledger
+  applies only when the default prefix is used.
+- `verify` replaces the evidence context supplied alongside the candidate findings. The
+  findings and ABF response contract are still supplied by the verifier.
+- `publish` overrides the workflow's `summaryTemplate`. It uses the same Markdown slots and
+  requires a visible `{{findings}}` or `{{defaultBody}}` section. Invalid or oversized summaries
+  use the bounded default.
+
+The first four templates use plain text with named placeholders.
+
+```text
+Assess the change using the following inputs.
+Title: {{ pr.title }}
+Changed files: {{ files.changed() }}
+Patch for the current review scope: {{ diff.scope() }}
+```
+
+- PR and run metadata: `pr.title`, `pr.description`, `pr.author`, `pr.base`, `pr.head`,
+  `run.round`, `run.iteration`, `run.categories`, `run.steer`.
+- Current review scope: `files.changed()`, `diff.scope()`, `diff.summary()` (per-file counts),
+  and `diff.renames()`. Use `diff.base()` for the whole PR patch.
+- Files at the recorded base revision: `repo.readme()`, `repo.agents_md()`,
+  `repo.claude_md()`, and `repo.contributing()`.
+
+Referenced inputs are resolved once per render. Diffs and PR descriptions also use the
+walk's caches. Text inputs are labeled and JSON-quoted. For these inputs, set
+`Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap. The estimate
+uses four rendered characters per token and includes JSON escaping and the truncation marker.
+Text retains its beginning and diff windows retain the existing file priority. Invalid or
+oversized model templates fail the node under its existing failure policy. A successful
+override records its source, SHA-256 and input sizes in the node summary.
+
 ### Importing an external review prompt or skill (GitHub #70)
 
 A team often has review guidance already: a prompt, a coding-agent skill, or a checklist. Antiphon
@@ -1396,6 +1507,25 @@ Keep each finding short: what is wrong, why it matters, how to fix it.
 The agent skill `.claude/skills/antiphon-review-checks` walks an agent through these steps.
 
 
+### One-shot reviewer artifacts (GitHub #110)
+
+Set `Review:Artifacts:Path` to a directory writable by the server, on local disk or a mounted share.
+The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answer, and call
+metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
+The scoped API lists the same parts at
+`GET /api/review-runs/{id}/nodes/{executionId}/artifacts`.
+Download all available execution artifacts for a run with
+`GET /api/review-runs/{id}/artifacts.zip`. Entries are grouped by iteration and
+execution ID, with the attempt number in the filename when applicable.
+
+Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
+start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults
+to 1 MiB. `Review:Artifacts:RetentionDays` defaults to 30 and controls API availability. Configure the
+share's lifecycle policy to remove expired files from disk.
+
+Artifacts are opt-in because prompts can include PR text and repository content. The server applies
+best-effort token redaction before writing. Restrict access to the storage directory.
+
 ### Regression evals (GitHub #94)
 
 Before you change checks, policy, the workflow, models or the Antiphon version, replay a standing set of PRs and score the
@@ -1418,6 +1548,10 @@ expect:
   mustNotPost:               # known false positives
     - file: src/Sync.cs
       phrases: [naming]
+  verify:
+    - file: src/Sync.cs      # file suffix and title substring identify the candidate
+      title: aborts the loop
+      outcome: summary-only # kept, dropped, summary-only, or unverified
   categories: [reliability]  # categorise must assign these
   selectIncludes: [SEED-0001]
   selectExcludes: [SEED-0006]
@@ -1530,10 +1664,9 @@ overlay again. For the selected step:
   `workflow_entry_fixed`.
 - **Move up**, **Move down** and **Move to section** reorder steps.
 - **Routes** lists the step's outgoing routes. Change a route's target or label (one of the step's
-  outcomes, or unlabelled), set an **Iteration limit** with the **Overflow gate** that opens over
-  it, remove a route, or **Add route**. Validation flags an outcome with no route
-  (`missing-successor`), a label the step cannot take (`unknown-output`) and a limit without a gate
-  (`missing-overflow`).
+  outcomes, or unlabelled), set an **Iteration limit** and optionally choose the **Overflow gate** that opens over
+  it for a live run, remove a route, or **Add route**. Validation flags an outcome with no route
+  (`missing-successor`), or a label the step cannot take (`unknown-output`).
 
 A saved revision applies to new runs at instance or repository scope. Runs already in flight keep
 the revision they started with. When `Review:WorkflowEditors` lists logins, only those may save for
@@ -1580,7 +1713,7 @@ to use the step default. Runtime deadlines require server support. A legacy wait
 - `a -> b -> c` is a chain.
 - `a[x|y] -> b` follows the edge when `a`'s outcome is `x` or `y`.
 - The mapping form `{ edge: "a[x] -> b", maxIterations: 20, overflow: human-review, description: … }`
-  limits a loop: past the limit, the run goes to the overflow gate.
+  limits a loop. Past the limit, a live run opens the optional overflow gate if configured. Otherwise the run closes with a `loop-limit` outcome naming the edge. Dry runs always close at the limit.
 - An edge into `intake` starts a new iteration.
 - Every cycle needs a gate, a wait or `maxIterations`.
 
@@ -1709,6 +1842,21 @@ for this iteration.
 | `{{verification}}`, `{{belowBar}}` | Verification note and below-bar count, when present |
 | `{{categorisation}}`, `{{selectedChecks}}` | Context from the corresponding declared producer |
 | `{{blastRadius}}`, `{{categories}}` | Cumulative blast radius and categories |
+| `{{cost.total}}`, `{{cost.actual}}`, `{{cost.estimated}}` | GitHub #114. Run cost so far: everything, then billed (`actual`) and API-equivalent seat cost (`estimated`, D-20) shown apart. Needs `ShowCost` |
+| `{{cost.round}}`, `{{cost.iteration}}` | Cost of this round's iterations, and of this iteration. Needs `ShowCost` |
+| `{{cost.byStage}}`, `{{cost.byModel}}` | Section slots: actual and estimated cost and calls per workflow node (with its models), or per model (with input and output tokens). `CostLayout` picks a list or a table. Needs `ShowCost` |
+| `{{tokens.input}}`, `{{tokens.output}}`, `{{calls}}`, `{{models}}` | Token totals, the number of model calls (a model-call cache hit is not a call), and the models used. Needs `ShowCost` |
+| `{{duration.run}}`, `{{duration.iteration}}` | Time since the run, and this iteration, started (`45s`, `3m12s`, `1h02m`) |
+| `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
+| `{{decisions.escalations}}` | Section slot reserved for decision escalations (GitHub #104, not built). It renders **Escalations · Unavailable** |
+
+The usage slots (GitHub #114) are filled by the server from the usage already stored on the run's
+node executions. Rendering them never calls a model. Publish runs before route and decide, so the
+figures are the cost **up to publish**, and the breakdown headings say so. Amounts have 2 decimal
+places, or 4 under 0.01, behind `Review:Policy:CostCurrencySymbol` (amounts are USD). The
+`cost.*`, `tokens.*`, `calls` and `models` slots render only when `Review:Policy:ShowCost` is
+`summary` or `footer` for the repo. While it is `off` they render empty, and the execution records
+a warning. All the new slots pass template validation either way.
 
 Put each section slot on its own line. Place exactly one `{{defaultBody}}` or `{{findings}}` in
 visible top-level Markdown text, outside code, HTML and links. The template is limited to 8 KiB
@@ -1718,7 +1866,8 @@ escaping and records a warning on the execution. When that layout needs to be sh
 Publish omits whole finding entries and adds a notice. The omitted findings remain in Antiphon.
 The engine still decides which findings are posted and where. A summary is posted only if at
 least one finding qualifies and the code host accepts reviews on the PR. A configured public run
-URL is added once after rendering and is also appended to each inline comment.
+URL is added once after rendering, unless the template places `{{runLink}}` itself, and is also
+appended to each inline comment.
 
 The executor polls eligible work every 10 seconds by default. If a worker disappears after
 committing Verify, another worker can claim the Running review after the lease expires

@@ -31,3 +31,21 @@ These mappings identify the affected invariant classes for impact lookup and rc 
 ## Exemption
 
 None.
+
+## Recurrence after CARD-0278 S1
+
+CARD-0278 S1 landed the plan with CP-5 targeting `CodexHerdrNonceTests`, which is scheduled for S4. The missing retirement entry repeated the failure repaired in `0e239f211bb6e0cd616dd42119f7d1f680ab3597`. Direct slice tests and the compile-only Merge left the checkpoint class audit to rc qualification.
+
+Add the exact retirement when a plan lands ahead of its test class. Remove the entry in the same change that adds the class. After each batch of lands, commission a Debug or Test task pinned to the new master tip to run the full `Antiphon.Tests.Invariants` project and `PlanCheckpointClassSelectionGuardTests` before cutting the rc. The checkpoint guard runs in `Antiphon.Tests`, so the post-land task needs both selections.
+
+## CARD-0278 managed-home catalog drift
+
+Pre-cut sweep `d25a59ee` ran 708 repository invariants across 11 projects at master `7b9d59eea1fec9fb2267cd88738c48fe59984fae`. It passed 706 and caught two failures from the same stale catalog. `LiveLaneGateScanInvariantTests.CommittedCatalogIsWhatTheScannerWrites` found the first mismatch at line 1953 of `tests/live-lanes.json`. `LiveLaneInventoryInvariantTests.EveryLiveGateHasDisposition` reported unmapped gates. The scanner found 172 gates and the catalog had 163 rows. Both assertions still failed at master `df686aeacbcbe777cb7f2cd884c631694f7d0d65`.
+
+The managed-home changes starting at `765a962a222635b93a5856f76a19e813e90301ac` introduced nine scanned `FakeLlmApiSelfTests` methods without refreshing the catalog. The first mismatch was the retained-home witness from `3d0c513047a851274a61a72985c0142a330c87d6`. These portable fixture self-tests exercise `RealCliStub` helpers without launching a CLI. The generator assigns them the same `diagnostic` disposition as the existing fixture rows, which keeps them required by rc. The fixture tests and a compile-only Merge cannot detect missing catalog rows.
+
+The repository-invariant sweep is the pre-cut gate. Run it against the intended master cut SHA after the lands are in, including invariants that still run in `Antiphon.Tests` and the other owning projects. Hold the cut on any failure and run the sweep on the repaired tip.
+
+## Script-model spawn lane overlap
+
+Pre-cut sweep `609130a6` at `2592ccc824f04dd85f71396fff02b23b4704f893` found both probes failed after entering the lane 1.8424047 seconds apart. The isolated replay on the same build satisfied the one-second assertion and missed the scheduling delay seen under sweep load. Both probes had met while holding their permits in the sweep. The test now uses that rendezvous as its overlap witness, with the existing 120-second watchdog bounding a missing peer.

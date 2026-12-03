@@ -24,7 +24,10 @@ public sealed record CompletionRequest(string Instructions, IReadOnlyList<Comple
 
 public sealed record CompletionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null);
 
-public sealed record CompletionResult(string Text, DecisionUsage Usage, decimal CostUsd, string CostBasis, DecisionServedBy ServedBy);
+public sealed record CompletionResult(string Text, DecisionUsage Usage, decimal CostUsd, string CostBasis, DecisionServedBy ServedBy)
+{
+    public double? TokenConfidence { get; init; }
+}
 
 /// <summary>What went wrong with one completion provider; the kind decides fallback as for decisions (design 7.4).</summary>
 public sealed class CompletionProviderException(DecisionFailureKind kind, string message, int? statusCode = null)

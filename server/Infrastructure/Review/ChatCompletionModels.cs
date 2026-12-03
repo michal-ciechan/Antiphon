@@ -21,9 +21,13 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
 
     public bool Serves(string dialect) => dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase);
 
-    public async Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
+    public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
+        SendAsync(http, CompletionHttp.Provider(settings.Value, options.ProviderId), options,
+            request.Instructions, CompletionText.UserMessage(request), ct);
+
+    internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false)
     {
-        var provider = CompletionHttp.Provider(settings.Value, options.ProviderId);
         if (string.IsNullOrWhiteSpace(provider.BaseUrl))
             throw CompletionHttp.NotConfigured(options.ProviderId, "has no base URL");
         if (string.IsNullOrWhiteSpace(provider.ApiKey))
@@ -36,11 +40,13 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         {
             ["model"] = model,
             ["messages"] = new JsonArray(
-                new JsonObject { ["role"] = "system", ["content"] = request.Instructions },
-                new JsonObject { ["role"] = "user", ["content"] = CompletionText.UserMessage(request) }),
+                new JsonObject { ["role"] = "system", ["content"] = instructions },
+                new JsonObject { ["role"] = "user", ["content"] = userMessage }),
         };
         if (provider.MaxOutputTokens > 0)
             body["max_tokens"] = provider.MaxOutputTokens;
+        if (requestLogprobs)
+            body["logprobs"] = true;
 
         using var message = new HttpRequestMessage(HttpMethod.Post, ChatEndpoint(provider.BaseUrl))
         {
@@ -66,8 +72,31 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
                     ? header
                     : CompletionHttp.PriceTable(usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
-            return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved));
+            return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
+            {
+                TokenConfidence = requestLogprobs ? TokenConfidence(choice) : null,
+            };
         }
+    }
+
+    private static double? TokenConfidence(JsonObject choice)
+    {
+        if (choice["logprobs"] is not JsonObject logprobs || logprobs["content"] is not JsonArray { Count: > 0 } tokens)
+            return null;
+
+        var mean = 0.0;
+        var count = 0;
+        foreach (var token in tokens)
+        {
+            // -9999 is the API's sentinel for an unavailable token probability.
+            if (token is not JsonObject entry || entry["logprob"] is not JsonValue value
+                || !value.TryGetValue<double>(out var logprob) || !(logprob is > -9999 and <= 0))
+                return null;
+
+            mean += (logprob - mean) / ++count;
+        }
+
+        return Math.Exp(mean);
     }
 
     /// <summary><c>{root}/v1/chat/completions</c>; a root that already ends in <c>/v1</c> or the full path is accepted.</summary>
@@ -106,9 +135,13 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
 
     public bool Serves(string dialect) => dialect.Equals(ReviewCompletionDialects.AnthropicMessages, StringComparison.OrdinalIgnoreCase);
 
-    public async Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
+    public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
+        SendAsync(http, CompletionHttp.Provider(settings.Value, options.ProviderId), options,
+            request.Instructions, CompletionText.UserMessage(request), ct);
+
+    internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct)
     {
-        var provider = CompletionHttp.Provider(settings.Value, options.ProviderId);
         if (string.IsNullOrWhiteSpace(provider.ApiKey))
             throw CompletionHttp.NotConfigured(options.ProviderId, "has no API key");
         var model = options.Model ?? provider.Model;
@@ -119,8 +152,8 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
         {
             ["model"] = model,
             ["max_tokens"] = provider.MaxOutputTokens > 0 ? provider.MaxOutputTokens : DefaultMaxTokens,
-            ["system"] = request.Instructions,
-            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = CompletionText.UserMessage(request) }),
+            ["system"] = instructions,
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = userMessage }),
         };
         if (!string.IsNullOrWhiteSpace(provider.Effort))
             body["output_config"] = new JsonObject { ["effort"] = provider.Effort.Trim().ToLowerInvariant() };

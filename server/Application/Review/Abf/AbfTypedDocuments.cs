@@ -24,6 +24,9 @@ public sealed record AbfCheckStatus(string CheckId, string Status, string? Detai
 
 public sealed record AbfContextItem(string Kind, string Path, string? Reason, int Line);
 
+/// <summary>GitHub #115: an <c>outstanding</c> row: the reviewer's word on an earlier finding, <c>fixed</c> or <c>still-present</c>.</summary>
+public sealed record AbfOutstanding(string Finding, string Status, string? Detail, int Line);
+
 /// <summary>The typed projection of <c>review-findings/1.x</c>.</summary>
 public sealed class ReviewFindingsDocument
 {
@@ -31,6 +34,9 @@ public sealed class ReviewFindingsDocument
     public required IReadOnlyList<AbfCheckStatus> Checks { get; init; }
     public required IReadOnlyList<AbfContextItem> Context { get; init; }
     public string? Summary { get; init; }
+
+    /// <summary>GitHub #115: the optional <c>outstanding</c> rows, one per earlier finding (last row wins); empty when there are none.</summary>
+    public IReadOnlyList<AbfOutstanding> Outstanding { get; init; } = [];
 
     /// <summary>The projection (rows and records that failed validation are dropped). Check <see cref="AbfDocument.HasErrors"/> first.</summary>
     public static ReviewFindingsDocument? From(AbfDocument document) =>

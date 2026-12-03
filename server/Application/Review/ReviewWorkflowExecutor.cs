@@ -26,7 +26,7 @@ namespace Antiphon.Server.Application.Review;
 /// a Waiting gate or wait has parked the run. A gate decision (the decision API) or an event
 /// (Refresh: push, base-moved, merge, close) completes the parked execution with the decision or
 /// event as its outcome and queues the run again. An edge back to the entry node starts a new
-/// iteration; an edge with <c>maxIterations</c> opens its overflow gate past the limit (D-2).
+/// iteration; an edge with <c>maxIterations</c> ends the run past the limit unless a live overflow gate is configured.
 /// </para>
 /// <para>
 /// Lease: a run is claimed by one conditional UPDATE that moves it from Queued to Running, or takes
@@ -112,10 +112,8 @@ public sealed class ReviewWorkflowExecutor(
             ct.ThrowIfCancellationRequested();
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var now = Now();
-            var claimed = await Claimable(db.ReviewRuns, now - Lease)
-                .Where(r => r.Id == runId)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
+            var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+            var claimed = await ClaimAsync(db, runId, emitEvents, ct);
             if (claimed != 1)
                 continue;
             try
@@ -174,6 +172,33 @@ public sealed class ReviewWorkflowExecutor(
     /// <summary>Runs that are queued, or running under a lapsed lease. Parked and finished runs wait for an event.</summary>
     private static IQueryable<ReviewRun> Claimable(IQueryable<ReviewRun> runs, DateTime staleBefore) =>
         runs.Where(r => r.Status == ReviewRunStatus.Queued || (r.Status == ReviewRunStatus.Running && r.UpdatedAt < staleBefore));
+
+    private async Task<int> ClaimAsync(AppDbContext db, Guid runId, bool emitEvents, CancellationToken ct)
+    {
+        var now = Now();
+        var claimable = Claimable(db.ReviewRuns, now - Lease).Where(r => r.Id == runId);
+        if (!emitEvents)
+            return await claimable.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running)
+                .SetProperty(r => r.UpdatedAt, now), ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var queued = await claimable.Where(r => r.Status == ReviewRunStatus.Queued)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
+        if (queued == 0)
+        {
+            var reclaimed = await claimable.Where(r => r.Status == ReviewRunStatus.Running)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UpdatedAt, now), ct);
+            await transaction.CommitAsync(ct);
+            return reclaimed;
+        }
+
+        var run = await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == runId, ct);
+        ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
+            new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return queued;
+    }
 
     private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
     {
@@ -317,7 +342,9 @@ public sealed class ReviewWorkflowExecutor(
         // Already-open browser bundles read refused statuses from the summary.
         if (execution.Warnings is { } warnings)
             execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
-        if (result.Output is not null)
+        if (result.Usage?.AnswerTraces is { Count: > 0 } answers)
+            execution.OutputJson = NodeDecisionFields.Write(result.Output, answers);
+        else if (result.Output is not null)
             execution.OutputJson = ReviewWalk.ToJson(result.Output);
         if (result.Usage is { } usage)
         {
@@ -341,6 +368,11 @@ public sealed class ReviewWorkflowExecutor(
                     : result.Kind == NodeResultKind.Succeeded ? ReviewNodeStatus.Succeeded
                     : ReviewNodeStatus.Skipped;
                 execution.CompletedAt = now;
+                if (result.FinalStatus is { } finalStatus)
+                {
+                    Finish(walk.Run, finalStatus, now);
+                    break;
+                }
                 if (walk.Run.Status is not (ReviewRunStatus.Running or ReviewRunStatus.Approved))
                     walk.Run.Status = ReviewRunStatus.Running;
                 proceed = true;
@@ -364,8 +396,42 @@ public sealed class ReviewWorkflowExecutor(
                 break;
         }
 
+        if (walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true)
+            CaptureNodeEffects(walk.Db, execution, result.Output);
+
         await SaveAndPublishAsync(walk, ct);
         return proceed;
+    }
+
+    internal static void CaptureNodeEffects(AppDbContext db, ReviewNodeExecution execution, object? output)
+    {
+        switch (output)
+        {
+            case ApprovalVerdict approval:
+                ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.needs_human.decided",
+                    new { execution.NodeId, execution.Iteration, needed = approval.Required, approval.Reasons, approval.PolicySource });
+                break;
+            case SimpleChangeOutput simple:
+                ReviewOutboxCapture.Enqueue(db, execution.RunId,
+                    simple.Simple ? "review.simple_change.matched" : "review.simple_change.rejected",
+                    new
+                    {
+                        execution.NodeId, execution.Iteration, simple.PolicySource, simple.RuleIds,
+                        simple.Broken,
+                        files = simple.Files.Select(file => new { file.Path, file.RuleId, file.Keys, file.Values }),
+                        mismatches = simple.Mismatches?.Select(m => new { m.RuleId, m.Path, m.Key, m.Value, m.Kind, m.RequiresHuman }),
+                    });
+                break;
+            case VerifyOutput verify:
+                foreach (var (drop, index) in verify.Dropped.Select((drop, index) => (drop, index)))
+                    ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.finding.dropped_by_verifier",
+                        new
+                        {
+                            executionId = execution.Id, execution.NodeId, execution.Iteration, index,
+                            drop.Group, drop.Check, drop.File, drop.Line, drop.Anchor, drop.VerifierProbability,
+                        });
+                break;
+        }
     }
 
     /// <summary>
@@ -387,6 +453,10 @@ public sealed class ReviewWorkflowExecutor(
 
     private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (walk.Run.DryRun && StageOf(node, ReviewStage.Done) == ReviewStage.BranchMaintenance)
+            return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "dry-run-complete",
+                $"Dry run: stopped before branch maintenance at {node.Id}."));
+
         if (ReviewPublishConfiguration.HasInvalidKind(node))
             return Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError));
 
@@ -397,8 +467,8 @@ public sealed class ReviewWorkflowExecutor(
 
     /// <summary>
     /// Follows the edge for the execution's outcome. A back edge into the entry node starts the next
-    /// iteration; over an edge's <c>maxIterations</c> the overflow gate opens instead. False when the
-    /// walk ends here (no edge: the run fails, or a merge or close event finishes it).
+    /// iteration. Past an edge's <c>maxIterations</c>, a live run may open a configured overflow gate.
+    /// Returns false when the walk ends.
     /// </summary>
     private async Task<bool> FollowAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -427,12 +497,21 @@ public sealed class ReviewWorkflowExecutor(
         string? overflowReason = null;
         if (edge.MaxIterations is { } max)
         {
-            var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded
-                && (edge.Labels.Count == 0 || (n.Outcome is not null && edge.Labels.Contains(n.Outcome))));
+            var traversals = walk.Run.Nodes.Count(n => n.NodeId == node.Id && n.ItemKey == null && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.FailedContinued
+                && ReviewWorkflowRouting.NextEdge(edges, n.Outcome) == edge);
             if (traversals > max)
             {
-                target = edge.Overflow ?? throw new InvalidOperationException($"Edge {edge.From} -> {edge.To} has no overflow gate.");
                 overflowReason = $"{edge.From} -> {edge.To} passed its limit of {max} iterations (D-2)";
+                if (walk.Run.DryRun || edge.Overflow is null)
+                {
+                    execution.Outcome = "loop-limit";
+                    execution.Summary = $"{execution.Summary}\nLoop limit reached: {overflowReason}.".Trim();
+                    Finish(walk.Run, ReviewRunStatus.Closed, Now());
+                    await SaveAndPublishAsync(walk, ct);
+                    return false;
+                }
+
+                target = edge.Overflow;
             }
         }
 
@@ -513,7 +592,7 @@ public sealed class ReviewWorkflowExecutor(
         run.WaitingOn = park.WaitingOn;
     }
 
-    /// <summary>The run ended on the code host: Merged or Closed, stage Done.</summary>
+    /// <summary>Marks a run terminal and clears its waiting state.</summary>
     public static void Finish(ReviewRun run, ReviewRunStatus status, DateTime now)
     {
         run.Status = status;
@@ -574,7 +653,7 @@ public sealed class ReviewWorkflowExecutor(
 
     private static ReviewStage StageOf(WorkflowNode node, ReviewStage current) => (node.Kind, node.Run) switch
     {
-        (_, "Intake" or "Delta" or "SimpleChange") => ReviewStage.Intake,
+        (_, "Intake" or "Delta" or "FixVerify" or "SimpleChange") => ReviewStage.Intake,
         (_, "Categorise") => ReviewStage.Categorise,
         (_, "SelectChecks" or "GroupChecks" or "BuildPacks") => ReviewStage.Select,
         (ReviewNodeKind.FanOut or ReviewNodeKind.Agent, _) => ReviewStage.Review,

@@ -2,9 +2,11 @@ using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -26,6 +28,11 @@ public static class ReviewIntakeSteps
             walk.Run.Subject.Title = snapshot.PullRequest.Title;
         ReviewIntake.Apply(walk.Run.Subject, walk.Iteration, execution, snapshot, execution.StartedAt ?? walk.Now());
         walk.Run.BaseTipSha = snapshot.PullRequest.BaseSha;
+        if (ReviewIntake.EndedStatus(snapshot.PullRequest) is { } ended && walk.Run.Subject.PrNumber is not null)
+        {
+            var outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
+            return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");
+        }
         return NodeResult.Ok(null, execution.Summary ?? "");
     }
 
@@ -33,6 +40,7 @@ public static class ReviewIntakeSteps
     /// Delta (design 4.2): picks the scope, posts the pickup status, and on a recheck asks
     /// <c>still_present</c> once per open finding whose file changed (one batched call). A finding whose
     /// file was deleted is outdated; one no longer present is fixed, with a bot event that syncs a reply.
+    /// GitHub #115: when the workflow has a fix-verify node and the fix check is on, that node checks the open findings instead.
     /// </summary>
     public static async Task<NodeResult> DeltaAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -49,7 +57,12 @@ public static class ReviewIntakeSteps
             summary.Append("\nA base drift was recorded while fixes were awaited; the drift re-check in delta comes later (design 4.2 step 1).");
         }
 
-        if (scope.Range.IsIncremental)
+        // GitHub #115: with a fix-verify node in the graph, it checks every open finding on every iteration (whatever the range);
+        // delta's still_present recheck runs only without one, or with the fix check off.
+        var checkedByFixVerify = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FixVerify.Enabled && walk.NodesOf(ReviewFixVerifySteps.Step).Count > 0;
+        if (checkedByFixVerify && PreviousIteration(walk) is not null)
+            summary.Append("\nOpen findings are checked by fix-verify against the author's own change.");
+        if (scope.Range.IsIncremental && !checkedByFixVerify)
         {
             var changed = scope.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
             var open = await OpenFindingsAsync(walk, ct);
@@ -98,16 +111,36 @@ public static class ReviewIntakeSteps
     public static async Task<NodeResult> CategoriseAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var scope = await walk.ScopeAsync(ct);
-        var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, ct);
-        var diff = await walk.DiffAsync(scope.Range, ct);
-        var diffNote = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
-        var window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
-        var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, diffNote);
+        DiffWindow? window = null;
+        var settings = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>()
+            .Value.Categorise;
+        using (var budget = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            budget.CancelAfter(TimeSpan.FromSeconds(10));
+            try
+            {
+                var policy = await walk.ReadPinnedReviewFileAsync(".antiphon/review/categorise.json", budget.Token);
+                if (policy is not null)
+                    settings = ReviewCategorisation.ApplyRepoPolicy(settings, policy);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
+            {
+                throw new TimeoutException("The categorise review policy exceeded its read deadline.");
+            }
+        }
+        var state = await ReviewStateTemplate.BuildAsync(walk, "categorise", scope, async token =>
+        {
+            var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, token);
+            var diff = await walk.DiffAsync(scope.Range, token);
+            var note = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
+            window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
+            return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
+        }, ct);
         var chain = ReviewWorkflowSteps.ChainName(node);
         var decided = await walk.Services.GetRequiredService<DecisionChain>()
-            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.Questions), ct);
+            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings)), ct);
         var usage = NodeUsage.From(decided);
-        var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered);
+        var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered, settings);
         if (outcome is null)
             return NodeResult.Fail($"Chain '{chain}' gave no answer for {string.Join(", ", unanswered)} (refused by every entry).", usage);
 

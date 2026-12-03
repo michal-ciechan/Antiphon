@@ -11,6 +11,9 @@ public sealed record ReviewFinishVerdict(string Key, string Verdict, string Deta
 public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, string FinalHead, bool HeadMoved, IReadOnlyList<ReviewFinishVerdict> Verdicts,
     int ExternalOpen)
 {
+    /// <summary>GitHub #115: the fix check's report (each finding's verdict, confidence, evidence and model); null when it did not run.</summary>
+    public FixVerifyReport? FixCheck { get; init; }
+
     public string Summary()
     {
         var fixedCount = Verdicts.Count(v => v.Verdict == "fixed");

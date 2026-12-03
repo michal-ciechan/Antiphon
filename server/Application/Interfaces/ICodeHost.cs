@@ -69,6 +69,14 @@ public interface ICodeHost
         Task.FromResult<IReadOnlyList<CodeHostReviewThread>>([]);
 
     /// <summary>
+    /// GitHub #115: the commits reachable from <paramref name="headSha"/> and not from <paramref name="baseSha"/> (git's
+    /// <c>base..head</c>), oldest first, each with its parents and message, so the fix check can tell the author's own commits
+    /// from a merged-in base. Null when the host cannot list commits; the caller then falls back to a range diff.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostCommit>?>(null);
+
+    /// <summary>
     /// CARD-2219: the login reviews are posted as on this host (a GitHub App's <c>&lt;slug&gt;[bot]</c> or the token owner), so a
     /// thread Antiphon opened is never taken for another reviewer's. Null when the host cannot tell.
     /// </summary>
@@ -281,6 +289,15 @@ public sealed record CodeHostPostedComment(string Path, int Line, string Comment
 public sealed record CodeHostPostedReview(string ReviewId, string? Url, IReadOnlyList<CodeHostPostedComment> Comments);
 
 public sealed record CodeHostThreadReply(string CommentId, string? Url);
+
+/// <summary>GitHub #115: one commit of a range: its SHA, its parents (the first is the branch it was made on) and its message.</summary>
+public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, string Message)
+{
+    public bool IsMerge => Parents.Count > 1;
+
+    /// <summary>The message's first line.</summary>
+    public string Subject => Message.ReplaceLineEndings("\n").Split('\n')[0].Trim();
+}
 
 /// <summary>One comment in a PR review thread (GitHub #64).</summary>
 public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url);

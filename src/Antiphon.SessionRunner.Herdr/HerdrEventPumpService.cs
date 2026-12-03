@@ -98,7 +98,8 @@ internal sealed class HerdrEventPumpService : BackgroundService
                 {
                     throw;
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested
+                                                         && streamCts.IsCancellationRequested)
                 {
                     _logger.LogDebug("Herdr event pump recycling subscription after pane-set change");
                     backoffSeconds = Math.Max(1, _settings.EventsReconnectMinSeconds);
@@ -111,13 +112,15 @@ internal sealed class HerdrEventPumpService : BackgroundService
                 }
                 catch (Exception ex) when (ex is HerdrBackendUnavailableException
                                            or HerdrProtocolException
-                                           or IOException)
+                                           or IOException
+                                           or OperationCanceledException)
                 {
+                    stoppingToken.ThrowIfCancellationRequested();
                     _logger.LogWarning(ex,
                         "Herdr event stream dropped; reconnecting in {Backoff}s", backoffSeconds);
                     try
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), stoppingToken);
+                        await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), _clock, stoppingToken);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                     {

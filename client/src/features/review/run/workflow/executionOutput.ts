@@ -45,8 +45,8 @@ export function graphSummaryPreview(summary: string | null): string {
   return first.length > GRAPH_PREVIEW_SIZE ? first.slice(0, textBoundary(first, GRAPH_PREVIEW_SIZE - 1)) + '…' : first
 }
 
-export function graphExecution({ status, outcome, model, inputTokens, summary }: NodeExecutionDto) {
-  return { status, outcome, model, inputTokens, preview: status === 'Succeeded' ? graphSummaryPreview(summary) : '' }
+export function graphExecution({ status, outcome, model, inputTokens, outputTokens, startedAt, completedAt, summary }: NodeExecutionDto) {
+  return { status, outcome, model, inputTokens, outputTokens, startedAt, completedAt, preview: status === 'Succeeded' ? graphSummaryPreview(summary) : '' }
 }
 
 /** Ends the page at `stopAt` (Unicode scalars, the server's offset unit), so text after it is never shown. */

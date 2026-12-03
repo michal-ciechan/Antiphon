@@ -1,0 +1,167 @@
+namespace Antiphon.Server.Application.Core;
+
+/// <summary>
+/// One row of the BYOA route table. <see cref="Method"/> is an HTTP method or <c>*</c>. <see cref="Pattern"/> is a path
+/// whose <c>{name}</c> segments match one segment and whose trailing <c>/**</c> matches the rest (including nothing).
+/// <see cref="Scope"/> is the scope the request needs; null with <see cref="Denied"/> false means any valid key.
+/// </summary>
+public sealed record ByoaRouteRule(string Method, string Pattern, string? Scope, bool Denied = false, string? Note = null);
+
+/// <summary>What the BYOA route table says about one request.</summary>
+/// <param name="Mapped">A rule matched. An unmapped <c>/api</c> request is refused (fail closed).</param>
+/// <param name="Denied">The route is kept out of reach of a key whatever its scopes.</param>
+/// <param name="Scope">The scope the request needs; null means any valid key.</param>
+/// <param name="Reason">Why a refused request was refused, for the 403 body.</param>
+public sealed record ByoaRouteDecision(bool Mapped, bool Denied, string? Scope, string? Reason)
+{
+    public bool Allows(IEnumerable<string> held) =>
+        Mapped && !Denied && (Scope is null || ByoaScopes.Grants(held, Scope));
+}
+
+/// <summary>
+/// GitHub #113: which scope each request made with a BYOA key needs. Rules are checked in order and the first match wins.
+/// Anything under <c>/api</c> or <c>/hubs</c> that no rule names is refused, so a new route is unreachable by a key until
+/// it is added here. Paths outside <c>/api</c> and <c>/hubs</c> (the UI's files, the <c>/byoa/*.md</c> guides) carry no
+/// data and are allowed for any valid key. A handler can ask for a stronger scope than its row
+/// (<c>POST /api/review-runs</c> needs <c>reviews.write</c> unless the body asks for a dry run).
+/// </summary>
+public static class ByoaRouteScopes
+{
+    private const string OutOfReach = "Kept out of reach of a BYOA key: keys, sign-in and identity, secrets and settings.";
+
+    public static IReadOnlyList<ByoaRouteRule> Rules { get; } =
+    [
+        // Never: making or widening keys, sign-in and identity, secrets, settings, operator credentials, live hubs.
+        new("*", "/api/byoa/keys/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/api/api-keys/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/api/delegation-capabilities/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/api/review-auth/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/api/settings/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/api/agent-tui/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/api/operator/**", null, Denied: true, Note: OutOfReach),
+        new("*", "/hubs/**", null, Denied: true, Note: "Live hubs take a browser session, not a BYOA key."),
+
+        // Any valid key: the server version and the BYOA guides, scopes, auth mode and the key's own description.
+        new("GET", "/api/version", null),
+        new("GET", "/api/byoa", null),
+        new("GET", "/api/byoa/guides/**", null),
+        new("GET", "/api/byoa/scopes", null),
+        new("GET", "/api/byoa/auth", null),
+        new("GET", "/api/byoa/me", null),
+        new("GET", "/api/byoa/activity", ByoaScopes.ReviewsRead),
+
+        // Experiments: the review-evals routes (before the review GETs).
+        new("GET", "/api/review-evals/**", ByoaScopes.ExperimentsRead),
+        new("POST", "/api/review-evals/runs", ByoaScopes.ExperimentsRun),
+        new("POST", "/api/review-evals/suites/{suite}/import", ByoaScopes.ExperimentsWrite),
+
+        // Reviews.
+        new("POST", "/api/review-gates/{id}/decision", ByoaScopes.ReviewsApprove),
+        new("POST", "/api/review-gates/{id}/assign", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-gates/{id}/pass", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs", ByoaScopes.ReviewsDryRun, Note: "The handler needs reviews.write unless dryRun is true."),
+        new("POST", "/api/review-runs/resolve", ByoaScopes.ReviewsDryRun),
+        new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsDryRun),
+        new("POST", "/api/review-workflows/validate", ByoaScopes.ReviewsDryRun),
+        new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/close", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/responses", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-findings/{id}/responses", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-workflows/revisions", ByoaScopes.ReviewsWrite),
+        new("GET", "/api/review-runs/**", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-queue", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-me", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-workflows/**", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-triggers", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-sources/**", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-polling", ByoaScopes.ReviewsRead),
+
+        // Cards: projects, boards and cards. Spawning work from a card is an agents write.
+        new("POST", "/api/cards/{id}/spawn", ByoaScopes.AgentsWrite),
+        new("POST", "/api/cards/{id}/pr", ByoaScopes.AgentsWrite),
+        new("POST", "/api/cards/{id}/diagnose", ByoaScopes.AgentsWrite),
+        new("GET", "/api/cards/**", ByoaScopes.CardsRead),
+        new("GET", "/api/boards/**", ByoaScopes.CardsRead),
+        new("GET", "/api/projects/**", ByoaScopes.CardsRead),
+        new("PATCH", "/api/cards/{id}", ByoaScopes.CardsWrite),
+        new("PATCH", "/api/cards/{id}/content", ByoaScopes.CardsWrite),
+        new("PATCH", "/api/cards/{id}/position", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/archive", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/unarchive", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/reopen", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/comments", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/discussion", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/relationships", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/relationships/{relationshipId}/remove", ByoaScopes.CardsWrite),
+        new("POST", "/api/boards/{id}/cards", ByoaScopes.CardsWrite),
+        new("POST", "/api/boards/{id}/card-order", ByoaScopes.CardsWrite),
+
+        // Agents: agents, agent tasks and sessions.
+        new("GET", "/api/agents/**", ByoaScopes.AgentsRead),
+        new("GET", "/api/agent-tasks/**", ByoaScopes.AgentsRead),
+        new("GET", "/api/sessions/**", ByoaScopes.AgentsRead),
+        new("POST", "/api/agents/{id}/start", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agents/{id}/stop", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agents/{id}/queue", ByoaScopes.AgentsWrite),
+        new("PATCH", "/api/agents/{id}/queue", ByoaScopes.AgentsWrite),
+        new("DELETE", "/api/agents/{id}/queue/{cardId}", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agent-tasks", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agent-tasks/{id}/reply", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agent-tasks/{id}/continue", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agent-tasks/{id}/cancel", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agent-tasks/{id}/retry", ByoaScopes.AgentsWrite),
+        new("POST", "/api/agent-tasks/{id}/read", ByoaScopes.AgentsWrite),
+        new("POST", "/api/sessions/{id}/messages", ByoaScopes.AgentsWrite),
+        new("POST", "/api/sessions/{id}/input", ByoaScopes.AgentsWrite),
+    ];
+
+    /// <summary>The rule for one request, or a refusal when no rule names it.</summary>
+    public static ByoaRouteDecision Resolve(string method, string path)
+    {
+        var segments = Split(path);
+        foreach (var rule in Rules)
+        {
+            if (rule.Method != "*" && !string.Equals(rule.Method, method, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!Matches(Split(rule.Pattern), segments))
+                continue;
+            if (rule.Denied)
+                return new ByoaRouteDecision(true, true, null, rule.Note ?? OutOfReach);
+            return new ByoaRouteDecision(true, false, rule.Scope, null);
+        }
+
+        var first = segments.Length > 0 ? segments[0] : string.Empty;
+        if (!string.Equals(first, "api", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(first, "hubs", StringComparison.OrdinalIgnoreCase))
+            return new ByoaRouteDecision(true, false, null, null);
+
+        return new ByoaRouteDecision(false, false, null,
+            $"{method.ToUpperInvariant()} {path} is not open to BYOA keys. GET /api/byoa/scopes lists the routes a key may call.");
+    }
+
+    /// <summary>The rows that need <paramref name="scope"/>, for the scopes listing.</summary>
+    public static IReadOnlyList<string> RoutesFor(string scope) =>
+        Rules.Where(r => !r.Denied && r.Scope == scope).Select(r => $"{r.Method} {r.Pattern}").ToList();
+
+    private static string[] Split(string path) =>
+        path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool Matches(string[] pattern, string[] path)
+    {
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] == "**")
+                return i == pattern.Length - 1;
+            if (i >= path.Length)
+                return false;
+            if (pattern[i].StartsWith('{') && pattern[i].EndsWith('}'))
+                continue;
+            if (!string.Equals(pattern[i], path[i], StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return pattern.Length == path.Length;
+    }
+}

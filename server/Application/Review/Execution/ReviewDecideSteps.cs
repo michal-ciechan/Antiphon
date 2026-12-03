@@ -171,7 +171,9 @@ public static class ReviewDecideSteps
         var approved = false;
         if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
-            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, ApprovalBody(run.Round, advice, rationale), ct);
+            // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
+            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha,
+                ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval")), ct);
             approved = true;
         }
 
@@ -185,17 +187,18 @@ public static class ReviewDecideSteps
 
     /// <summary>
     /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
-    /// rationale follows the fixed first line; with none the body is unchanged.
+    /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
+    /// body; with none (ShowCost off or summary) the body is unchanged.
     /// </summary>
-    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null)
+    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
             body += $"\n\n{rationale.Trim()}";
-        if (advice.Count == 0)
-            return body;
-        return body + "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
-            + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+        if (advice.Count > 0)
+            body += "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
+                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+        return costFooter is null ? body : $"{body}\n\n{costFooter}";
     }
 
     /// <summary>
@@ -209,18 +212,20 @@ public static class ReviewDecideSteps
             return NodeResult.Ok(ApproveOutcome, $"Gate off for {repo} (Review:Policy:GatesOff:{node.Id}): passed without a person", new GateSkipped(node.Id, repo));
 
         var kind = GateKindOf(node);
-        if (walk.Run.DryRun)
-            return NodeResult.Ok(ApproveOutcome, $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", GateReasons(walk, execution))}; passed without one (GitHub #88)",
-                new GateSkipped(node.Id, repo));
         if (CanSkipMergeGate(kind) && (!walk.Host.Capabilities.CanMerge || walk.Run.Subject.PrNumber is null))
             return NodeResult.Ok(ApproveOutcome, "Nothing for Antiphon to merge here (no PR, or the code host cannot merge): passed, the merge is left to the author",
                 new GateSkipped(node.Id, repo));
 
-        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
-            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
         IReadOnlyList<string> reasons = kind == ReviewGateKind.MergeGate
             ? ["approved: a person confirms the merge here, or merges on the code host"]
             : GateReasons(walk, execution);
+        if (walk.Run.DryRun)
+            return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
+                $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", reasons)}",
+                new GateOutput(Guid.Empty, reasons));
+
+        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
+            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
         if (gate is null)
         {
             gate = new ReviewGate
@@ -277,6 +282,10 @@ public static class ReviewDecideSteps
     public static Task<NodeResult> WaitAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var awaits = WaitOutcomes(node);
+        if (walk.Run.DryRun)
+            return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
+                $"Dry run: would wait at {node.Id} for {string.Join(", ", awaits)}.", new WaitOutput(awaits)));
+
         var park = awaits.Contains("merge")
             ? new ParkState(ReviewRunStatus.AwaitingMerge, ReviewStage.BranchMaintenance, ReviewWaitingOn.Author)
             : new ParkState(ReviewRunStatus.AwaitingFixes, ReviewStage.AwaitingFixes, ReviewWaitingOn.Author);

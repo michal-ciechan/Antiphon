@@ -1,0 +1,419 @@
+import type { AgentSummaryDto } from '../../api/agents'
+import type { BoardDetailDto, CardDto } from '../../api/boards'
+import type { CardThreadDto } from '../../api/cardThread'
+import type {
+  NodeExecutionDto,
+  QueueItemDto,
+  ReviewFindingDto,
+  ReviewGateDto,
+  ReviewRunDetailDto,
+  ReviewRunSummaryDto,
+} from '../../api/reviewEngine'
+import { openGate } from '../review/run/gateRules'
+import type { ByoaApiRoute, ByoaItem, ByoaPageContribution, ByoaSelectionContribution } from './byoaContext'
+
+/**
+ * GitHub #113: what each wired page contributes to the BYOA context. Pure functions of the page's own data, so the
+ * schema stays the same everywhere and a test can pin it. Lists are capped so a big page cannot make an unbounded
+ * prompt; the cap is said in `omitted`.
+ */
+
+export const BYOA_LIST_CAP = 50
+
+function capped<T>(rows: T[], what: string, omitted: string[]): T[] {
+  if (rows.length > BYOA_LIST_CAP) omitted.push(`Only the first ${BYOA_LIST_CAP} of ${rows.length} ${what} are listed.`)
+  return rows.slice(0, BYOA_LIST_CAP)
+}
+
+function runFields(run: ReviewRunSummaryDto): ByoaItem['fields'] {
+  return {
+    repo: run.subject.repo,
+    pr: run.subject.prNumber,
+    title: run.subject.title,
+    author: run.subject.authorLogin,
+    status: run.status,
+    stage: run.stage,
+    round: run.round,
+    waitingOn: run.waitingOn,
+    openGate: run.openGate ? `${run.openGate.title} (${run.openGate.kind}, gate ${run.openGate.id})` : null,
+    openFindings: run.openFindings,
+    openBlockers: run.openBlockers,
+    dryRun: run.dryRun ?? false,
+    costUsd: Number(run.costUsd.toFixed(4)),
+    updatedAt: run.updatedAt,
+  }
+}
+
+function runItem(run: ReviewRunSummaryDto): ByoaItem {
+  return { kind: 'run', id: run.id, label: `${run.subject.repo}${run.subject.prNumber ? ` #${run.subject.prNumber}` : ''}: ${run.subject.title}`, fields: runFields(run), link: `/reviews/${run.id}` }
+}
+
+function runRoutes(runId: string): ByoaApiRoute[] {
+  return [
+    { method: 'GET', path: `/api/review-runs/${runId}`, description: 'the run: gates, iterations, node executions', scope: 'reviews.read' },
+    { method: 'GET', path: `/api/review-runs/${runId}/findings`, description: 'the findings', scope: 'reviews.read' },
+    { method: 'GET', path: `/api/review-runs/${runId}/findings/dropped`, description: 'candidates dropped by collate or the verifier, and why', scope: 'reviews.read' },
+    { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
+    { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'what publishing would post, without posting', scope: 'reviews.dryrun' },
+    { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
+  ]
+}
+
+function gateItem(gate: ReviewGateDto): ByoaItem {
+  return {
+    kind: 'gate',
+    id: gate.id,
+    label: `${gate.kind} (${gate.status})`,
+    fields: {
+      kind: gate.kind,
+      status: gate.status,
+      assignee: gate.assigneeLogin,
+      team: gate.teamKey,
+      openedAt: gate.openedAt,
+      reasons: gate.reasons,
+      allowedDecisions: gate.allowedDecisions,
+      viewerCanDecide: gate.viewerCanDecide,
+      viewerCannotDecideReason: gate.viewerCannotDecideReason,
+    },
+  }
+}
+
+/** `/reviews/:runId`: the run, its open gate and counts; the findings as visible items. */
+export function reviewRunContribution(run: ReviewRunDetailDto, findings: ReviewFindingDto[], tab: string, errors: string[]): ByoaPageContribution {
+  const omitted: string[] = []
+  const gate = openGate(run) ?? null
+  const counts: Record<string, number> = {}
+  for (const f of findings) counts[f.status] = (counts[f.status] ?? 0) + 1
+  return {
+    area: 'reviews',
+    title: `Review run: ${run.subject.repo}${run.subject.prNumber ? ` #${run.subject.prNumber}` : ''}`,
+    route: '/reviews/:runId',
+    guide: 'reviews',
+    tab,
+    ids: {
+      runId: run.id,
+      subjectId: run.subject.id,
+      baseSha: run.subject.baseSha,
+      headSha: run.subject.headSha,
+      ...(run.workflowRevisionId ? { workflowRevisionId: run.workflowRevisionId } : {}),
+      ...(gate ? { openGateId: gate.id } : {}),
+    },
+    visible: {
+      ...runFields(run),
+      prUrl: run.subject.url,
+      baseRef: run.subject.baseRef,
+      headRef: run.subject.headRef,
+      categories: run.categories,
+      blastRadius: run.blastRadius
+        ? Object.entries(run.blastRadius).map(([k, v]) => `${k}=${v}`)
+        : null,
+      models: run.models,
+      iterations: run.iterations.length,
+      findingsByStatus: Object.entries(counts).map(([k, v]) => `${k}=${v}`),
+      dryRunWrites: run.dryRunWrites?.length ?? 0,
+    },
+    errors,
+    selection: gate ? [gateItem(gate)] : [],
+    items: capped(findings, 'findings', omitted).map((f) => findingItem(f, run.id)),
+    links: [
+      { label: 'This run', href: `/reviews/${run.id}` },
+      { label: 'Workflow tab', href: `/reviews/${run.id}?tab=workflow` },
+      { label: 'Timeline tab', href: `/reviews/${run.id}?tab=timeline` },
+      ...(run.subject.url ? [{ label: 'Pull request', href: run.subject.url }] : []),
+    ],
+    apiRoutes: [
+      ...runRoutes(run.id),
+      ...(gate
+        ? [{ method: 'POST' as const, path: `/api/review-gates/${gate.id}/decision`, description: 'decide the open gate (only when the person asks)', scope: 'reviews.approve' }]
+        : []),
+    ],
+    omitted: [
+      ...omitted,
+      'Workflow node definitions and execution outputs are not listed; select a node on the Workflow tab, or fetch GET /api/review-runs/{id}.',
+    ],
+  }
+}
+
+export function findingItem(f: ReviewFindingDto, runId: string): ByoaItem {
+  return {
+    kind: 'finding',
+    id: f.id,
+    label: `${f.key} ${f.severity}: ${f.title}`,
+    fields: {
+      key: f.key,
+      severity: f.severity,
+      status: f.status,
+      location: `${f.filePath}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}`,
+      checkId: f.checkId,
+      confidence: f.confidence,
+      flags: f.flags,
+      roundRaised: f.roundRaised,
+      posted: f.posted,
+      syncState: f.syncState,
+      lastResponse: f.events.length ? `${f.events[f.events.length - 1].action} by ${f.events[f.events.length - 1].actorLogin}` : null,
+    },
+    body: [f.body, f.suggestion ? `Suggestion: ${f.suggestion}` : null, f.checkWhy ? `Why the check exists: ${f.checkWhy}` : null].filter(Boolean).join('\n\n'),
+    diff: f.hunk,
+    link: `/reviews/${runId}?finding=${encodeURIComponent(f.key)}`,
+  }
+}
+
+/** The Findings tab's selected finding. */
+export function findingSelection(f: ReviewFindingDto, runId: string): ByoaSelectionContribution {
+  return {
+    items: [findingItem(f, runId)],
+    apiRoutes: [
+      { method: 'POST', path: `/api/review-findings/${f.id}/responses`, description: `respond to ${f.key} (WillFix, Fixed, Dismiss, Dispute, Question, Defer, NotABlocker, Reply)`, scope: 'reviews.write' },
+    ],
+  }
+}
+
+/** The Workflow tab's selected node and its executions (the latest one in full). */
+export function workflowNodeSelection(runId: string, stepId: string, item: string | null, execs: NodeExecutionDto[]): ByoaSelectionContribution {
+  const latest = execs[execs.length - 1]
+  const items: ByoaItem[] = [
+    {
+      kind: 'workflow-node',
+      id: item ? `${stepId}::${item}` : stepId,
+      label: item ? `${stepId} · ${item}` : stepId,
+      fields: { stepId, item, executions: execs.length },
+      link: `/reviews/${runId}?tab=workflow`,
+    },
+  ]
+  if (latest) items.push(executionItem(latest))
+  return {
+    items,
+    apiRoutes: latest
+      ? [{ method: 'GET', path: `/api/review-runs/${runId}/executions/${latest.id}/summary`, description: 'the whole execution summary, paged', scope: 'reviews.read' }]
+      : [],
+  }
+}
+
+function executionItem(e: NodeExecutionDto): ByoaItem {
+  return {
+    kind: 'execution',
+    id: e.id,
+    label: `${e.nodeId}${e.itemKey ? ` · ${e.itemKey}` : ''} (iteration ${e.iteration})`,
+    fields: {
+      kind: e.kind,
+      status: e.status,
+      outcome: e.outcome,
+      provider: e.provider,
+      model: e.model,
+      transport: e.transport,
+      costUsd: Number(e.costUsd.toFixed(4)),
+      inputTokens: e.inputTokens,
+      outputTokens: e.outputTokens,
+      startedAt: e.startedAt,
+      completedAt: e.completedAt,
+      warnings: e.warnings ?? [],
+    },
+    body: e.summary,
+  }
+}
+
+/** `/reviews`: filters and the visible runs. */
+export function reviewRunsContribution(input: {
+  filters: Record<string, string | boolean | string[] | null>
+  rows: ReviewRunSummaryDto[]
+  total: number
+  showFinished: boolean
+  view: string
+  errors: string[]
+}): ByoaPageContribution {
+  const omitted: string[] = []
+  return {
+    area: 'reviews',
+    title: 'Review runs',
+    route: '/reviews',
+    guide: 'reviews',
+    tab: input.view,
+    filters: { ...input.filters, showFinished: input.showFinished },
+    sort: { by: 'updatedAt', direction: 'desc' },
+    visible: {
+      shown: input.rows.length,
+      total: input.total,
+      atGate: input.rows.filter((r) => r.status === 'AtGate').length,
+    },
+    errors: input.errors,
+    items: capped(input.rows, 'runs', omitted).map(runItem),
+    links: [{ label: 'Runs list', href: '/reviews' }],
+    apiRoutes: [
+      { method: 'GET', path: '/api/review-runs?active=true', description: 'the runs (filters: status, repo, stage, q, gate, active)', scope: 'reviews.read' },
+      { method: 'GET', path: '/api/review-runs/kpis', description: 'the KPIs', scope: 'reviews.read' },
+    ],
+    omitted,
+  }
+}
+
+/** `/review-queue`: the scope tab, gate-kind filter and the visible queue items. */
+export function reviewQueueContribution(input: {
+  scope: string
+  kinds: string[]
+  viewerLogin: string
+  rows: QueueItemDto[]
+  counts: Record<string, number | undefined>
+  errors: string[]
+}): ByoaPageContribution {
+  const omitted: string[] = []
+  return {
+    area: 'review-queue',
+    title: 'Review queue',
+    route: '/review-queue',
+    guide: 'reviews',
+    tab: input.scope,
+    filters: { gateKinds: input.kinds },
+    sort: { by: 'slaPressure', direction: 'desc' },
+    ids: { viewerLogin: input.viewerLogin },
+    visible: Object.fromEntries(Object.entries(input.counts).map(([k, v]) => [`count${k}`, v ?? null])),
+    errors: input.errors,
+    items: capped(input.rows, 'queue items', omitted).map((q) => ({
+      kind: 'queue-item',
+      id: q.gate.id,
+      label: `${q.gate.kind} on ${q.run.subject.repo}${q.run.subject.prNumber ? ` #${q.run.subject.prNumber}` : ''}`,
+      fields: {
+        runId: q.run.id,
+        gateKind: q.gate.kind,
+        gateStatus: q.gate.status,
+        assignee: q.gate.assigneeLogin,
+        team: q.gate.teamKey,
+        ageWorkingMinutes: q.ageWorkingMinutes,
+        slaState: q.slaState,
+        viewerCanDecide: q.gate.viewerCanDecide,
+      },
+      link: `/reviews/${q.run.id}`,
+    })),
+    links: [{ label: 'Review queue', href: '/review-queue' }],
+    apiRoutes: [
+      { method: 'GET', path: `/api/review-queue?scope=${input.scope}`, description: 'the queue for this tab', scope: 'reviews.read' },
+      { method: 'POST', path: '/api/review-gates/{gateId}/assign', description: 'take a gate', scope: 'reviews.write' },
+      { method: 'POST', path: '/api/review-gates/{gateId}/decision', description: 'decide a gate (only when the person asks)', scope: 'reviews.approve' },
+    ],
+    omitted,
+  }
+}
+
+function cardItem(card: CardDto): ByoaItem {
+  return {
+    kind: 'card',
+    id: card.id,
+    label: `${card.identifier}: ${card.title}`,
+    fields: {
+      identifier: card.identifier,
+      boardId: card.boardId,
+      status: card.status,
+      importance: card.importance,
+      urgency: card.urgency,
+      labels: card.labels,
+      assignedAgent: card.assignedAgentName,
+      workflowStage: card.currentWorkflowStageName,
+      updatedAt: card.updatedAt,
+    },
+    body: card.description,
+    link: `/boards/${card.boardId}?card=${card.id}`,
+  }
+}
+
+/** `/boards` and `/boards/:id`: the board, its columns' counts, and the selected card. */
+export function boardContribution(board: BoardDetailDto | null, selected: CardDto | null, showArchived: boolean): ByoaPageContribution {
+  const omitted: string[] = ['Cards are summarised by column; open a card (or fetch GET /api/cards/{id}) for its full text.']
+  return {
+    area: 'boards',
+    title: board ? `Board: ${board.projectName} / ${board.name}` : 'Boards',
+    route: board ? '/boards/:id' : '/boards',
+    guide: 'cards-and-agents',
+    filters: { archived: showArchived },
+    ids: { ...(board ? { boardId: board.id, projectId: board.projectId } : {}), ...(selected ? { cardId: selected.id } : {}) },
+    visible: board ? Object.fromEntries(board.columns.map((c) => [c.name, c.cards.length])) : {},
+    selection: selected ? [cardItem(selected)] : [],
+    links: board ? [{ label: 'This board', href: `/boards/${board.id}` }] : [{ label: 'Boards', href: '/boards' }],
+    apiRoutes: [
+      ...(board ? [{ method: 'GET' as const, path: `/api/boards/${board.id}`, description: 'the board with its columns and cards', scope: 'cards.read' }] : []),
+      ...(selected
+        ? [
+            { method: 'GET' as const, path: `/api/cards/${selected.id}`, description: 'the selected card', scope: 'cards.read' },
+            { method: 'GET' as const, path: `/api/cards/${selected.id}/thread`, description: "the card's thread", scope: 'cards.read' },
+          ]
+        : []),
+    ],
+    omitted: board ? omitted : ['The all-boards overview lists no cards; open a board.'],
+  }
+}
+
+/** `/thread/:cardId`: the card and its thread's tasks. */
+export function cardThreadContribution(identifier: string, thread: CardThreadDto | null): ByoaPageContribution {
+  return {
+    area: 'cards',
+    title: thread ? `Card ${thread.identifier}: ${thread.card.title}` : `Card ${identifier}`,
+    route: '/thread/:cardId',
+    guide: 'cards-and-agents',
+    ids: { card: identifier, ...(thread ? { cardId: thread.card.id, boardId: thread.card.boardId } : {}) },
+    visible: thread ? { status: thread.card.status, tasks: thread.tasks.length, plans: thread.plans.length, commits: thread.commits.length } : {},
+    selection: thread ? [cardItem(thread.card)] : [],
+    items: (thread?.tasks ?? []).slice(0, BYOA_LIST_CAP).map((t) => ({
+      kind: 'agent-task',
+      id: t.id,
+      label: t.title,
+      fields: { status: t.status, kind: t.kind, agentKind: t.agentKind, modelLevel: t.modelLevel, agent: t.agentName, createdAt: t.createdAt },
+    })),
+    links: [{ label: 'This thread', href: `/thread/${encodeURIComponent(identifier)}` }],
+    apiRoutes: [
+      { method: 'GET', path: `/api/cards/${encodeURIComponent(identifier)}`, description: 'the card', scope: 'cards.read' },
+      { method: 'GET', path: `/api/cards/${encodeURIComponent(identifier)}/thread`, description: 'the thread: plans, tasks, commits', scope: 'cards.read' },
+      { method: 'POST', path: `/api/cards/${encodeURIComponent(identifier)}/comments`, description: 'comment on the card', scope: 'cards.write' },
+    ],
+    omitted: ['Plan bodies and commit diffs are not included; fetch the thread.'],
+  }
+}
+
+/** `/agents`: the agent list and the selected agent. */
+export function agentsContribution(agents: AgentSummaryDto[], selected: AgentSummaryDto | null): ByoaPageContribution {
+  const omitted: string[] = ['Live terminal output is not included; fetch the session transcript.']
+  return {
+    area: 'agents',
+    title: selected ? `Agents: ${selected.name}` : 'Agents',
+    route: '/agents',
+    guide: 'cards-and-agents',
+    ids: selected ? { agentId: selected.id, ...(selected.liveSession ? { sessionId: selected.liveSession.id } : {}) } : {},
+    visible: { agents: agents.length, running: agents.filter((a) => a.liveSession).length },
+    selection: selected
+      ? [
+          {
+            kind: 'agent',
+            id: selected.id,
+            label: selected.name,
+            fields: {
+              status: selected.status,
+              board: selected.boardName,
+              currentCardId: selected.currentCardId,
+              queueLength: selected.queueLength,
+              alwaysOn: selected.alwaysOn,
+              liveSessionId: selected.liveSession?.id ?? null,
+            },
+            body: selected.details,
+            link: `/agents?agent=${selected.id}`,
+          },
+        ]
+      : [],
+    items: capped(agents, 'agents', omitted).map((a) => ({
+      kind: 'agent',
+      id: a.id,
+      label: a.name,
+      fields: { status: a.status, board: a.boardName, queueLength: a.queueLength },
+      link: `/agents?agent=${a.id}`,
+    })),
+    links: [{ label: 'Agents', href: '/agents' }],
+    apiRoutes: [
+      { method: 'GET', path: '/api/agents', description: 'every agent', scope: 'agents.read' },
+      ...(selected
+        ? [
+            { method: 'GET' as const, path: `/api/agents/${selected.id}`, description: 'the selected agent', scope: 'agents.read' },
+            ...(selected.liveSession
+              ? [{ method: 'GET' as const, path: `/api/sessions/${selected.liveSession.id}/transcript`, description: "the live session's transcript", scope: 'agents.read' }]
+              : []),
+          ]
+        : []),
+    ],
+    omitted,
+  }
+}

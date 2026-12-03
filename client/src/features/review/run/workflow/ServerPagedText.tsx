@@ -11,14 +11,15 @@ const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as cons
  * Stored text read from the server one page at a time. The server sends only the next offset and no total,
  * so the visited offsets are kept as a stack for First and Previous, and the position reads "Page N".
  */
-export function ServerPagedText({ queryKey, load, stopAt }: {
+export function ServerPagedText({ queryKey, load, stopAt, refetchInterval }: {
   queryKey: readonly unknown[]
   load: (offset: number) => Promise<ExecutionTextPageDto>
   stopAt?: number | null
+  refetchInterval?: number | false
 }) {
   const [offsets, setOffsets] = useState([0])
   const offset = offsets[offsets.length - 1]
-  const query = useQuery({ queryKey: [...queryKey, offset], queryFn: () => load(offset) })
+  const query = useQuery({ queryKey: [...queryKey, offset], queryFn: () => load(offset), refetchInterval })
   const page = query.data && clipPage(query.data, offset, stopAt)
   const back = offsets.length > 1
   return (

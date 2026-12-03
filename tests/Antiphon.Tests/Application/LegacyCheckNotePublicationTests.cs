@@ -60,7 +60,7 @@ public partial class LegacyCheckNotePublicationTests
         await db.SaveChangesAsync();
 
         var publisher = new LegacyCheckNotePublicationService(
-            db, TimeProvider.System,
+            new LegacyCheckNotePublicationStore(db), new EfUnitOfWork(db), TimeProvider.System,
             new AgentTaskLandNotificationService(
                 db, harness.Queue, new CompletionNoteFlushQueue(), harness.Runtime, TimeProvider.System));
         var subject = await db.AgentTasks.SingleAsync(t => t.Id == checkedId);

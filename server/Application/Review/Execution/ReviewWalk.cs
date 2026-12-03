@@ -55,6 +55,11 @@ public sealed record NodeResult(NodeResultKind Kind, string? Outcome, string Sum
 
     public static NodeResult Skip(string summary, object? output = null) => new(NodeResultKind.Skipped, null, summary, output);
 
+    public ReviewRunStatus? FinalStatus { get; init; }
+
+    public static NodeResult Stop(ReviewRunStatus status, string outcome, string summary, object? output = null) =>
+        Ok(outcome, summary, output) with { FinalStatus = status };
+
     public static NodeResult Poll(string summary) => new(NodeResultKind.Polling, null, summary);
 }
 
@@ -75,7 +80,12 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             cost, first?.CostBasis ?? "actual");
     }
 
-    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd);
+    public IReadOnlyList<DecisionAnswerTrace> AnswerTraces { get; init; } = [];
+
+    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
+    {
+        AnswerTraces = result.AnswerTraces,
+    };
 
     public static NodeUsage? Add(NodeUsage? a, NodeUsage? b) => (a, b) switch
     {
@@ -89,6 +99,7 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             InputTokens = a.InputTokens + b.InputTokens,
             OutputTokens = a.OutputTokens + b.OutputTokens,
             CostUsd = a.CostUsd + b.CostUsd,
+            AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
         },
     };
 }
@@ -324,6 +335,22 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
 
     /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
+    internal async Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct)
+    {
+        var baseSha = WholeRange.BaseSha;
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(baseSha))
+            return null;
+
+        try
+        {
+            return await Host.ReadFileAsync(Binding.Target, baseSha, path, ct).WaitAsync(ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported)
+        {
+            return null;
+        }
+    }
+
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
         var key = $"{range.BaseSha}|{range.HeadSha}|{range.SinceSha}";
@@ -385,8 +412,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). Until interdiffs by patch
-        // id exist, a moved base reviews the whole change again.
+        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files), so a moved base reviews the whole
+        // change again. Open findings are still checked against the author's own commits by fix-verify (GitHub #115).
         if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
         {
             note = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)}), so the change since "

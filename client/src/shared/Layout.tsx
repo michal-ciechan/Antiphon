@@ -18,6 +18,7 @@ import { Outlet, useNavigate, NavLink } from 'react-router'
 import { useConnectionStore } from '../stores/connectionStore'
 import { ReportBugButton } from '../features/diagnostics/ReportBugButton'
 import { DecisionsBadge } from '../features/attention/DecisionsBadge'
+import { ByoaHeaderButton } from '../features/byoa/ByoaHeaderButton'
 import { UserMenu } from './UserMenu'
 
 function RebelLogo({ size = 20 }: { size?: number }) {
@@ -179,6 +180,8 @@ export function Layout() {
 
           {/* Right — report-bug + connection status + user avatar + mobile burger */}
           <Group gap="sm" wrap="nowrap">
+            {/* GitHub #113: BYOA, on every page (Alt+Shift+B) */}
+            <ByoaHeaderButton />
             <ReportBugButton />
             <ConnectionIndicator />
             <UserMenu

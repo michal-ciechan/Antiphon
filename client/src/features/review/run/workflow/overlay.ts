@@ -1,4 +1,5 @@
-import type { NodeExecutionDto, NodeStatus, ReviewIterationDto, ReviewRunDetailDto, WorkflowEdgeDto } from '../../../../api/reviewEngine'
+import type { NodeExecutionDto, NodeKind, NodeStatus, ReviewIterationDto, ReviewRunDetailDto, WorkflowEdgeDto } from '../../../../api/reviewEngine'
+import { NODE_STATUS_META } from '../../reviewMeta'
 
 /** The run's node executions, read against the workflow graph for one iteration. */
 
@@ -22,6 +23,21 @@ export function execsIn(run: ReviewRunDetailDto, iteration: number): Map<string,
 }
 
 const PRECEDENCE: NodeStatus[] = ['Running', 'Failed', 'Waiting', 'Pending', 'FailedContinued', 'Succeeded', 'Skipped', 'Superseded']
+
+export function workflowStatusMeta(status: NodeStatus, kind?: NodeKind) {
+  if (status === 'Pending') return { label: 'queued', hex: '#74c0fc' }
+  if (status === 'Waiting' && kind === 'Gate') return { label: 'waiting on a person', hex: '#da77f2' }
+  if (status === 'Waiting' && kind === 'Wait') return { label: 'waiting on an event', hex: '#ffa92e' }
+  if (status === 'Waiting') return { label: 'waiting', hex: '#adb5bd' }
+  return NODE_STATUS_META[status]
+}
+
+export function fanOutStatus(status: NodeStatus, children: NodeExecutionDto[]): NodeStatus {
+  if (status !== 'Waiting') return status
+  if (children.some((child) => child.status === 'Running')) return 'Running'
+  if (children.some((child) => child.status === 'Pending')) return 'Pending'
+  return status
+}
 
 /** One status for a node's executions in an iteration (a fan-out child has several). */
 export function rollupStatus(execs: NodeExecutionDto[] | undefined): NodeStatus {
