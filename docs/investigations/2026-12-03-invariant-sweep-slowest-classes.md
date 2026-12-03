@@ -115,6 +115,17 @@ Source commits in push order
 - `6f1ed3fd673986f66e69101fca415f9abe254f70` narrowed native fixture compiler references.
 - `2c5ec31e250ea2b83a6bfa880b5b20cd384232ad` qualified the runtime facade lookup.
 
+## Review 0310cbe5 repairs
+
+Coverage now enumerates the project for each checkpoint row. It reuses the parsed syntax
+index when the local file membership and effective linked-file selection match. The census
+regression test adds `PolicyAddedTests.cs` between two rows and ties the unlisted method
+finding to the second row. On the pre-fix source, the command returned clean for that input.
+
+The historical binding test passes one `CoverageCommand` through its timing helper for the
+72-obligation checkout plan, the 177-obligation scratch plan and the missing-class rejection.
+The determinism test also uses one command for each pair of repeated calls.
+
 ## Remaining work
 
 The three Live Lane inventory source checks can share one scan and set of exclusions for the
