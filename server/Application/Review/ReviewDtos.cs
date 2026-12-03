@@ -162,7 +162,17 @@ public sealed record NodeExecutionDto(
     string? CliVersion = null,
     string? CacheStatus = null,
     string? CacheKey = null,
-    decimal CacheSavedUsd = 0m);
+    decimal CacheSavedUsd = 0m,
+    NodeApprovalDto? Approval = null);
+
+/// <summary>
+/// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.
+/// Null for other executions and older rows.
+/// </summary>
+public sealed record NodeApprovalDto(string? Rationale, IReadOnlyList<NodeFactDto>? Facts, IReadOnlyList<string>? FactNotes);
+
+/// <summary>GitHub #117: one fact (<c>env</c>, <c>app.riskCategory</c>, <c>change.ticket</c>), its values and the source that answered.</summary>
+public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, string Source);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and

@@ -917,8 +917,8 @@ values:
 
 - The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
-  `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity` and
-  `SimpleChange` (next section).
+  `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
+  `SimpleChange` (next section), and `Facts` and `NoHuman` (approval rationale, GitHub #117).
 - An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
   Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
   configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
@@ -993,6 +993,89 @@ every changed file. Its run then skips categorise, select and review and goes st
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
 - The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+
+### Approval rationale and facts (GitHub #117)
+
+When `needs-human-approval` answers `no`, it can record why in business terms, built from facts
+about the change. Facts can also make a bot approval conditional.
+
+```json
+"Review": {
+  "Policy": {
+    "Repos": {
+      "owner/deployments": {
+        "Facts": {
+          "PathPatterns": ["tenants/<team>/<cluster>_<env>/apps/<app>/"],
+          "Apps": {
+            "ledger":   { "riskCategory": "C", "owner": "team-ledger", "criticality": "low" },
+            "payments": { "riskCategory": "A", "owner": "team-payments" }
+          },
+          "ChangeTicketPattern": "(?<ticket>CHG\\d+)"
+        },
+        "SimpleChange": [
+          {
+            "Id": "release-image-bump",
+            "Files": ["tenants/**/values.yaml"],
+            "AllowedKeys": ["image.tag", "**.image.tag"],
+            "ValuePattern": "^\\d+(\\.\\d+){1,3}$",
+            "Rationale": "Simple {{env}} image bump of a risk category {{app.riskCategory}} application ({{app.name}} {{old}} -> {{new}}). Policy {{policy.ref}}: category {{app.riskCategory}} release bumps need no reviewer approval.",
+            "PolicyRef": "CP-7 3.2",
+            "RequireFacts": { "app.riskCategory": ["C"] }
+          }
+        ],
+        "NoHuman": {
+          "Rationale": "Round clean on {{repo}}; no approval rule applies under {{policy.ref}}.",
+          "PolicyRef": "CP-7 1.1",
+          "RequireFacts": { "env": ["dev", "test"] }
+        }
+      }
+    }
+  }
+}
+```
+
+**Facts.**
+- `Facts:PathPatterns` turns each changed path into facts. `<name>` captures text within one path
+  segment (`<cluster>_<env>` splits `eu1_production` at the first `_`), `*` is any text in a
+  segment and `**` crosses segments. A pattern ending in `/` matches the folder and everything under
+  it. Each file takes the first pattern it matches. The capture `app` is also the fact `app.name`.
+- `Facts:Apps` is the built-in facts source: static facts keyed by app name. Each key is read as
+  `app.<key>` (`app.riskCategory`, `app.owner`, `app.criticality` or any other) for every app the
+  change touches.
+- `Facts:ChangeTicketPattern` is an optional regular expression over the PR title, description and
+  head branch. Each match (its `ticket` group when there is one) is the fact `change.ticket`. A
+  ticket's risk class comes only from a facts source.
+- A PR touching two apps has two values for a fact, for example `app.riskCategory` `C, A`. A slot
+  shows both; `RequireFacts` needs every value to be allowed.
+- Other sources plug in as `IReviewFactsSource` services (the seam for a GitHub #103 extension or a
+  catalog, CMDB or change-system resolver). They run after the path and ticket facts in registration
+  order, and the first source to answer a key wins. A source that fails is logged and noted on the
+  run; its facts are missing.
+- Facts are resolved once per run and head and stored on the `needs-human-approval` execution. The
+  run page's decide section shows each fact with its values and source.
+
+**RequireFacts.** On a simple-change rule it applies when that rule matched; under `NoHuman` it
+applies to every PR. Each entry lists the allowed values (compared without regard to case). A
+missing fact, or any value outside the list, makes a person approve, with a reason such as
+`simple-change release-image-bump: fact app.riskCategory is A (from static), not one RequireFacts allows (C)`
+or `NoHuman: required fact env is missing (RequireFacts allows dev, test)`. It fails closed.
+
+**Rationale.** A matched rule's `Rationale` is rendered for a `no`; one line per matched rule that
+has one. Without one, `NoHuman:Rationale` is used. Slots: every fact by key (`env`, `app.*`,
+`change.ticket`, the path captures), `old` and `new` (the changed values, from the simple-change
+step), `policy.ref` (the rule's `PolicyRef`, else `NoHuman:PolicyRef`), `rule.id` and `repo`. A slot
+with no value renders visibly as `{{name?}}`, and rendering never fails.
+- The rationale is stored on the `needs-human-approval` and `bot-approve` executions (the run's
+  `nodes[].approval`), shown in the decide section, and added after the first line of the approval
+  review body. Without a rationale the body stays `Approved by Antiphon: round N is clean and no rule
+  needs a human.`
+- `{{approval.rationale}}` is the summary-template slot reserved for GitHub #114, which isn't built.
+  The Kafka event field (GitHub #106) isn't built either.
+- A template with an unclosed `{{`, a slot name other than letters, digits, `.`, `_` and `-`, an
+  empty template, a path pattern without a capture, a change-ticket pattern that is not a valid
+  regular expression, or a `RequireFacts` entry with no allowed value stops startup with its
+  configuration key.
+- `Facts` and `NoHuman` can be set at the instance level too; a repo entry replaces each whole.
 
 ### Shipped changes (GitHub #95)
 

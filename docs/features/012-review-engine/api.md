@@ -85,6 +85,7 @@ interface NodeExecutionDto {
   warnings?: string[] | null
   decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
   prompt?: NodePromptDto | null /* GH-63: Prompt executions only */
+  approval?: NodeApprovalDto | null /* GitHub #117: needs-human-approval and bot-approve executions only */
   summaryTruncated?: boolean /* GH-61 S-PAY: summary is a preview; page the rest from .../summary */
   summaryLength?: number | null /* when truncated: body length in Unicode scalars, without the warning block */
 }
@@ -245,6 +246,15 @@ interface ReviewIntakeResolutionDto {
 shape from the stored output of a Decision execution: a `changeKind` with the six scores and
 categories, or `candidates` with the checks marked selected. Other kinds, rows with no output and
 mistyped output read `null`, so older executions render as before.
+
+`NodeExecutionDto.approval` (GitHub #117) is additive and may be absent or `null`. It is
+`{ rationale: string | null, facts: { key, values: string[], source }[] | null, factNotes: string[] | null }`,
+read by shape from a Code execution's stored output: `needs-human-approval` stores the rationale
+(when it answered `no` and a template is configured) and the facts it read (`source` is `path`,
+`change-ticket`, `static` or a registered facts source); `bot-approve` stores the rationale its
+approval carried. `factNotes` names a facts source that failed. Other executions and older rows read
+`null`. The rationale is the value reserved for the `{{approval.rationale}}` summary slot (GitHub #114,
+not built).
 
 `NodeExecutionDto.prompt` (GH-63) is additive and may be absent or `null`. The server reads the
 stored `PromptOutput` of a Prompt execution: only the parsed values and per-call metadata are stored,

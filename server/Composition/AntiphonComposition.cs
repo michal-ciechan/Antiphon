@@ -173,7 +173,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewModelCacheSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewModelCacheSettings>, ReviewModelCacheSettingsValidator>();
-        builder.Services.Configure<ReviewPolicySettings>(builder.Configuration.GetSection(ReviewPolicySettings.SectionName));
+        // GitHub #117: a bad rationale template, facts path pattern, change-ticket pattern or RequireFacts entry stops startup with its key.
+        builder.Services.AddOptions<ReviewPolicySettings>()
+            .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewPolicySettings>, ReviewPolicySettingsValidator>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
         builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
@@ -1088,6 +1092,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<ReviewIdentityMapper>();
+        // GitHub #117: approval facts. Sources answer in registration order after the path and change-ticket facts; a GitHub #103
+        // extension or a catalog resolver adds its own IReviewFactsSource after the built-in static one.
+        builder.Services.AddSingleton<IReviewFactsSource, ReviewStaticFactsSource>();
+        builder.Services.AddSingleton<ReviewFactsResolver>();
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         builder.Services.AddScoped(sp =>
