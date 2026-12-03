@@ -13,6 +13,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -72,7 +73,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         var id = await CreateRunAsync(client, number);
 
         // 1. One task is dispatched and the reviewer node parks with its id; the executor waits on nothing.
-        var (request, projectId, callerDirectory, taskId) = await WaitForTaskAsync();
+        var parked = await RunPassAsync(client, id);
+        var (request, projectId, callerDirectory, taskId) = factory.Tasks.Created.ShouldHaveSingleItem(parked.GetRawText());
+        AssertParkedReviewer(parked, "Waiting", taskId.ToString("D"));
         request.Kind.ShouldBe(AgentTaskKind.Worker);
         request.Role.ShouldBe(AgentTaskRole.Review);
         request.Workspace.ShouldBe(WorkspaceMode.Worktree);
@@ -91,11 +94,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         callerDirectory.ShouldBe(RepoPath);
         factory.Tasks.Heads.ShouldHaveSingleItem().ShouldBe((RepoPath, ReviewHost.GitHub, (int?)number, head));
 
-        var parked = await WaitForRunAsync(client, id, r => Reviewer(r)?.GetProperty("status").GetString() == "Waiting"
-            && Node(r, "review").GetProperty("status").GetString() == "Waiting");
-        Reviewer(parked)!.Value.GetProperty("summary").GetString()!.ShouldContain(taskId.ToString("D"));
-        parked.GetProperty("waitingOn").GetString().ShouldBe("Bot");
-        await Task.Delay(TimeSpan.FromSeconds(2.5));
+        var stillParked = await RunPassAsync(client, id);
+        AssertParkedReviewer(stillParked, "Waiting", taskId.ToString("D"));
         factory.Tasks.Created.Count.ShouldBe(1, "a pass that finds the task still running dispatches nothing");
 
         // 2. The task settles with a review-findings document; a later pass completes the node and the walk goes on.
@@ -105,8 +105,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", Anchor, "The release runs before the save is flushed",
                     "The lock is released while the flush is pending."),
             ]) + "\n--- next stage ---\nnext: done\n");
-        var run = await WaitForRunAsync(client, id, r => r.GetProperty("status").GetString() == "AwaitingFixes");
-        var reviewer = Reviewer(run)!.Value;
+        var run = await RunPassAsync(client, id);
+        run.GetProperty("status").GetString().ShouldBe("AwaitingFixes", run.GetRawText());
+        var reviewer = Node(run, "reviewer");
         reviewer.GetProperty("status").GetString().ShouldBe("Succeeded");
         reviewer.GetProperty("summary").GetString()!.ShouldStartWith("1 findings");
         reviewer.GetProperty("provider").GetString().ShouldBe("delegate-claudecode");
@@ -122,7 +123,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         finding.GetProperty("severity").GetString().ShouldBe("Major");
 
         // 3. The pack a too-large brief points at is served as text.
-        using var pack = await client.GetAsync($"/api/review-runs/{id}/packs/1/{Uri.EscapeDataString(Reviewer(run)!.Value.GetProperty("itemKey").GetString()!)}");
+        using var pack = await client.GetAsync($"/api/review-runs/{id}/packs/1/{Uri.EscapeDataString(reviewer.GetProperty("itemKey").GetString()!)}");
         pack.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await pack.Content.ReadAsStringAsync()).ShouldContain("# Output contract");
     }
@@ -157,11 +158,13 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         Script();
         using var client = factory.CreateClient();
         var id = await CreateRunAsync(client, number);
-        var (_, _, _, taskId) = await WaitForTaskAsync();
+        var parked = await RunPassAsync(client, id);
+        var (_, _, _, taskId) = factory.Tasks.Created.ShouldHaveSingleItem(parked.GetRawText());
 
         factory.Tasks.Finish(taskId, AgentTaskStatus.Failed, null, "the worktree could not be provisioned");
-        var run = await WaitForRunAsync(client, id, r => r.GetProperty("status").GetString() == "Failed");
-        var reviewer = Reviewer(run)!.Value;
+        var run = await RunPassAsync(client, id);
+        run.GetProperty("status").GetString().ShouldBe("Failed", run.GetRawText());
+        var reviewer = Node(run, "reviewer");
         reviewer.GetProperty("status").GetString().ShouldBe("Failed");
         reviewer.GetProperty("summary").GetString()!.ShouldContain("failed: the worktree could not be provisioned");
         Node(run, "review").GetProperty("summary").GetString()!.ShouldContain("the worktree could not be provisioned");
@@ -191,18 +194,19 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         await command.ExecuteNonQueryAsync();
         using var client = factory.CreateClient();
         var id = await CreateRunAsync(client, number);
-        var deferred = await WaitForRunAsync(client, id, r =>
-            Reviewer(r)?.GetProperty("status").GetString() is "Waiting" or "Failed");
-        Reviewer(deferred)!.Value.GetProperty("status").GetString().ShouldBe("Waiting");
+        var deferred = await RunPassAsync(client, id);
+        // The API projects a waiting reviewer with no task handle as Pending.
+        AssertParkedReviewer(deferred, "Pending", "reviewer creation waiting for workspace admission");
         factory.Tasks.Created.ShouldBeEmpty();
         await transaction.RollbackAsync();
 
-        var (_, _, _, taskId) = await WaitForTaskAsync();
-        var parked = await WaitForRunAsync(client, id, r => Reviewer(r)?.GetProperty("status").GetString() == "Waiting"
-            && Reviewer(r)!.Value.GetProperty("summary").GetString()!.Contains(taskId.ToString("D"))
-            && Node(r, "review").GetProperty("status").GetString() == "Waiting");
-        Node(parked, "review").GetProperty("status").GetString().ShouldBe("Waiting");
-        factory.Tasks.Created.Count.ShouldBe(1);
+        var parked = await RunPassAsync(client, id);
+        var (_, _, _, taskId) = factory.Tasks.Created.ShouldHaveSingleItem(parked.GetRawText());
+        AssertParkedReviewer(parked, "Waiting", taskId.ToString("D"));
+
+        // The class shares a store. Retire this queued run before the next test resets the task gateway.
+        using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+        closed.EnsureSuccessStatusCode();
     }
 
     [Test]
@@ -232,39 +236,51 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
     }
 
-    private async Task<(CreateAgentTaskRequest Request, Guid? ProjectId, string CallerDirectory, Guid Id)> WaitForTaskAsync()
+    private async Task<JsonElement> RunPassAsync(HttpClient client, string id)
     {
-        var deadline = DateTime.UtcNow + StepTimeout;
-        while (factory.Tasks.Created.IsEmpty)
+        var path = $"/api/review-runs/{id}";
+        var executor = factory.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        try
         {
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"No reviewer task was dispatched within {StepTimeout}.");
-            await Task.Delay(100);
+            var walked = await executor.RunPendingAsync(deadline.Token);
+            var run = await client.GetFromJsonAsync<JsonElement>(path, deadline.Token);
+            walked.ShouldBe(1, run.GetRawText());
+            return run;
         }
-
-        return factory.Tasks.Created.ShouldHaveSingleItem();
+        catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+        {
+            using var diagnosticsDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            string snapshot;
+            try
+            {
+                snapshot = await client.GetStringAsync(path, diagnosticsDeadline.Token);
+            }
+            catch (Exception readError) when (readError is HttpRequestException or OperationCanceledException)
+            {
+                snapshot = $"Could not read the run snapshot ({readError.GetType().Name}).";
+            }
+            throw new TimeoutException($"Executor pass for review run {id} exceeded {StepTimeout}. {snapshot}", ex);
+        }
     }
 
-    private static async Task<JsonElement> WaitForRunAsync(HttpClient client, string id, Func<JsonElement, bool> done)
+    private static void AssertParkedReviewer(JsonElement run, string reviewerStatus, string summary)
     {
-        var deadline = DateTime.UtcNow + StepTimeout;
-        while (true)
-        {
-            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
-            if (done(run))
-                return run;
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Run {id} did not settle within {StepTimeout}: {run}");
-            await Task.Delay(100);
-        }
+        var snapshot = run.GetRawText();
+        run.GetProperty("status").GetString().ShouldBe("Queued", snapshot);
+        run.GetProperty("waitingOn").GetString().ShouldBe("Bot", snapshot);
+        Node(run, "review").GetProperty("status").GetString().ShouldBe("Waiting", snapshot);
+        var reviewer = Node(run, "reviewer");
+        reviewer.GetProperty("status").GetString().ShouldBe(reviewerStatus, snapshot);
+        reviewer.GetProperty("summary").GetString()!.ShouldContain(summary, customMessage: snapshot);
     }
 
-    private static JsonElement? Reviewer(JsonElement run) =>
-        run.GetProperty("nodes").EnumerateArray().Where(n => n.GetProperty("nodeId").GetString() == "reviewer")
-            .Select(n => (JsonElement?)n).LastOrDefault();
-
-    private static JsonElement Node(JsonElement run, string nodeId) =>
-        run.GetProperty("nodes").EnumerateArray().Last(n => n.GetProperty("nodeId").GetString() == nodeId && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null);
+    private static JsonElement Node(JsonElement run, string nodeId)
+    {
+        var node = run.GetProperty("nodes").EnumerateArray().LastOrDefault(n => n.GetProperty("nodeId").GetString() == nodeId);
+        node.ValueKind.ShouldBe(JsonValueKind.Object, $"Missing {nodeId} node. {run.GetRawText()}");
+        return node;
+    }
 
     /// <summary>The real host and reviewer runner, with the code host, decisions, verifier and delegation seam scripted.</summary>
     public sealed class Factory : AntiphonWebAppFactory
@@ -309,7 +325,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 s.Providers["scripted-verifier"] = new ReviewCompletionProvider { Dialect = "scripted", Model = ScriptedCompletions.Model };
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
             });
-            services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
+            // Tests own the executor's passes so API reads always see the completed transition.
+            services.PostConfigure<ReviewExecutorSettings>(s => s.Enabled = false);
         }
     }
 
