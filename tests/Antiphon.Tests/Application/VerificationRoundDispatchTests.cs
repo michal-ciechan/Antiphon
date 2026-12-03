@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -98,7 +99,7 @@ public sealed class VerificationRoundDispatchTests
         var baseline = await world.SettleReviewAsync();
         var queued = await world.CreateTaskAsync(world.InterimReview(baseline.Id));
         await using (var db = world.CreateContext())
-            await new StageOutcomeService(db).RecordFindingAsync(baseline.StageTaskId!.Value,
+            await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RecordFindingAsync(baseline.StageTaskId!.Value,
                 new RecordStageFindingRequest("Review", Found: true, Detail: "override supersedes the baseline"), CancellationToken.None);
         await TickAsync(world);
         await AssertHeldAsync(world, queued.Id, InterimVerificationPolicy.BaselineInvalidCode, "baseline-superseded");

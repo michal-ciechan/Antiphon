@@ -4,14 +4,13 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Named, append-only recovery from the retained successful report; never runs settlement or delivery.</summary>
 public sealed class ReviewEvidenceRecoveryService(
-    AppDbContext db, ReviewEvidenceBindingService binding, ITaskProgressGit git,
+    IReviewEvidenceRecoveryStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks,
+    ReviewEvidenceBindingService binding, ITaskProgressGit git,
     TimeProvider clock, LandDeliveryBoundary boundary)
 {
     private sealed record Identity(Guid Token, AgentTaskStatus Status, string? Result, Guid? FollowUp,
@@ -33,21 +32,21 @@ public sealed class ReviewEvidenceRecoveryService(
             || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 2000
             || string.IsNullOrWhiteSpace(actor) || actor.Length > 200)
             throw new ValidationException("request", "Named evidence, exact SHA-256 and a bounded audit reason are required.");
-        var review = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == reviewId, ct)
+        var review = await store.FindTaskAsync(reviewId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), reviewId);
         RequireEligible(review);
         var digest = ReviewEvidenceBindingService.ReportDigest(review.Result!);
         if (!digest.Equals(request.ExpectedReportSha256, StringComparison.OrdinalIgnoreCase))
             throw Refuse("report_changed");
-        var old = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == request.EvidenceId, ct);
+        var old = await store.FindOutcomeAsync(request.EvidenceId, ct);
         RequirePredecessor(old, reviewId);
         var identity = Identity.Of(review);
         var existing = await MatchingSuccessorAsync(old!, digest, ct);
         if (existing is not null)
         {
-            await using var repeat = await db.Database.BeginTransactionAsync(ct);
-            await LockTasksAsync(db, [reviewId], ct);
-            var repeatedCurrent = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == reviewId, ct);
+            await using var repeat = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            await rowLocks.LockAsync<AgentTask>(reviewId, ct);
+            var repeatedCurrent = await store.GetTaskAsync(reviewId, ct);
             if (Identity.Of(repeatedCurrent) != identity) throw Refuse("prepared_report_changed");
             existing = await MatchingSuccessorAsync(old!, digest, ct) ?? throw Refuse("predecessor_changed");
             await repeat.CommitAsync(ct);
@@ -85,15 +84,15 @@ public sealed class ReviewEvidenceRecoveryService(
             clock.GetUtcNow().UtcDateTime, sync.ConfirmedSha.ToLowerInvariant(), candidate.ObservedSubjectSha!, actor).Serialize();
         await boundary.ReachedAsync("review-recovery-prepared", reviewId, old!.Id, ct);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockTasksAsync(db, [reviewId], ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<AgentTask>(reviewId, ct);
         await boundary.ReachedAsync("review-recovery-locked", reviewId, old.Id, ct);
-        var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == reviewId, ct);
+        var current = await store.GetTaskAsync(reviewId, ct);
         if (Identity.Of(current) != identity) throw Refuse("prepared_report_changed");
-        RequirePredecessor(await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == old.Id, ct), reviewId);
+        RequirePredecessor(await store.FindOutcomeAsync(old.Id, ct), reviewId);
         existing = await MatchingSuccessorAsync(old, digest, ct);
         if (existing is not null) return Receipt("already-bound", reviewId, old.Id, existing, digest);
-        var subject = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == candidate.SubjectTaskId, ct);
+        var subject = await store.FindTaskAsync(candidate.SubjectTaskId, ct);
         if (subject is null || subject.Workspace != WorkspaceMode.Worktree
             || subject.RepoPath != candidate.ReviewedRepositoryPath || subject.WorktreeBranch != candidate.SubjectBranch
             || subject.ProgressBaselineJson != candidate.SubjectBaseline
@@ -114,30 +113,29 @@ public sealed class ReviewEvidenceRecoveryService(
             VerificationProfileVersion = 1, CommissionedRound = VerificationRound.Final,
             OrdinaryScopeCompleted = VerificationScope.Full,
         };
-        db.StageOutcomes.Add(row);
+        store.AddOutcome(row);
         await boundary.ReachedAsync("review-recovery-before-audit", reviewId, row.Id, ct);
         var audit = JsonSerializer.Serialize(new { previousEvidenceId = old.Id, reviewEvidenceId = row.Id,
             reportSha256 = digest, actor, reason = request.Reason, sourceEventId = sourceEvent,
             observedAt = row.RecordedAt, confirmedReviewSha = sync.ConfirmedSha,
             observedSubjectSha = candidate.ObservedSubjectSha });
         if (audit.Length > 4000) throw new ValidationException("reason", "Encoded recovery audit exceeds event capacity.");
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.AddAudit(new AgentTaskEvent
         {
             Id = Guid.NewGuid(), AgentTaskId = reviewId, Type = AgentTaskEventType.FindingRecorded, At = row.RecordedAt,
             Detail = audit,
         });
         await boundary.ReachedAsync("review-recovery-before-save", reviewId, row.Id, ct);
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await boundary.ReachedAsync("review-recovery-before-commit", reviewId, row.Id, ct);
         await transaction.CommitAsync(ct);
         return Receipt("bound", reviewId, old.Id, row, digest);
     }
 
-    internal static Task LockTasksAsync(AppDbContext db, IEnumerable<Guid> ids, CancellationToken ct) => LockAllAsync(db, ids, ct);
-    private static async Task LockAllAsync(AppDbContext db, IEnumerable<Guid> ids, CancellationToken ct)
+    internal static async Task LockTasksAsync(IRowLocks rowLocks, IEnumerable<Guid> ids, CancellationToken ct)
     {
         foreach (var id in ids.Distinct().Order())
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
+            await rowLocks.LockAsync<AgentTask>(id, ct);
     }
 
     private static void RequireEligible(AgentTask review)
@@ -156,28 +154,23 @@ public sealed class ReviewEvidenceRecoveryService(
     }
     private async Task<StageOutcome?> MatchingSuccessorAsync(StageOutcome old, string digest, CancellationToken ct)
     {
-        var successors = await db.StageOutcomes.AsNoTracking().Where(o => o.SupersedesId == old.Id).ToListAsync(ct);
+        var successors = await store.FindSuccessorsAsync(old.Id, ct);
         if (successors.Count == 0)
         {
-            var active = await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
-                .Where(o => o.StageTaskId == old.StageTaskId && o.Stage == OrchestrationStage.Review)
-                .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct);
+            var active = await store.FindActiveReviewOutcomeAsync(old.StageTaskId, ct);
             if (active?.Id != old.Id) throw Refuse("predecessor_superseded");
             return null;
         }
         if (successors.Count == 1 && successors[0] is { Source: StageOutcomeSource.Orchestrator,
                 Outcome: StageOutcomeKind.Clean, ReviewedSourceClean: true, OrdinaryScopeCompleted: VerificationScope.Full } next
             && ReviewRebindProvenance.TryParse(next.Ref) is { Mode: "recovery" } p && p.ReportSha256 == digest
-            && !await db.StageOutcomes.AnyAsync(o => o.SupersedesId == next.Id, ct)) return next;
+            && !await store.HasSuccessorAsync(next.Id, ct)) return next;
         throw Refuse("predecessor_superseded");
     }
     private async Task<Guid> SourceEventAsync(AgentTask review, CancellationToken ct)
     {
-        var events = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == review.Id
-            && e.Type == AgentTaskEventType.Completed && e.At == review.CompletedAt
-            && e.Detail.StartsWith("Delegate reported ")).ToListAsync(ct);
-        var snapshots = await db.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == review.Id
-            && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null).ToListAsync(ct);
+        var events = await store.FindCompletionEventsAsync(review.Id, review.CompletedAt, ct);
+        var snapshots = await store.FindCompletionSnapshotsAsync(review.Id, ct);
         var matches = snapshots.Select(n => TaskCompletionNotification.TryReadSnapshot(n.CompletionSnapshotJson))
             .Where(s => s is not null && s.TaskId == review.Id && s.Status == AgentTaskStatus.Succeeded
                 && s.RawResult == review.Result && events.Any(e => e.Id == s.SourceEventId))

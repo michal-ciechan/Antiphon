@@ -212,7 +212,7 @@ public sealed class InterimVerificationPolicyTests
         await UpdateOutcomeAsync(world, baseline.Id, o => o.Source = StageOutcomeSource.Delegate);
         await using (var db = world.CreateContext())
         {
-            var manual = await new StageOutcomeService(db).RecordFindingAsync(baseline.StageTaskId!.Value,
+            var manual = await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RecordFindingAsync(baseline.StageTaskId!.Value,
                 new RecordStageFindingRequest("Review", Found: false, Detail: "manual clean"), CancellationToken.None);
             await ExpectRefusedAsync(world, world.InterimReview(manual.Id), InterimVerificationPolicy.BaselineInvalidCode, "real-manual-override-row");
         }

@@ -51,7 +51,14 @@ public partial class ReviewEndToEndApiTests
             [
                 new ReviewSourceSettings { Name = "prompts", Repo = "acme/prompts", Path = "review/checks", Sha = PromptsSha, Mode = "checks" },
                 new ReviewSourceSettings { Name = "style", Repo = "acme/prompts", Path = "review/reviewer.md", Sha = PromptsSha, Mode = "instructions" },
+                // GitHub #119: a watched skill feeds nothing into the review; SEED-0001 was converted from it.
+                new ReviewSourceSettings
+                {
+                    Name = "skill", Repo = "acme/prompts", Path = "skills/review.md", Sha = PromptsSha, Ref = "main", Mode = "watch",
+                    Outputs = new ReviewSourceOutputs { Checks = ["SEED-0001"] },
+                },
             ];
+            factory.Host.FileContents[(PromptsSha, "skills/review.md")] = "UPSTREAM SKILL: post the review as one PR comment.";
             using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
             created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
             var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
@@ -64,11 +71,18 @@ public partial class ReviewEndToEndApiTests
                 .Single(c => c.GetProperty("id").GetString() == "EXT-0001").GetProperty("layer").GetString().ShouldBe("source prompts@c0ffee00c0ff");
             factory.Reviewer.Requests.Where(r => r.RunId.ToString() == id)
                 .ShouldAllBe(r => r.Pack.Contains("## source style@c0ffee00c0ff") && r.Pack.Contains("Keep each finding short."));
+            var seed = Node(run, 1, "select").GetProperty("decision").GetProperty("selectedChecks").EnumerateArray()
+                .Single(c => c.GetProperty("id").GetString() == "SEED-0001");
+            (seed.GetProperty("layer").GetString(), seed.GetProperty("derivedFrom").GetString()).ShouldBe(("seed", "skill@c0ffee00c0ff"));
+            select.ShouldContain("SEED-0001 (seed, from skill@c0ffee00c0ff)");
+            factory.Reviewer.Requests.Where(r => r.RunId.ToString() == id).ShouldAllBe(r => !r.Pack.Contains("UPSTREAM SKILL"));
+            select.ShouldNotContain("from source skill");
         }
         finally
         {
             settings.Sources = [];
             factory.Host.Capabilities = capabilities;
+            factory.Host.FileContents.TryRemove((PromptsSha, "skills/review.md"), out _);
         }
     }
 }

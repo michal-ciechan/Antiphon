@@ -432,7 +432,8 @@ public sealed class BlockedTaskSyncRecoveryTests
         git ??= new TaskParkPublicationTests.ParkGit(w.Leases);
         var workspace = new RemoteWorkspaceService(w.Directory, w.Git, NullLogger<RemoteWorkspaceService>.Instance,
             git, w.Leases, w.Reservations) { Clock = clock };
-        var service = new BlockedTaskSyncRecoveryService(db, workspace, w.Service(db), bus, clock,
+        var service = new BlockedTaskSyncRecoveryService(
+            new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db), workspace, w.Service(db), bus, clock,
             NullLogger<BlockedTaskSyncRecoveryService>.Instance) { BoundaryAsync = boundary };
         return await service.SweepAsync(default);
     }

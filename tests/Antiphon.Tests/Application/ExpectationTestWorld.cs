@@ -157,7 +157,14 @@ internal sealed record ExpectationTestWorld(
         TimeProvider clock,
         IExpectationCatchUp? catchUp = null,
         DelegationSettings? delegation = null) =>
-        new(db, new ExpectationLedger(db, clock, new QuietBus()), clock, delegation, catchUp);
+        CreateService(db, new ExpectationLedger(db, clock, new QuietBus()), clock, delegation, catchUp);
+
+    internal static ExpectationWatchdogService CreateService(AppDbContext db, ExpectationLedger ledger,
+        TimeProvider clock, DelegationSettings? delegation = null, IExpectationCatchUp? catchUp = null,
+        SessionDeliveryProfile? deliveryProfile = null) =>
+        Antiphon.Server.Composition.ExpectationWatchdogFactory.Create(db, new ExpectationWatchdogStore(db),
+            new EfUnitOfWork(db), new EfSetBasedWriter(db), ledger, clock, delegation, catchUp,
+            deliveryProfile: deliveryProfile);
 
     public Card BacklogCard(Guid id, string identifier) => new()
     {

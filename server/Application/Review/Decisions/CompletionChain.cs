@@ -31,9 +31,11 @@ public sealed class CompletionChainCanceledException(IReadOnlyList<DecisionCall>
 public sealed class CompletionChain(
     IEnumerable<ICompletionModel> models,
     IOptions<ReviewCompletionSettings> settings,
-    ILogger<CompletionChain> logger)
+    ILogger<CompletionChain> logger,
+    Cache.ReviewModelCache? cache = null)
 {
-    private readonly IReadOnlyList<ICompletionModel> _models = models.ToList();
+    // GitHub #118: with a model-call cache registered, each model is served through it (a pass-through when it is off).
+    private readonly IReadOnlyList<ICompletionModel> _models = cache is null ? models.ToList() : models.Select(m => cache.Wrap(m)).ToList();
 
     /// <summary>True when <paramref name="chain"/> has at least one entry.</summary>
     public bool IsConfigured(string chain) => settings.Value.Chains.TryGetValue(chain, out var entries) && entries.Count > 0;
@@ -107,6 +109,9 @@ public sealed class CompletionChain(
 
             var latency = Stopwatch.GetElapsedTime(started);
             var accepted = validateResponse?.Invoke(result.Text) ?? true;
+            // GitHub #118: a wrong-shaped answer is never cached (and a cached one is dropped).
+            if (!accepted)
+                Cache.ReviewModelCacheScope.Discard(result.Text);
             var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
             calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
                 result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency));

@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -90,22 +91,68 @@ public class DbRateSamplerWiringTests
         window.Report(60, DateTimeOffset.UtcNow).Unavailable.ShouldBe(DbRateWindow.GapExtension);
     }
 
+    [Test]
+    public async Task Live_token_cancellation_records_a_gap_and_samples_again()
+    {
+        var watchdog = TimeSpan.FromSeconds(5);
+        var clock = new SamplerClock();
+        var nextRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = new CancellationTokenSource();
+        deadline.Cancel();
+        var countersReads = 0;
+        var database = new FakeDatabase(probe: true,
+            counters: new TaskCanceledException("private counters deadline detail", null, deadline.Token),
+            onCountersRead: () =>
+            {
+                if (Interlocked.Increment(ref countersReads) == 2)
+                    nextRead.TrySetResult();
+            });
+        await using var provider = CreateProvider(database);
+        // Initialize EF metadata before timing the worker's response to the intercepted deadline.
+        await using (var scope = provider.CreateAsyncScope())
+            _ = scope.ServiceProvider.GetRequiredService<AppDbContext>().Model;
+        var window = new DbRateWindow();
+        var logger = new RecordingLogger<DbRateSampler>();
+        using var sampler = CreateSampler(provider, window, logger, clock);
+
+        await sampler.StartAsync(CancellationToken.None);
+        var execution = sampler.ExecuteTask!;
+        try
+        {
+            var first = await Task.WhenAny(execution, clock.TimerArmed.Task).WaitAsync(watchdog);
+            first.ShouldBeSameAs(clock.TimerArmed.Task,
+                $"the sampler should arm its next tick after the counters deadline; worker status was {execution.Status}");
+
+            var report = window.Report(60, DateTimeOffset.UtcNow);
+            report.Unavailable.ShouldBeNull();
+            report.Gaps.ShouldHaveSingleItem().Reason.ShouldBe(DbRateWindow.GapUnavailable);
+            logger.Entries.ShouldHaveSingleItem().Message.ShouldBe($"Database rate sample gap ({DbRateWindow.GapUnavailable})");
+            Volatile.Read(ref countersReads).ShouldBe(1, "recovery waits for the next scheduled tick");
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+            var second = await Task.WhenAny(execution, nextRead.Task).WaitAsync(watchdog);
+            second.ShouldBeSameAs(nextRead.Task, "the next tick should read counters again");
+            execution.IsCompleted.ShouldBeFalse("sampling should stay active until the host stops it");
+        }
+        finally
+        {
+            using var stopDeadline = new CancellationTokenSource(watchdog);
+            await sampler.StopAsync(stopDeadline.Token);
+            execution.IsCompleted.ShouldBeTrue("the sampler should join on stop");
+        }
+        execution.IsCompletedSuccessfully.ShouldBeTrue("owning-token cancellation should stop normally");
+    }
+
     /// <summary>
     /// Starts the sampler on a one-second interval, waits for its first decision and two more ticks, then stops it.
     /// With a clock, it then moves the clock past the recheck and waits for two more ticks.
     /// </summary>
     private static async Task<(DbRateWindow Window, RecordingLogger<DbRateSampler> Logger)> RunAsync(FakeDatabase database, ShiftedClock? clock = null)
     {
-        var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(o => o
-            .UseNpgsql("Host=127.0.0.1;Port=1;Database=never-reached", npgsql => npgsql.SetPostgresVersion(16, 0))
-            .AddInterceptors(database.Connections, database));
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = CreateProvider(database);
         var window = new DbRateWindow();
         var logger = new RecordingLogger<DbRateSampler>();
-        using var sampler = new DbRateSampler(provider.GetRequiredService<IServiceScopeFactory>(),
-            Options.Create(new DbRateSettings { IntervalSeconds = 1, UnavailableRecheckMinutes = 60 }),
-            window, new DbCommandMetrics(), new DbCallSiteMetrics(), logger, clock);
+        using var sampler = CreateSampler(provider, window, logger, clock);
 
         await sampler.StartAsync(CancellationToken.None);
         try
@@ -135,6 +182,33 @@ public class DbRateSamplerWiringTests
         }
     }
 
+    private static ServiceProvider CreateProvider(FakeDatabase database)
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(o => o
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=never-reached", npgsql => npgsql.SetPostgresVersion(16, 0))
+            .AddInterceptors(database.Connections, database));
+        return services.BuildServiceProvider();
+    }
+
+    private static DbRateSampler CreateSampler(ServiceProvider provider, DbRateWindow window,
+        RecordingLogger<DbRateSampler> logger, TimeProvider? clock) =>
+        new(provider.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new DbRateSettings { IntervalSeconds = 1, UnavailableRecheckMinutes = 60 }),
+            window, new DbCommandMetrics(), new DbCallSiteMetrics(), logger, clock);
+
+    private sealed class SamplerClock : FakeTimeProvider
+    {
+        public TaskCompletionSource TimerArmed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            TimerArmed.TrySetResult();
+            return timer;
+        }
+    }
+
     private sealed class ShiftedClock : TimeProvider
     {
         private long _offsetTicks;
@@ -152,7 +226,8 @@ public class DbRateSamplerWiringTests
     /// Answers the probe with one bool and fails the counters command; the connection is never opened. A probe that
     /// asks whether the library is preloaded (<c>pg_stat_statements.max</c> is defined) also needs <paramref name="preloaded"/>.
     /// </summary>
-    private sealed class FakeDatabase(bool probe, Exception? counters, bool preloaded = true) : DbCommandInterceptor
+    private sealed class FakeDatabase(bool probe, Exception? counters, bool preloaded = true, Action? onCountersRead = null)
+        : DbCommandInterceptor
     {
         private readonly List<string> _commands = [];
 
@@ -176,6 +251,7 @@ public class DbRateSamplerWiringTests
                 return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(table.CreateDataReader()));
             }
 
+            onCountersRead?.Invoke();
             throw counters ?? new InvalidOperationException("only the probe is expected: " + command.CommandText);
         }
     }

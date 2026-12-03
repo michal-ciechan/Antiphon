@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -66,6 +67,9 @@ public sealed class AgentTaskLandAdmissionControlledTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentTaskDispatcher>();
+            services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
             services.AddScoped<DispatchBaseWarningIntentService>();
             // A follow-up Code worktree captures a progress baseline on dispatch. The real
             // TaskProgressGit runs in these controlled directories, which are not a repository,

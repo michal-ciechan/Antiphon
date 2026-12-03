@@ -46,6 +46,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Antiphon.Nightly
 {
@@ -75,6 +76,12 @@ namespace Antiphon.Nightly
 
         /// <summary>Variables added to the command's environment (an in-process caller's); null: none.</summary>
         public IReadOnlyDictionary<string, string> Environment { get; init; }
+
+        /// <summary>
+        /// For a phase in the dedicated test-server CLI, verify descendant exit and lease release before returning.
+        /// Requires attached standard handles. An ambiguous acquire aborts the invocation.
+        /// </summary>
+        public bool ConfirmPhaseCleanup { get; init; }
 
         /// <summary>
         /// The arguments after the command name: --label, --slot-wait-minutes, --no-slot and --holder-pid, then "--" and the
@@ -207,7 +214,17 @@ namespace Antiphon.Nightly
 
     /// <summary>One command the slot runs: the resolved file, its literal argv, where, the variables changed (a null value removes one) and the grant.</summary>
     public sealed record BuildSlotChild(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory,
-        IReadOnlyDictionary<string, string> Environment, int CompilerGrant);
+        IReadOnlyDictionary<string, string> Environment, int CompilerGrant)
+    {
+        internal bool ConfirmPhaseCleanup { get; init; }
+    }
+
+    /// <summary>A serial phase could not establish or confirm the cleanup needed to start another phase.</summary>
+    public sealed class BuildSlotCleanupException : Exception
+    {
+        internal BuildSlotCleanupException(string message, Exception inner = null)
+            : base(inner == null ? message : message + ": " + inner.Message, inner) { }
+    }
 
     /// <summary>Runs the command under the slot.</summary>
     public interface IBuildSlotChildren
@@ -471,6 +488,8 @@ namespace Antiphon.Nightly
     /// <summary>The production children: ProcessStartInfo with literal argv, the caller's directory and the slot's variables.</summary>
     public sealed class BuildSlotProcesses : IBuildSlotChildren
     {
+        internal const int CleanupMilliseconds = 5000;
+
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private readonly Action<ProcessStartInfo, int> _prepare;
         private readonly TextWriter _capture;
@@ -509,6 +528,15 @@ namespace Antiphon.Nightly
         {
             var start = StartInfo(child);
             _prepare?.Invoke(start, child.CompilerGrant);
+            if (child.ConfirmPhaseCleanup)
+            {
+                if (_capture != null)
+                    throw new BuildSlotCleanupException("phase ownership requires attached standard handles");
+                if (OperatingSystem.IsLinux()) return LinuxBuildSlotProcessOwner.Run(start, _cancellation);
+                if (OperatingSystem.IsWindows()) return NativeProcessOwner.RunBuildSlotPhase(start, _cancellation);
+                throw new BuildSlotCleanupException("phase ownership requires Linux or Windows");
+            }
+
             var gate = new object();
             if (_capture != null)
             {
@@ -557,7 +585,7 @@ namespace Antiphon.Nightly
             {
                 if (process.HasExited) return;
                 process.Kill(entireProcessTree: true);
-                process.WaitForExit(5000);
+                process.WaitForExit(CleanupMilliseconds);
             }
             catch (Exception e) when (e is InvalidOperationException || e is Win32Exception || e is NotSupportedException)
             {
@@ -631,6 +659,8 @@ namespace Antiphon.Nightly
                         return new BuildSlotLease { Outcome = BuildSlotOutcome.Unlimited, MaxCpuCount = cpu, WaitedSeconds = Whole(elapsed), Endpoint = endpoint };
                     }
                     var leaseId = Text(json, "leaseId");
+                    if (options.ConfirmPhaseCleanup && (!Guid.TryParse(leaseId, out var id) || id == Guid.Empty))
+                        throw new BuildSlotCleanupException("build slot grant has no valid lease ID for " + label);
                     host.Out.WriteLine("BUILD SLOT granted lease=" + leaseId + " waited=" + Number(Whole(elapsed)) + "s maxcpucount=" + Number(cpu));
                     var every = Int(json, "renewEverySeconds");
                     return new BuildSlotLease
@@ -667,6 +697,10 @@ namespace Antiphon.Nightly
                 {
                     // No answer, an old runner without /build-slots (404), or anything else unexpected.
                     var last = answer.Status == 0 ? "no answer" : "http " + Number(answer.Status);
+                    // The broker may already have recorded a grant. Stop even on cancellation:
+                    // this holder's next POST could retrieve that lease ahead of queued waiters.
+                    if (options.ConfirmPhaseCleanup)
+                        throw new BuildSlotCleanupException("build slot grant could not be confirmed for " + label + " (" + last + ")");
                     if (unreachableSince < 0) unreachableSince = elapsed;
                     if (retryOverride > 0) sleepMs = retryOverride;
                     if (elapsed - unreachableSince >= graceSeconds)
@@ -687,16 +721,31 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>Releases a granted lease (a no-op otherwise): stops its renewal, then DELETE; a failure is a line, never an error.</summary>
-        public static void Exit(BuildSlotLease lease, BuildSlotHost host)
+        public static void Exit(BuildSlotLease lease, BuildSlotHost host) => TryExit(lease, host);
+
+        internal static bool TryExit(BuildSlotLease lease, BuildSlotHost host, Stopwatch cleanup = null)
         {
             if (host == null) throw new ArgumentNullException(nameof(host));
-            if (lease == null || lease.Outcome != BuildSlotOutcome.Granted || string.IsNullOrWhiteSpace(lease.LeaseId)) return;
-            lease.Renewal?.Stop();
+            if (lease == null || lease.Outcome != BuildSlotOutcome.Granted) return true;
+            if (string.IsNullOrWhiteSpace(lease.LeaseId)) return false;
+            if (cleanup == null) lease.Renewal?.Stop();
+            else lease.Renewal?.RequestStop();
             var held = Number(Whole(host.Clock.GetElapsedTime(lease.GrantedAt).TotalSeconds));
             var answer = Send(host, "DELETE", lease.Endpoint + "/" + lease.LeaseId, null);
             host.Out.WriteLine(answer.Status == 204
                 ? "BUILD SLOT released lease=" + lease.LeaseId + " held=" + held + "s"
                 : "BUILD SLOT release failed lease=" + lease.LeaseId + " held=" + held + "s status=" + Number(answer.Status) + "; the runner reaps it when this process exits");
+            // Renew cannot recreate a lease after DELETE. The strict path stops renewal first,
+            // then spends only the remainder of the same lease-cleanup budget joining it.
+            var renewalStopped = cleanup == null || lease.Renewal == null
+                || lease.Renewal.Join(RemainingCleanup(cleanup));
+            return answer.Status == 204 && renewalStopped;
+        }
+
+        internal static TimeSpan RemainingCleanup(Stopwatch cleanup)
+        {
+            var remaining = RequestTimeout - cleanup.Elapsed;
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         }
 
         /// <summary>The lease request: {"pid":N,"processStartUtc":"...","label":"...","sessionId":...,"taskId":...} (nulls kept).</summary>
@@ -818,11 +867,19 @@ namespace Antiphon.Nightly
             return renewal;
         }
 
+        internal void RequestStop() => _stop.Cancel();
+
+        internal bool Join(TimeSpan timeout)
+        {
+            if (!_thread.Join(timeout)) return false;
+            _stop.Dispose();
+            return true;
+        }
+
         internal void Stop()
         {
-            _stop.Cancel();
-            // A renewal still in flight (10 s at most) keeps its token: dispose only a finished thread's.
-            if (_thread.Join(TimeSpan.FromSeconds(15))) _stop.Dispose();
+            RequestStop();
+            Join(TimeSpan.FromSeconds(15));
         }
     }
 
@@ -838,6 +895,7 @@ namespace Antiphon.Nightly
         /// <summary>
         /// Runs the command under a slot (see the file header) and answers with its exit code; 4 when no slot came, 1 when the
         /// command cannot be resolved or started, 130 when interrupted. A missing command is a NightlyUsageException.
+        /// A phase that requests confirmed cleanup throws BuildSlotCleanupException if confirmation is unavailable.
         /// </summary>
         public static int Run(BuildSlotOptions options, BuildSlotHost host)
         {
@@ -869,7 +927,39 @@ namespace Antiphon.Nightly
             }
 
             BuildSlotTemp temp = null;
+            int exit;
             try
+            {
+                exit = options.ConfirmPhaseCleanup && host.Cancellation.IsCancellationRequested ? Interrupted : RunChild();
+            }
+            finally
+            {
+                if (options.ConfirmPhaseCleanup)
+                {
+                    var cleanup = Stopwatch.StartNew();
+                    var scratch = temp?.Handle == null ? Task.CompletedTask : Task.Run(DisposeTemp);
+                    var released = BuildSlotBroker.TryExit(lease, host, cleanup);
+                    var scratchFinished = scratch.Wait(BuildSlotBroker.RemainingCleanup(cleanup));
+                    if (!released)
+                        throw new BuildSlotCleanupException("build slot release could not be confirmed for " + label);
+                    if (!scratchFinished)
+                        throw new BuildSlotCleanupException("build slot scratch cleanup timed out for " + label);
+                }
+                else
+                {
+                    DisposeTemp();
+                    BuildSlotBroker.Exit(lease, host);
+                }
+            }
+            return exit;
+
+            void DisposeTemp()
+            {
+                try { temp?.Handle?.Dispose(); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            }
+
+            int RunChild()
             {
                 if (string.Equals(command[0], "dotnet", StringComparison.OrdinalIgnoreCase)) temp = host.LeaseTemp?.Invoke();
                 var environment = new Dictionary<string, string>(host.Windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -887,7 +977,10 @@ namespace Antiphon.Nightly
                 // CARD-1048: Windows PowerShell rebuilds its own module path instead of inheriting PowerShell 7's.
                 if (host.Windows && string.Equals(BuildSlotCommandLine.Leaf(target.FileName), "powershell.exe", StringComparison.OrdinalIgnoreCase))
                     environment["PSModulePath"] = null;
-                var child = new BuildSlotChild(target.FileName, target.Arguments, options.WorkingDirectory ?? "", environment, lease?.MaxCpuCount ?? 0);
+                var child = new BuildSlotChild(target.FileName, target.Arguments, options.WorkingDirectory ?? "", environment, lease?.MaxCpuCount ?? 0)
+                {
+                    ConfirmPhaseCleanup = options.ConfirmPhaseCleanup,
+                };
                 try
                 {
                     return host.Children.Run(child);
@@ -897,15 +990,6 @@ namespace Antiphon.Nightly
                     host.Error.WriteLine("build-slot: cannot start " + target.FileName + ": " + e.Message);
                     return 1;
                 }
-            }
-            finally
-            {
-                if (temp?.Handle != null)
-                {
-                    try { temp.Handle.Dispose(); }
-                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
-                }
-                BuildSlotBroker.Exit(lease, host);
             }
         }
 

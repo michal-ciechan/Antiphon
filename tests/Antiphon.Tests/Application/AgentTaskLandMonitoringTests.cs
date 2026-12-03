@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -292,7 +293,7 @@ public sealed class AgentTaskLandMonitoringTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var old = DateTime.UtcNow.AddHours(-1);
         var seeded = await SeedDispatchIntentAsync(db, h.SessionId, AgentTaskReplyTo.Session, old);
-        await new DispatchBaseWarningIntentService(db, TimeProvider.System)
+        await CreateDispatchWarningIntentService(db, TimeProvider.System)
             .MaterializeAsync(seeded.Intent.Id, CancellationToken.None);
         db.ChangeTracker.Clear();
         (await db.AgentTaskDispatchWarningIntents.AsNoTracking().SingleAsync(i => i.Id == seeded.Intent.Id))
@@ -453,7 +454,7 @@ public sealed class AgentTaskLandMonitoringTests
         async Task ProjectAsync()
         {
             await using var projector = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            await new DispatchBaseWarningIntentService(projector, clock)
+            await CreateDispatchWarningIntentService(projector, clock)
                 .MaterializeAsync(seeded.Intent.Id, CancellationToken.None);
         }
 
@@ -527,7 +528,7 @@ public sealed class AgentTaskLandMonitoringTests
         await db.SaveChangesAsync();
 
         var key = warningKey ?? DispatchBaseNotificationPayload.SiblingKey(Guid.NewGuid());
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(
             task, dispatchEvent,
             [new DispatchWarningDraft(key, $"CARD-0508's kept branch feat/card-task-{key[^8..]} is not contained.")],
             CancellationToken.None);

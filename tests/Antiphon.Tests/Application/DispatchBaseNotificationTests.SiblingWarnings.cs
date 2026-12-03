@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using System.Data.Common;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Services;
@@ -23,7 +24,7 @@ public partial class DispatchBaseNotificationTests
         await using var db = CreateContext(schema);
         var task = await SeedBareTaskAsync(db, Guid.NewGuid());
         var dispatch = await SeedDispatchEventAsync(db, task.Id, DateTime.UtcNow);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(task, dispatch,
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(task, dispatch,
             [new(DispatchBaseNotificationPayload.SiblingKey(Guid.NewGuid()),
                 "Kept representative. At the observed tips, this warning also covers 2 other kept sibling branches.")], default);
         await db.SaveChangesAsync();
@@ -31,7 +32,7 @@ public partial class DispatchBaseNotificationTests
         var failure = new ProjectionCommitFailure(original.NotificationId);
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(schema.ConnectionString).AddInterceptors(failure).Options;
         await using (var projector = new AppDbContext(options))
-            await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(original.Id, default);
+            await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(original.Id, default);
         failure.Fired.ShouldBeTrue();
         await using (var check = CreateContext(schema))
         {
@@ -42,7 +43,7 @@ public partial class DispatchBaseNotificationTests
         for (var pass = 0; pass < 2; pass++)
         {
             await using var projector = CreateContext(schema);
-            await new DispatchBaseWarningIntentService(projector, TimeProvider.System).MaterializeAsync(original.Id, default);
+            await CreateDispatchWarningIntentService(projector, TimeProvider.System).MaterializeAsync(original.Id, default);
         }
         await using var final = CreateContext(schema);
         (await final.AgentTaskEvents.CountAsync(e => e.Id == original.Id)).ShouldBe(1);
@@ -67,11 +68,11 @@ public partial class DispatchBaseNotificationTests
         var task = await SeedBareTaskAsync(db, parent);
         var now = DateTime.UtcNow;
         var dispatch = await SeedDispatchEventAsync(db, task.Id, now);
-        var ids = await new DispatchBaseWarningIntentService(db, TimeProvider.System).CaptureAsync(task, dispatch,
+        var ids = await CreateDispatchWarningIntentService(db, TimeProvider.System).CaptureAsync(task, dispatch,
             [new(DispatchBaseNotificationPayload.SiblingKey(Guid.NewGuid()),
                 "representative " + new string('x', 700) + " immutable covered branches tail")], default);
         await db.SaveChangesAsync(); db.ChangeTracker.Clear();
-        await new DispatchBaseWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], default);
+        await CreateDispatchWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], default);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == ids[0]);
         var row = new SessionQueuedMessage
         {

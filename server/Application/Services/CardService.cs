@@ -1141,7 +1141,7 @@ public sealed class CardService : IScheduledCardActions
         CardCompletionAcceptanceService.RequireActor(actor);
         if (!ReferenceEquals(_db, completion.Database)) throw new InvalidOperationException("Completion must use the card transaction's context.");
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await CardCompletionAcceptanceService.LockCardAsync(_db, proposal.CardId, ct);
+        await new EfRowLocks(_db).LockAsync<Card>(proposal.CardId, ct);
         await completion.Boundary.ReachedAsync("completion-card-locked", proposal.CardId, proposal.AcceptanceId, ct);
         var card = await LoadCardForUpdateAsync(proposal.CardId, ct);
         await _db.Entry(card).ReloadAsync(ct);
@@ -1150,7 +1150,7 @@ public sealed class CardService : IScheduledCardActions
             .SingleOrDefaultAsync(r => r.CardId == card.Id && r.AcceptanceId == proposal.AcceptanceId, ct);
         if (prior is not null)
         {
-            var latest = await CardCompletionAcceptanceService.LatestAsync(_db, card.Id, ct);
+            var latest = await new CardCompletionAcceptanceStore(_db).ReadLatestAsync(card.Id, ct);
             if (prior.OriginalCardToken != proposal.CardToken || prior.AcceptanceRevision != proposal.AcceptanceRevision
                 || latest?.Id != proposal.AcceptanceId || card.Status != CardStatus.Done || card.ConcurrencyToken != prior.ResultCardToken)
                 throw CardCompletionAcceptanceService.Refuse("replayed_card_changed");

@@ -89,7 +89,7 @@ internal sealed class ReviewRecoveryWorld : IAsyncDisposable
         ReviewEvidenceRecoveryRequest? request = null, ITaskProgressGit? git = null, params IInterceptor[] interceptors)
     {
         await using var db = Db(interceptors);
-        return await new ReviewEvidenceRecoveryService(db, new(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(db), git ?? World.Git.Git), git ?? World.Git.Git,
+        return await new ReviewEvidenceRecoveryService(new ReviewEvidenceRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(db), git ?? World.Git.Git), git ?? World.Git.Git,
             TimeProvider.System, boundary ?? new()).RebindAsync(ReviewId, request ?? Request, Actor, CancellationToken.None);
     }
     public async Task<List<StageOutcome>> RowsAsync()
@@ -101,7 +101,7 @@ internal sealed class ReviewRecoveryWorld : IAsyncDisposable
     public async Task FindingAsync(Guid target, LandDeliveryBoundary? boundary = null, params IInterceptor[] interceptors)
     {
         await using var db = Db(interceptors);
-        await new StageOutcomeService(db, boundary).RecordFindingAsync(target, new("Review", true, "manual Found"), CancellationToken.None);
+        await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db), boundary).RecordFindingAsync(target, new("Review", true, "manual Found"), CancellationToken.None);
     }
     public async Task UnchangedAsync(string label)
     {
