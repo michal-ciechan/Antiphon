@@ -1500,6 +1500,9 @@ The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answe
 metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
 The scoped API lists the same parts at
 `GET /api/review-runs/{id}/nodes/{executionId}/artifacts`.
+Download all available execution artifacts for a run with
+`GET /api/review-runs/{id}/artifacts.zip`. Entries are grouped by iteration and
+execution ID, with the attempt number in the filename when applicable.
 
 Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
 start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults

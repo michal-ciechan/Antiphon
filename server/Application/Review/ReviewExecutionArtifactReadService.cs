@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
@@ -27,9 +28,12 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
 
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
-    public async Task<ReviewExecutionArtifactsDto> ListAsync(Guid runId, Guid executionId, CancellationToken ct)
+    public async Task<ReviewExecutionArtifactsDto> ListAsync(Guid runId, Guid executionId, CancellationToken ct) =>
+        await ListAsync(await FindAsync(runId, executionId, ct), ct);
+
+    private async Task<ReviewExecutionArtifactsDto> ListAsync(ReviewExecutionRef execution, CancellationToken ct)
     {
-        var execution = await FindAsync(runId, executionId, ct);
+        var (executionId, runId) = (execution.Id, execution.RunId);
         if (Location(execution) is { } location)
         {
             var inputs = artifacts.Attempts(location, Input);
@@ -69,6 +73,53 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     {
         var pageBytes = ReviewExecutionSummaryReadService.PageBytes(offset, limit);
         var execution = await FindAsync(runId, executionId, ct);
+        var text = await ReadTextAsync(execution, part, attempt, ct);
+        return Page(text ?? throw reads.NotFound("Review execution artifact", $"{executionId}/{part}"), offset, pageBytes);
+    }
+
+    public async Task<Stream> ExportAsync(Guid runId, CancellationToken ct)
+    {
+        var run = await store.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Walk, tracked: false, ct)
+            ?? throw reads.RunNotFound(runId);
+        var path = Path.Combine(Path.GetTempPath(), $"review-artifacts-{Guid.NewGuid():N}.zip");
+        var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        try
+        {
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var node in run.Nodes.OrderBy(node => node.Sequence))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var execution = new ReviewExecutionRef(node.Id, runId, node.Iteration, node.Kind, node.ItemKey,
+                        node.Transport, node.OutputJson, node.StartedAt);
+                    var listing = await ListAsync(execution, ct);
+                    foreach (var item in listing.Items.Where(item => item.Available))
+                    {
+                        var text = await ReadTextAsync(execution, item.Part, item.Attempt, ct);
+                        if (text is null)
+                            continue;
+                        var name = item.Attempt is { } attempt ? $"{attempt}-{item.Part}" : item.Part;
+                        var entry = zip.CreateEntry($"{node.Iteration}/{node.Id:N}/{name}.txt", CompressionLevel.Fastest);
+                        if (item.Part == Pack)
+                            text = Redactor.Redact(text);
+                        await using var writer = new StreamWriter(entry.Open());
+                        await writer.WriteAsync(text.AsMemory(), ct);
+                    }
+                }
+            }
+            file.Position = 0;
+            return file;
+        }
+        catch
+        {
+            await file.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
+    {
         string? text = null;
         if (Location(execution) is { } location && part is Input or Output or ReviewCliTranscript.Part)
         {
@@ -78,7 +129,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         }
         if (text is null && NoRawReason(execution) is null)
             text = await ReadAsync(execution, part, attempt, ct);
-        return Page(text ?? throw reads.NotFound("Review execution artifact", $"{executionId}/{part}"), offset, pageBytes);
+        return text;
     }
 
     private async Task<string?> ReadAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
