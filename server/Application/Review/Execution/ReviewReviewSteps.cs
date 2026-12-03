@@ -708,6 +708,7 @@ public static class ReviewReviewSteps
         var fixReport = ReviewFixVerifySteps.Report(walk);
         var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport);
         var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive) == true;
+        var emptySkipped = false;
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
         {
             var runLink = walk.PublicRunLink;
@@ -734,33 +735,46 @@ public static class ReviewReviewSteps
                 ? new CodeHostReviewComment(host.Path, host.Line,
                     ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))
                 : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))).ToList();
-            var posted = await walk.Host.PostReviewAsync(walk.Binding.Target, new CodeHostReview(walk.Iteration.HeadSha ?? walk.HeadSha, body, comments), ct);
-            reviewId = posted.ReviewId;
-            reviewUrl = posted.Url;
-            var remaining = posted.Comments.ToList();
-            foreach (var (finding, candidate) in inline)
+            // GitHub #135: never an empty-bodied review. An authored template can render nothing on a round whose only news is
+            // the fix check (no new finding, the fix check outside the template): with inline comments the review keeps a heading,
+            // and with none there is nothing to post.
+            if (ReviewPostGuard.IsEmpty(body) && comments.Count > 0)
+                body = $"**Antiphon review**, round {run.Round} (iteration {walk.Iteration.Iteration})" + (runLink is null ? "" : $"\n\n{runLink}");
+            if (ReviewPostGuard.SkipEmpty(body, ReviewPostGuard.Logger(walk.Services), run.Id, "publish review summary"))
             {
-                var (path, line) = proxyHosts.TryGetValue(finding, out var proxyHost) ? (proxyHost.Path, proxyHost.Line) : (finding.FilePath, candidate.Line);
-                var comment = remaining.FirstOrDefault(c => c.Path == path && c.Line == line);
-                if (comment is not null)
+                walk.Warnings.Add("The review summary rendered empty and there were no inline comments, so no review was posted.");
+                emptySkipped = true;
+            }
+            else
+            {
+                var posted = await walk.Host.PostReviewAsync(walk.Binding.Target, new CodeHostReview(walk.Iteration.HeadSha ?? walk.HeadSha, body, comments), ct);
+                reviewId = posted.ReviewId;
+                reviewUrl = posted.Url;
+                var remaining = posted.Comments.ToList();
+                foreach (var (finding, candidate) in inline)
                 {
-                    remaining.Remove(comment);
-                    finding.ExternalCommentId = comment.CommentId;
-                    finding.ExternalThreadId = comment.ThreadId;
-                    finding.ExternalThreadUrl = comment.Url;
+                    var (path, line) = proxyHosts.TryGetValue(finding, out var proxyHost) ? (proxyHost.Path, proxyHost.Line) : (finding.FilePath, candidate.Line);
+                    var comment = remaining.FirstOrDefault(c => c.Path == path && c.Line == line);
+                    if (comment is not null)
+                    {
+                        remaining.Remove(comment);
+                        finding.ExternalCommentId = comment.CommentId;
+                        finding.ExternalThreadId = comment.ThreadId;
+                        finding.ExternalThreadUrl = comment.Url;
+                    }
+
+                    finding.Posted = true;
+                    finding.PostingMode = proxyHost is null ? "inline" : "proxy_thread";
+                    finding.UpdatedAt = walk.Now();
                 }
 
-                finding.Posted = true;
-                finding.PostingMode = proxyHost is null ? "inline" : "proxy_thread";
-                finding.UpdatedAt = walk.Now();
-            }
-
-            foreach (var finding in summaryOnly)
-            {
-                finding.Posted = true;
-                finding.PostingMode = "summary";
-                finding.ExternalThreadUrl ??= posted.Url;
-                finding.UpdatedAt = walk.Now();
+                foreach (var finding in summaryOnly)
+                {
+                    finding.Posted = true;
+                    finding.PostingMode = "summary";
+                    finding.ExternalThreadUrl ??= posted.Url;
+                    finding.UpdatedAt = walk.Now();
+                }
             }
         }
 
@@ -771,7 +785,7 @@ public static class ReviewReviewSteps
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, blocking.Count == 0 ? CodeHostStatusState.Success : CodeHostStatusState.Failure,
             description, ct);
 
-        var where = canPost ? "posted" : "kept in Antiphon (the code host takes no reviews)";
+        var where = emptySkipped ? "not posted (empty summary)" : canPost ? "posted" : "kept in Antiphon (the code host takes no reviews)";
         var summary = $"{created.Count} findings: {inline.Count} inline, {summaryOnly.Count} in the summary, {belowBar.Count} below round {run.Round}'s bar; {where}";
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)

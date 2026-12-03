@@ -73,11 +73,19 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                     continue;
                 }
 
+                // GitHub #135: a reply with no text is never posted.
+                var reply = ReplyText(evt, findingLink);
+                if (ReviewPostGuard.SkipEmpty(reply, logger, finding.RunId, $"reply on finding {finding.Key}"))
+                {
+                    evt.SyncState = ReviewSyncState.NotApplicable;
+                    continue;
+                }
+
                 var audited = router.AuditWrites(binding, run.Id, run.HeadSha,
                     new(finding.Id, evt.Id, finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl));
                 try
                 {
-                    await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, ReplyText(evt, findingLink), ct);
+                    await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
                     var resolves = Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)

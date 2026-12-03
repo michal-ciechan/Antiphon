@@ -1202,8 +1202,9 @@ with no value renders visibly as `{{name?}}`, and rendering never fails.
   `nodes[].approval`), shown in the decide section, and added after the first line of the approval
   review body. Without a rationale the body stays `Approved by Antiphon: round N is clean and no rule
   needs a human.`
-- `{{approval.rationale}}` is the summary-template slot reserved for GitHub #114, which isn't built.
-  The Kafka event field (GitHub #106) isn't built either.
+- `{{approval.rationale}}` places the rationale in an authored bot approval body: the bot-approve
+  node's `summaryTemplate` (GitHub #135, "Gate round summary and approval body"). The Kafka event
+  field (GitHub #106) isn't built.
 - A template with an unclosed `{{`, a slot name other than letters, digits, `.`, `_` and `-`, an
   empty template, a path pattern without a capture, a change-ticket pattern that is not a valid
   regular expression, or a `RequireFacts` entry with no allowed value stops startup with its
@@ -2234,7 +2235,75 @@ Publish omits whole finding entries and adds a notice. The omitted findings rema
 The engine still decides which findings are posted and where. A summary is posted only if at
 least one finding qualifies and the code host accepts reviews on the PR. A configured public run
 URL is added once after rendering, unless the template places `{{runLink}}` itself, and is also
-appended to each inline comment.
+appended to each inline comment. A summary that renders empty (for example a template of only
+`{{findings}}` on a round whose only news is the fix check) is never posted as an empty review:
+with inline comments the review gets the standard heading, and with none nothing is posted and the
+execution records a warning (GitHub #135).
+
+#### Gate round summary and approval body (GitHub #135)
+
+Publish runs before route and decide, so its summary cannot say whether a person must approve.
+When a gate that waits for a person opens (an approval gate or a review gate, not the merge gate),
+the gate posts a round summary as a PR conversation comment, because the code host cannot edit a
+review that is already posted. It posts once per gate, when the gate opens. The default reads:
+
+```
+**Antiphon review**, round 2 (iteration 3): no open findings (F1 fixed in `abc1234`).
+
+A human approval is still required because:
+- the PR is large (size XL, LargeSizes)
+- check persistent-data requires a human
+
+Waiting on @acme/payments. [Open the gate in Antiphon](<https://antiphon.example/reviews/...>)
+```
+
+The same gate sets `antiphon/approval` to pending with the short reasons, for example
+`Human approval: XL size; persistent-data check`, cut on a whole character with an ellipsis at
+GitHub's 140-character limit, and with the run page (where the gate is decided) as its target URL.
+When the gate is decided, the decision is posted once: `approved by lee`, `lee asked for another
+round (round 3)` with the steer, or `closed by lee`. The decision commits under the run's write
+lock while the gate is still open, so a second decision is refused (409 `review_gate_decided`) and
+posts nothing. A dry run posts none of these. It records the pending status and the round summary
+among its `dryRunWrites` (kinds `status` and `comment`) and ends Closed at the gate. A host without
+conversation comments gets the status only.
+
+A gate node's `summaryTemplate` replaces the default round summary. It uses the Publish template
+grammar, with exactly one standalone `{{defaultBody}}` or `{{gate.reasons}}`:
+
+| Slot | What it inserts |
+|---|---|
+| `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}`, `{{runLink}}` | As in Publish |
+| `{{round.outcome}}` | The round's outcome: no open findings, with the findings the fix check closed and their commits, or the open findings above the bar by key |
+| `{{gate.kind}}` | `approval gate` or `review gate` |
+| `{{gate.reasons}}` | Section slot: why a person is needed, one list item per reason, as literal text |
+| `{{gate.team}}` | The owning team: `@org/team` for a GitHub team, otherwise the team key without `@`; empty when the gate has none |
+| `{{gate.link}}` | `[Open the gate in Antiphon](<run link>)`; empty without `Review:PublicBaseUrl` |
+| `{{defaultBody}}` | The default round summary |
+
+```yaml
+  human-approve:
+    kind: gate
+    queue: owning-team
+    decisions: [approve, another-round, close]
+    summaryTemplate: |
+      Round {{round}}: {{round.outcome}}.
+
+      {{gate.reasons}}
+
+      Waiting on {{gate.team}}. {{gate.link}}
+```
+
+When no person is needed, the bot approval carries the GitHub #117 rationale. The bot-approve
+node's `summaryTemplate` replaces the approval body, with exactly one standalone `{{defaultBody}}`
+(the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.` and any
+advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
+plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. An authored
+approval body gets no `ShowCost` footer. Workflow validation rejects an invalid gate or approval
+template (`invalid-summary-template`); at run time an invalid or empty one falls back to the
+default with a warning on the execution.
+
+Antiphon never posts an empty-bodied review, comment or reply: every code-host write that carries a
+body skips and logs one that is empty or only whitespace (logger `Antiphon.Review.CodeHostPosts`).
 
 The executor polls eligible work every 10 seconds by default. If a worker disappears after
 committing Verify, another worker can claim the Running review after the lease expires

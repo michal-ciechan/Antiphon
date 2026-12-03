@@ -776,7 +776,7 @@ These are commit statuses on the head SHA, linking to the run page in Antiphon:
 |---|---|---|
 | `antiphon/review` | picked up | pending: "Picked up by Antiphon (queued, 2 ahead)" |
 | `antiphon/review` | progress (throttled) | pending: "Categorised · 14 checks · 2/4 reviewers done" |
-| `antiphon/review` | waiting | pending: "Waiting on human approval (team-x)" |
+| `antiphon/approval` | waiting at a gate | pending: "Human approval: XL size; persistent-data check" (GitHub #135: the short reasons, at most 140 characters) |
 | `antiphon/review` | done | success or failure: "3 findings (1 major)" |
 | `antiphon/approval` | approval | success only after bot or human approval; this is the one branch protection requires |
 

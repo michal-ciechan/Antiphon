@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -40,7 +41,8 @@ public sealed class ReviewService(
     CliReviewAgentRunner? cliReviewers = null,
     IOptions<ReviewKafkaEventSettings>? kafkaEvents = null,
     ReviewConfigEvents? configEvents = null,
-    IReviewExtensionRegistry? extensions = null)
+    IReviewExtensionRegistry? extensions = null,
+    ILogger<ReviewService>? logger = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -715,8 +717,10 @@ public sealed class ReviewService(
             {
                 if (!binding.Host.Capabilities.CanPostReviews)
                     throw new ConflictException("The code host takes no reviews.", "review_host_cannot_post");
+                // GitHub #135: a review is never posted with an empty body; one recorded before the guard keeps a heading.
+                var body = ReviewPostGuard.IsEmpty(recorded.Body) ? $"**Antiphon review**, round {run.Round}" : recorded.Body!;
                 var posted = await WriteCodeHostAsync(() =>
-                    binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, recorded.Body ?? "", recorded.Comments ?? []), ct));
+                    binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, body, recorded.Comments ?? []), ct));
                 var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id && f.ExternalCommentId == null).ToListAsync(ct);
                 foreach (var comment in posted.Comments)
                 {
@@ -778,7 +782,9 @@ public sealed class ReviewService(
             throw new ConflictException("Only a dry run of a pull request can be published.", "review_not_a_dry_run");
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
             throw new ConflictException($"The dry run is still {run.Status}; publish it once it has settled.", "review_dry_run_in_progress");
-        if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review") is not { Sha: { Length: > 0 } sha } recorded)
+        // GitHub #135: a recorded review with no body and no comments is never posted.
+        if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review" && (!ReviewPostGuard.IsEmpty(w.Body) || w.Comments is { Count: > 0 }))
+            is not { Sha: { Length: > 0 } sha } recorded)
             throw new ConflictException("The dry run recorded no review to publish.", "review_dry_run_nothing_recorded");
 
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
@@ -1777,11 +1783,57 @@ public sealed class ReviewService(
         }
 
         run.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
+        // GitHub #135: the decision commits under the run's write lock (the lock a walk's save and a close take) and only while the
+        // gate is still open, so of two racing decisions one wins and the other is refused; the winner posts the decision once.
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalk.LockIterationWriteAsync(db, run.Id, ct);
+            var current = await db.ReviewGates.AsNoTracking().Where(g => g.Id == gate.Id).Select(g => g.Status).SingleAsync(ct);
+            if (current == ReviewQueueItemStatus.Done)
+            {
+                db.ChangeTracker.Clear();
+                throw new ConflictException($"Review gate {gateId} is already decided.", "review_gate_decided");
+            }
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if (walked)
+            await PostGateDecisionAsync(run, gate, request.Decision, ct);
         await PublishAsync(run.Id, ct);
         if (decision.Transition == ReviewGateTransition.StartIteration || (walked && decision.Transition == ReviewGateTransition.FollowEdge))
             executor.Wake();
         return await GetRunAsync(run.Id, ct);
+    }
+
+    /// <summary>
+    /// GitHub #135: a decided approval or review gate says so on the PR: approved by whom, another round with its steer, or closed.
+    /// Called once, by the request whose decision committed (<see cref="DecideAsync"/>), so the post is once per gate decision. A
+    /// dry run records it instead. Best effort: a host without conversation comments or a refused post leaves the decision as it is.
+    /// </summary>
+    private async Task PostGateDecisionAsync(ReviewRun run, ReviewGate gate, ReviewGateDecision decision, CancellationToken ct)
+    {
+        if (gate.Kind == ReviewGateKind.MergeGate || run.Subject.PrNumber is null)
+            return;
+        var body = ReviewGateSummary.DecisionBody(gate.Kind, decision, gate.DecidedBy ?? viewer.Login, ReviewViewer.Via(gate.DecidedViaByoaKeyId),
+            gate.SteerPrompt, run.Round, ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id));
+        if (ReviewPostGuard.SkipEmpty(body, logger, run.Id, $"decision on gate {gate.Id}"))
+            return;
+        try
+        {
+            var binding = router.Resolve(run.Subject);
+            var host = run.DryRun ? new ReviewDryRunCodeHost(binding.Host, run, Now) : binding.Host;
+            if (!host.Capabilities.CanPostConversation)
+                return;
+            await host.PostConversationCommentAsync(binding.Target, body, ct);
+            if (run.DryRun)
+                await db.SaveChangesAsync(ct);
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogWarning("Review run {RunId}: the decision on gate {GateId} was not posted to the code host: {Message}", run.Id, gate.Id, ex.Message);
+        }
     }
 
     private async Task<ReviewGate> OpenGateAsync(Guid gateId, CancellationToken ct)

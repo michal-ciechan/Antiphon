@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -28,7 +29,11 @@ public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, st
     public string? Rationale { get; init; }
 }
 
-public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons);
+public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
+{
+    /// <summary>GitHub #135: the round summary was posted (or, on a dry run, recorded) when the gate opened, so it is not posted again.</summary>
+    public bool SummaryPosted { get; init; }
+}
 
 /// <summary>An optional gate passed without a person: <c>Review:Policy:GatesOff</c> lists <see cref="Repo"/> for it.</summary>
 public sealed record GateSkipped(string NodeId, string Repo);
@@ -195,8 +200,17 @@ public static class ReviewDecideSteps
         if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
             // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
-            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha,
-                ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval")), ct);
+            // GitHub #135: the node's summaryTemplate places the #117 rationale ({{approval.rationale}}); an authored body gets no footer.
+            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"));
+            if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
+            {
+                var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
+                var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
+                body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
+                    ApprovalBody(run.Round, advice), rationale, walk.Warnings) ?? body;
+            }
+
+            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);
             approved = true;
         }
 
@@ -293,12 +307,18 @@ public static class ReviewDecideSteps
             ? ["approved: a person confirms the merge here, or merges on the code host"]
             : GateReasons(walk, execution);
         if (walk.Run.DryRun)
+        {
+            // GitHub #135: the dry run records the pending status and the round summary a person would see; nothing is sent.
+            var recorded = kind != ReviewGateKind.MergeGate
+                && await AnnounceGateAsync(walk, node, execution, kind, reasons, walk.Run.Subject.OwnerTeams.FirstOrDefault(), ct);
             return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
                 $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", reasons)}",
-                new GateOutput(Guid.Empty, reasons));
+                new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded });
+        }
 
         var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
             && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
+        var opened = gate is null;
         if (gate is null)
         {
             gate = new ReviewGate
@@ -318,11 +338,34 @@ public static class ReviewDecideSteps
 
         var team = gate.TeamKey is { } t ? $" ({t})" : "";
         // A merge gate opens after the approval, so antiphon/approval stays the success it is.
+        // GitHub #135: the pending status names the short reasons; the round summary is posted once, when the gate opens.
+        var posted = ReviewWalk.Output<GateOutput>(execution)?.SummaryPosted == true;
         if (kind != ReviewGateKind.MergeGate)
-            await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending,
-                kind == ReviewGateKind.ApprovalGate ? $"Waiting on human approval{team}" : $"Waiting on a human review{team}", ct);
+        {
+            if (opened && !posted)
+                posted = await AnnounceGateAsync(walk, node, execution, kind, reasons, gate.TeamKey, ct);
+            else
+                await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, ReviewGateSummary.StatusDescription(kind, reasons), ct);
+        }
+
         return NodeResult.Wait($"Waiting on a human decision{team}: {string.Join("; ", reasons)}",
-            new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans), new GateOutput(gate.Id, reasons));
+            new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans),
+            new GateOutput(gate.Id, reasons) { SummaryPosted = posted });
+    }
+
+    /// <summary>
+    /// GitHub #135: a gate that waits for a person says so on the PR: <c>antiphon/approval</c> pending with the short reasons and
+    /// the run link, and a round summary (outcome, reasons, who it waits on, the gate link) as a conversation comment, from the
+    /// gate node's <c>summaryTemplate</c> when it has one. Returns true when the summary was posted or, on a dry run, recorded.
+    /// </summary>
+    private static async Task<bool> AnnounceGateAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, ReviewGateKind kind,
+        IReadOnlyList<string> reasons, string? team, CancellationToken ct)
+    {
+        await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, ReviewGateSummary.StatusDescription(kind, reasons), ct);
+        var facts = await ReviewGateSummary.FactsAsync(walk, kind, reasons, team, ct);
+        node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template);
+        var body = ReviewGateSummary.Render(template, facts, walk.Warnings);
+        return await ReviewGateSummary.PostAsync(walk, body, $"round summary for {execution.NodeId}", ct);
     }
 
     /// <summary>The gate's kind: its <c>gateKind</c> param, else an approval gate when its id says approve.</summary>

@@ -449,7 +449,9 @@ public sealed class ReviewPoller(
             return;
 
         var target = binding.Target with { PrNumber = prNumber, HeadRef = headSha };
-        if (await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, reply, ct), name, commentId))
+        // GitHub #135: an empty reply is never posted; it is stamped as answered so it is not resent.
+        var empty = ReviewPostGuard.SkipEmpty(reply, logger, null, $"reply to comment {commentId} on #{prNumber} ({name})");
+        if (empty || await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, reply, ct), name, commentId))
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE "ReviewPollingCommandClaims" SET "AcknowledgedAt" = {Now()}
