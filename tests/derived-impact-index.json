@@ -232,9 +232,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCheckpointWorkerTests",
@@ -270,6 +270,7 @@
         "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "DispatcherSiblingInspectionSchedulingTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "GatedCommitServiceTests",
         "GitInProcessAssemblyTests",
         "GitPushUrlCacheTests",
@@ -317,9 +318,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 177,
+      "classes": 178,
       "reason": "cap",
-      "owed": 152,
+      "owed": 153,
       "first": [
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
@@ -403,6 +404,7 @@
         "DelegationTestServicesTests",
         "DeliverableBundleServiceTests",
         "DispatchBaseWarningDeliveryE2ETests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "GitRepositoryProbeBoundaryTests",
@@ -720,7 +722,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 403,
+      "classes": 404,
       "reason": "allowlist"
     },
     {
@@ -930,19 +932,19 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 32,
+      "classes": 33,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 17,
+      "classes": 18,
       "reason": "allowlist"
     },
     {
       "path": "README.md",
-      "classes": 141,
+      "classes": 142,
       "reason": "cap",
-      "owed": 116,
+      "owed": 117,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -997,6 +999,7 @@
         "DeliverableBundleServiceTests",
         "DeployLocalTests",
         "EvidenceGitFixtureTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "FakeLlmApiSelfTests",
         "GitDiffSpikeTests",
         "GitServiceTests",
@@ -2010,7 +2013,7 @@
     },
     {
       "path": "global.json",
-      "classes": 45,
+      "classes": 46,
       "reason": "allowlist"
     },
     {
@@ -18333,6 +18336,18 @@
       ]
     },
     {
+      "path": "tests/Shared/TestTiming.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "VolumeRetirementReceiptTests"
+      ],
+      "owedClasses": [
+        "VolumeRetirementReceiptTests"
+      ]
+    },
+    {
       "path": "tests/test-execution-policy.json",
       "classes": 31,
       "reason": "cap",
@@ -19982,6 +19997,7 @@
       "path": "scripts/lib/Antiphon.Nightly/LandGraphAuditRun.cs",
       "classes": [
         "DerivedImpactIndexTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphCommandTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
@@ -19993,6 +20009,7 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/LandGraphLandRefresh.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphCommandTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
@@ -27501,6 +27518,7 @@
     {
       "path": "server/Application/Services/LandVerificationBuildGraph.evaluation.txt",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -27511,6 +27529,7 @@
     {
       "path": "server/Application/Services/LandVerificationBuildGraph.manifest.txt",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -27521,6 +27540,7 @@
     {
       "path": "server/Application/Services/LandVerificationBuildGraph.pins.txt",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -40978,6 +40998,7 @@
     {
       "path": "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -41134,6 +41155,7 @@
       "path": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
       "classes": [
         "CheckpointColdBuildTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
@@ -43377,6 +43399,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/Fixtures/land-graph-c1528.json",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -43387,6 +43410,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/Fixtures/land-graph-c1540.json",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -43509,6 +43533,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationCanaryEntryTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43518,6 +43543,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationCanaryGuardTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43527,6 +43553,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationCanaryLinkTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43536,6 +43563,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationClockTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43545,6 +43573,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationEnvironmentTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43554,6 +43583,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationFailOpenTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43563,6 +43593,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationFilesystemTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43572,6 +43603,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationIgnoredItemTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43581,6 +43613,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationPinsTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43590,6 +43623,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationProbeTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43599,6 +43633,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationScriptTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43608,6 +43643,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationSolutionMembershipTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43618,6 +43654,7 @@
       "path": "tests/Antiphon.Tests/Application/LandGraphEvaluationTests.cs",
       "classes": [
         "DerivedImpactIndexTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -43633,6 +43670,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphSdkRemovalPolicyTests.cs",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
@@ -48629,6 +48667,7 @@
     {
       "path": "tests/Shared/FakeProviderOutput.targets",
       "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -48945,15 +48984,17 @@
         "CheckpointShapeConflictTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
+        "GitRepositoryProbeBoundaryTests",
         "LandingRemovalPolicyControlTests",
         "LinuxOwnedGitProcessTests",
+        "NativeLinuxPolicyWitnessMutationTests",
+        "PlanCoverageBindingInvariantTests",
         "ProjectReadinessCollationTests",
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "TestTimingChokePointTests",
         "TestTimingRecorderTests",
         "TimingProbeTests",
-        "VolumeRetirementReceiptTests",
         "WorktreeNoFollowDeleteTests"
       ]
     },
