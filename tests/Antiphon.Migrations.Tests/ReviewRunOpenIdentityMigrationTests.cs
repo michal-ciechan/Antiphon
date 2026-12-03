@@ -51,7 +51,7 @@ public sealed class ReviewRunOpenIdentityMigrationTests
 
         await db.Database.MigrateAsync(Target, ct);
 
-        // Only the columns this migration touches: the entity has later columns the schema at Target does not.
+        // Project only the columns used by the assertions. The current EF model includes columns added after Target.
         var runs = await db.ReviewRuns.AsNoTracking()
             .Select(r => new { r.Id, r.Status, r.Stage, r.WaitingOn, r.GitHubRepositoryKey, r.GitHubPrNumber })
             .ToDictionaryAsync(r => r.Id, ct);
@@ -64,7 +64,10 @@ public sealed class ReviewRunOpenIdentityMigrationTests
         (runs[legacy].GitHubRepositoryKey, runs[local].GitHubPrNumber).ShouldBe(((string?)null, (int?)null));
         (runs[awaiting].Stage, runs[awaiting].WaitingOn).ShouldBe((ReviewStage.Done, (ReviewWaitingOn?)null));
 
-        var audits = await db.ReviewNodeExecutions.AsNoTracking().Where(n => n.NodeId == "review-run-close").ToListAsync(ct);
+        var audits = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => n.NodeId == "review-run-close")
+            .Select(n => new { n.RunId, n.OutputJson })
+            .ToListAsync(ct);
         audits.Select(a => a.RunId).Order().ShouldBe(new[] { failed, awaiting, legacy }.Order());
         foreach (var audit in audits)
         {
@@ -76,10 +79,16 @@ public sealed class ReviewRunOpenIdentityMigrationTests
         JsonDocument.Parse(audits.Single(a => a.RunId == awaiting).OutputJson!).RootElement
             .GetProperty("previousStatus").GetString().ShouldBe("AwaitingFixes");
 
-        var closedGate = await db.ReviewGates.AsNoTracking().SingleAsync(g => g.Id == gate, ct);
+        var closedGate = await db.ReviewGates.AsNoTracking()
+            .Where(g => g.Id == gate)
+            .Select(g => new { g.Status, g.Reasons })
+            .SingleAsync(ct);
         closedGate.Status.ShouldBe(ReviewQueueItemStatus.Done);
         closedGate.Reasons.ShouldBe(new[] { "fixture", "closed: superseded by duplicate-intake cleanup" });
-        var retired = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(n => n.Id == reviewer, ct);
+        var retired = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => n.Id == reviewer)
+            .Select(n => new { n.Status, n.Outcome })
+            .SingleAsync(ct);
         (retired.Status, retired.Outcome).ShouldBe((ReviewNodeStatus.Skipped, ReviewNodeExecution.SupersededOutcome));
 
         // The index now refuses a second open run of Key#56 and still allows a closed one.

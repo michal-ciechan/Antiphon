@@ -656,6 +656,8 @@ public class AgentSupervisionTests
             services.AddScoped<AgentSupervisorService>();
         else
             services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSupervisorService>(sp, supervisorTimeProvider));
+        services.AddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<HerdrSupervisionStateService>();
         if (includeModelAvailability)
         {

@@ -118,6 +118,15 @@ internal sealed class ProvenReplayWorld : IDisposable
         var endpointCount = reuseCommit ? 1 : _shas.Length;
         for (var run = 0; run < endpointCount; run++)
         {
+            // The alias replay introduces the failure in run 3 and reverts it in run 4.
+            // The other attempts can share the preceding commit and its pinned graphs.
+            if (_alias && run is 1 or 2 or 5)
+            {
+                _shas[run] = _shas[run - 1];
+                _graphs[run] = _graphs[run - 1];
+                _historicalGraphs[run] = _historicalGraphs[run - 1];
+                continue;
+            }
             if (run != 0 && run != 3)
                 Put("Directory.Build.props", files["Directory.Build.props"] = $"<Project><!-- run {run} --></Project>\n");
             if (run is 3 or 4) Put(Changed, files[Changed] = RightSource(run == 3));

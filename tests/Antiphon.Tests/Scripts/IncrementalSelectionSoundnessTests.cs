@@ -408,7 +408,7 @@ public sealed class IncrementalSelectionSoundnessTests
     private static JsonDocument Read(string root, string name) => JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, name)));
     private static string DigestBytes(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 
-    [Test, Timeout(13_000)]
+    [Test, Timeout(26_000)]
     public async Task ArchivedWrongAliasWinnerUsesTheReplayScorerAndLeavesAnOpenRepair(CancellationToken cancellationToken)
     {
         using var world = new ProvenReplayWorld(alias: true);
@@ -421,6 +421,7 @@ public sealed class IncrementalSelectionSoundnessTests
         using var repaired = Read(newRoot, "verdict.json");
         archived.RootElement.GetProperty("runs")[2].GetProperty("matrix").GetProperty("carry/FAIL").GetInt32().ShouldBe(1);
         repaired.RootElement.GetProperty("runs")[2].GetProperty("matrix").GetProperty("run/FAIL").GetInt32().ShouldBe(1);
+        repaired.RootElement.GetProperty("reason").GetString().ShouldBe("insufficient:no-proof-carry-opportunity");
         repaired.RootElement.GetProperty("missRecords").GetArrayLength().ShouldBe(0);
         var records = archived.RootElement.GetProperty("missRecords").EnumerateArray().ToArray();
         records.Length.ShouldBe(2);

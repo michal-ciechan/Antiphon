@@ -230,6 +230,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                                 ? Task.CompletedTask : wire.BeforeVerifyAsync(parkId, ct);
                         },
                     });
+                    services.AddScoped<IBlockedTaskSyncRecoveryStore, BlockedTaskSyncRecoveryStore>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                    services.AddScoped<IRowLocks, EfRowLocks>();
                     services.AddScoped<BlockedTaskSyncRecoveryService>();
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.AddDelegationWorktreeGraph(new GitSettings());
