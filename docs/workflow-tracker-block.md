@@ -88,6 +88,9 @@ If a follow-up read fails, successfully saved candidate updates still count as p
 fails, the pull count excludes discarded work. Scheduled imports log a warning with the board ID
 and failure code, then wait for the next configured sync interval.
 
+An existing issue link keeps its board. When several boards can import the same new issue in
+one scheduled pass, the first eligible board by ID links it.
+
 ## Comment identity and echoes (CARD-0436)
 
 Discussion markers identify stored CardComments and repair their external ID/URL links on

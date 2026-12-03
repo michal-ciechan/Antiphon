@@ -68,8 +68,10 @@ public sealed class ExternalTrackerSyncService
         if (boardId is Guid id)
             query = query.Where(b => b.Id == id);
 
-        var boards = await query.ToListAsync(ct);
+        var boards = await query.OrderBy(b => b.Id).ToListAsync(ct);
         var sharedCache = new TrackerCache();
+        // Pending inserts are invisible to each board's reference query until the batch saves.
+        var stagedIssueKeys = new HashSet<(TrackerKind Kind, string ExternalId)>();
         var results = new List<TrackerBoardImportResult>(boards.Count);
         _pendingQueueRemovals.Clear();
         _pendingClosures.Clear();
@@ -77,7 +79,7 @@ public sealed class ExternalTrackerSyncService
         foreach (var board in boards)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await ImportBoardAsync(board, sharedCache, utcNow, ct));
+            results.Add(await ImportBoardAsync(board, sharedCache, stagedIssueKeys, utcNow, ct));
         }
 
         var changedBoards = results.Where(result => result.BoardChanged).ToList();
@@ -128,7 +130,11 @@ public sealed class ExternalTrackerSyncService
     }
 
     private async Task<TrackerBoardImportResult> ImportBoardAsync(
-        Board board, TrackerCache sharedCache, DateTime utcNow, CancellationToken ct)
+        Board board,
+        TrackerCache sharedCache,
+        HashSet<(TrackerKind Kind, string ExternalId)> stagedIssueKeys,
+        DateTime utcNow,
+        CancellationToken ct)
     {
         var result = new TrackerBoardImportResult(board);
         if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
@@ -185,7 +191,7 @@ public sealed class ExternalTrackerSyncService
         }
 
         var blockers = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
-        var upserted = await UpsertIssuesAsync(board, config, issues, blockers.Ids, utcNow, ct);
+        var upserted = await UpsertIssuesAsync(board, config, issues, blockers.Ids, stagedIssueKeys, utcNow, ct);
         var stale = await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct);
 
         result.IssuesPulled = issues.Count;
@@ -222,6 +228,7 @@ public sealed class ExternalTrackerSyncService
         IssueTrackerConfig config,
         IReadOnlyList<TrackedIssue> issues,
         IReadOnlySet<string> blockedIssueIds,
+        HashSet<(TrackerKind Kind, string ExternalId)> stagedIssueKeys,
         DateTime utcNow,
         CancellationToken ct)
     {
@@ -292,6 +299,10 @@ public sealed class ExternalTrackerSyncService
                 continue;
             }
 
+            var issueKey = (trackerKind, issue.ExternalId);
+            if (stagedIssueKeys.Contains(issueKey))
+                continue;
+
             // CARD-0166: an issue whose body already carries an Antiphon card marker for an
             // unlinked card on this board is a create-phase orphan, not a fresh import. Link it
             // instead of spawning a duplicate card.
@@ -332,6 +343,7 @@ public sealed class ExternalTrackerSyncService
                     };
                     existingCard.ExternalIssueRef = linked;
                     _db.ExternalIssueRefs.Add(linked);
+                    stagedIssueKeys.Add(issueKey);
                     existingRefs[issue.ExternalId] = linked;
                     changed = true;
                     continue;
@@ -383,6 +395,7 @@ public sealed class ExternalTrackerSyncService
             board.Cards.Add(card);
             _db.Cards.Add(card);
             _db.ExternalIssueRefs.Add(externalRef);
+            stagedIssueKeys.Add(issueKey);
             changed = true;
         }
 
