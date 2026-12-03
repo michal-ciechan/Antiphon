@@ -1340,6 +1340,97 @@ public partial class AttentionServiceTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C0318_Desktop_stall_uses_activity_in_the_execution_worktree(bool worktreeHasRecentEdit)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
+        await using var scenario = new Scenario(clock);
+        var session = await scenario.AddSessionAsync();
+        var original = Path.Combine(Path.GetTempPath(), $"attention-original-{session:N}");
+        var worktree = Path.Combine(Path.GetTempPath(), $"attention-worktree-{session:N}");
+        var task = await scenario.AddTaskAsync(
+            session, AgentTaskStatus.Working, dispatchedMinutesAgo: 50, expectedMinutes: 240,
+            workingDirectory: original, runnerId: " LoCaL ", worktreePath: worktree);
+        await scenario.AddStallLoopAsync(session);
+
+        var recent = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+        var probe = new RecordingWorkspaceProbe(new Dictionary<string, WorkspaceProgressArm>
+        {
+            [original] = new(true, null, worktreeHasRecentEdit ? null : recent, false),
+            [worktree] = new(true, worktreeHasRecentEdit ? recent : null, null, false),
+        });
+        var service = BuildService(new FakeRunnerClient(), workspaceProgress: probe, timeProvider: clock);
+
+        var full = await service.GetAsync(CancellationToken.None, includeProgressProbe: true);
+        var stall = full.Items.SingleOrDefault(i => i.TaskId == task && i.Kind == AttentionKind.ProgressStalled);
+        if (worktreeHasRecentEdit)
+            stall.ShouldBeNull("a recent edit in the execution worktree must suppress the stall warning");
+        else
+            stall.ShouldNotBeNull("a recent commit in the original checkout must not hide the stall");
+
+        probe.Directories.Where(path => path == original || path == worktree).ShouldBe([worktree]);
+    }
+
+    [Test]
+    public async Task C0318_Remote_stalls_do_not_add_per_session_refinement_counts()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
+        await using var store = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var scenario = new Scenario(clock, store.ConnectionString);
+        var counter = new FullCommandCounter();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(store.ConnectionString, counter));
+        var directory = Path.Combine(Path.GetTempPath(), $"attention-decoy-{Guid.NewGuid():N}");
+        var probe = new RecordingWorkspaceProbe(new Dictionary<string, WorkspaceProgressArm>
+        {
+            [directory] = new(true, null, clock.GetUtcNow().UtcDateTime.AddMinutes(-1), true),
+        });
+        var service = BuildService(new FakeRunnerClient(), workspaceProgress: probe, timeProvider: clock, db: db);
+        var expectedHeadlines = new Dictionary<Guid, string>();
+        var countStatements = new List<int>();
+
+        for (var pending = 0; pending < 3; pending++)
+        {
+            var session = await scenario.AddSessionAsync();
+            var task = await scenario.AddTaskAsync(
+                session, AgentTaskStatus.Working, dispatchedMinutesAgo: 50, expectedMinutes: 240,
+                workingDirectory: directory, runnerId: "remote-runner");
+            await scenario.AddStallLoopAsync(session);
+            for (var message = 0; message < pending; message++)
+                await scenario.AddCallerNoteAsync(session, QueuedMessageOrigin.Delegation,
+                    QueuedMessageStatus.Pending, sequence: message + 1);
+            await scenario.AddCallerNoteAsync(session, QueuedMessageOrigin.Delegation,
+                QueuedMessageStatus.Sent, sequence: pending + 1);
+            await scenario.AddCallerNoteAsync(session, QueuedMessageOrigin.Ui,
+                QueuedMessageStatus.Pending, sequence: pending + 2);
+
+            expectedHeadlines.Add(task, pending switch
+            {
+                0 => "no workspace arm.",
+                1 => "1 refinement waiting.",
+                _ => "2 refinements waiting.",
+            });
+            if (pending == 1)
+                continue;
+
+            counter.Reset();
+            var listing = await service.GetAsync(CancellationToken.None, includeProgressProbe: true);
+            foreach (var (taskId, suffix) in expectedHeadlines)
+            {
+                var item = listing.Items.Single(i => i.TaskId == taskId);
+                item.Kind.ShouldBe(AttentionKind.ProgressStalled);
+                item.Headline.ShouldEndWith(suffix);
+            }
+            countStatements.Add(counter.Commands.Count(sql =>
+                sql.Contains("COUNT(", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("FROM \"SessionQueuedMessages\"", StringComparison.Ordinal)));
+        }
+
+        probe.Calls.ShouldBe(0);
+        countStatements.ShouldBe([0, 0], "listings with one and three remote stalls must use the existing queue batch");
+    }
+
+    [Test]
     public async Task ProgressStalled_beats_Overdue_and_loses_to_PastExpectedIdle_when_idle()
     {
         await using var scenario = new Scenario();
@@ -2612,7 +2703,7 @@ public partial class AttentionServiceTests
     /// makes every assertion in this file id-scoped; the deleting is what stops a half-dispatched
     /// task of ours from turning up in someone else's global sweep.
     /// </summary>
-    internal sealed class Scenario(TimeProvider? timeProvider = null) : IAsyncDisposable
+    internal sealed class Scenario(TimeProvider? timeProvider = null, string? connectionString = null) : IAsyncDisposable
     {
         private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
         private readonly List<Guid> _tasks = [];
@@ -2624,6 +2715,8 @@ public partial class AttentionServiceTests
         private readonly List<Guid> _projects = [];
         private readonly List<Guid> _holds = [];
         private readonly HashSet<string> _holdKeys = [];
+
+        private AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions(connectionString));
 
         public async Task HoldHerdrAsync(Guid agentId, DateTime heldAt, int count,
             HerdrSupervisionFailureKind kind, Guid? consumedSessionId)
@@ -2791,7 +2884,8 @@ public partial class AttentionServiceTests
             DateTime? reportNudgedAt = null,
             AgentTaskRole role = AgentTaskRole.Code,
             string? standingAuthority = null,
-            string? runnerId = null)
+            string? runnerId = null,
+            string? worktreePath = null)
         {
             var id = Guid.NewGuid();
             var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -2806,8 +2900,9 @@ public partial class AttentionServiceTests
                 Kind = AgentTaskKind.Worker,
                 Role = role,
                 ModelLevel = AgentModelLevel.High,
-                Workspace = WorkspaceMode.Shared,
+                Workspace = worktreePath is null ? WorkspaceMode.Shared : WorkspaceMode.Worktree,
                 WorkingDirectory = workingDirectory ?? Path.GetTempPath(),
+                WorktreePath = worktreePath,
                 RunnerId = runnerId,
                 AgentId = agentId,
                 AgentSessionId = neverDispatched ? null : sessionId,
