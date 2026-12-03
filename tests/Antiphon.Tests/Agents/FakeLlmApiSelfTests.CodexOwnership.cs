@@ -53,6 +53,7 @@ public partial class FakeLlmApiSelfTests
 
         error.Message.ShouldContain("Linux");
         error.Message.ShouldContain("x86-64");
+        AssertNativeArm64HomeRefusal(OSPlatform.Linux, error.Message);
     }
 
     [Test]
@@ -63,6 +64,30 @@ public partial class FakeLlmApiSelfTests
 
         error.Message.ShouldContain("macOS");
         error.Message.ShouldContain("x86-64");
+        AssertNativeArm64HomeRefusal(OSPlatform.OSX, error.Message);
+    }
+
+    private static void AssertNativeArm64HomeRefusal(OSPlatform platform, string expectedMessage)
+    {
+        if (!RuntimeInformation.IsOSPlatform(platform)
+            || (RuntimeInformation.OSArchitecture != Architecture.Arm64 && RuntimeInformation.ProcessArchitecture != Architecture.Arm64))
+            return;
+
+        var fixture = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var candidate = Path.Combine(fixture.FullName, "codex-home");
+            var error = RecordCodexHomeRefusal(() =>
+            {
+                using var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture);
+            });
+            Directory.EnumerateFileSystemEntries(fixture.FullName).ShouldBeEmpty();
+            error.ShouldNotBeNull().Message.ShouldBe(expectedMessage);
+        }
+        finally
+        {
+            fixture.Delete(recursive: true);
+        }
     }
 
     [Test]

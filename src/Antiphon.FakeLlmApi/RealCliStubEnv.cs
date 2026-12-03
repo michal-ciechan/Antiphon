@@ -101,7 +101,7 @@ public static class RealCliStubEnv
     /// </summary>
     public static CodexLaunchOverlay ForCodex(string baseUrl, string syntheticKey)
         => BuildCodexOverlay(baseUrl, syntheticKey, candidate: null, fixtureRoot: null,
-            CodexTestHome.RuntimeInputs(), beforeSeedCreate: null, beforeHomeCreate: null);
+            inputs: null, beforeSeedCreate: null, beforeHomeCreate: null);
 
     /// <summary>
     /// Codex: OPENAI_API_KEY plus the FIVE <c>-c</c> launch arguments
@@ -123,18 +123,15 @@ public static class RealCliStubEnv
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(codexHome);
         ArgumentNullException.ThrowIfNull(fixtureRoot);
-        return BuildCodexOverlay(baseUrl, syntheticKey, codexHome, fixtureRoot,
-            inputs ?? CodexTestHome.RuntimeInputs(), beforeSeedCreate, beforeHomeCreate);
+        return BuildCodexOverlay(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs, beforeSeedCreate, beforeHomeCreate);
     }
 
     private static CodexLaunchOverlay BuildCodexOverlay(
         string baseUrl, string syntheticKey, string? candidate, DirectoryInfo? fixtureRoot,
-        CodexTestHomeInputs inputs, Action<string>? beforeSeedCreate, Action? beforeHomeCreate)
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate, Action? beforeHomeCreate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
-        candidate ??= Path.Combine(inputs.TempRoot, "antiphon-codex-stub-" + Guid.NewGuid().ToString("N"));
-
         var providerBase = TrimTrailingSlash(baseUrl);
         if (!providerBase.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
             providerBase += "/v1";

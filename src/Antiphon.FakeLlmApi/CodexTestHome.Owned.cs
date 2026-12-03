@@ -25,16 +25,19 @@ internal static partial class CodexTestHome
 
         internal string Path { get; }
 
-        internal static OwnedHome Create(string candidate, DirectoryInfo? fixtureRoot,
-            CodexTestHomeInputs inputs, Action? beforeHomeCreate)
+        internal static OwnedHome Create(string? candidate, DirectoryInfo? fixtureRoot,
+            CodexTestHomeInputs? inputs, Action? beforeHomeCreate)
         {
             if (!OperatingSystem.IsWindows())
             {
                 var platform = OperatingSystem.IsLinux() ? OSPlatform.Linux
                     : OperatingSystem.IsMacOS() ? OSPlatform.OSX : default;
+                RequireSupportedPosixOwnedHome(platform, RuntimeInformation.OSArchitecture);
                 RequireSupportedPosixOwnedHome(platform, RuntimeInformation.ProcessArchitecture);
             }
 
+            inputs ??= RuntimeInputs();
+            candidate ??= System.IO.Path.Combine(inputs.TempRoot, "antiphon-codex-stub-" + Guid.NewGuid().ToString("N"));
             var (home, parent) = ValidateDisposable(candidate, fixtureRoot, inputs);
             var anchor = OpenDirectory(parent.Path);
             try
@@ -177,18 +180,19 @@ internal static partial class CodexTestHome
         private static void TryRemoveOwnedEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory,
             Action? beforeDirectoryRemove = null)
         {
+            var windows = OperatingSystem.IsWindows();
             try
             {
-                if (OperatingSystem.IsWindows())
+                if (windows)
                 {
                     beforeDirectoryRemove?.Invoke();
                     using var named = OpenWindowsAt(parent, name, directory: directory, delete: true);
                     if (SameEntry(expected, named))
                         TryDeleteWindowsHandle(named);
                 }
-                else
+                else if (TryRemovePosixEntry(parent, name, expected, directory, beforeDirectoryRemove))
                 {
-                    TryRemovePosixEntry(parent, name, expected, directory, beforeDirectoryRemove);
+                    return;
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
@@ -196,6 +200,9 @@ internal static partial class CodexTestHome
             {
                 // Metadata unavailable, an unexpected entry, or a live child: retain the artifact.
             }
+
+            if (!windows && directory)
+                Console.Error.WriteLine("Retained disposable test CODEX_HOME after its directory could not be safely removed.");
         }
     }
 }

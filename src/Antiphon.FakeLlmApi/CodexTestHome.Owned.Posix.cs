@@ -14,6 +14,13 @@ internal static partial class CodexTestHome
     {
         if (platform != OSPlatform.Linux && platform != OSPlatform.OSX)
             throw Refusal("directory identity is unavailable on this platform");
+
+        // Linux's open flags and the fixed-signature macOS openat call require the x86-64 ABI.
+        if (architecture != Architecture.X64)
+        {
+            var platformName = platform == OSPlatform.Linux ? "Linux" : "macOS";
+            throw Refusal($"the disposable home requires x86-64 on {platformName} ({architecture} is unsupported)");
+        }
     }
 
     private static SafeFileHandle OpenPosixOwnedDirectory(string path)
@@ -96,37 +103,18 @@ internal static partial class CodexTestHome
         return new PosixFileIdentity(info.Device, info.Inode, Mount: 0);
     }
 
-    private static void TryRemovePosixEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory,
+    private static bool TryRemovePosixEntry(SafeFileHandle parent, string name, SafeFileHandle expected, bool directory,
         Action? beforeDirectoryRemove = null)
     {
-        using var named = OpenPosixEntryAt(parent, name, directory);
-        var identity = PosixIdentity(expected);
-        if (PosixIdentity(named) != identity)
-            return;
+        beforeDirectoryRemove?.Invoke();
+        using var named = OpenPosixEntryAt(parent, name, directory, allowMissing: true);
+        if (named.IsInvalid)
+            return true;
 
-        // POSIX has no unlink-by-handle. Move the entry to a private, previously unused
-        // sibling name and verify the moved entry before unlinking anything.
-        var held = ".codex-discard-" + Guid.NewGuid().ToString("N");
-        if (RenamePosixWithoutReplace(parent, name, held) != 0)
-            return;
-
-        var deleted = false;
-        try
-        {
-            beforeDirectoryRemove?.Invoke();
-            using var moved = OpenPosixEntryAt(parent, held, directory);
-            if (PosixIdentity(moved) == identity)
-            {
-                var removeDirectory = OperatingSystem.IsLinux() ? 0x200 : 0x80;
-                deleted = UnlinkAt(parent, held, directory ? removeDirectory : 0) == 0;
-            }
-        }
-        finally
-        {
-            // If another writer filled the original name, both entries survive.
-            if (!deleted)
-                RenamePosixWithoutReplace(parent, held, name);
-        }
+        // The directory form of unlinkat checks emptiness atomically at the public name.
+        var removeDirectory = OperatingSystem.IsLinux() ? 0x200 : 0x80;
+        return PosixIdentity(named) == PosixIdentity(expected)
+            && UnlinkAt(parent, name, directory ? removeDirectory : 0) == 0;
     }
 
     private static int RenamePosixWithoutReplace(SafeFileHandle parent, string from, string to)
