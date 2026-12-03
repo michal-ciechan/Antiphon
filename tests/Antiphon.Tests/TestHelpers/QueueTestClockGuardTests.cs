@@ -72,11 +72,9 @@ public sealed class QueueTestClockGuardTests
     [Test]
     public async Task Queue_clock_refuses_final_di_replacement_before_startup()
     {
-        await RefuseClockReplacementAsync(scratchRoot =>
-        {
-            scratchRoot.ShouldNotBeNull();
-            Directory.Exists(scratchRoot).ShouldBeFalse();
-        });
+        var logParent = await RefuseClockReplacementAsync();
+        logParent.ShouldNotBeNull();
+        Directory.Exists(logParent).ShouldBeFalse();
     }
 
     [Test]
@@ -88,10 +86,9 @@ public sealed class QueueTestClockGuardTests
         try
         {
             File.WriteAllText(sentinel, contents);
-            await RefuseClockReplacementAsync(
-                scratchRoot => scratchRoot.ShouldBe(ownedRoot.FullName),
-                Path.Combine(ownedRoot.FullName, "session-logs"));
+            var logParent = await RefuseClockReplacementAsync(Path.Combine(ownedRoot.FullName, "session-logs"));
 
+            logParent.ShouldBe(ownedRoot.FullName);
             File.Exists(sentinel).ShouldBeTrue("Clock refusal must preserve the existing session-log parent.");
             File.ReadAllText(sentinel).ShouldBe(contents);
         }
@@ -131,6 +128,7 @@ public sealed class QueueTestClockGuardTests
             (scratchDirectoryExists, workerActivationRequested).ShouldBe((false, false),
                 "Incomplete attachment must leave no scratch directory and request no runtime-action worker.");
             error.Message.ShouldBe("AttachSessionId requires AttachAgentId.");
+            scratchRoot.ShouldBeNull("Attachment options must be rejected before service configuration.");
         }
         finally
         {
@@ -138,40 +136,6 @@ public sealed class QueueTestClockGuardTests
                 await workerProvider.DisposeAsync();
         }
     }
-
-    private static async Task RefuseClockReplacementAsync(Action<string?> inspectLogParent, string? logPath = null)
-    {
-        string? scratchRoot = null;
-        var options = AttachmentOptions with
-        {
-            StartRuntimeActions = true,
-            ConfigureServices = services =>
-            {
-                var settings = SessionSettings(services);
-                if (logPath is not null)
-                    settings.SessionLogPath = logPath;
-                scratchRoot = Path.GetDirectoryName(settings.SessionLogPath);
-                services.AddSingleton<TimeProvider>(_ => throw new Exception("Clock factory must never run."));
-            }
-        };
-
-        try
-        {
-            var error = await RefusalAsync(options);
-            error.Message.ShouldContain("BridgeQueueHarness.ConfigureServices cannot replace the unkeyed TimeProvider");
-            inspectLogParent(scratchRoot);
-        }
-        finally
-        {
-            if (scratchRoot is not null)
-                await BridgeQueueHarness.TempRootCleanup.FinishAsync(
-                    scratchRoot, preserveDatabase: false, () => Task.CompletedTask);
-        }
-    }
-
-    private static AgentSessionSettings SessionSettings(IServiceCollection services) =>
-        ((IOptions<AgentSessionSettings>)services
-            .Last(d => d.ServiceType == typeof(IOptions<AgentSessionSettings>)).ImplementationInstance!).Value;
 
     [Test]
     public async Task Queue_clock_without_queue_timers_preserves_exact_reads_and_refuses_timers()
@@ -205,6 +169,31 @@ public sealed class QueueTestClockGuardTests
         var error = await RefusalAsync(options);
         error.Message.ShouldContain("HarnessOptions.ClockSpeed and TimeProvider are mutually exclusive");
     }
+
+    private static async Task<string?> RefuseClockReplacementAsync(string? logPath = null)
+    {
+        string? logParent = null;
+        var options = AttachmentOptions with
+        {
+            StartRuntimeActions = true,
+            ConfigureServices = services =>
+            {
+                var settings = SessionSettings(services);
+                if (logPath is not null)
+                    settings.SessionLogPath = logPath;
+                logParent = Path.GetDirectoryName(settings.SessionLogPath);
+                services.AddSingleton<TimeProvider>(_ => throw new Exception("Clock factory must never run."));
+            }
+        };
+
+        var error = await RefusalAsync(options);
+        error.Message.ShouldContain("BridgeQueueHarness.ConfigureServices cannot replace the unkeyed TimeProvider");
+        return logParent;
+    }
+
+    private static AgentSessionSettings SessionSettings(IServiceCollection services) =>
+        ((IOptions<AgentSessionSettings>)services
+            .Last(d => d.ServiceType == typeof(IOptions<AgentSessionSettings>)).ImplementationInstance!).Value;
 
     private static Task<InvalidOperationException> RefusalAsync(BridgeQueueHarness.HarnessOptions options) =>
         Should.ThrowAsync<InvalidOperationException>(async () =>

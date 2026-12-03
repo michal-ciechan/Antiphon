@@ -146,6 +146,9 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
             ? QueueTestClock.Advancing(speed)
             : options.TimeProvider ?? TimeProvider.System;
         var queueClock = QueueTestClock.Admit(nameof(BridgeQueueHarness), clock, options.QueueClockOptIn);
+        if (options.AttachSessionId is not null && options.AttachAgentId is null)
+            throw new InvalidOperationException("AttachSessionId requires AttachAgentId.");
+
         var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-bridge-queue-{Guid.NewGuid():N}");
 
         IServiceCollection services = new ServiceCollection();
@@ -313,10 +316,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
             ? new SessionRuntimeActionHostedService(provider.GetRequiredService<SessionRuntimeActionCoordinator>()) : null;
         if (actionWorker is not null) await actionWorker.StartAsync(CancellationToken.None);
 
-        if (options.AttachSessionId is Guid attachedSession)
+        if (options.AttachSessionId is Guid attachedSession && options.AttachAgentId is Guid attachedAgent)
         {
-            if (options.AttachAgentId is not Guid attachedAgent)
-                throw new InvalidOperationException("AttachSessionId requires AttachAgentId.");
             var attachedRuntime = provider.GetRequiredService<AgentSessionRuntime>();
             var attachedAdapter = new FakeAgentProtocolAdapter();
             var attachedStore = options.ConnectionString;
