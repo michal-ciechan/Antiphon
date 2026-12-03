@@ -5,7 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 namespace Antiphon.Server.Application.Review.Decisions;
 
 /// <summary>Numbers actual transport calls within the current workflow execution.</summary>
-internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude) : IDisposable
+internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude, Func<Guid?, object, Task>? record) : IDisposable
 {
     private static readonly AsyncLocal<ReviewModelCallArtifacts?> Scope = new();
     private readonly ReviewModelCallArtifacts? _previous = Scope.Value;
@@ -24,13 +24,15 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     private readonly ReviewArtifactLocation Location = location;
     private readonly IReviewArtifactStore Store = store;
     private readonly bool Exclude = exclude;
+    private readonly Func<Guid?, object, Task>? Record = record;
     private int _attempt;
 
-    public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location, bool exclude = false)
+    public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location, bool exclude = false,
+        Func<Guid?, object, Task>? record = null)
     {
         if (store is not { Enabled: true })
             return null;
-        return Scope.Value = new(store, location, exclude);
+        return Scope.Value = new(store, location, exclude, record);
     }
 
     public void Dispose() => Scope.Value = _previous;
@@ -110,7 +112,9 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 // Preserve calls even when the provider or workflow cancellation token has fired.
                 await ReviewPromptArtifacts.WriteAsync(scope.Store, scope.Location, number, input,
                     SourceSpans(input, completion, kind), scope.Exclude, capture.Credential, CancellationToken.None);
-                await scope.WriteAsync(number, scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output, output);
+                var outputPart = scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output;
+                await scope.WriteAsync(number, outputPart, output);
+                await RecordRetainedAsync(scope.Store, scope.Location, number, scope.Exclude, kind, provider, transport, model, status);
             }
         }
 
@@ -133,6 +137,32 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
             if (transcript is not null)
                 await transcript.CaptureAsync(line);
         }
+    }
+
+    internal static async Task RecordRetainedAsync(IReviewArtifactStore store, ReviewArtifactLocation location,
+        int attempt, bool exclude, string kind, string provider, string transport, string? model, string status, Guid? callId = null)
+    {
+        if (Scope.Value?.Record is not { } emit)
+            return;
+
+        var artifacts = new List<object>();
+        var outputPart = exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output;
+        foreach (var part in new[] { ReviewExecutionArtifactReadService.Input, outputPart })
+        {
+            // A provider can log and return on a failed write. Hash what was actually retained.
+            if (await store.ReadAsync(location, attempt, part, CancellationToken.None) is { } retained)
+            {
+                var id = $"{location.RunId}/{location.ExecutionId}/{attempt}/{part}";
+                var routePart = part == ReviewArtifactParts.OutputMetadata ? ReviewExecutionArtifactReadService.Output : part;
+                var url = $"/api/review-runs/{location.RunId}/nodes/{location.ExecutionId}/artifacts/{routePart}?attempt={attempt}";
+                artifacts.Add(new { id, part, url, sha256 = ReviewPromptArtifacts.Digest(retained) });
+            }
+        }
+        await emit(callId, new
+        {
+            location.ExecutionId, location.NodeId, location.Iteration, attempt, kind, provider, transport, model, status,
+            excludedPullRequestText = exclude, artifacts,
+        });
     }
 
     private ReviewCliTranscript CreateTranscript(int attempt) => new(store, location, attempt, TimeProvider.System);

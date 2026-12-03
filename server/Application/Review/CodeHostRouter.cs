@@ -50,22 +50,34 @@ public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<Review
         return binding with { Target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(subject.ProviderRepositoryKey) } };
     }
 
-    internal CodeHostBinding AuditWrites(CodeHostBinding binding, Guid? runId = null, string? headSha = null)
+    internal CodeHostBinding AuditWrites(CodeHostBinding binding, Guid? runId = null, string? headSha = null,
+        CodeHostFindingWrite? finding = null)
     {
         if (scopes is null || events?.Value.Enabled != true)
             return binding;
 
-        return binding with { Host = new ReviewAuditedCodeHost(binding.Host, headSha, RecordAsync) };
+        return binding with { Host = new ReviewAuditedCodeHost(binding.Host, headSha, BeginAsync, FinishAsync, finding) };
 
-        async Task RecordAsync(CodeHostTarget target, string type, object data)
+        async Task BeginAsync(CodeHostWriteIntent intent, CancellationToken ct)
         {
-            // The remote result already happened. Persist it independently of any local transaction
-            // that may roll back when the caller handles a refusal.
             await using var scope = scopes.CreateAsyncScope();
-            var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
-            var repositoryScope = "repo:" + (target.Repository?.Key ?? target.Repo.ToLowerInvariant());
-            await outbox.CaptureHostWriteAsync(runId, type, data, repositoryScope, target.Repo, target.PrNumber);
+            await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>().RecordHostIntentAsync(runId, intent, ct);
         }
+
+        async Task FinishAsync(CodeHostWriteIntent intent, object data)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>().RecordHostOutcomeAsync(runId, intent, data, CancellationToken.None);
+        }
+    }
+
+    internal Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostWriteIntent intent, CancellationToken ct)
+    {
+        var binding = Resolve(intent.Host, intent.Repo, intent.Pr, null, null);
+        if (binding.Target.HostId != intent.HostId)
+            return Task.FromResult<CodeHostWriteEvidence?>(null);
+        var target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(intent.RepositoryKey) };
+        return binding.Host.FindWriteAsync(target, intent, ct);
     }
 
     /// <summary>A code host failure as the API reports it to a caller.</summary>

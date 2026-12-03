@@ -322,11 +322,13 @@ public sealed class ReviewWorkflowExecutor(
         walk.TemplateRender = null;
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache);
+        var runId = walk.Run.Id;
         try
         {
             using (ReviewModelCallArtifacts.Enter(walk.Services.GetService<IReviewArtifactStore>(),
                 ReviewArtifactLocation.For(walk.Run, execution),
-                walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true))
+                walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true,
+                walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
@@ -340,6 +342,13 @@ public sealed class ReviewWorkflowExecutor(
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);
             result = NodeResult.Fail(ex is CodeHostException ? $"Code host: {ex.Message}" : ex.Message);
+        }
+
+        async Task RecordModelCallAsync(Guid? callId, object data)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>()
+                .CaptureModelCallAsync(runId, callId, data, CancellationToken.None);
         }
 
         if (walk.Services.GetService<Cache.ReviewModelCache>() is { } modelCache)

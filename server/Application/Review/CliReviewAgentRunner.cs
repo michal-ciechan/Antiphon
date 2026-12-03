@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Review.Decisions;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
@@ -310,6 +311,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
             var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
             await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
+            await ReviewModelCallArtifacts.RecordRetainedAsync(_artifacts, location, attempt, _excludePullRequestText,
+                "reviewer", profile.Provider, "OneShot", answer?.Model ?? call.Model, status);
         }
     }
 

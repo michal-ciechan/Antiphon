@@ -163,6 +163,30 @@ public sealed class ReviewOutboxNodeEffectsTests
     }
 
     [Test]
+    public void Thread_sync_captures_a_reopen_even_for_an_accepted_finding()
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid() };
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", ExternalCommentId = "root",
+            ObservedResolvedThreadId = "thread", Status = ReviewFindingStatus.Accepted,
+        };
+        db.Attach(finding);
+        var now = DateTime.UtcNow;
+        var thread = new CodeHostReviewThread("thread", false, false, "src/file.cs", 1,
+            [new("root", "antiphon", "finding", now, null)]);
+        ReviewThreadSync.Apply(run, [finding], [thread], now, _ => { }, _ => { });
+        new ReviewOutboxCapture().Capture(db);
+        finding.ObservedResolvedThreadId.ShouldBeNull();
+        finding.Status.ShouldBe(ReviewFindingStatus.Open);
+        var row = db.ReviewOutboxEvents.Local.Single(row => row.Type == "review.finding.thread_reopened");
+        row.Type.ShouldBe("review.finding.thread_reopened");
+        using var change = JsonDocument.Parse(row.Data);
+        change.RootElement.GetProperty("threadId").GetString().ShouldBe("thread");
+    }
+
+    [Test]
     [Arguments("inline")]
     [Arguments("proxy_thread")]
     [Arguments("summary")]

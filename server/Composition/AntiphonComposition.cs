@@ -68,8 +68,13 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton(services => new ReviewOutboxCapture(
             services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.IncludeBodies));
         builder.Services.AddScoped<IReviewOutboxDispatcher, ReviewOutboxDispatcher>();
+        var kafkaEvents = builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName);
+        if (kafkaEvents.Get<ReviewKafkaEventSettings>() is { Enabled: true, UsesMessagePack: true })
+            builder.Services.AddSingleton<IReviewEventMessagePack, Antiphon.Review.Events.MessagePack.ReviewEventMessagePack>();
         builder.Services.AddOptions<ReviewKafkaEventSettings>()
-            .Bind(builder.Configuration.GetSection(ReviewKafkaEventSettings.SectionName))
+            .Bind(kafkaEvents)
+            .Validate(s => ReviewKafkaEventSettings.IsValidFormat(s.Format) && s.TopicFormats.Values.All(ReviewKafkaEventSettings.IsValidFormat),
+                "Review Kafka event formats must be json or msgpack.")
             .Validate(s => !s.Enabled || (!string.IsNullOrWhiteSpace(s.BootstrapServers) && !string.IsNullOrWhiteSpace(s.Topic)),
                 "Review Kafka events require BootstrapServers and Topic when enabled.")
             .Validate(s => s.RetentionDays is >= 1 and <= 36500 && s.MaxPublishAttempts >= 1,
@@ -1307,6 +1312,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();
         builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
         builder.Services.AddHostedService<ReviewKafkaEventPublisher>();
+        builder.Services.AddHostedService<ReviewCodeHostWriteReconciler>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());

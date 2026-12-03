@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Review.Decisions;
 using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -143,6 +144,9 @@ public sealed class DelegationReviewAgentRunner(
             var output = exclude ? metadata : $"{metadata}\n\nReport:\n{task.ReportText()}\n\nError:\n{task.FailureReason}";
             await artifacts.WriteAsync(location, request.Attempt, exclude ? ReviewArtifactParts.OutputMetadata : "output",
                 ReviewPromptArtifacts.Redact(output), ct);
+            var usage = Usage(task);
+            await ReviewModelCallArtifacts.RecordRetainedAsync(artifacts, location, request.Attempt, exclude,
+                "reviewer", usage.Provider, "Seat", usage.Model, task.Status.ToString().ToLowerInvariant(), taskId);
         }
 
         switch (task.Status)

@@ -2,7 +2,7 @@
 
 Set `Review:Events:Kafka:Enabled` to `true` with `BootstrapServers` and `Topic` to capture and deliver review events. Capture and delivery default to off. The producer supports `ClientId`, `SecurityProtocol`, `SaslMechanism`, `SaslUsernameConfigKey`, `SaslSecretConfigKey` and `SslCaLocation`. Allowlist exact event types with `EventTypes` and case-insensitive owner/repository names with `Repos`. Empty lists admit all events. Filters apply when the publisher drains the outbox.
 
-The JSON value uses CloudEvents 1.0. The Kafka key and CloudEvents subject are the run UUID for run events. Runless events use the scope keys below. Headers are UTF-8 strings named `ce_type`, `ce_id`, `schema_version` (currently `1`), `repo` and `pr`. The PR header is empty when the event has no PR. The schema identifier is `urn:antiphon.review.v1`.
+The value uses a CloudEvents 1.0 envelope. The Kafka key and CloudEvents subject are the run UUID for run events. Runless events use the scope keys below. Headers are UTF-8 strings named `content-type`, `ce_type`, `ce_id`, `schema_version` (currently `1`), `repo` and `pr`. The PR header is empty when the event has no PR. The schema identifier is `urn:antiphon.review.v1`.
 
 `Topic` is the default destination. Set `FamilyTopics` entries such as
 `Review:Events:Kafka:FamilyTopics:finding` to route a family to a dedicated topic.
@@ -10,6 +10,14 @@ Family names are case-insensitive and come from the second segment of the event
 type. Keep all families on the default topic if consumers require Kafka
 partition ordering across event types for a run. With dedicated topics Kafka
 partition ordering applies within each topic.
+
+`Format` defaults to `json`. Set it to `msgpack` to encode the envelope as a
+MessagePack map, or set a per-topic override such as
+`Review:Events:Kafka:TopicFormats:review-compact=msgpack`. The `content-type`
+header and the envelope's `datacontenttype` carry `application/json` or
+`application/msgpack`. With older messages, an absent header means JSON.
+Outbox rows store the canonical change as PostgreSQL JSONB, so replay uses the
+current wire format even for older rows.
 
 `IncludeBodies` defaults to false. When enabled, captured finding events can
 include `body`, reply events can include `text`, and gate events can include
@@ -50,8 +58,10 @@ The outbox records these persisted changes:
 | `review.finding.raised`, `review.finding.posted`, `review.finding.status_changed` | Finding ID, key, check ID, severity, status and external comment/thread IDs and URL when available. A posting also includes `postingMode`: `inline`, `proxy_thread`, `summary` or `external_thread` for an imported finding. |
 | `review.finding.dropped_by_verifier` | Execution ID, node ID, iteration, zero-based drop index, group, check, file, line, anchor and verifier probability when available. |
 | `review.finding.reply_received` | Stored response ID, finding ID and key, action, actor login and external thread references. An imported reply includes `importedCommentId` and is captured even when classified as Fixed or Dispute. |
-| `review.finding.thread_resolved` | Finding ID and key, thread ID and URL. A resolution by the response synchronizer includes the response ID. A resolution recorded during thread import uses `source: "code_host"`, including for a blocker that stays open. |
-| `review.codehost.thread_reply_posted`, `review.codehost.thread_resolved` | Repo, PR, latest recorded head SHA when available, finding and response IDs, thread references and `result` (`ok` or `refused`). Refusals include the failure kind and HTTP status when available. |
+| `review.finding.thread_resolved`, `review.finding.thread_reopened` | Finding ID and key, thread ID and URL, and `source: "code_host"`. The host thread state is tracked independently of the finding's status. |
+| `review.codehost.write_intended` | Idempotency key (also the intent event ID), reserved outcome ID, operation, host, repository identity when known, repo, PR, SHA and operation-specific resource identifiers. |
+| `review.codehost.thread_reply_posted`, `review.codehost.thread_resolved` | Repo, PR, latest recorded head SHA when available, result, idempotency key, and finding and response references when available. A confirmed reply includes the parent comment ID and the new comment ID and URL. |
+| `review.model.call_captured` | Execution ID, node ID, iteration, attempt, call kind, provider, transport, model, status, exclusion flag and retained artifacts. Each reference includes a run/execution/attempt/part ID, API URL, and SHA-256 of the retained UTF-8 content. |
 | `review.codehost.status_set`, `review.codehost.review_posted`, `review.codehost.approved`, `review.codehost.comment_posted`, `review.codehost.reaction_added`, `review.codehost.branch_updated`, `review.codehost.merged` | Repo, PR, target SHA when known, and result. Success carries operation metadata such as an external ID or URL when available. Refusals carry the failure kind and HTTP status when the adapter supplies one. |
 | `review.workflow.revision_activated` | Effective revision ID, hash, scope, and author or round when applicable. Scoped editor saves activate their saved revision for intake. A next-round revision emits on installation into the run. |
 | `review.checks.catalogue_changed` | Check IDs, contributing layers, and base SHA of the observed effective catalogue. |
@@ -60,7 +70,24 @@ The outbox records these persisted changes:
 | `review.gate.opened`, `review.gate.assigned`, `review.gate.decided` | Gate ID, node ID, iteration, kind, assignee login, decision and deciding login when available. |
 | `review.gate.superseded` | The same gate fields when an outstanding gate was retired without a decision. |
 
-Tracked changes, bulk executor changes, workflow saves, and accepted source pins commit with their outbox rows. Thread reply and resolution outcomes commit with the response sync state. Other remote write outcomes commit as dedicated audit records once the host call returns, even when the caller rolls back after a refusal. Antiphon cannot atomically commit a remote mutation and a PostgreSQL record. A process or database failure after the remote call can prevent recording its result. Each audit event describes a logical adapter call, including its final result after any adapter-side retry.
+Tracked changes, bulk executor changes, workflow saves, and accepted source pins commit with their outbox rows. When auditing is enabled, every logical host write commits its intent in an independent transaction before dispatch. The synchronous receipt or the reconciler inserts one operation-specific outcome using the reserved outcome ID. Consumers join the two on `data.change.idempotencyKey`.
+
+Every 30 seconds the reconciler looks for intents at least five minutes old with no outcome. GitHub comment, reply, review, approval and commit status lookups use a per-write marker. GitHub status descriptions display the marker and fit the remaining description into the existing 140-character limit. Thread resolution can be confirmed from current host state. Other writes, including branch updates, merges and reactions, may lack uniquely attributable evidence. The reconciler makes a bounded read and emits `result: "ok"` with evidence or `result: "unknown"` with a reason. Reconciliation never resends a mutation. The first receipt wins if the live writer and the reconciler race. The key correlates one attempt, while separate caller retries have their own keys. Acknowledged intents are retained until a receipt exists, and a receipt stays available while its intent is retained.
+
+For example, after a review write is confirmed by reconciliation, the outcome type is `review.codehost.review_posted` and its change includes:
+
+```json
+{
+  "idempotencyKey": "8cd6ac90-6087-4a9f-bf6d-93dacdc9eb0e",
+  "repo": "octo/widget",
+  "pr": 42,
+  "result": "ok",
+  "reconciled": true,
+  "details": { "id": "1234", "url": "https://github.example/octo/widget/pull/42#pullrequestreview-1234" }
+}
+```
+
+Model call events are emitted for retained decision and completion calls, one-shot reviewers and settled delegated reviewers. With PR-text exclusion enabled, the input reference covers the redacted retained input, and the output reference covers metadata only. The event carries no prompt or response text. Artifact URLs use the normal scoped authorization and expire with artifact retention.
 
 Runless polling acknowledgements, reactions and repository configuration use `repo:<immutable repository key>` where known or `repo:<lowercase owner/name>` otherwise. Instance settings and instance workflow edits use `review:instance`, the effective built-in/overlay selection uses `review:default-workflow`, and pin decisions use `review:source:<source name>`. The partition key is also the subject for these events. Config changes outside Antiphon are captured when it subsequently observes an effective change, including the first observation. An identical observation does not emit again across restarts or retention. Configuration values and prompt/template bodies stay out of these events. Runless events without repository names have empty `repo` headers and are excluded when the repository allowlist is set.
 
@@ -91,4 +118,4 @@ IDs and timestamps. Current filters and topic routing apply, and existing
 pending events participate in the same drain. A consumer intentionally
 rebuilding state should account for its existing deduplication history.
 
-Host resolution capture covers findings whose state changes and blockers for which a resolution note is recorded. Repeated resolution after a host reopens a thread and resolutions of already-closed findings require persistent host thread state. MessagePack and model prompt capture remain follow-ups.
+Existing accepted findings with a host thread or comment ID carry their recorded resolution into the new column. Other findings establish their host thread state on the next observation. Reopening clears the persisted resolution and emits once per observed transition. It also reopens a finding whose Accepted status came from host resolution. Verified fixes and manually dismissed findings keep their disposition.

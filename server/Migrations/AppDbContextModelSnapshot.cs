@@ -8326,6 +8326,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<int?>("LineStart")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ObservedResolvedThreadId")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Posted")
                         .HasColumnType("boolean");
 
@@ -8918,15 +8921,15 @@ namespace Antiphon.Server.Migrations
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("TemplateSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("WaitingOn")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
-
-                    b.Property<string>("TemplateSnapshotJson")
-                        .HasColumnType("text");
 
                     b.Property<string>("WorkflowHash")
                         .HasMaxLength(64)

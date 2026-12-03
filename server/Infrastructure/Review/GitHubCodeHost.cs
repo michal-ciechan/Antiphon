@@ -336,7 +336,16 @@ public sealed class GitHubCodeHost(
         if (review.Comments.Count == 0 || reviewId.Length == 0)
             return new CodeHostPostedReview(reviewId, url, []);
 
-        var listed = await GetAsync(target, $"{RepoPath(target)}/pulls/{number}/reviews/{reviewId}/comments?per_page={PageSize}", JsonMediaType, ct);
+        string listed;
+        try
+        {
+            listed = await GetAsync(target, $"{RepoPath(target)}/pulls/{number}/reviews/{reviewId}/comments?per_page={PageSize}", JsonMediaType, ct);
+        }
+        catch (CodeHostException ex)
+        {
+            // The review was accepted. A failure reading its comment IDs cannot be audited as a refused write.
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub accepted the review but its comments could not be read.", ex.StatusCode);
+        }
         using var comments = Parse(listed, "review comments");
         var remaining = comments.RootElement.ValueKind == JsonValueKind.Array ? comments.RootElement.EnumerateArray().ToList() : [];
         var posted = new List<CodeHostPostedComment>();
@@ -865,6 +874,49 @@ public sealed class GitHubCodeHost(
     public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions",
             new { content = reaction }, ct);
+
+    public async Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        if (intent.Operation == "thread_resolved")
+        {
+            var threads = await ListReviewThreadsAsync(target, ct);
+            var thread = threads.FirstOrDefault(t => t.IsResolved &&
+                (t.ThreadId == intent.ResourceId || t.Comments.FirstOrDefault()?.CommentId == intent.ResourceId));
+            return thread is null ? null : new(thread.ThreadId, thread.Comments.FirstOrDefault()?.Url);
+        }
+
+        var repo = RepoPath(target);
+        var path = intent.Operation switch
+        {
+            "comment_posted" => $"{repo}/issues/{RequirePr(target)}/comments",
+            "review_posted" or "approved" => $"{repo}/pulls/{RequirePr(target)}/reviews",
+            "thread_reply_posted" => $"{repo}/pulls/{RequirePr(target)}/comments",
+            "status_set" when intent.Sha is { } sha => $"{repo}/commits/{Uri.EscapeDataString(sha)}/statuses",
+            _ => null,
+        };
+        if (path is null)
+            return null;
+
+        var field = intent.Operation == "status_set" ? "description" : "body";
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "write evidence");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                var content = Text(entry, field);
+                var matched = intent.Operation == "status_set"
+                    ? Text(entry, "context") == intent.ResourceId && content?.StartsWith(intent.Marker + " ", StringComparison.Ordinal) == true
+                    : content?.EndsWith($"<!-- {intent.Marker} -->", StringComparison.Ordinal) == true;
+                if (matched && (intent.Operation != "thread_reply_posted" ||
+                    (entry.TryGetProperty("in_reply_to_id", out var parent) && parent.ToString() == intent.ResourceId)))
+                    return new(entry.TryGetProperty("id", out var id) ? id.ToString() : null, Text(entry, "html_url"));
+            }
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+        return null;
+    }
 
     public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new(
         pr.GetProperty("number").GetInt32(),

@@ -109,6 +109,7 @@
     <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="../src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj" />
     <ProjectReference Include="../src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Events.MessagePack\Antiphon.Review.Events.MessagePack.csproj" />
     <ProjectReference Include="..\src\Antiphon.Review.Extensions.Mcp\Antiphon.Review.Extensions.Mcp.csproj" />
     <ProjectReference Include="..\src\Antiphon.Review.Extensions.Scripts\Antiphon.Review.Extensions.Scripts.csproj" />
     <ProjectReference Include="..\src\Antiphon.Review.Splitters.TreeSitter\Antiphon.Review.Splitters.TreeSitter.csproj" />

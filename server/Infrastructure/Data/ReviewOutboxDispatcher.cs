@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -6,10 +7,65 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 internal sealed class ReviewOutboxDispatcher(AppDbContext db, IReviewArtifactStore? artifacts = null) : IReviewOutboxDispatcher
 {
-    public async Task CaptureHostWriteAsync(Guid? runId, string type, object data, string partitionKey, string repo, int? prNumber)
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public async Task RecordHostIntentAsync(Guid? runId, CodeHostWriteIntent intent, CancellationToken ct)
     {
-        ReviewOutboxCapture.Enqueue(db, runId ?? Guid.Empty, type, data, runId is null ? partitionKey : null, repo, prNumber);
-        await db.SaveChangesAsync(CancellationToken.None);
+        var partition = runId is null ? "repo:" + (intent.RepositoryKey ?? intent.Repo.ToLowerInvariant()) : null;
+        db.ReviewOutboxEvents.Add(new ReviewOutboxEvent
+        {
+            Id = intent.IdempotencyKey, Type = CodeHostWriteIntent.EventType, RunId = runId ?? Guid.Empty,
+            Repo = intent.Repo, PrNumber = intent.Pr, PartitionKey = partition, OccurredAt = DateTime.UtcNow,
+            Data = JsonSerializer.Serialize(intent, Json),
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task RecordHostOutcomeAsync(Guid? runId, CodeHostWriteIntent intent, object data, CancellationToken ct)
+    {
+        var partition = runId is null ? "repo:" + (intent.RepositoryKey ?? intent.Repo.ToLowerInvariant()) : null;
+        var payload = JsonSerializer.SerializeToNode(data, Json)!.AsObject();
+        payload["idempotencyKey"] = intent.IdempotencyKey;
+        if (intent.Finding is { } finding)
+        {
+            payload["findingId"] = finding.FindingId;
+            payload["responseId"] = finding.ResponseId;
+            payload["externalThreadId"] = finding.ExternalThreadId;
+            payload["externalCommentId"] = finding.ExternalCommentId;
+            payload["externalThreadUrl"] = finding.ExternalThreadUrl;
+        }
+        // The live writer and reconciler share a unique outcome id. Only the first receipt commits.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ReviewOutboxEvents" ("Id", "RunId", "Type", "OccurredAt", "Data", "PartitionKey", "Repo", "PrNumber", "Attempts")
+            VALUES ({intent.OutcomeId}, {runId ?? Guid.Empty}, {intent.OutcomeType}, {DateTime.UtcNow},
+                    CAST({payload.ToJsonString()} AS jsonb), {partition}, {intent.Repo}, {intent.Pr}, 0)
+            ON CONFLICT ("Id") DO NOTHING
+            """, ct);
+    }
+
+    public async Task<IReadOnlyList<PendingCodeHostWrite>> ListPendingHostWritesAsync(DateTime before, CancellationToken ct)
+    {
+        var rows = await db.ReviewOutboxEvents.FromSqlInterpolated($"""
+            SELECT intent.* FROM "ReviewOutboxEvents" intent
+            WHERE intent."Type" = {CodeHostWriteIntent.EventType} AND intent."OccurredAt" < {before}
+              AND NOT EXISTS (SELECT 1 FROM "ReviewOutboxEvents" receipt
+                              WHERE receipt."Id" = (intent."Data"->>'outcomeId')::uuid)
+            ORDER BY intent."Sequence"
+            LIMIT 20
+            """).AsNoTracking().ToListAsync(ct);
+        return rows.Select(row => new PendingCodeHostWrite(row.RunId == Guid.Empty ? null : row.RunId,
+            JsonSerializer.Deserialize<CodeHostWriteIntent>(row.Data, Json)!)).ToList();
+    }
+
+    public async Task CaptureModelCallAsync(Guid runId, Guid? callId, object data, CancellationToken ct)
+    {
+        var payload = JsonSerializer.Serialize(data, Json);
+        // A delegated reviewer can be polled repeatedly after its task has finished.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ReviewOutboxEvents" ("Id", "RunId", "Type", "OccurredAt", "Data", "Attempts")
+            VALUES ({callId ?? Guid.NewGuid()}, {runId}, 'review.model.call_captured', {DateTime.UtcNow}, CAST({payload} AS jsonb), 0)
+            ON CONFLICT ("Id") DO NOTHING
+            """, ct);
     }
 
     public async Task ObserveConfigAsync(string partitionKey, string type, string? repo, string fingerprint, object metadata, CancellationToken ct)
@@ -104,8 +160,19 @@ internal sealed class ReviewOutboxDispatcher(AppDbContext db, IReviewArtifactSto
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Replay can turn a published row back into a pending one.
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(106, 1)", ct);
-        var count = await db.ReviewOutboxEvents.Where(row => row.PublishedAt < publishedBefore)
-            .OrderBy(row => row.PublishedAt).ThenBy(row => row.Sequence).Take(1000).ExecuteDeleteAsync(ct);
+        var count = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM "ReviewOutboxEvents" WHERE "Sequence" IN (
+                SELECT candidate."Sequence" FROM "ReviewOutboxEvents" candidate
+                WHERE candidate."PublishedAt" < {publishedBefore}
+                  AND (candidate."Type" <> {CodeHostWriteIntent.EventType} OR EXISTS (
+                       SELECT 1 FROM "ReviewOutboxEvents" receipt
+                       WHERE receipt."Id" = (candidate."Data"->>'outcomeId')::uuid))
+                  AND (candidate."Type" = {CodeHostWriteIntent.EventType} OR NOT EXISTS (
+                       SELECT 1 FROM "ReviewOutboxEvents" intent
+                       WHERE intent."Id" = (candidate."Data"->>'idempotencyKey')::uuid
+                         AND intent."Type" = {CodeHostWriteIntent.EventType}))
+                ORDER BY candidate."PublishedAt", candidate."Sequence" LIMIT 1000)
+            """, ct);
         await transaction.CommitAsync(ct);
         return count;
     }

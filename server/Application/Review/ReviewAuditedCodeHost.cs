@@ -3,10 +3,11 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>Records the result of each logical code-host write without copying request bodies.</summary>
+/// <summary>Commits an intent before each host write and records the observed result.</summary>
 internal sealed class ReviewAuditedCodeHost(
     ICodeHost inner, string? headSha,
-    Func<CodeHostTarget, string, object, Task> record) : ICodeHost
+    Func<CodeHostWriteIntent, CancellationToken, Task> begin, Func<CodeHostWriteIntent, object, Task> finish,
+    CodeHostFindingWrite? finding = null) : ICodeHost
 {
     public bool Serves(ReviewHost kind) => inner.Serves(kind);
     public CodeHostCapabilities Capabilities => inner.Capabilities;
@@ -54,67 +55,73 @@ internal sealed class ReviewAuditedCodeHost(
         inner.GetPostingLoginAsync(target, ct);
 
     public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct) =>
-        WriteAsync(target, "review_posted", review.CommitSha, () => inner.PostReviewAsync(target, review, ct),
-            posted => new { posted.ReviewId, posted.Url });
+        WriteAsync(target, "review_posted", review.CommitSha, intent => inner.PostReviewAsync(target, review with { Body = intent.MarkBody(review.Body) }, ct),
+            posted => new { posted.ReviewId, posted.Url }, ct);
 
     public Task<CodeHostThreadReply> ReplyToThreadAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct) =>
-        WriteAsync(target, "thread_reply_posted", headSha, () => inner.ReplyToThreadAsync(target, commentId, body, ct),
-            reply => new { parentCommentId = commentId, reply.CommentId, reply.Url });
+        WriteAsync(target, "thread_reply_posted", headSha, intent => inner.ReplyToThreadAsync(target, commentId, intent.MarkBody(body), ct),
+            reply => new { parentCommentId = commentId, reply.CommentId, reply.Url }, ct, resourceId: commentId);
 
     public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct) =>
-        WriteAsync(target, "thread_resolved", headSha, () => inner.ResolveThreadAsync(target, threadId, ct), new { threadId });
+        WriteAsync(target, "thread_resolved", headSha, _ => inner.ResolveThreadAsync(target, threadId, ct), ct, new { threadId }, resourceId: threadId);
 
     public Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct) =>
-        WriteAsync(target, "status_set", sha, () => inner.SetCommitStatusAsync(target, sha, status, ct),
-            new { status.Context, state = status.State.ToString(), status.TargetUrl });
+        WriteAsync(target, "status_set", sha, intent => inner.SetCommitStatusAsync(target, sha,
+            status with { Description = $"{intent.Marker} {status.Description}" }, ct), ct,
+            new { status.Context, state = status.State.ToString(), status.TargetUrl }, resourceId: status.Context);
 
     public Task ApproveAsync(CodeHostTarget target, string sha, string body, CancellationToken ct) =>
-        WriteAsync(target, "approved", sha, () => inner.ApproveAsync(target, sha, body, ct));
+        WriteAsync(target, "approved", sha, intent => inner.ApproveAsync(target, sha, intent.MarkBody(body), ct), ct);
 
     public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct) =>
-        WriteAsync(target, "branch_updated", expectedHeadSha, () => inner.UpdateBranchAsync(target, expectedHeadSha, ct),
-            update => new { update.Updated, update.NewHeadSha }, update => update.Updated);
+        WriteAsync(target, "branch_updated", expectedHeadSha, _ => inner.UpdateBranchAsync(target, expectedHeadSha, ct),
+            update => new { update.Updated, update.NewHeadSha }, ct, update => update.Updated);
 
     public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct) =>
-        WriteAsync(target, "merged", expectedHeadSha, () => inner.MergeAsync(target, expectedHeadSha, method, ct),
-            merge => new { method, merge.Merged, merge.MergeSha }, merge => merge.Merged);
+        WriteAsync(target, "merged", expectedHeadSha, _ => inner.MergeAsync(target, expectedHeadSha, method, ct),
+            merge => new { method, merge.Merged, merge.MergeSha }, ct, merge => merge.Merged);
 
     public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
-        WriteAsync(target, "comment_posted", headSha ?? target.HeadRef, () => inner.PostConversationCommentAsync(target, body, ct),
-            comment => new { comment.CommentId, comment.Url });
+        WriteAsync(target, "comment_posted", headSha ?? target.HeadRef, intent => inner.PostConversationCommentAsync(target, intent.MarkBody(body), ct),
+            comment => new { comment.CommentId, comment.Url }, ct);
 
     public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
-        WriteAsync(target, "reaction_added", headSha ?? target.HeadRef, () => inner.AddCommentReactionAsync(target, commentId, reaction, ct),
-            new { commentId, reaction });
+        WriteAsync(target, "reaction_added", headSha ?? target.HeadRef, _ => inner.AddCommentReactionAsync(target, commentId, reaction, ct), ct,
+            new { commentId, reaction }, resourceId: commentId, matchValue: reaction);
 
-    private Task WriteAsync(CodeHostTarget target, string operation, string? sha, Func<Task> write, object? details = null) =>
-        WriteAsync(target, operation, sha, async () =>
+    public Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
+        inner.FindWriteAsync(target, intent, ct);
+
+    private Task WriteAsync(CodeHostTarget target, string operation, string? sha, Func<CodeHostWriteIntent, Task> write,
+        CancellationToken ct, object? details = null, string? resourceId = null, string? matchValue = null) =>
+        WriteAsync(target, operation, sha, async intent =>
         {
-            await write();
+            await write(intent);
             return true;
-        }, _ => details);
+        }, _ => details, ct, resourceId: resourceId, matchValue: matchValue);
 
-    private async Task<T> WriteAsync<T>(CodeHostTarget target, string operation, string? sha, Func<Task<T>> write,
-        Func<T, object?> details, Func<T, bool>? accepted = null)
+    private async Task<T> WriteAsync<T>(CodeHostTarget target, string operation, string? sha, Func<CodeHostWriteIntent, Task<T>> write,
+        Func<T, object?> details, CancellationToken ct, Func<T, bool>? accepted = null, string? resourceId = null, string? matchValue = null)
     {
-        var type = "review.codehost." + operation;
+        var intent = new CodeHostWriteIntent(Guid.NewGuid(), Guid.NewGuid(), operation, sha, target.HostId, target.Kind,
+            target.Repo, target.PrNumber, target.Repository?.Key, resourceId, matchValue, finding);
+        await begin(intent, ct);
         T value;
         try
         {
-            value = await write();
+            value = await write(intent);
         }
-        catch (Exception ex)
+        catch (CodeHostException ex) when (ex.Kind is not CodeHostFailureKind.Unavailable && ex.StatusCode is not >= 500)
         {
-            var failure = ex as CodeHostException;
-            await record(target, type, new
+            await finish(intent, new
             {
-                target.Repo, pr = target.PrNumber, sha, result = "refused", httpStatus = failure?.StatusCode,
-                failureKind = failure?.Kind.ToString() ?? ex.GetType().Name,
+                target.Repo, pr = target.PrNumber, sha, result = "refused", httpStatus = ex.StatusCode,
+                failureKind = ex.Kind.ToString(),
             });
             throw;
         }
 
-        await record(target, type, new
+        await finish(intent, new
         {
             target.Repo, pr = target.PrNumber, sha,
             result = accepted?.Invoke(value) == false ? "refused" : "ok", details = details(value),

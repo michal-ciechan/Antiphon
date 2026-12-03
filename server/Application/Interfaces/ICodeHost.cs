@@ -137,6 +137,10 @@ public interface ICodeHost
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>
     Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct);
+
+    /// <summary>Finds evidence of a previously attempted write without repeating it.</summary>
+    Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
+        Task.FromResult<CodeHostWriteEvidence?>(null);
 }
 
 /// <summary>
@@ -153,6 +157,22 @@ public sealed record CodeHostTarget(
     string? BaseRef = null,
     string? HeadRef = null,
     CodeHostRepositoryIdentity? Repository = null);
+
+public sealed record CodeHostWriteIntent(Guid IdempotencyKey, Guid OutcomeId, string Operation, string? Sha,
+    string HostId, ReviewHost Host, string Repo, int? Pr, string? RepositoryKey, string? ResourceId, string? Value, CodeHostFindingWrite? Finding = null)
+{
+    public const string EventType = "review.codehost.write_intended";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string OutcomeType => "review.codehost." + Operation;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Marker => $"antiphon-write:{IdempotencyKey:N}";
+    public string MarkBody(string body) => $"{body}\n\n<!-- {Marker} -->";
+}
+
+public sealed record CodeHostFindingWrite(Guid FindingId, Guid ResponseId, string? ExternalThreadId,
+    string? ExternalCommentId, string? ExternalThreadUrl);
+
+public sealed record CodeHostWriteEvidence(string? Id, string? Url);
 
 public sealed record CodeHostRepositoryIdentity(Uri Issuer, long Id)
 {

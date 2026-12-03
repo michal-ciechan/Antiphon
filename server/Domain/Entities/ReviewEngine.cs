@@ -363,11 +363,11 @@ public sealed class ReviewFinding
     public int RoundRaised { get; set; } = 1;
     public bool Posted { get; set; }
 
-    // Metadata for the outbox on the save that records the posting or observed resolution.
+    // Metadata for the outbox on the save that records the posting.
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public string? PostingMode { get; set; }
 
-    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    /// <summary>The latest known resolved host thread, cleared when the host reports it reopened.</summary>
     public string? ObservedResolvedThreadId { get; set; }
 
     public ReviewSyncState SyncState { get; set; }

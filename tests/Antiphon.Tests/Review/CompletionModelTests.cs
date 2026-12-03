@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -238,7 +239,9 @@ public class CompletionModelTests
         using var http = new HttpClient(handler);
         var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings)], settings, NullLogger<CompletionChain>.Instance);
         var artifacts = new MemoryArtifacts();
-        using var scope = ReviewModelCallArtifacts.Enter(artifacts, default, exclude: true);
+        var captures = new List<JsonElement>();
+        using var scope = ReviewModelCallArtifacts.Enter(artifacts, default, exclude: true,
+            record: (_, data) => { captures.Add(JsonSerializer.SerializeToElement(data)); return Task.CompletedTask; });
 
         (await chain.CompleteAsync("verify", request, CancellationToken.None)).Text.ShouldBe(privateText);
         using var sent = JsonDocument.Parse(handler.Sent.Single().Body);
@@ -254,6 +257,21 @@ public class CompletionModelTests
             .ShouldBe("[excluded from retention]");
         artifacts.Parts.ContainsKey((1, "output")).ShouldBeFalse();
         artifacts.Parts[(1, ReviewArtifactParts.OutputMetadata)].ShouldNotContain("second line");
+
+        var capture = captures.ShouldHaveSingleItem();
+        capture.GetProperty("excludedPullRequestText").GetBoolean().ShouldBeTrue();
+        capture.GetRawText().ShouldNotContain("second line");
+        var references = capture.GetProperty("artifacts").EnumerateArray().ToArray();
+        references.Select(reference => reference.GetProperty("part").GetString())
+            .ShouldBe(["input", ReviewArtifactParts.OutputMetadata]);
+        foreach (var reference in references)
+        {
+            var part = reference.GetProperty("part").GetString()!;
+            reference.GetProperty("sha256").GetString().ShouldBe(ReviewPromptArtifacts.Digest(artifacts.Parts[(1, part)]));
+            reference.GetProperty("id").GetString()!.ShouldEndWith($"/1/{part}");
+            var routePart = part == ReviewArtifactParts.OutputMetadata ? "output" : part;
+            reference.GetProperty("url").GetString()!.ShouldEndWith($"/artifacts/{routePart}?attempt=1");
+        }
 
         var delegated = DelegationCompletionModel.Goal(request, "fake");
         var delegatedSpan = ReviewModelCallArtifacts.SourceSpans(delegated, request, "completion").Single(p => p.Source == "pr-description");

@@ -13,7 +13,8 @@ internal sealed class ReviewKafkaEventPublisher(
     IServiceScopeFactory scopes,
     IOptions<ReviewKafkaEventSettings> options,
     IConfiguration configuration,
-    ILogger<ReviewKafkaEventPublisher> logger) : BackgroundService
+    ILogger<ReviewKafkaEventPublisher> logger,
+    IReviewEventMessagePack? messagePack = null) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string MeterName = "Antiphon.Review.Outbox";
@@ -34,7 +35,7 @@ internal sealed class ReviewKafkaEventPublisher(
             () => Volatile.Read(ref _stats).OldestUnpublished is { } oldest
                 ? Math.Max(0, (DateTime.UtcNow - oldest).TotalSeconds) : 0d, "s");
 
-        using var producer = new ProducerBuilder<string, string>(new ProducerConfig
+        using var producer = new ProducerBuilder<string, byte[]>(new ProducerConfig
         {
             BootstrapServers = settings.BootstrapServers,
             ClientId = settings.ClientId,
@@ -68,7 +69,7 @@ internal sealed class ReviewKafkaEventPublisher(
                     nextMetrics = now.AddSeconds(10);
                 }
 
-                var processed = await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, row, token),
+                var processed = await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, messagePack, row, token),
                     settings.MaxPublishAttempts, () => publishFailures.Add(1), stoppingToken);
                 failures = 0;
                 if (!processed)
@@ -87,25 +88,31 @@ internal sealed class ReviewKafkaEventPublisher(
     private string? ReadSetting(string? key) => string.IsNullOrWhiteSpace(key) ? null : configuration[key];
 
     private static async Task PublishAsync(
-        IProducer<string, string> producer, ReviewKafkaEventSettings settings, ReviewOutboxMessage row, CancellationToken ct)
+        IProducer<string, byte[]> producer, ReviewKafkaEventSettings settings, IReviewEventMessagePack? messagePack, ReviewOutboxMessage row, CancellationToken ct)
     {
         var repo = row.Repo;
         if ((settings.EventTypes.Length == 0 || settings.EventTypes.Contains(row.Type, StringComparer.Ordinal))
             && (settings.Repos.Length == 0 || settings.Repos.Contains(repo, StringComparer.OrdinalIgnoreCase)))
         {
             using var payload = JsonDocument.Parse(row.Data);
-            var message = new Message<string, string>
+            var topic = settings.TopicFor(row.Type);
+            var codec = settings.UsesMessagePackFor(topic)
+                ? messagePack ?? throw new ReviewOutboxPublishException("missing_messagepack_codec")
+                : null;
+            var contentType = codec is null ? ReviewEventWire.JsonContentType : ReviewEventWire.MessagePackContentType;
+            var message = new Message<string, byte[]>
             {
                 Key = row.PartitionKey ?? row.RunId.ToString(),
                 Headers = new Headers
                 {
+                    { "content-type", Encoding.UTF8.GetBytes(contentType) },
                     { "ce_type", Encoding.UTF8.GetBytes(row.Type) },
                     { "ce_id", Encoding.UTF8.GetBytes(row.Id.ToString()) },
                     { "schema_version", Encoding.UTF8.GetBytes("1") },
                     { "repo", Encoding.UTF8.GetBytes(repo ?? "") },
                     { "pr", Encoding.UTF8.GetBytes(row.PrNumber?.ToString(CultureInfo.InvariantCulture) ?? "") },
                 },
-                Value = JsonSerializer.Serialize(new
+                Value = ReviewEventWire.Encode(JsonSerializer.Serialize(new
                 {
                     specversion = "1.0",
                     id = row.Id,
@@ -113,16 +120,16 @@ internal sealed class ReviewKafkaEventPublisher(
                     type = row.Type,
                     time = row.OccurredAt,
                     subject = row.PartitionKey ?? row.RunId.ToString(),
-                    datacontenttype = "application/json",
+                    datacontenttype = contentType,
                     dataschema = $"urn:{Schema}",
                     data = new { repo, pr = row.PrNumber, url = row.Url, change = payload.RootElement },
-                }, Json),
+                }, Json), codec),
             };
             try
             {
-                await producer.ProduceAsync(settings.TopicFor(row.Type), message, ct);
+                await producer.ProduceAsync(topic, message, ct);
             }
-            catch (ProduceException<string, string> ex)
+            catch (ProduceException<string, byte[]> ex)
             {
                 throw new ReviewOutboxPublishException(ex.Error.Code.ToString());
             }

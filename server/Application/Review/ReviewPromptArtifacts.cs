@@ -70,7 +70,7 @@ internal static class ReviewPromptArtifacts
         return Redactor.Redact(text);
     }
 
-    private static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    internal static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private sealed record PromptMap(string OffsetEncoding, bool Excluded, string Digest, IReadOnlyList<ReviewPromptSpan> Spans);
 }

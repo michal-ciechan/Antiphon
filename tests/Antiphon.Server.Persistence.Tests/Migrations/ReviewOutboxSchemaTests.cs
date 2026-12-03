@@ -1,8 +1,11 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Shouldly;
 using TUnit.Core;
 
@@ -11,6 +14,73 @@ namespace Antiphon.Tests.Migrations;
 [Category("Integration")]
 public sealed class ReviewOutboxSchemaTests
 {
+    [Test]
+    public async Task Pending_host_intents_survive_pruning_and_outcome_is_idempotent()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var outbox = new ReviewOutboxDispatcher(db);
+        var runId = Guid.NewGuid();
+        var intent = new CodeHostWriteIntent(Guid.NewGuid(), Guid.NewGuid(), "comment_posted", "sha", "github",
+            ReviewHost.GitHub, "test/repo", 11, null, null, null);
+        await outbox.RecordHostIntentAsync(runId, intent, default);
+        await db.ReviewOutboxEvents.ExecuteUpdateAsync(update => update.SetProperty(row => row.PublishedAt, DateTime.UtcNow.AddDays(-40)));
+
+        var cutoff = DateTime.UtcNow.AddDays(-30);
+        (await outbox.PruneAsync(cutoff, default)).ShouldBe(0);
+        (await outbox.ListPendingHostWritesAsync(DateTime.UtcNow, default)).ShouldHaveSingleItem().ShouldBe(new(runId, intent));
+        await outbox.RecordHostOutcomeAsync(runId, intent, new { result = "ok" }, default);
+        await outbox.RecordHostOutcomeAsync(runId, intent, new { result = "unknown" }, default);
+        (await outbox.ListPendingHostWritesAsync(DateTime.UtcNow, default)).ShouldBeEmpty();
+        var receipt = await db.ReviewOutboxEvents.AsNoTracking().SingleAsync(row => row.Id == intent.OutcomeId);
+        receipt.RunId.ShouldBe(runId);
+        receipt.Type.ShouldBe("review.codehost.comment_posted");
+        receipt.Data.ShouldContain(intent.IdempotencyKey.ToString());
+        receipt.Data.ShouldNotContain("unknown");
+        (await outbox.PruneAsync(cutoff, default)).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Persisted_host_thread_state_reopens_and_resolves_again_without_changing_finding_status()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString))
+            .AddInterceptors(new ReviewOutboxCapture()).Options;
+        await using var db = new AppDbContext(options);
+        var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = "test/threads" } };
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain("20261203214057_TrackReviewHostThreadResolution");
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", Status = ReviewFindingStatus.Accepted,
+            ExternalCommentId = "comment", ExternalThreadId = "thread", ObservedResolvedThreadId = "thread",
+        };
+        db.ReviewRuns.Add(run);
+        db.ReviewFindings.Add(finding);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // Replay the migration against a pre-existing accepted finding in this disposable clone.
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203211612_AddReviewRunTemplateSnapshot");
+        await migrator.MigrateAsync("20261203214057_TrackReviewHostThreadResolution");
+
+        var loaded = await db.ReviewFindings.SingleAsync(f => f.Id == finding.Id);
+        loaded.ObservedResolvedThreadId.ShouldBe("thread");
+        loaded.ObservedResolvedThreadId = null;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        loaded = await db.ReviewFindings.SingleAsync(f => f.Id == finding.Id);
+        loaded.ObservedResolvedThreadId.ShouldBeNull();
+        loaded.Status.ShouldBe(ReviewFindingStatus.Accepted);
+        loaded.ObservedResolvedThreadId = "thread";
+        await db.SaveChangesAsync();
+
+        var types = await db.ReviewOutboxEvents.Where(row => row.RunId == run.Id && row.Type.StartsWith("review.finding.thread_"))
+            .OrderBy(row => row.Sequence).Select(row => row.Type).ToListAsync();
+        types.ShouldBe(["review.finding.thread_resolved", "review.finding.thread_reopened", "review.finding.thread_resolved"]);
+    }
+
     [Test]
     public async Task Maintenance_round_trips_config_and_dead_letters_and_prunes_only_acknowledged_events()
     {
