@@ -8159,9 +8159,9 @@
     },
     {
       "path": "server/Application/Settings/GitSettings.cs",
-      "classes": 132,
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
       "first": [
         "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests",
@@ -8272,6 +8272,7 @@
         "TaskProgressStallSweepTests",
         "TaskSupervisionVisibilityTests",
         "TaskWorktreeRetirementTests",
+        "WindowsPathSettingsValidationTests",
         "WorkflowEngineTests",
         "WorktreeLockDiagnosticsTests",
         "WorktreeManagerStartRefLocalOnlyTests",
