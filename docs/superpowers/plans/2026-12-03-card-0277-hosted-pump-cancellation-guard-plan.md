@@ -75,5 +75,5 @@ For the S1 repair from Review `357e0c26`, select the following three exact metho
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c0277-guard/` | portable-hosted-pump-guard | `/*/Antiphon.Tests.Invariants/HostedPumpCancellationGuardTests/*` | V-1, V-1a, V-1b, V-1c | all 6 cases, 0 failed/skipped | 6 | 4 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c0277-db-rate/` | portable-db-rate | `/*/Antiphon.Tests.Infrastructure/DbRateSamplerWiringTests/*` | V-2 | all 6 cases, 0 failed/skipped | 6 | 10 |
-| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c0277-host-stats/` | portable-host-stats | `/*/Antiphon.Tests.Application/HostStatsPollCancellationTests/*` | V-3 | both cases, 0 failed/skipped | 2 | 10 |
+| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c0277-host-stats/` | portable-host-stats | `/*/*/HostStatsPollCancellationTests/*` | V-3 | both cases, 0 failed/skipped | 2 | 10 |
 | CP-4 | S4 | `tests/Antiphon.Herdr.Tests -> bin-c0277-herdr/` | portable-herdr-pump | `/*/Antiphon.SessionRunner.Tests/HerdrEventPumpCancellationTests/*` | V-4 | both cases, 0 failed/skipped | 2 | 5 |
