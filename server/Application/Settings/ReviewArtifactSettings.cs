@@ -5,6 +5,7 @@ public sealed class ReviewArtifactSettings
     public const string Section = "Review:Artifacts";
 
     public string Store { get; set; } = "File";
+    public bool ExcludePullRequestText { get; set; }
     public bool SweepEnabled { get; set; }
     public string? Path { get; set; }
     public int MaxBytes { get; set; } = 1024 * 1024;

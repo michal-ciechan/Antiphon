@@ -26,7 +26,7 @@ namespace Antiphon.Server.Application.Review;
 /// reviewer group, repo row or instance (<see cref="ReviewAgentSettings.CliProfileFor"/>). A profile that cannot keep
 /// the reviewer read-only is refused at the first call, before a checkout. The usage records the profile and its version.
 /// </summary>
-public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
+public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsyncDisposable
 {
     public const string HandlePrefix = "cli:";
     public const string Provider = "claude-cli";
@@ -49,10 +49,14 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
     private readonly string _root;
     private readonly IReviewArtifactStore? _artifacts;
+    private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
+    private readonly bool _excludePullRequestText;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
+    /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
-        ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null)
+        ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
+        IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null)
     {
         _cli = cli;
         _checkout = checkout;
@@ -60,6 +64,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         _time = time;
         _logger = logger;
         _artifacts = artifacts;
+        _propagation = propagation;
+        _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
     }
@@ -116,6 +122,17 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
     /// <summary>Stops every running reviewer (their process trees are killed). The source is not disposed: runs still read its token.</summary>
     public void Dispose() => _stopping.Cancel();
 
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        try
+        {
+            await Task.WhenAll(_runs.Values.Select(run => run.Work ?? Task.CompletedTask))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException) { }
+    }
+
     private ReviewAgentResult Poll(ReviewAgentRequest request, string handle)
     {
         if (!_runs.TryGetValue(handle, out var run))
@@ -162,8 +179,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
 
             try
             {
-                var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
-                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested), profile, run, stopping);
+                var (prompt, _, packStart) = DelegationReviewAgentRunner.FormatBrief(request, options,
+                    inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
+                // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
+                var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
+                    claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
+                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
+                    packStart!.Value, profile, run, stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
                     ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
@@ -208,7 +230,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         }
     }
 
-    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, ReviewCliProfile profile, Run run,
+    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run,
         CancellationToken ct)
     {
         call = call with
@@ -238,10 +260,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             return await _cli.RunAsync(call, ct);
         }
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
-        await _artifacts.WriteAsync(location, attempt, "input", Redactor.Redact(call.Prompt), ct);
-        var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);
+        await ReviewPromptArtifacts.WriteAsync(_artifacts, location, attempt, call.Prompt,
+            PromptSpans(request, call.Prompt, packStart), _excludePullRequestText, null, ct);
+        var transcript = _excludePullRequestText ? null : new ReviewCliTranscript(_artifacts, location, attempt, _time);
+        ReviewCliTranscript? native = null;
         using var snapshotStop = new CancellationTokenSource();
-        var snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
+        var snapshots = transcript?.PublishPartialAsync(snapshotStop.Token) ?? Task.CompletedTask;
         var start = Stopwatch.GetTimestamp();
         ClaudeCliRawOutput? raw = null;
         ClaudeCliResult? answer = null;
@@ -252,10 +276,16 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             answer = await _cli.RunAsync(call with
             {
                 CaptureOutput = output => raw = output,
+                CaptureNativeEventLineAsync = _excludePullRequestText ? null : (id, line) =>
+                {
+                    native ??= new ReviewCliTranscript(_artifacts, location, attempt, _time,
+                        ReviewArtifactParts.NativeTranscript, nativeConversationId: id.ToString("D"), publishFirst: false);
+                    return native.CaptureAsync(line);
+                },
                 CaptureEventLineAsync = async line =>
                 {
                     await call.CaptureEventLineAsync!(line);
-                    await transcript.CaptureAsync(line);
+                    if (transcript is not null) await transcript.CaptureAsync(line);
                 },
             }, ct);
             return answer;
@@ -271,13 +301,44 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             await snapshotStop.CancelAsync();
             await snapshots;
             var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
-            await transcript.FinishAsync(status, CancellationToken.None);
+            if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
+            if (native is not null)
+                await native.FinishAsync(status, CancellationToken.None);
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
-                $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
-            var text = $"{metadata}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
-            await _artifacts.WriteAsync(location, attempt, "output", Redactor.Redact(text), CancellationToken.None);
+                $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
+            var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
+            await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
+        }
+    }
+
+    internal static IReadOnlyList<ReviewPromptSpan> PromptSpans(ReviewAgentRequest request, string prompt, int? packStart)
+    {
+        if (packStart is not { } start)
+            return [new("brief-template", 0, prompt.Length)];
+
+        var pack = request.Pack.TrimEnd();
+        var spans = new List<ReviewPromptSpan> { new("brief-template", 0, start) };
+        var offset = 0;
+        foreach (var span in request.PackSpans ?? [new("unknown-context", 0, pack.Length)])
+        {
+            if (span.Start >= pack.Length) break;
+            Append("pack-template", offset, span.Start);
+            offset = Math.Min(span.Start + span.Length, pack.Length);
+            Append(span.Source, span.Start, offset);
+        }
+        Append("pack-template", offset, pack.Length);
+        spans.Add(new("brief-template", start, prompt.Length - start));
+        return spans;
+
+        void Append(string source, int from, int to)
+        {
+            if (from > 0 && from < to && pack[from - 1] == '\r' && pack[from] == '\n') from++;
+            var length = pack[from..to].ReplaceLineEndings("\n").Length;
+            if (length == 0) return;
+            spans.Add(new(source, start, length));
+            start += length;
         }
     }
 

@@ -187,7 +187,8 @@ public sealed class ReviewPoller(
         {
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(repo.Host, name, null, null, null);
+            var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+            var binding = router.AuditWrites(router.Resolve(repo.Host, name, null, null, null));
             if (!binding.Host.Capabilities.CanListPullRequests)
                 throw new CodeHostException(CodeHostFailureKind.Unsupported, $"The {repo.Host} code host cannot list pull requests, so {name} cannot be polled.");
 
@@ -283,7 +284,7 @@ public sealed class ReviewPoller(
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
     {
         var floor = _startedAt - 2 * settings.Interval;
-        await ReconcileAcknowledgementsAsync(db, binding, name, repositoryKey, floor, ct);
+        await ReconcileAcknowledgementsAsync(db, binding, name, repositoryKey, floor, open, ct);
         var memory = _comments.GetOrAdd(repositoryKey, _ => new CommentMemory());
         var since = memory.Cursor ?? floor;
         var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
@@ -334,7 +335,8 @@ public sealed class ReviewPoller(
         string name, string repositoryKey, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open,
         CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct)
     {
-        var target = binding.Target with { PrNumber = comment.PrNumber };
+        var headSha = open.GetValueOrDefault(comment.PrNumber)?.HeadSha;
+        var target = binding.Target with { PrNumber = comment.PrNumber, HeadRef = headSha };
         var conversation = binding.Host.Capabilities.CanPostConversation;
         // One transaction holds the claim, the review write (ActOnCommandAsync joins it) and the reply
         // text: a second server blocks on the uncommitted claim row and either finds it committed with
@@ -373,7 +375,7 @@ public sealed class ReviewPoller(
         if (reply is not null)
         {
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
-            await AcknowledgeAsync(db, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct);
+            await AcknowledgeAsync(db, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct, headSha);
         }
 
         return true;
@@ -386,7 +388,7 @@ public sealed class ReviewPoller(
     /// a comment listed since the claim) is stamped instead. The command itself is never run again.
     /// </summary>
     private async Task ReconcileAcknowledgementsAsync(AppDbContext db, CodeHostBinding binding, string name, string repositoryKey,
-        DateTime floor, CancellationToken ct)
+        DateTime floor, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CancellationToken ct)
     {
         if (!binding.Host.Capabilities.CanPostConversation)
             return;
@@ -423,7 +425,9 @@ public sealed class ReviewPoller(
                 continue;
             }
 
-            await AcknowledgeAsync(db, binding, name, repositoryKey, claim.CommentId, claim.PrNumber!.Value, claim.Reply!, ct);
+            var prNumber = claim.PrNumber!.Value;
+            await AcknowledgeAsync(db, binding, name, repositoryKey, claim.CommentId, prNumber, claim.Reply!, ct,
+                open.GetValueOrDefault(prNumber)?.HeadSha);
         }
     }
 
@@ -433,7 +437,7 @@ public sealed class ReviewPoller(
     /// attempt; after <see cref="MaxAcknowledgementAttempts"/> the reply is left with a warning.
     /// </summary>
     private async Task AcknowledgeAsync(AppDbContext db, CodeHostBinding binding, string name, string repositoryKey,
-        string commentId, int prNumber, string reply, CancellationToken ct)
+        string commentId, int prNumber, string reply, CancellationToken ct, string? headSha)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var due = await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -444,7 +448,7 @@ public sealed class ReviewPoller(
         if (due == 0)
             return;
 
-        var target = binding.Target with { PrNumber = prNumber };
+        var target = binding.Target with { PrNumber = prNumber, HeadRef = headSha };
         if (await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, reply, ct), name, commentId))
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""

@@ -29,7 +29,10 @@ public sealed class DelegationReviewAgentRunner(
     IReviewTaskGateway tasks,
     IOptions<ReviewAgentSettings> settings,
     TimeProvider time,
-    ILogger<DelegationReviewAgentRunner> logger) : IReviewAgentRunner
+    ILogger<DelegationReviewAgentRunner> logger,
+    IOptions<ReviewTracePropagationSettings>? propagation = null,
+    IReviewArtifactStore? artifacts = null,
+    IOptions<ReviewArtifactSettings>? artifactSettings = null) : IReviewAgentRunner
 {
     /// <summary>The task goal limit (<c>AgentTaskService</c>).</summary>
     public const int MaxGoalChars = 20_000;
@@ -50,7 +53,8 @@ public sealed class DelegationReviewAgentRunner(
         var options = settings.Value;
         var (project, repoPath) = await ResolveProjectAsync(request, options, ct);
         await tasks.EnsureHeadAsync(repoPath, request.Host, request.PrNumber, request.HeadSha, ct);
-        var create = BuildCreateRequest(request, options);
+        var rendered = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        var create = BuildCreateRequest(request, options, rendered.Text, rendered.FetchPack, propagation?.Value);
         Guid taskId;
         try
         {
@@ -67,6 +71,16 @@ public sealed class DelegationReviewAgentRunner(
                 $"'{project.Name}' ({repoPath}): {ex.Message}");
         }
 
+        if (artifacts is { Enabled: true } && request.ArtifactLocation is { } location)
+        {
+            var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
+            await ReviewPromptArtifacts.WriteAsync(artifacts, location, request.Attempt, rendered.Text,
+                CliReviewAgentRunner.PromptSpans(request, rendered.Text, rendered.PackStart), exclude, null, ct);
+            if (rendered.FetchPack)
+                await ReviewPromptArtifacts.WriteAsync(artifacts, location, request.Attempt, request.Pack,
+                    request.PackSpans ?? [new("unknown-context", 0, request.Pack.Length)], exclude, null, ct, ReviewArtifactParts.Pack);
+        }
+
         logger.LogInformation("Review run {RunId} reviewer {Group}: dispatched task {TaskId} ({Kind} {Level}) at {HeadSha}",
             request.RunId, request.GroupKey, taskId, create.AgentKind, create.ModelLevel, request.HeadSha);
         return ReviewAgentResult.Pending(taskId.ToString("D"));
@@ -75,10 +89,28 @@ public sealed class DelegationReviewAgentRunner(
     /// <summary>
     /// The task to create: Worker, the configured role (Review), a fresh worktree cut at the head SHA,
     /// never committed on settle, the kind and the level of the group's tier, the configured runner.
+    /// GitHub #129: with <c>Review:Trace:Propagation</c> on, the launch overlay also carries <c>TRACEPARENT</c> for the
+    /// reviewer's <c>invoke_agent</c> span (and, for a Claude Code seat with <c>CliTelemetry</c>, its own trace export).
+    /// Like any overlay it makes the task launch a fresh process. Off or null, the request is exactly what it was before.
     /// </summary>
-    public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options)
+    public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options,
+        ReviewTracePropagationSettings? propagation = null)
     {
-        var (brief, fetchPack) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        var (brief, fetchPack, _) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        return BuildCreateRequest(request, options, brief, fetchPack, propagation);
+    }
+
+    private static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options,
+        string brief, bool fetchPack, ReviewTracePropagationSettings? propagation)
+    {
+        var launchEnv = fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null;
+        if (ReviewTracePropagation.ForDelegate(propagation, request.RunId, request.NodeExecutionId,
+                claudeCode: options.Kind == AgentKind.ClaudeCode) is { } trace)
+        {
+            launchEnv ??= new Dictionary<string, string>();
+            foreach (var (name, value) in trace)
+                launchEnv[name] = value;
+        }
         return new CreateAgentTaskRequest(
             Goal: brief,
             Title: Title(request),
@@ -89,7 +121,7 @@ public sealed class DelegationReviewAgentRunner(
             Workspace: WorkspaceMode.Worktree,
             // A warm process would retain the previous task's token. A launch environment
             // override requires a fresh process and carries no credential itself.
-            LaunchEnvOverride: fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null,
+            LaunchEnvOverride: launchEnv,
             ExpectedMinutes: Math.Clamp(options.ExpectedMinutes, 1, 1440),
             AutoContinue: false,
             CommitOnSettle: "Never",
@@ -103,6 +135,15 @@ public sealed class DelegationReviewAgentRunner(
             throw new ReviewAgentRunnerException($"Reviewer handle '{handle}' is not an agent task id.");
         var task = await tasks.ReadAsync(taskId, ct)
             ?? throw new ReviewAgentRunnerException($"Reviewer task {Short(taskId)} no longer exists.");
+
+        if (task.IsFinished && artifacts is { Enabled: true } && request.ArtifactLocation is { } location)
+        {
+            var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
+            var metadata = $"Status: {task.Status}\nTokens: {task.InputTokens} in, {task.OutputTokens} out\nCost USD: {task.CostUsd}";
+            var output = exclude ? metadata : $"{metadata}\n\nReport:\n{task.ReportText()}\n\nError:\n{task.FailureReason}";
+            await artifacts.WriteAsync(location, request.Attempt, exclude ? ReviewArtifactParts.OutputMetadata : "output",
+                ReviewPromptArtifacts.Redact(output), ct);
+        }
 
         switch (task.Status)
         {
@@ -235,7 +276,7 @@ public sealed class DelegationReviewAgentRunner(
     public static string Brief(ReviewAgentRequest request, ReviewAgentSettings options, int? inlineLimit = null, bool hasCheckout = true)
         => FormatBrief(request, options, inlineLimit, hasCheckout).Text;
 
-    private static (string Text, bool FetchPack) FormatBrief(ReviewAgentRequest request, ReviewAgentSettings options,
+    internal static (string Text, bool FetchPack, int? PackStart) FormatBrief(ReviewAgentRequest request, ReviewAgentSettings options,
         int? inlineLimit, bool hasCheckout)
     {
         var subject = request.PrNumber is { } n ? $"{request.Repo} PR #{n}" : request.Repo;
@@ -269,10 +310,12 @@ public sealed class DelegationReviewAgentRunner(
 
         var limit = inlineLimit ?? Math.Min(Math.Max(0, options.InlinePackMaxChars), MaxGoalChars - text.Length - 200);
         var fetchPack = request.Pack.Length > limit;
+        int? packStart = null;
         if (!fetchPack)
         {
-            text.Append("--- context pack (hash ").Append(request.PackHash[..Math.Min(12, request.PackHash.Length)]).AppendLine(") ---")
-                .AppendLine(request.Pack.TrimEnd())
+            text.Append("--- context pack (hash ").Append(request.PackHash[..Math.Min(12, request.PackHash.Length)]).AppendLine(") ---");
+            packStart = text.ToString().ReplaceLineEndings("\n").Length;
+            text.AppendLine(request.Pack.TrimEnd())
                 .AppendLine("--- end of context pack ---");
         }
         else
@@ -290,7 +333,7 @@ public sealed class DelegationReviewAgentRunner(
                 .Append(path).Append("\" -o \"${TMPDIR:-/tmp}/").Append(file).AppendLine("\"");
         }
 
-        return (text.ToString().ReplaceLineEndings("\n"), fetchPack);
+        return (text.ToString().ReplaceLineEndings("\n"), fetchPack, packStart);
     }
 
     private static string Excerpt(string? text) =>

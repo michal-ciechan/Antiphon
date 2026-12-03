@@ -3,6 +3,7 @@ using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -15,12 +16,40 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
     internal const string ClientName = "ReviewExtensions";
     internal const int MaxResponseBytes = 16 * 1024;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
+    private static readonly JsonSerializerOptions EvidenceJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
     private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private readonly Dictionary<string, IReviewExtensionBackend> _backends =
         (backends ?? []).ToDictionary(backend => backend.Kind, StringComparer.OrdinalIgnoreCase);
 
+    public IReadOnlyList<ReviewExtensionDescriptor> List(string? repositoryKey) =>
+        configuration.GetSection("Review:Extensions").GetChildren()
+            .Where(entry => ValidName(entry.Key))
+            .Select(entry =>
+            {
+                var kind = ResolveKind(entry.Key);
+                var enabled = kind is not null && (repositoryKey is null
+                    ? entry.GetSection("Repositories").GetChildren().Any(item => !string.IsNullOrWhiteSpace(item.Value))
+                    : Contains(entry.GetSection("Repositories"), repositoryKey));
+                return new ReviewExtensionDescriptor(entry.Key, entry["Kind"], ReadSchema(entry["InputSchema"]),
+                    ReadSchema(entry["Schema"]), enabled, enabled
+                        && bool.TryParse(entry["AllowTest"], out var allowTest) && allowTest);
+            }).OrderBy(entry => entry.Name, StringComparer.Ordinal).ToList();
+
+    private static JsonElement? ReadSchema(string? json) =>
+        json is not null && ReviewExtensionOutputSchema.TryParse(json, out var schema) ? schema : null;
+
+    private static bool ValidName(string name) =>
+        name.Length is > 0 and <= 64 && char.IsAsciiLetter(name[0])
+        && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
     public string? ResolveKind(string name)
     {
+        if (!ValidName(name))
+            return null;
         var kind = configuration[$"Review:Extensions:{name}:Kind"];
         if (string.Equals(kind, "http", StringComparison.OrdinalIgnoreCase))
             return "http";
@@ -30,6 +59,8 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
     public async Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest input, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (!ValidName(name))
+            return new("invalid-configuration");
         var registry = configuration.GetSection("Review:Extensions");
         var entry = registry.GetSection(name);
         if (input.Context.RepositoryKey is not { } repositoryKey || !Contains(entry.GetSection("Repositories"), repositoryKey))
@@ -38,9 +69,20 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         var output = entry["Output"] ?? "json";
         var schemaJson = entry["Schema"];
         if (entry.GetSection("Schema").GetChildren().Any()
-            || !ReviewExtensionOutputSchema.TryParse(schemaJson, out var schema))
+            || !ReviewExtensionOutputSchema.TryParse(schemaJson, out var schema)
+            || entry.GetSection("InputSchema").GetChildren().Any()
+            || !ReviewExtensionOutputSchema.TryParse(entry["InputSchema"], out var inputSchema))
             return new("invalid-configuration");
 
+        var arguments = JsonSerializer.SerializeToElement(input.Arguments);
+        if (input.Arguments.Count > 8 || Encoding.UTF8.GetByteCount(arguments.GetRawText()) > MaxResponseBytes)
+            return new("request-too-large");
+        if (!ReviewExtensionOutputSchema.Matches(inputSchema, arguments))
+            return new("input-schema-mismatch");
+
+        var contract = entry["ResultContract"];
+        if (contract is not (null or "review") || (contract == "review" && output != "json"))
+            return new("invalid-configuration");
         var kind = ResolveKind(name);
         if (kind is null)
             return new("invalid-configuration");
@@ -49,10 +91,7 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             if (output != "json")
                 return new("invalid-configuration");
             var backendResult = await backend.InvokeAsync(name, input, ct);
-            return backendResult.Status == "ok"
-                && (backendResult.Value is not { } backendValue || !ReviewExtensionOutputSchema.Matches(schema, backendValue))
-                ? new("schema-mismatch")
-                : backendResult;
+            return Validate(backendResult, schema, contract);
         }
 
         var method = entry["Method"] ?? "GET";
@@ -97,7 +136,7 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         {
             var cacheIdentity = new
             {
-                name, uri, post, output, schemaJson, seconds, cacheSeconds,
+                name, uri, post, output, schemaJson, contract, seconds, cacheSeconds,
                 credential = request.Headers.Authorization?.Parameter,
                 input = input with { Arguments = input.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) },
@@ -127,11 +166,8 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             var value = output == "text"
                 ? JsonSerializer.SerializeToElement(Utf8.GetString(buffer, 0, length))
                 : JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan(0, length), new JsonSerializerOptions { MaxDepth = 32 });
-            if (!ReviewExtensionOutputSchema.Matches(schema, value))
-                return new("schema-mismatch");
-
-            var result = new ReviewExtensionResult("ok", value);
-            if (cacheKey is not null)
+            var result = Validate(new("ok", value), schema, contract);
+            if (cacheKey is not null && result.Status == "ok")
                 _cache.Set(cacheKey, result, new MemoryCacheEntryOptions
                 {
                     Size = 1,
@@ -148,6 +184,37 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             return new("transport-error");
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        {
+            return new("invalid-output");
+        }
+    }
+
+    private static ReviewExtensionResult Validate(ReviewExtensionResult result, JsonElement schema, string? contract)
+    {
+        if (result.Status != "ok")
+            return result;
+        if (result.Value is not { } value || !ReviewExtensionOutputSchema.Matches(schema, value))
+            return new("schema-mismatch");
+        if (contract is null)
+            return result;
+        try
+        {
+            var evidence = value.Deserialize<ReviewExtensionEvidence>(EvidenceJson);
+            if (evidence is null || (evidence.Findings is null && evidence.Decision is null)
+                || evidence.Decision is not (null or "approve" or "block" or "needs-human")
+                || evidence.Findings is { Length: > 32 }
+                || evidence.Findings?.Any(finding => finding is null
+                    || finding.Severity is not ("blocker" or "major" or "minor" or "nit")
+                    || finding.Line < 1
+                    || string.IsNullOrWhiteSpace(finding.Message) || finding.Message.Length > 4000
+                    || string.IsNullOrWhiteSpace(finding.RuleId) || finding.RuleId.Length > 128
+                    || string.IsNullOrWhiteSpace(finding.File) || finding.File.Length > 1024
+                    || finding.File.Any(c => char.IsControl(c) || c is '\\' or ':')
+                    || finding.File.Split('/').Any(part => part is "" or "." or "..")) == true)
+                return new("invalid-output");
+            return result with { Evidence = evidence };
+        }
+        catch (JsonException)
         {
             return new("invalid-output");
         }

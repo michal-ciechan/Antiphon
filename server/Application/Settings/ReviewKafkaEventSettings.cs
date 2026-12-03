@@ -18,6 +18,8 @@ public sealed class ReviewKafkaEventSettings
     public string[] EventTypes { get; set; } = [];
     public string[] Repos { get; set; } = [];
     public bool IncludeBodies { get; set; }
+    public int RetentionDays { get; set; } = 30;
+    public int MaxPublishAttempts { get; set; } = 20;
 
     public string TopicFor(string type)
     {

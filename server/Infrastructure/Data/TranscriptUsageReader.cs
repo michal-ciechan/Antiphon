@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -28,6 +29,8 @@ public sealed class TranscriptUsageReader(AppDbContext db) : ITranscriptUsageRea
         var rows = db.TranscriptEntries.Where(t =>
             t.AgentSessionId == sessionId
             && t.InputTokens != null
+            // Compaction records report context occupancy. Both usage queries exclude them.
+            && t.Kind != TranscriptKinds.CompactBoundary
             // An entry with no timestamp cannot be placed in time. Those are counted rather than
             // dropped — a ceiling is better over-fed than starved — but in practice every stored
             // entry carries one.

@@ -10,6 +10,7 @@ import { GateKindBadge, QueueStatusBadge } from '../components/ReviewBadges'
 import { SectionLabel } from '../components/SectionLabel'
 import { fmtAgo, personLabel, shortSha } from '../reviewFormat'
 import { useGateDecision } from '../useReview'
+import { ViaByoaMark } from '../../byoa/ViaByoaMark'
 import { decisionCopy, gateDecisions, viewerBlockReason } from './gateRules'
 
 /** A decided gate: what was decided, by whom (`decidedBy`), when, and the steer. */
@@ -26,7 +27,10 @@ function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
           by
         </Text>
         {gate.decidedBy ? (
-          <PersonChip login={gate.decidedBy} displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" />
+          <>
+            <PersonChip login={gate.decidedBy} displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" />
+            <ViaByoaMark via={gate.decidedViaByoa} />
+          </>
         ) : (
           <Text size="xs" c="dimmed">
             unknown

@@ -7579,7 +7579,10 @@ public sealed partial class AgentTaskDispatcher
                 ProjectProviderEndpoints: projectProviderEndpoints,
                 AgentProviderEndpointMode: agent.ProviderEndpointMode,
                 AgentProviderEndpoint: ProviderEndpoint.Parse(agent.ProviderEndpointJson),
-                TierModelAlias: LaunchTierAlias(task, kind)));
+                TierModelAlias: LaunchTierAlias(task, kind))) with
+        {
+            TaskLaunch = new(task.Id, task.Attempt),
+        };
     }
 
     /// <summary>
@@ -7674,7 +7677,7 @@ public sealed partial class AgentTaskDispatcher
         session.TuiProfileRevisionId = resolved.ProfileRevisionId;
         session.EffectiveModelId = resolved.EffectiveModelId;
         await _db.SaveChangesAsync(ct);
-        return resolved.Spec;
+        return resolved.Spec with { TaskLaunch = new(task.Id, task.Attempt) };
     }
 
     private static string? LaunchTierAlias(AgentTask task, AgentKind kind) =>

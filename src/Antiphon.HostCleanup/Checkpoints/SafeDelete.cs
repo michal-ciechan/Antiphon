@@ -290,11 +290,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     }
 
     // Whether `git ls-files -z -- <paths>` run at the owning checkout's root would print anything: is any index
-    // entry at or under one of the paths. Read from the index file in process (GitInProcess.IndexListing, git's own
-    // ls-files bytes), so a delete starts no git child. Still re-read on every call: nothing is cached. Null when
-    // git must answer: a custom git executable or a supplied runner (a test's observer or fake) is in use, the
-    // filesystem is not the native one, a path holds a character git would read as a pathspec glob or lies
-    // outside the checkout, or the index is a layout GitInProcess declines. Case-insensitive on Windows, which can
+    // entry at or under one of the paths. Read the index file on each check and reuse only a parse of identical bytes.
+    // Git answers when a custom executable or runner is supplied, the filesystem is virtual, the path uses a Git
+    // pathspec glob or lies outside the checkout, or the index uses an unsupported layout. Case-insensitive on Windows, which can
     // only call more paths tracked (a refusal to delete), never fewer.
     private bool? TrackedInProcess(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable)
     {
@@ -326,19 +324,10 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
             }
         }
-        string? listing;
-        try { listing = Antiphon.GitInProcess.InProcessGitStatus.IndexListing(owner, stage: false); }
+        try { return context.IndexPaths.Contains(owner, relatives); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException
             or TypeInitializationException or BadImageFormatException or EntryPointNotFoundException
             or LibGit2Sharp.LibGit2SharpException) { return null; }
-        if (listing is null) return null;
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        foreach (var entry in listing.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-            foreach (var relative in relatives)
-                if (relative.Length == 0 || entry.Equals(relative, comparison)
-                    || entry.StartsWith(relative + "/", comparison))
-                    return true;
-        return false;
     }
 
     // CreateProcess rejects a command line at 32,767 characters, and cmd.exe at 8,191.

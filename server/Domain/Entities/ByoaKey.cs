@@ -71,6 +71,7 @@ public class ByoaKeyRequest
     public const int PathMaxLength = 500;
     public const int ScopeMaxLength = 64;
     public const int OutcomeMaxLength = 32;
+    public const int AgentMaxLength = 64;
 
     public Guid Id { get; set; }
 
@@ -96,6 +97,13 @@ public class ByoaKeyRequest
     public DateTime At { get; set; }
 
     public long DurationMs { get; set; }
+
+    /// <summary>
+    /// GitHub #133: the agent's own name from the <c>X-Antiphon-Agent</c> header (<c>codex</c>, <c>claude-code</c>),
+    /// printable ASCII and at most <see cref="AgentMaxLength"/> characters; null when not sent or not acceptable. A label
+    /// the agent chose, not an identity: it grants nothing.
+    /// </summary>
+    public string? Agent { get; set; }
 
     public ByoaKey? Key { get; set; }
 }

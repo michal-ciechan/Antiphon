@@ -34,7 +34,7 @@ internal static partial class ReviewVerifyUnits
             $"{unit.Header.TrimEnd('\n')} id={unit.Id} tokens={unit.Tokens}"));
     }
 
-    private sealed record Unit(string Path, string Kind, string Name, int Start, int End, string Source, int[] LineStarts,
+    internal sealed record Unit(string Path, string Kind, string Name, int Start, int End, string Source, int[] LineStarts,
         HashSet<string> Identifiers)
     {
         public int LineAt(int offset)
@@ -203,7 +203,10 @@ internal static partial class ReviewVerifyUnits
         return levelIndex < 0 ? null : levelIndex * 250;
     }
 
-    private static IEnumerable<Unit> Split(string path, string text, int maxChars, IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct)
+    internal static IEnumerable<Unit> Split(string path, string text, int maxChars, IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct) =>
+        Split(path, text, maxChars, splitters.FirstOrDefault(splitter => splitter.Supports(path))?.Split(path, text, maxChars, ct) ?? [], ct);
+
+    internal static IEnumerable<Unit> Split(string path, string text, int maxChars, IReadOnlyList<ReviewUnitSpan> spans, CancellationToken ct)
     {
         var lines = new List<int> { 0 };
         for (var i = 0; i < text.Length; i++)
@@ -211,8 +214,6 @@ internal static partial class ReviewVerifyUnits
             if (text[i] == '\n')
                 lines.Add(i + 1);
         }
-
-        var spans = splitters.FirstOrDefault(splitter => splitter.Supports(path))?.Split(path, text, maxChars, ct) ?? [];
 
         var lineStarts = lines.ToArray();
         var previousEnd = 0;
@@ -269,15 +270,7 @@ internal static partial class ReviewVerifyUnits
         var available = budget - anchor.Header.Length - 2;
         if (available <= 0)
             return null;
-        var pinned = anchor;
-        if (pinned.End - pinned.Start > available)
-        {
-            var lineStart = Math.Max(pinned.Start, pinned.LineStarts[finding.Line - 1]);
-            var lineEnd = Math.Min(pinned.End, finding.Line < pinned.LineStarts.Length ? pinned.LineStarts[finding.Line] : pinned.End);
-            var preceding = Math.Max(0, (available - (lineEnd - lineStart)) / 2);
-            var start = Math.Clamp(lineStart - preceding, pinned.Start, pinned.End - available);
-            pinned = pinned with { Start = start, End = start + available };
-        }
+        var pinned = WindowAround(anchor, finding.Line, available);
 
         var selected = new List<ReviewSelectedUnit>();
         var blocks = new List<string>();
@@ -299,13 +292,25 @@ internal static partial class ReviewVerifyUnits
         }
     }
 
+    private static Unit WindowAround(Unit unit, int line, int available)
+    {
+        if (unit.End - unit.Start <= available)
+            return unit;
+
+        var lineStart = Math.Max(unit.Start, unit.LineStarts[line - 1]);
+        var lineEnd = Math.Min(unit.End, line < unit.LineStarts.Length ? unit.LineStarts[line] : unit.End);
+        var preceding = Math.Max(0, (available - (lineEnd - lineStart)) / 2);
+        var start = Math.Clamp(lineStart - preceding, unit.Start, unit.End - available);
+        return unit with { Start = start, End = start + available };
+    }
+
     private static string MemberName(Unit unit) => unit.Name[(unit.Name.LastIndexOf('.') + 1)..];
 
     private static string Owner(Unit unit) => unit.Kind is "member" or "fields" && unit.Name.LastIndexOf('.') is >= 0 and var dot
         ? unit.Name[..dot]
         : unit.Kind == "type" ? unit.Name : "";
 
-    private static HashSet<string> Words(string text) =>
+    internal static HashSet<string> Words(string text) =>
         Identifier().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
 
     private static IEnumerable<ReviewUnitSpan> Paragraphs(string text, int start, int end)

@@ -23,7 +23,7 @@ The reasoning is in [Recommendation reasoning](#recommendation-reasoning).
 |---|---|---|
 | Run, subject, iterations | `ReviewRun`, `ReviewSubject`, `ReviewIteration` (`server/Domain/Entities/ReviewEngine.cs`) | Yes |
 | Node executions | `ReviewNodeExecution`: `NodeId`, `Iteration`, `Sequence`, `Kind`, `Status`, `ItemKey`, `Outcome`, `Provider`, `Model`, `Transport`, `InputTokens`, `OutputTokens`, `CostUsd`, `CostBasis`, `CliName`, `CliVersion`, `CacheStatus`, `CacheKey`, `CacheSavedUsd`, `InputsHash`, `StartedAt`, `CompletedAt`, `Summary`, `Warnings`, `OutputJson` | Yes |
-| Decision-chain calls (categorise, select, verify, thread verdicts) | `DecisionCall` (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency) | **Only aggregated** into the execution through `NodeUsage.From` and the summary text. A per-call breakdown is not stored. |
+| Decision-chain calls (categorise, select, verify, thread verdicts) | `DecisionCall` (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency) | **Only aggregated** into the execution through `NodeUsage.From` and the summary text. A per-call breakdown is not stored. Since GitHub #128, Decision and Completion executions also store the bounded call list (plus start time) as `decisionCalls` in `OutputJson`; thread verdicts outside a workflow node still keep none. |
 | Prompt-node chain calls (GH-63) | `PromptOutput.Attempts`: `PromptAttempt` (provider, outcome, model, tokens, cost, basis, `LatencyMs`) in `OutputJson` | Yes, metadata only; never the prompt or the response |
 | Delegated reviewer brief and answer | The `AgentTask` with id `ReviewPackTaskIdentity.ForAttempt(run, iteration, group, execution, attempt)`: `Goal` and `Result`/`ResultFilePath` (GH-61 S-RAW, `GET .../artifacts`) | Yes, until task retention (180 days) |
 | Delegated reviewer session | `AgentTask.AgentSessionId` → `AgentSession` → `TranscriptEntry` rows: kind, role, text, thinking, `ToolName`, `ToolInput` (truncated), `ToolUseId`, `ToolIsError`, `ApiCallId`, input, output and cache tokens, `Model`, `StopReason`, API-error stubs; `GET /api/sessions/{id}/transcript` | Yes (normalised). The verbatim JSONL file stays on the runner host. |
@@ -138,7 +138,7 @@ All of them read a local `~/.claude` or `~/.codex` tree. None has multi-user aut
   - Content is redacted unless `OTEL_LOG_USER_PROMPTS` or `OTEL_LOG_TOOL_DETAILS` is set (https://code.claude.com/docs/en/monitoring-usage).
   - The span names are not GenAI semconv; whether it also sets `gen_ai.*` attributes is **UNVERIFIED**.
 - **Codex:** an `[otel]` section in `config.toml` sets separate log, trace and metric exporters. The exact syntax is **UNVERIFIED** against OpenAI's own reference.
-- **Consequence:** an Antiphon-launched CLI could be given `TRACEPARENT` and an OTLP endpoint so its spans nest under the reviewer span. That is a follow-up below.
+- **Consequence:** an Antiphon-launched CLI could be given `TRACEPARENT` and an OTLP endpoint so its spans nest under the reviewer span. Done for reviewers in GitHub #129 (follow-up 6 below).
 
 ### Built into the Antiphon client
 
@@ -214,12 +214,18 @@ iteration 0 audit executions (review-run-close, reconcile) hang off the root.
 | Iteration | | `CHAIN` | `antiphon.iteration`, `antiphon.round`, `antiphon.iteration.{trigger,base_sha,head_sha}` |
 | Every execution | | | `antiphon.node.{id,execution_id,kind,status,sequence,item,outcome,inputs_hash}`, `antiphon.iteration`, `antiphon.summary` (first 1,024 characters, redacted), `antiphon.in_progress`, `antiphon.transport`, `antiphon.cli.{name,version}`, `antiphon.cache.{status,key,saved_usd}`, `antiphon.decision.{change_kind,categories,selected_checks}` |
 | Agent execution | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name` = group, `gen_ai.agent.id` = execution id | `AGENT` | usage below |
-| Model call (Decision/Completion leaf, Prompt call, Agent) | `gen_ai.provider.name` (and the deprecated `gen_ai.system`), `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cost` (non-standard), `error.type` | `LLM`, `llm.provider`, `llm.model_name`, `llm.token_count.{prompt,completion,total}` | `antiphon.cost_usd`, `antiphon.cost_basis` (`actual` or `api-equivalent`), `antiphon.call.{index,outcome,latency_ms}`, `antiphon.timing=derived` |
+| Model call (Decision/Completion leaf, Prompt call, Agent) | `gen_ai.provider.name` (and the deprecated `gen_ai.system`), `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cost` (non-standard), `error.type` | `LLM`, `llm.provider`, `llm.model_name`, `llm.token_count.{prompt,completion,total}` | `antiphon.provider.alias` (GitHub #131), `antiphon.cost_usd`, `antiphon.cost_basis` (`actual` or `api-equivalent`), `antiphon.call.{index,outcome,latency_ms}`, `antiphon.timing=derived` |
 
 Rules:
 
 - **Usage only on leaves.** Tokens and cost sit only on model-call spans. Backends (Langfuse in particular) sum usage up the tree, so roll-ups use `antiphon.*` names.
-- **Provider names.** `gen_ai.provider.name` carries Antiphon's provider alias as is (for example a chain entry alias). Normalising aliases to the semconv well-known values (`anthropic`, `openai`) is a follow-up.
+- **Provider names (GitHub #131).** `gen_ai.provider.name` (and `gen_ai.system`) carries the semconv well-known value where Antiphon knows the vendor, and the stored alias otherwise; `antiphon.provider.alias` always carries the alias. `ReviewTraceProviders` (`server/Application/Review/ReviewTraceProviders.cs`) decides, from what Antiphon knows rather than from the alias text:
+  1. A configured decision or completion provider with that id (`Review:Decisions:Providers`, `Review:Completions:Providers`, today's configuration, since a run keeps only the alias): `claude-cli` dialect by its `CliProfile` (none or `claude-code` is `anthropic`, `codex` is `openai`), `delegation` by its `AgentKind` (none is Claude Code), `anthropic-messages` by its base URL host or else `anthropic`, and every other dialect (`openai-chat`, the Jev dialects, seats) by its base URL host only. When both sections configure the id and name different vendors, this step gives nothing.
+  2. The names the engine writes itself: `claude-cli`, `codex-cli`, `grok-cli` (the CLI profiles' reviewer providers) and `delegate-claudecode`, `delegate-codex`, `delegate-grok` (delegated reviewers) map to `anthropic`, `openai`, `x_ai`. `delegate-opencode` and `delegate-raw` run any model and stay as the alias.
+  3. An alias that already is a well-known value (any case) is that value.
+  4. Anything else, a proxy (LiteLLM, OpenRouter, a private gateway) or a seat, stays the alias.
+
+  Base URL hosts: `api.anthropic.com` `anthropic`, `api.openai.com` `openai`, `api.x.ai` `x_ai`, `generativelanguage.googleapis.com` `gcp.gemini`, `*aiplatform.googleapis.com` `gcp.vertex_ai`, `bedrock*.amazonaws.com` `aws.bedrock`, `*.openai.azure.com` `azure.ai.openai`, `*.services.ai.azure.com`, `*.models.ai.azure.com` and `*.inference.ai.azure.com` `azure.ai.inference`, and the Mistral, DeepSeek, Groq, Cohere and Perplexity API hosts. `llm.provider` carries OpenInference's own name for the same vendor (`x_ai` is `xai`, `mistral_ai` is `mistralai`, `gcp.*` is `google`, `aws.bedrock` is `aws`, `azure.*` is `azure`); an alias passes through.
 - **Status.** Failed or FailedContinued executions are `ERROR` with the redacted first summary line. Succeeded is `OK`; everything else is `UNSET`. A Prompt call whose outcome is not `ok` is `ERROR` with `error.type` set to the outcome.
 - **Open work.** An open run, or a Running, Waiting or Pending execution, ends at export time and carries `antiphon.in_progress` or `antiphon.run.open`.
 
@@ -347,18 +353,23 @@ Not created; these are drafts.
    - Map `TranscriptEntry` rows to child spans as specified above: one chat span per `ApiCallId`, tool spans paired by `ToolUseId`, and compaction, thinking and turn-end events.
    - Include them in the trace export and the exporter when the session belongs to a reviewer or delegate task of the run.
    - Codex and Grok rows follow the same mapping where their transcript kinds allow.
-5. **Persist each decision-chain call (`DecisionCall`) on its execution.**
+5. **Persist each decision-chain call (`DecisionCall`) on its execution.** Done in GitHub #128: `decisionCalls` in the execution's output (at most 64 calls, 16 question names each, text cut to 128 characters, `decisionCallsOmitted` past the cap), one `chat` span per stored call, and the escalated calls' extra cost in the `ShowCost` footer.
    - Decision and Completion executions keep only aggregated usage and a summary string today, so the trace cannot show escalations (#104) call by call.
    - Store the bounded call list (chain, entry, provider, transport, model, outcome, questions, tokens, cost, basis, latency, start time) in `OutputJson`, as Prompt nodes already do.
    - The mapper then emits one `chat` span per call.
-6. **Propagate `TRACEPARENT` and an OTLP endpoint into CLI reviewers and delegate sessions.**
-   - When the exporter is on, launch one-shot and seat reviewers with `TRACEPARENT` set to their `invoke_agent` span.
-   - Optionally set Claude Code's beta trace export (`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`, `OTEL_TRACES_EXPORTER=otlp`) and Codex's `[otel]` trace exporter to the same Collector, so the CLIs' own spans nest under the run.
-   - Content flags stay off unless `IncludeContent` is set.
+6. **Propagate `TRACEPARENT` and an OTLP endpoint into CLI reviewers and delegate sessions.** Done in GitHub #129, ahead of the exporter (#125), under its own switch.
+   - Settings: `Review:Trace:Propagation` with `Enabled` (false), `OtlpEndpoint` (none; an absolute http(s) URL without user information, checked at startup), `CliTelemetry` (false; needs `OtlpEndpoint`) and `IncludeContent` (false). Reference: the review engine's getting-started settings tables.
+   - With `Enabled`, every reviewer is launched with `TRACEPARENT` = `00-{run id as 32 hex}-{invoke_agent span id}-01`. The ids come from `ReviewTraceIds`, the same function `ReviewTraceMapper` uses, so the CLI's spans nest under the exported reviewer span.
+     - One-shot (`cli`) reviewers, any profile: in the child process environment (`ClaudeCliRequest.LaunchEnvironment`, merged under the profile adapter's own changes).
+     - Delegated (seat) reviewers: in the task's existing launch overlay (`LaunchEnvOverride`), the same channel `REVIEW_PACK_ACCESS` uses. No session runner change. As with any overlay, the task then gets a fresh process instead of a warm one.
+   - With `CliTelemetry`, Claude Code reviewers (one-shot `claude-code` profile, or delegation `Kind` ClaudeCode) also get `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Inherited OTLP headers and trace-specific endpoint and headers are cleared, so the server's own collector credential does not reach the reviewer's endpoint.
+   - Content flags (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`) are cleared unless `IncludeContent` is set.
+   - **Not done: Codex's own spans.** Codex reads its exporter only from an `[otel]` section in `config.toml`, not from the environment, and Antiphon does not write a reviewer's Codex configuration. A Codex reviewer gets `TRACEPARENT` alone. A later option is a `-c otel.…` argument override, once the `[otel]` syntax is verified.
+   - Off (the default), the launched command line and environment, and the delegate's create request, are exactly as before (`ReviewTracePropagationTests`).
 7. **Trace diff for eval replays (#94).**
    - Add `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=` that aligns two runs' spans by (iteration, node id, item key) and reports changes in outcome, model, tokens, cost and latency per node, plus nodes only in one run.
    - Render it next to the eval score. In an external backend, use its experiment comparison on the exported traces.
-8. **Normalise provider aliases to GenAI `gen_ai.provider.name` values.**
+8. **Normalise provider aliases to GenAI `gen_ai.provider.name` values.** Done in GitHub #131; see "Provider names" above.
    - Map Antiphon provider and chain-entry aliases to well-known semconv values (`anthropic`, `openai`, `x_ai`, …) in the trace export, and keep the alias as `antiphon.provider.alias`.
    - Then cost and model dashboards in Phoenix and Langfuse group correctly.
 

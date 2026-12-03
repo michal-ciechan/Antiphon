@@ -1,3 +1,5 @@
+using Antiphon.Server.Domain.Entities;
+
 namespace Antiphon.Server.Application.Core;
 
 /// <summary>
@@ -12,6 +14,34 @@ public static class ByoaAuth
     /// <summary>The request header that carries a BYOA key.</summary>
     public const string HeaderName = "X-Antiphon-Api-Key";
 
+    /// <summary>
+    /// GitHub #133: the optional request header in which an agent names itself (<c>codex</c>, <c>claude-code</c>). On a
+    /// key request it is recorded with the request (<see cref="ByoaKeyRequest.Agent"/>); it is a label and grants nothing.
+    /// It is ignored on a request without a key.
+    /// </summary>
+    public const string AgentHeaderName = "X-Antiphon-Agent";
+
+    /// <summary>
+    /// GitHub #133: the <see cref="AgentHeaderName"/> value as recorded: trimmed, at most
+    /// <see cref="ByoaKeyRequest.AgentMaxLength"/> characters, printable ASCII only. Anything else (empty, too long, a
+    /// control or non-ASCII character, more than one header value) is dropped, never cut or cleaned.
+    /// </summary>
+    public static string? SanitizeAgent(IReadOnlyList<string?>? values)
+    {
+        if (values is not { Count: 1 })
+            return null;
+        var text = values[0]?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > ByoaKeyRequest.AgentMaxLength)
+            return null;
+        foreach (var c in text)
+        {
+            if (c is < ' ' or > '~')
+                return null;
+        }
+
+        return text;
+    }
+
     public const string KeyIdClaim = "antiphon:byoa-key-id";
     public const string KeyNameClaim = "antiphon:byoa-key-name";
     public const string ScopeClaim = "antiphon:byoa-scope";
@@ -24,6 +54,16 @@ public static class ByoaAuth
 
     /// <summary>The environment variable an agent keeps an identity-provider bearer token in (gateway device flow).</summary>
     public const string TokenEnvironmentVariable = "ANTIPHON_TOKEN";
+
+    /// <summary>
+    /// GitHub #133: the <c>hint</c> an approving endpoint (a gate decision, a dismissal or a blocker cleared) adds to its
+    /// response when a key made the request. It repeats the guides' first rule, so an agent reading only the response
+    /// still sees it.
+    /// </summary>
+    public const string ApprovalHint =
+        "Done as the key's owner and recorded via BYOA. Do not approve, decide a gate, dismiss a blocker or merge unless "
+        + "the person asked for that action or gave you standing permission for it. When unsure, say what you would approve "
+        + "and why, and wait.";
 
     public static class Modes
     {

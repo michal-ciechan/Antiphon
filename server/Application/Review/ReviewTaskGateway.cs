@@ -75,6 +75,9 @@ public interface IReviewTaskGateway
     /// <summary>The task, or null when it no longer exists.</summary>
     Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct);
 
+    Task<Guid> CreateModelCallAsync(CreateAgentTaskRequest request, string callerDirectory,
+        ReviewArtifactLocation location, int attempt, CancellationToken ct) => CreateAsync(request, null, callerDirectory, ct);
+
     /// <summary>Cancels the task; a task already finished or gone is left alone.</summary>
     Task CancelAsync(Guid taskId, string reason, CancellationToken ct);
 
@@ -135,6 +138,16 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
                 return taskId;
             throw;
         }
+    }
+
+    public async Task<Guid> CreateModelCallAsync(CreateAgentTaskRequest request, string callerDirectory,
+        ReviewArtifactLocation location, int attempt, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var created = await tasks.CreateReviewModelCallTaskAsync(request,
+            new AgentTaskService.Caller(null, null, callerDirectory), location, attempt, ct);
+        return created.Id;
     }
 
     public async Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct)

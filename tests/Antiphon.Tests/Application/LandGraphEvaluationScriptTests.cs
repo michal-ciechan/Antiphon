@@ -2,10 +2,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Antiphon.LandGraphAudit;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
-using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.Application;
 
@@ -361,12 +361,10 @@ public sealed partial class LandGraphEvaluationTests
     }
 
     [Test]
+    [NativeLinuxOnly("The slow evaluator is a PATH shim named dotnet; Windows process start resolves dotnet.exe.")]
     [Timeout(180_000)]
     public async Task EvaluationBudgetRefusesSlowDotnet()
     {
-        if (OperatingSystem.IsWindows())
-            throw new SkipTestException("The slow evaluator is a PATH shim named dotnet; Windows process start resolves dotnet.exe.");
-
         await using var repo = await ScriptRepoAsync(new() { ["App/App.csproj"] = SdkProject("") });
         var update = await RunScriptAsync(repo.Root, "-Update");
         update.ExitCode.ShouldBe(0, update.Text);
