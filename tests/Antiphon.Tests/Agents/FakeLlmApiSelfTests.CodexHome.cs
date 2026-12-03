@@ -8,6 +8,139 @@ namespace Antiphon.Tests.Agents;
 public partial class FakeLlmApiSelfTests
 {
     [Test]
+    public void ForCodex_refuses_an_ancestor_of_a_protected_home_before_seeding()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var candidate = Path.Combine(root.FullName, "candidate");
+            var protectedHome = Directory.CreateDirectory(Path.Combine(candidate, ".codex"));
+            var inputs = new CodexTestHomeInputs(root.FullName, Path.Combine(root.FullName, "local-app-data"), candidate);
+
+            var error = RecordCodexHomeRefusal(() =>
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, inputs));
+
+            Directory.GetFileSystemEntries(candidate).Select(Path.GetFileName).ShouldBe([".codex"],
+                "refusal must precede creation of either fixture seed beside the protected home");
+            Directory.GetFileSystemEntries(protectedHome.FullName).ShouldBeEmpty();
+            error.ShouldNotBeNull();
+            error.Message.ShouldContain("protected directory");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void ForCodex_public_entry_point_refuses_a_sibling_of_the_owned_fixture()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        var previousInputs = CodexTestHome.RuntimeInputsOverride.Value;
+        try
+        {
+            var ownedFixture = root.CreateSubdirectory("owned");
+            var sibling = Path.Combine(root.FullName, "writable-sibling");
+            CodexTestHome.RuntimeInputsOverride.Value = new(
+                root.FullName, Path.Combine(root.FullName, "local-app-data"), Path.Combine(root.FullName, "profile"));
+
+            var error = RecordCodexHomeRefusal(() =>
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", sibling, ownedFixture));
+
+            Directory.Exists(sibling).ShouldBeFalse("the public entry point must respect the caller-owned fixture boundary");
+            error.ShouldNotBeNull();
+            error.Message.ShouldContain("below the fixture temp root");
+        }
+        finally
+        {
+            CodexTestHome.RuntimeInputsOverride.Value = previousInputs;
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void ForCodex_public_entry_point_uses_macos_protected_path_comparison()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        var previousInputs = CodexTestHome.RuntimeInputsOverride.Value;
+        try
+        {
+            var candidate = root.CreateSubdirectory("Protected-Home");
+            var inputs = new CodexTestHomeInputs(
+                root.FullName,
+                Path.Combine(root.FullName, "local-app-data"),
+                Path.Combine(root.FullName, "profile"),
+                ParentCodexHome: Path.Combine(root.FullName, "protected-home"),
+                IgnorePathCase: true);
+            CodexTestHome.RuntimeInputsOverride.Value = inputs;
+
+            var error = RecordCodexHomeRefusal(() =>
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate.FullName, root));
+
+            Directory.GetFileSystemEntries(candidate.FullName).ShouldBeEmpty(
+                "case variation must be refused before either seed is created");
+            error.ShouldNotBeNull();
+            error.Message.ShouldContain("protected directory");
+
+            var safeHome = Path.Combine(root.FullName, "disposable");
+            var overlay = RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", safeHome, root);
+            Path.GetFileName(overlay.Env["CODEX_HOME"]).ShouldBe("disposable");
+            File.Exists(Path.Combine(safeHome, "auth.json")).ShouldBeTrue();
+            File.Exists(Path.Combine(safeHome, "config.toml")).ShouldBeTrue();
+        }
+        finally
+        {
+            CodexTestHome.RuntimeInputsOverride.Value = previousInputs;
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Stub_fixture_teardown_unlinks_directory_alias_without_touching_external_sentinel()
+    {
+        var fixture = Directory.CreateTempSubdirectory("codex-stub-fixture-");
+        var external = Directory.CreateTempSubdirectory("codex-stub-sentinel-");
+        var sentinel = Path.Combine(external.FullName, "external-sentinel");
+        try
+        {
+            File.WriteAllText(sentinel, "synthetic sentinel");
+            File.SetAttributes(sentinel, FileAttributes.ReadOnly);
+            var expectedAttributes = File.GetAttributes(sentinel);
+            expectedAttributes.HasFlag(FileAttributes.ReadOnly).ShouldBeTrue();
+            using var alias = CreateCodexHomeLink(Path.Combine(fixture.FullName, "alias"), external.FullName);
+            File.Exists(Path.Combine(alias.Path, "external-sentinel")).ShouldBeTrue();
+
+            RealCliStubBServerHarness.TryDelete(fixture.FullName);
+
+            File.Exists(sentinel).ShouldBeTrue();
+            File.GetAttributes(sentinel).ShouldBe(expectedAttributes, "teardown must never change attributes through a fixture link");
+            Directory.Exists(fixture.FullName).ShouldBeFalse();
+            DirectoryLink.IsLink(alias.Path).ShouldBeFalse();
+        }
+        finally
+        {
+            if (File.Exists(sentinel))
+                File.SetAttributes(sentinel, FileAttributes.Normal);
+            if (Directory.Exists(fixture.FullName))
+                fixture.Delete(recursive: true);
+            external.Delete(recursive: true);
+        }
+    }
+
+    private static InvalidOperationException? RecordCodexHomeRefusal(Action launch)
+    {
+        try
+        {
+            launch();
+            return null;
+        }
+        catch (InvalidOperationException error)
+        {
+            return error;
+        }
+    }
+
+    [Test]
     public void ForCodex_refuses_protected_home_before_seeding()
     {
         var root = Directory.CreateTempSubdirectory("codex-guard-");

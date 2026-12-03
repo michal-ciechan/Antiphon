@@ -82,6 +82,10 @@ public static class RealCliStubEnv
     public static LaunchOverlay ForCodex(string baseUrl, string syntheticKey, string codexHome)
         => ForCodex(baseUrl, syntheticKey, codexHome, inputs: null);
 
+    public static LaunchOverlay ForCodex(
+        string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot)
+        => ForCodex(baseUrl, syntheticKey, codexHome);
+
     internal static LaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, CodexTestHomeInputs? inputs)
     {

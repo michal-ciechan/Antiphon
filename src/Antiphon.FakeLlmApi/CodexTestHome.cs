@@ -12,12 +12,18 @@ internal sealed record CodexTestHomeInputs(
     string? EnvironmentUserProfile = null,
     string? ParentCodexHome = null,
     string? UserCodexHome = null,
-    string? EnvironmentDriveHome = null);
+    string? EnvironmentDriveHome = null,
+    bool IgnorePathCase = false);
 
 internal static class CodexTestHome
 {
+    internal static readonly AsyncLocal<CodexTestHomeInputs?> RuntimeInputsOverride = new();
+
     internal static CodexTestHomeInputs RuntimeInputs()
     {
+        if (RuntimeInputsOverride.Value is { } inputs)
+            return inputs;
+
         if (OperatingSystem.IsWindows())
         {
             var drive = Environment.GetEnvironmentVariable("HOMEDRIVE");
