@@ -31,3 +31,9 @@ These mappings identify the affected invariant classes for impact lookup and rc 
 ## Exemption
 
 None.
+
+## Recurrence after CARD-0278 S1
+
+CARD-0278 S1 landed the plan with CP-5 targeting `CodexHerdrNonceTests`, which is scheduled for S4. The missing retirement entry repeated the failure repaired in `0e239f211bb6e0cd616dd42119f7d1f680ab3597`. Direct slice tests and the compile-only Merge left the checkpoint class audit to rc qualification.
+
+Add the exact retirement when a plan lands ahead of its test class. Remove the entry in the same change that adds the class. After each batch of lands, commission a Debug or Test task pinned to the new master tip to run the full `Antiphon.Tests.Invariants` project and `PlanCheckpointClassSelectionGuardTests` before cutting the rc. The checkpoint guard runs in `Antiphon.Tests`, so the post-land task needs both selections.
