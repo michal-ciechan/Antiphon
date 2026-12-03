@@ -934,9 +934,9 @@
     },
     {
       "path": "README.md",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1028,6 +1028,7 @@
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
         "RepairSourceSettlementTests",
+        "ReviewApprovalRationaleTests",
         "ReviewCodeOwnersTests",
         "ReviewEngineE2ETests",
         "ReviewEvidenceConsistencyTests",
@@ -22284,6 +22285,7 @@
       "path": "server/Application/Review/Execution/ReviewDecideSteps.cs",
       "classes": [
         "ReviewApprovalBarTests",
+        "ReviewApprovalRationaleTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -22349,6 +22351,12 @@
         "ReviewPublishSummaryTests",
         "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewApprovalRationale.cs",
+      "classes": [
+        "ReviewApprovalRationaleTests"
       ]
     },
     {
@@ -22420,6 +22428,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewFacts.cs",
+      "classes": [
+        "ReviewApprovalRationaleTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewFindingSync.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests"
@@ -22477,6 +22491,12 @@
       "classes": [
         "ReviewExecutionArtifactApiTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
+      "classes": [
+        "ReviewApprovalRationaleTests"
       ]
     },
     {
@@ -22554,6 +22574,7 @@
     {
       "path": "server/Application/Review/ReviewSimpleChange.cs",
       "classes": [
+        "ReviewApprovalRationaleTests",
         "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
         "SafeYamlTests"
@@ -29363,6 +29384,7 @@
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
       "classes": [
         "ReviewApprovalBarTests",
+        "ReviewApprovalRationaleTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewLiveGitHubTests",
