@@ -20,6 +20,8 @@ The retained CARD-1471 Code receipt shows CP-3 running this exact method and pas
 
 The TRX reports the final status only. It cannot distinguish a missed claim, a preparation failure, or a diagnostic write that timed out. Host load could expose those real-time dependencies, but the 9.93-second duration alone cannot identify the phase. The history supports an inherited timing-sensitive fixture. It supplies no evidence of a dispatch regression in the compared range.
 
+The repaired witness asserts that the first claim handed off to preparation, awaits the worker, and reads the persisted mirror before running admission in a fresh scope. It checks that admission saw exactly one storage failure before checking the saved status and reason. A test-controlled clock is scoped to the dispatcher so that wall time cannot expire the admission or diagnostic-write budget during this test. The queue and phone-home transport still use their clocks and ordinary I/O.
+
 ## Cheapest pre-land check
 
 For the CARD-1782 impacted-class map, `server/Application/Services/AgentTaskDispatcher.Admission*.cs` → `/*/*/PhoneHomeTaskDispatchProjectionTests/*`. The narrow reproduction is `/*/*/PhoneHomeTaskDispatchProjectionTests/C_dispatch_failure_reason_names_the_violated_constraint`. This is an ordinary PostgreSQL and scripted phone-home test. The original Linux receipt already exercised this method. Asserting mirror readiness and the admission fault count makes a future failure identify the phase without expanding the selection.

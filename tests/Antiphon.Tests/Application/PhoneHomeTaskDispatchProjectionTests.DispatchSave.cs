@@ -212,7 +212,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         }
         var sink = new RecordingLaunchSink();
         // The admission pass and failure writer use this clock for their deadlines.
-        var graph = CreateDispatcher(schema, host, sink, clock: new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var graph = CreateDispatcher(schema, host, sink, dispatcherClock: new FakeTimeProvider(DateTimeOffset.UtcNow));
         await using var services = graph.Services;
 
         (await ClaimAsync(services, taskId)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.HeldForRemotePrep);
