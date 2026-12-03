@@ -75,6 +75,7 @@ builder.Services.AddOptions<CodexCliVersionSettings>()
     .PostConfigure(settings => settings.Validate()).ValidateOnStart();
 builder.Services.AddSingleton<CodexCliVersionProbe>();
 builder.Services.AddHostedService<CodexCliVersionRefreshService>();
+builder.Services.AddSingleton<CodexSubscriptionUsageProbe>();
 builder.Services.AddSingleton(sp => new RunnerCapacityState(sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value));
 builder.Services.AddSingleton<RunnerRepositoryActivity>();
 builder.Services.AddSingleton<IPhoneHomeAdoptionGate, PhoneHomeAdoptionGate>();
@@ -119,7 +120,8 @@ builder.Services.AddSingleton<PhoneHomeCommandDispatcher>(sp =>
         sp.GetRequiredService<PhoneHomeProcessIdentity>(),
         sp.GetRequiredService<RunnerCapacityState>(),
         hostStatsOptions.Enabled && hostStatsOptions.HistoryEnabled ? sp.GetRequiredService<IHostLoadHistorySource>() : null,
-        sp.GetRequiredService<RunnerRepositoryActivity>());
+        sp.GetRequiredService<RunnerRepositoryActivity>(),
+        sp.GetRequiredService<CodexSubscriptionUsageProbe>());
 });
 // CARD-0628 D-7 / CARD-0647 / CARD-0660: the Claude, Grok and Codex probes behind one router.
 builder.Services.AddProviderAuthProbes();

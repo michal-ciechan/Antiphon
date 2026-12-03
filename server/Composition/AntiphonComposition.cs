@@ -293,8 +293,11 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<SupervisionSettings>()
             .Bind(builder.Configuration.GetSection("Supervision"))
             .ValidateOnStart();
-        builder.Services.Configure<SubscriptionUsageMonitoringSettings>(
-            builder.Configuration.GetSection("SubscriptionUsageMonitoring"));
+        builder.Services.AddOptions<SubscriptionUsageMonitoringSettings>()
+            .Bind(builder.Configuration.GetSection("SubscriptionUsageMonitoring"))
+            .Validate(settings => settings.HasValidCodexEnrollments(),
+                "Standing Codex quota requires a non-empty, bounded catalog of distinct, runner-bound enrollments.")
+            .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<SubscriptionQuotaGateSettings>, SubscriptionQuotaGateSettingsValidator>();
         builder.Services.AddOptions<SubscriptionQuotaGateSettings>()
             .Bind(builder.Configuration.GetSection("SubscriptionQuotaGate"))
@@ -892,6 +895,8 @@ internal static class AntiphonComposition
         // the supervisor hosted service's per-tick scope.
         builder.Services.AddSingleton<PolicyRefreshService>();
         builder.Services.AddSingleton<SubscriptionUsageMonitorService>();
+        builder.Services.AddScoped<ISubscriptionQuotaObservationStore, SubscriptionQuotaObservationStore>();
+        builder.Services.AddScoped<ICodexQuotaRunnerProbe, PhoneHomeCodexQuotaRunnerProbe>();
         builder.Services.AddScoped<ISubscriptionUsageSampleReader, SubscriptionUsageSampleReader>();
         builder.Services.AddScoped<SubscriptionUsageReader>();
         builder.Services.AddScoped<SubscriptionQuotaGate>();

@@ -18,7 +18,7 @@ namespace Antiphon.Server.Application.Services;
 /// service's per-tick scope. Ships with <c>Enabled = false</c>; the sweep no-ops
 /// unless that is flipped.
 /// </summary>
-public sealed class SubscriptionUsageMonitorService
+public sealed partial class SubscriptionUsageMonitorService
 {
     private readonly ConcurrentDictionary<Guid, DateTime> _lastPoll = new();
     private readonly ConcurrentDictionary<Guid, int> _failures = new();
@@ -27,6 +27,7 @@ public sealed class SubscriptionUsageMonitorService
     private readonly SessionMessageQueueService _queue;
     private readonly AgentSessionRuntime _runtime;
     private readonly SubscriptionUsageMonitoringSettings _settings;
+    private readonly IOptionsMonitor<SubscriptionUsageMonitoringSettings>? _settingsMonitor;
     private readonly TimeProvider _time;
     private readonly ILogger<SubscriptionUsageMonitorService> _logger;
 
@@ -36,12 +37,14 @@ public sealed class SubscriptionUsageMonitorService
         AgentSessionRuntime runtime,
         IOptions<SubscriptionUsageMonitoringSettings> settings,
         TimeProvider time,
-        ILogger<SubscriptionUsageMonitorService> logger)
+        ILogger<SubscriptionUsageMonitorService> logger,
+        IOptionsMonitor<SubscriptionUsageMonitoringSettings>? settingsMonitor = null)
     {
         _scopeFactory = scopeFactory;
         _queue = queue;
         _runtime = runtime;
         _settings = settings.Value;
+        _settingsMonitor = settingsMonitor;
         _time = time;
         _logger = logger;
     }
@@ -73,6 +76,12 @@ public sealed class SubscriptionUsageMonitorService
     }
 
     public async Task<int> SweepAsync(CancellationToken ct)
+    {
+        var standing = await SweepStandingAsync(ct);
+        return standing + await SweepLiveSessionsAsync(ct);
+    }
+
+    public async Task<int> SweepLiveSessionsAsync(CancellationToken ct)
     {
         if (!_settings.Enabled)
             return 0;

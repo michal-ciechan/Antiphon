@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -37,28 +39,236 @@ public sealed class SubscriptionUsageMonitorTests
     [Test]
     public async Task Standing_Codex_collects_every_slot_with_zero_live_sessions()
     {
-        var settings = new SubscriptionUsageMonitoringSettings
-        {
-            StandingCodexEnabled = true,
-            CodexEnrollments = [new()
-            {
-                BindingId = Guid.NewGuid(), Generation = 1,
-                RunnerId = "synthetic-quota-runner", RunnerStoreId = Guid.NewGuid(),
-            }],
-        };
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
-        var service = new SubscriptionUsageMonitorService(
-            new CountingScopeFactory(), null!, null!, Options.Create(settings), clock,
-            NullLogger<SubscriptionUsageMonitorService>.Instance);
+        await using var fixture = await StandingFixture.CreateAsync();
+        await using var db = fixture.OpenDb();
+        (await db.AgentSessions.AnyAsync()).ShouldBeFalse();
 
         var collected = new List<int>();
         for (var slot = 0; slot < 3; slot++)
         {
-            collected.Add(await service.SweepAsync(CancellationToken.None));
-            clock.Advance(TimeSpan.FromMinutes(30));
+            collected.Add(await fixture.Service().SweepAsync(CancellationToken.None));
+            fixture.Clock.Advance(TimeSpan.FromMinutes(30));
         }
 
         collected.ShouldBe([1, 1, 1], "the standing Codex account is due in each UTC slot without a live session");
+        var points = await fixture.PointsAsync();
+        points.Select(p => p.SlotAt).ShouldBe(Enumerable.Range(0, 3).Select(i => StandingFixture.Start.UtcDateTime.AddMinutes(i * 30)));
+        foreach (var point in points)
+        {
+            point.BindingId.ShouldBe(fixture.Enrollment.BindingId);
+            point.Generation.ShouldBe(fixture.Enrollment.Generation);
+            point.Provider.ShouldBe(AgentKind.Codex);
+            point.Bucket.ShouldBe("codex");
+            point.Outcome.ShouldBe(SubscriptionQuotaObservationOutcome.Observed);
+            point.PrimaryDurationMinutes.ShouldBe(300);
+            point.PrimaryRemainingPercent.ShouldBe(73);
+            point.PrimaryResetsAt.ShouldBe(point.ObservedAt.AddHours(2));
+            point.SecondaryDurationMinutes.ShouldBe(10080);
+            point.SecondaryResetsAt.ShouldBeNull();
+        }
+        fixture.Probe.Requests.Count.ShouldBe(3);
+        (await db.AgentSessions.AnyAsync()).ShouldBeFalse();
+        (await db.SubscriptionUsageSamples.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Standing_Codex_requires_opt_in_and_a_bounded_unambiguous_enrollment()
+    {
+        var factory = new CountingScopeFactory();
+        var settings = new SubscriptionUsageMonitoringSettings();
+        settings.StandingCodexEnabled.ShouldBeFalse();
+        settings.CodexEnrollments = [StandingFixture.NewEnrollment()];
+        var service = new SubscriptionUsageMonitorService(factory, null!, null!, Options.Create(settings),
+            new FakeTimeProvider(StandingFixture.Start), NullLogger<SubscriptionUsageMonitorService>.Instance);
+        (await service.SweepAsync(CancellationToken.None)).ShouldBe(0);
+
+        settings.StandingCodexEnabled = true;
+        settings.CodexEnrollments = Enumerable.Range(0, CodexQuotaReadRequest.MaxEnrollments + 1)
+            .Select(_ => StandingFixture.NewEnrollment()).ToArray();
+        (await service.SweepAsync(CancellationToken.None)).ShouldBe(0);
+
+        var first = settings.CodexEnrollments[0];
+        settings.CodexEnrollments = [first, first with { Generation = 2 }];
+        (await service.SweepAsync(CancellationToken.None)).ShouldBe(0);
+        factory.CreateCount.ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments("request")]
+    [Arguments("binding")]
+    [Arguments("store")]
+    [Arguments("generation")]
+    public async Task Standing_Codex_drops_a_crossed_runner_reply(string changed)
+    {
+        await using var fixture = await StandingFixture.CreateAsync();
+        fixture.Probe.Answer = (requested, _) => Task.FromResult<CodexQuotaReadResult?>(
+            fixture.Good(changed switch
+            {
+                "request" => requested with { RequestId = Guid.NewGuid() },
+                "binding" => requested with { BindingId = Guid.NewGuid() },
+                "store" => requested with { RunnerStoreId = Guid.NewGuid() },
+                "generation" => requested with { Generation = requested.Generation + 1 },
+                _ => throw new InvalidOperationException("Unknown custody test case"),
+            }));
+
+        (await fixture.Service().SweepAsync(CancellationToken.None)).ShouldBe(0);
+        (await fixture.PointsAsync()).ShouldBeEmpty();
+        fixture.Probe.Requests.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Standing_Codex_discards_inflight_result_after_enrollment_rotates()
+    {
+        await using var fixture = await StandingFixture.CreateAsync();
+        fixture.Probe.Answer = (requested, _) =>
+        {
+            fixture.Settings.CodexEnrollments = [fixture.Enrollment with { Generation = 2 }];
+            return Task.FromResult<CodexQuotaReadResult?>(fixture.Good(requested));
+        };
+        (await fixture.Service().SweepAsync(CancellationToken.None)).ShouldBe(0);
+        (await fixture.PointsAsync()).ShouldBeEmpty();
+
+        fixture.Probe.Answer = (requested, _) => Task.FromResult<CodexQuotaReadResult?>(fixture.Good(requested));
+        (await fixture.Service().SweepAsync(CancellationToken.None)).ShouldBe(1);
+        (await fixture.PointsAsync()).ShouldHaveSingleItem().Generation.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task Standing_Codex_concurrent_hosts_converge_on_one_outcome_for_the_slot(CancellationToken ct)
+    {
+        await using var fixture = await StandingFixture.CreateAsync();
+        var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        fixture.Probe.Answer = async (requested, token) =>
+        {
+            if (Interlocked.Increment(ref entered) == 2)
+                together.SetResult();
+            await together.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            return fixture.Good(requested);
+        };
+
+        var counts = await Task.WhenAll(fixture.Service().SweepAsync(ct), fixture.Service().SweepAsync(ct));
+        counts.Order().ShouldBe([0, 1]);
+        (await fixture.PointsAsync()).ShouldHaveSingleItem().Outcome.ShouldBe(SubscriptionQuotaObservationOutcome.Observed);
+        (await fixture.Service().SweepAsync(ct)).ShouldBe(0);
+        fixture.Probe.Requests.Count.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task Standing_Codex_records_offline_and_retries_in_the_next_current_slot()
+    {
+        await using var fixture = await StandingFixture.CreateAsync();
+        fixture.Probe.Answer = (_, _) => Task.FromResult<CodexQuotaReadResult?>(null);
+
+        (await fixture.Service().SweepAsync(CancellationToken.None)).ShouldBe(1);
+        var unavailable = (await fixture.PointsAsync()).ShouldHaveSingleItem();
+        unavailable.Outcome.ShouldBe(SubscriptionQuotaObservationOutcome.Unavailable);
+        unavailable.PrimaryRemainingPercent.ShouldBeNull();
+        unavailable.SecondaryRemainingPercent.ShouldBeNull();
+
+        fixture.Clock.Advance(TimeSpan.FromMinutes(95));
+        fixture.Probe.Answer = (requested, _) => Task.FromResult<CodexQuotaReadResult?>(fixture.Good(requested));
+        (await fixture.Service().SweepAsync(CancellationToken.None)).ShouldBe(1);
+        var points = await fixture.PointsAsync();
+        points.Count.ShouldBe(2);
+        points[1].SlotAt.ShouldBe(StandingFixture.Start.UtcDateTime.AddMinutes(90));
+        points[1].ObservedAt.ShouldBe(StandingFixture.Start.UtcDateTime.AddMinutes(95));
+        points[1].Outcome.ShouldBe(SubscriptionQuotaObservationOutcome.Observed);
+    }
+
+    [Test]
+    public async Task Standing_Codex_prunes_slots_before_the_existing_quota_retention_cutoff()
+    {
+        await using var fixture = await StandingFixture.CreateAsync();
+        await using var db = fixture.OpenDb();
+        var settings = new RetentionSettings();
+        var cutoff = StandingFixture.Start.UtcDateTime.AddDays(-settings.SubscriptionUsageRetentionDays);
+        foreach (var slot in new[] { cutoff.AddMinutes(-30), cutoff })
+        {
+            db.SubscriptionQuotaObservations.Add(new SubscriptionQuotaObservation
+            {
+                BindingId = fixture.Enrollment.BindingId, Generation = fixture.Enrollment.Generation,
+                SlotAt = slot, ObservedAt = slot.AddSeconds(5), Provider = AgentKind.Codex, Bucket = "codex",
+            });
+        }
+        await db.SaveChangesAsync();
+        var audit = Options.Create(new AuditSettings());
+        var retention = new DataRetentionService(db, Options.Create(settings), audit, fixture.Clock,
+            NullLogger<DataRetentionService>.Instance, new AuditService(db, audit));
+
+        (await retention.PruneSubscriptionQuotaObservationsAsync(CancellationToken.None)).ShouldBe(1);
+        (await fixture.PointsAsync()).ShouldHaveSingleItem().SlotAt.ShouldBe(cutoff);
+    }
+
+    private sealed class StandingFixture : IAsyncDisposable
+    {
+        public static readonly DateTimeOffset Start = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
+        private readonly IsolatedTestSchema _schema;
+        private readonly ServiceProvider _provider;
+        private readonly DbContextOptions<AppDbContext> _options;
+
+        private StandingFixture(IsolatedTestSchema schema)
+        {
+            _schema = schema;
+            _options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+            Settings.CodexEnrollments = [Enrollment];
+            Probe = new FakeQuotaProbe(Enrollment.RunnerId)
+            {
+                Answer = (request, _) => Task.FromResult<CodexQuotaReadResult?>(Good(request)),
+            };
+            _provider = new ServiceCollection()
+                .AddScoped(_ => OpenDb())
+                .AddScoped<ISubscriptionQuotaObservationStore, SubscriptionQuotaObservationStore>()
+                .AddSingleton<ICodexQuotaRunnerProbe>(Probe)
+                .BuildServiceProvider();
+        }
+
+        public FakeTimeProvider Clock { get; } = new(Start);
+        public CodexQuotaEnrollment Enrollment { get; } = NewEnrollment();
+        public SubscriptionUsageMonitoringSettings Settings { get; } = new() { StandingCodexEnabled = true };
+        public FakeQuotaProbe Probe { get; }
+
+        public static async Task<StandingFixture> CreateAsync() => new(await TestDbFixture.CreateIsolatedSchemaAsync());
+
+        public static CodexQuotaEnrollment NewEnrollment() => new()
+        {
+            BindingId = Guid.NewGuid(), Generation = 1,
+            RunnerId = "synthetic-quota-runner", RunnerStoreId = Guid.NewGuid(),
+        };
+
+        public SubscriptionUsageMonitorService Service() => new(_provider, null!, null!, Options.Create(Settings), Clock,
+            NullLogger<SubscriptionUsageMonitorService>.Instance);
+
+        public CodexQuotaReadResult Good(CodexQuotaReadRequest request) => new(request, CodexQuotaReadStatus.Observed,
+            new CodexQuotaWindow(300, 73, Clock.GetUtcNow().AddHours(2)),
+            new CodexQuotaWindow(10080, 45, null));
+
+        public AppDbContext OpenDb() => new(_options);
+
+        public async Task<List<SubscriptionQuotaObservation>> PointsAsync()
+        {
+            await using var db = OpenDb();
+            return await db.SubscriptionQuotaObservations.AsNoTracking().OrderBy(p => p.SlotAt).ToListAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _provider.DisposeAsync();
+            await _schema.DisposeAsync();
+        }
+    }
+
+    private sealed class FakeQuotaProbe(string expectedRunner) : ICodexQuotaRunnerProbe
+    {
+        public ConcurrentQueue<CodexQuotaReadRequest> Requests { get; } = new();
+        public required Func<CodexQuotaReadRequest, CancellationToken, Task<CodexQuotaReadResult?>> Answer { get; set; }
+
+        public Task<CodexQuotaReadResult?> ReadAsync(string runnerId, CodexQuotaReadRequest request, CancellationToken ct)
+        {
+            runnerId.ShouldBe(expectedRunner);
+            Requests.Enqueue(request);
+            return Answer(request, ct);
+        }
     }
 
     [Test]

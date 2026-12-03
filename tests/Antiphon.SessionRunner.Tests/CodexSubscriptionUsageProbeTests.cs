@@ -1,0 +1,229 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.SessionRunner.Tests;
+
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+[Timeout(20_000)]
+public sealed class CodexSubscriptionUsageProbeTests
+{
+    [Test]
+    [Arguments("verified", CodexQuotaReadStatus.Observed)]
+    [Arguments("other-workspace", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("other-user", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("changed-workspace", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("wrong-limits-owner", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("no-owner-proof", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("auth-update", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("rotated-generation", CodexQuotaReadStatus.BindingSuperseded)]
+    [Arguments("oversize", CodexQuotaReadStatus.Unavailable)]
+    [Arguments("invalid-window", CodexQuotaReadStatus.InvalidReading)]
+    [Arguments("timeout", CodexQuotaReadStatus.TimedOut)]
+    public async Task Pinned_stdio_replay_requires_the_same_verified_owner_and_reaps_the_child(
+        string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
+    {
+        using var fixture = new Replay(scenario);
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        answer.Request.ShouldBe(fixture.Request);
+        answer.Status.ShouldBe(expected);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        if (scenario == "timeout")
+            File.Exists(Path.Combine(fixture.Home, "limits-read")).ShouldBeTrue();
+
+        if (expected == CodexQuotaReadStatus.Observed)
+        {
+            answer.HasValidReadings.ShouldBeTrue();
+            answer.Primary.ShouldBe(new CodexQuotaWindow(300, 73, DateTimeOffset.FromUnixTimeSeconds(1796304600)));
+            answer.Secondary.ShouldBe(new CodexQuotaWindow(10080, 45, null));
+        }
+        else
+        {
+            answer.Primary.ShouldBeNull();
+            answer.Secondary.ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public async Task Dispatcher_refuses_a_foreign_runner_store_before_starting_a_child(CancellationToken ct)
+    {
+        using var fixture = new Replay("verified");
+        var foreign = fixture.Request with { RunnerStoreId = Guid.NewGuid() };
+        var answer = await fixture.DispatchAsync(foreign, ct);
+
+        answer.Status.ShouldBe(CodexQuotaReadStatus.BindingSuperseded);
+        answer.Primary.ShouldBeNull();
+        fixture.Child.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Dedicated_home_cannot_overlap_the_interactive_home(CancellationToken ct)
+    {
+        using var fixture = new Replay("verified");
+        fixture.Settings.CodexHome = fixture.Home;
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        answer.Primary.ShouldBeNull();
+        fixture.Child.ShouldBeNull();
+    }
+
+    private sealed class Replay : IDisposable
+    {
+        private readonly string _root = Path.Combine(Path.GetTempPath(), $"c0290-probe-{Guid.NewGuid():N}");
+        private readonly string _scenario;
+        private readonly PhoneHomeCommandDispatcher _dispatcher;
+
+        public CodexQuotaReadRequest Request { get; } = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1);
+        public PhoneHomeSettings Settings { get; }
+        public string Home { get; }
+        public Process? Child { get; private set; }
+
+        public Replay(string scenario)
+        {
+            _scenario = scenario;
+            var executable = PowerShell();
+            var binding = new CodexQuotaProbeBinding
+            {
+                BindingId = Request.BindingId, Generation = 1, UserId = "user-synthetic-a", WorkspaceId = "workspace-synthetic-a",
+            };
+            var probeRoot = Path.Combine(_root, "quota");
+            Home = Directory.CreateDirectory(Path.Combine(probeRoot, $"{Request.BindingId:N}-1")).FullName;
+            var storePath = Path.Combine(_root, "registration-store");
+            File.WriteAllText(storePath, Request.RunnerStoreId.ToString("D"));
+            Settings = new PhoneHomeSettings
+            {
+                Enabled = true,
+                StoreIdPath = storePath,
+                CodexHome = Path.Combine(_root, "interactive"),
+                CodexQuota = new CodexQuotaProbeSettings
+                {
+                    Enabled = true, QualifiedVersion = "0.169.1", HomeRoot = probeRoot, Executable = executable,
+                    Bindings = [binding],
+                },
+            };
+            var budget = TimeSpan.FromSeconds(scenario == "timeout" ? 5 : 8);
+            var probe = new CodexSubscriptionUsageProbe(() => Settings, Start, budget,
+                NullLogger<CodexSubscriptionUsageProbe>.Instance);
+            _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: probe);
+        }
+
+        public async Task<CodexQuotaReadResult> DispatchAsync(CodexQuotaReadRequest request, CancellationToken ct)
+        {
+            var frame = new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.ReadCodexQuota,
+                JsonSerializer.SerializeToElement(request, PhoneHomeFraming.Json));
+            var response = await _dispatcher.DispatchAsync(frame, ct);
+            response.Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            response.RequestId.ShouldBe(frame.RequestId);
+            response.Operation.ShouldBe(PhoneHomeOperation.ReadCodexQuota);
+            return response.Payload!.Value.Deserialize<CodexQuotaReadResult>(PhoneHomeFraming.Json)!;
+        }
+
+        private Process Start(ProcessStartInfo start)
+        {
+            start.ArgumentList.ShouldBe(new[] { "app-server", "--listen", "stdio://" });
+            start.FileName.ShouldBe(Settings.CodexQuota.Executable);
+            start.WorkingDirectory.ShouldBe(Home);
+            start.Environment["CODEX_HOME"].ShouldBe(Home);
+            start.Environment.ContainsKey("OPENAI_API_KEY").ShouldBeFalse();
+            start.Environment.ContainsKey("CODEX_API_KEY").ShouldBeFalse();
+            start.Environment.Keys.ShouldAllBe(key => key == "CODEX_HOME" || key == "HOME" || key == "USERPROFILE" || key == "SystemRoot");
+            if (Environment.GetEnvironmentVariable("SystemRoot") is { Length: > 0 } systemRoot)
+                start.Environment["SystemRoot"].ShouldBe(systemRoot);
+            else
+                start.Environment.ContainsKey("SystemRoot").ShouldBeFalse();
+
+            start.RedirectStandardInput.ShouldBeTrue();
+            start.RedirectStandardOutput.ShouldBeTrue();
+            start.RedirectStandardError.ShouldBeTrue();
+            start.ArgumentList.Clear();
+            var script = $"$scenario = '{_scenario}'\n" + StdioReplay;
+            foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
+                start.ArgumentList.Add(arg);
+            if (_scenario == "rotated-generation")
+                Settings.CodexQuota.Bindings = [Settings.CodexQuota.Bindings.Single() with { Generation = 2 }];
+            var child = Process.Start(start) ?? throw new InvalidOperationException("Synthetic stdio child did not start.");
+            Child = Process.GetProcessById(child.Id);
+            return child;
+        }
+
+        public void Dispose()
+        {
+            Child?.Dispose();
+            Directory.Delete(_root, recursive: true);
+        }
+
+        private static string PowerShell() =>
+            (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .SelectMany(directory => new[] { Path.Combine(directory, "pwsh"), Path.Combine(directory, "pwsh.exe") })
+                .Where(Path.IsPathFullyQualified).First(File.Exists);
+    }
+
+    // Sanitized 0.169.1 wire shape. The fake fails the exchange if any extra request
+    // arrives, including login, refresh, thread creation or a prompt.
+    private const string StdioReplay = """
+        $ErrorActionPreference = 'Stop'
+        function Request($method, $id) {
+            $request = [Console]::ReadLine() | ConvertFrom-Json
+            if ($null -eq $request -or $request.method -cne $method -or $request.id -ne $id) { exit 31 }
+            return $request
+        }
+        function Reply($id, $result) {
+            [Console]::WriteLine((@{ id = $id; result = $result } | ConvertTo-Json -Compress -Depth 12))
+        }
+        function Account($id, $user, $workspace) {
+            Reply $id @{
+                account = @{type = 'chatgpt'; email = 'synthetic@example.invalid'; planType = 'pro'}
+                userId = $user
+                workspaceRouting = @{ chatgptAccountId = $workspace; backendOrigin = 'https://example.invalid'; accountRoutingOverride = 'NO_CONSTRAINT' }
+            }
+        }
+        $init = Request 'initialize' 1
+        if (!$init.params.capabilities.experimentalApi -or !$init.params.capabilities.explicitGatewayOauth) { exit 32 }
+        Reply 1 @{userAgent = 'antiphon-quota/0.169.1 (synthetic)'; codexHome = $env:CODEX_HOME}
+        $null = Request 'initialized' $null
+        $pre = Request 'account/read' 2
+        if ($pre.params.refreshToken -ne $false) { exit 33 }
+        $workspace = if ($scenario -eq 'other-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
+        $user = if ($scenario -eq 'other-user') { 'user-synthetic-b' } else { 'user-synthetic-a' }
+        Account 2 $user $workspace
+        $limits = Request 'account/rateLimits/read' 3
+        if (!$limits.params.excludeResetCreditDetails -or $limits.params.supportsLunaReserve -ne $false) { exit 34 }
+        if ($scenario -eq 'timeout') {
+            [System.IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'limits-read'), 'ready')
+            [System.Threading.Thread]::Sleep(60000)
+            exit 35
+        }
+        if ($scenario -eq 'oversize') { [Console]::WriteLine('x' * 66000); exit 36 }
+        $owner = if ($scenario -eq 'wrong-limits-owner') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
+        $proof = if ($scenario -eq 'no-owner-proof') { $null } else { $false }
+        $shortDuration = if ($scenario -eq 'invalid-window') { 10080 } else { 300 }
+        $bucket = @{
+            limitId = 'codex'
+            primary = @{ usedPercent = 27; windowDurationMins = $shortDuration; resetsAt = 1796304600 }
+            secondary = @{ usedPercent = 55; windowDurationMins = 10080 }
+        }
+        Reply 3 @{
+            accountId = $owner
+            ordinaryUsageAllowed = $proof
+            rateLimits = @{limitId = 'different-bucket'}
+            rateLimitsByLimitId = @{ codex = $bucket }
+        }
+        $post = Request 'account/read' 4
+        if ($post.params.refreshToken -ne $false) { exit 37 }
+        $workspace = if ($scenario -eq 'changed-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
+        Account 4 $user $workspace
+        if ($scenario -eq 'auth-update') {
+            [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+        }
+        if ($null -ne [Console]::ReadLine()) { exit 38 }
+        """;
+}

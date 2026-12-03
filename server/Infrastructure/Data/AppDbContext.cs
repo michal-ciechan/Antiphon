@@ -107,6 +107,7 @@ public partial class AppDbContext : DbContext
     public DbSet<AgentTuiValidationRun> AgentTuiValidationRuns => Set<AgentTuiValidationRun>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<SubscriptionUsageSample> SubscriptionUsageSamples => Set<SubscriptionUsageSample>();
+    public DbSet<SubscriptionQuotaObservation> SubscriptionQuotaObservations => Set<SubscriptionQuotaObservation>();
     public DbSet<ModelAvailabilityHold> ModelAvailabilityHolds => Set<ModelAvailabilityHold>();
     public DbSet<RoutingPin> RoutingPins => Set<RoutingPin>();
     public DbSet<RunnerRoutingSettings> RunnerRoutingSettings => Set<RunnerRoutingSettings>();
@@ -2697,6 +2698,8 @@ public partial class AppDbContext : DbContext
                 .IsDescending(false, false, true)
                 .HasDatabaseName("IX_SubscriptionUsageSamples_Provider_SubscriptionKey_ObservedAt");
         });
+
+        modelBuilder.ConfigureSubscriptionQuotaObservations();
 
         modelBuilder.Entity<ModelAvailabilityHold>(entity =>
         {

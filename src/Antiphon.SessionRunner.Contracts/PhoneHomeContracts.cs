@@ -160,6 +160,7 @@ public enum PhoneHomeOperation
     WorkspaceBranchRefsDelete = 48,
     DecisionPathInspect = 49,
     HostLoadHistory = 50,
+    ReadCodexQuota = 51,
 }
 
 /// <summary>Exactly one prepare or verify payload; unknown versions fail closed.</summary>
@@ -733,4 +734,49 @@ public sealed record PhoneHomeRunnerStatusDto(
     RunnerRepositoryMaintenanceStatus? RepositoryMaintenance = null)
 {
     public RunnerLoadShadowDto? Load { get; init; }
+}
+
+/// <summary>Opaque custody for one read. Only the runner has the provider identity and home.</summary>
+public sealed record CodexQuotaReadRequest(Guid RequestId, Guid RunnerStoreId, Guid BindingId, long Generation)
+{
+    public const string Feature = "codexQuotaReadV1";
+    public const int MaxEnrollments = 24;
+    public const int Concurrency = 4;
+
+    [JsonIgnore]
+    public bool IsValid => RequestId != Guid.Empty && RunnerStoreId != Guid.Empty
+        && BindingId != Guid.Empty && Generation > 0;
+}
+
+public enum CodexQuotaReadStatus
+{
+    Unavailable,
+    Observed,
+    BindingSuperseded,
+    AccountUnverified,
+    InvalidReading,
+    TimedOut,
+}
+
+public sealed record CodexQuotaWindow(int DurationMinutes, int RemainingPercent, DateTimeOffset? ResetsAt)
+{
+    public const string Bucket = "codex";
+
+    [JsonIgnore]
+    public bool IsValid => DurationMinutes is > 0 and <= 7 * 24 * 60 && RemainingPercent is >= 0 and <= 100;
+
+    public DateTime? ConfirmedReset(DateTimeOffset observedAt) =>
+        ResetsAt is { } reset && reset > observedAt && reset - observedAt <= TimeSpan.FromMinutes(DurationMinutes)
+            ? reset.UtcDateTime : null;
+}
+
+public sealed record CodexQuotaReadResult(
+    CodexQuotaReadRequest Request, CodexQuotaReadStatus Status,
+    CodexQuotaWindow? Primary = null, CodexQuotaWindow? Secondary = null)
+{
+    [JsonIgnore]
+    public bool HasValidReadings => Status == CodexQuotaReadStatus.Observed
+        && (Primary is not null || Secondary is not null)
+        && Primary is not { IsValid: false } && Secondary is not { IsValid: false }
+        && (Primary is null || Secondary is null || Primary.DurationMinutes < Secondary.DurationMinutes);
 }
