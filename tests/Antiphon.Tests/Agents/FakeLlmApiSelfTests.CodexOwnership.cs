@@ -1,0 +1,147 @@
+using Antiphon.FakeLlmApi;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Agents;
+
+public partial class FakeLlmApiSelfTests
+{
+    [Test]
+    public void Codex_ownership_refused_canary_cleanup_preserves_internal_protected_sentinel()
+    {
+        var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var fixture = sandbox.CreateSubdirectory("fixture");
+            var candidate = Path.Combine(fixture.FullName, "codex-home");
+            var protectedHome = Directory.CreateDirectory(Path.Combine(candidate, ".codex"));
+            var sentinel = Path.Combine(protectedHome.FullName, "sentinel");
+            File.WriteAllText(sentinel, "synthetic protected data");
+            var inputs = new CodexTestHomeInputs(sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"), candidate);
+
+            try
+            {
+                Should.Throw<InvalidOperationException>(() =>
+                    RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs));
+            }
+            finally
+            {
+                CodexRealCliStubProxyCanaryTests.CleanupExecFixture(fixture.FullName);
+            }
+
+            File.Exists(sentinel).ShouldBeTrue("canary refusal and cleanup must preserve the protected sentinel inside the fixture");
+            File.ReadAllText(sentinel).ShouldBe("synthetic protected data");
+        }
+        finally
+        {
+            sandbox.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Codex_ownership_public_builder_refuses_profile_under_temp_as_fixture_root()
+    {
+        var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
+        var previousInputs = CodexTestHome.RuntimeInputsOverride.Value;
+        try
+        {
+            var profile = sandbox.CreateSubdirectory("profile");
+            profile.CreateSubdirectory(".codex");
+            var candidate = Path.Combine(profile.FullName, "codex-home");
+            CodexTestHome.RuntimeInputsOverride.Value = new(
+                sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"), profile.FullName);
+
+            var error = RecordCodexHomeRefusal(() =>
+                RealCliStubEnv.ForCodex("http://127.0.0.1:9", "stub-codex-key", candidate, profile));
+
+            Directory.Exists(candidate).ShouldBeFalse("a profile under temp cannot grant fixture ownership");
+            error.ShouldNotBeNull();
+        }
+        finally
+        {
+            CodexTestHome.RuntimeInputsOverride.Value = previousInputs;
+            sandbox.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Codex_ownership_failed_config_seed_preserves_replacement_auth()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var inputs = new CodexTestHomeInputs(root.Parent!.FullName, Path.Combine(root.FullName, "local-app-data"),
+                Path.Combine(root.FullName, "profile"));
+            var candidate = Path.Combine(root.FullName, "codex-home");
+            var auth = Path.Combine(candidate, "auth.json");
+            var movedSeed = Path.Combine(candidate, "original-seed");
+            var config = Path.Combine(candidate, "config.toml");
+            var replaced = false;
+
+            var error = Should.Throw<InvalidOperationException>(() => RealCliStubEnv.ForCodex(
+                "http://127.0.0.1:9", "stub-codex-key", candidate, root, inputs, beforeSeedCreate: path =>
+                {
+                    if (Path.GetFileName(path) != "config.toml")
+                        return;
+
+                    File.Exists(auth).ShouldBeTrue("the competing writer runs after the exclusive auth create");
+                    File.Move(auth, movedSeed);
+                    using (File.Create(auth)) { }
+                    File.WriteAllText(config, "# competing config");
+                    replaced = true;
+                }));
+
+            error.Message.ShouldContain("exclusively seed");
+            replaced.ShouldBeTrue();
+            File.Exists(auth).ShouldBeTrue("rollback must preserve the competing auth entry");
+            new FileInfo(auth).Length.ShouldBe(0, "the competing auth file was created empty");
+            File.ReadAllText(config).ShouldBe("# competing config");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Codex_ownership_parent_swap_after_validation_cannot_redirect_seed()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var sandbox = Directory.CreateTempSubdirectory("codex-guard-");
+        try
+        {
+            var fixture = sandbox.CreateSubdirectory("fixture");
+            var foreign = sandbox.CreateSubdirectory("foreign");
+            var candidate = Path.Combine(fixture.FullName, "codex-home");
+            var inputs = new CodexTestHomeInputs(sandbox.Parent!.FullName, Path.Combine(sandbox.FullName, "local-app-data"),
+                Path.Combine(sandbox.FullName, "profile"));
+            var swapped = false;
+            DirectoryInfo? alias = null;
+            try
+            {
+                var error = RecordCodexHomeRefusal(() => RealCliStubEnv.ForCodex(
+                    "http://127.0.0.1:9", "stub-codex-key", candidate, fixture, inputs, beforeHomeCreate: () =>
+                    {
+                        Directory.Move(fixture.FullName, Path.Combine(sandbox.FullName, "moved"));
+                        alias = Directory.CreateSymbolicLink(fixture.FullName, foreign.FullName);
+                        swapped = true;
+                    }));
+
+                swapped.ShouldBeTrue();
+                Directory.Exists(Path.Combine(foreign.FullName, "codex-home"))
+                    .ShouldBeFalse("seed creation must never follow the swapped parent");
+                error.ShouldNotBeNull("the stale launch path cannot be handed to Codex");
+            }
+            finally
+            {
+                alias?.Delete();
+            }
+        }
+        finally
+        {
+            sandbox.Delete(recursive: true);
+        }
+    }
+}
