@@ -2044,9 +2044,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentDtos.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
         "BoardServiceIntegrationTests",
         "ChannelInboundRecoveryTests",
@@ -2059,6 +2059,7 @@
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
+        "AgentSessionLaunchFailureTests",
         "BoardServiceIntegrationTests",
         "CardSpawnModelArgumentTests",
         "ChannelInboundRecoveryTests",
@@ -3262,18 +3263,18 @@
     },
     {
       "path": "server/Application/Services/AgentSessionLaunchQueue.cs",
-      "classes": 104,
+      "classes": 105,
       "reason": "cap",
-      "owed": 79,
+      "owed": 80,
       "first": [
+        "MutationDispatchTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionGenerationExitTests",
         "AgentSystemPromptLaunchTests",
-        "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests"
+        "AgentTaskCheckInterpreterTests"
       ],
       "owedClasses": [
         "AgentSystemPromptLaunchTests",
@@ -3321,6 +3322,7 @@
         "GrokRulesResumeMigrationTests",
         "LaunchEnvLayersIntegrationTests",
         "ModelAvailabilityDispatcherTests",
+        "MutationDispatchTests",
         "NamedCodexAgentLaunchTests",
         "OrchestratorInstructionsRefreshTests",
         "OrchestratorTrackerCadenceTests",
@@ -7516,19 +7518,19 @@
       "reason": "cap",
       "owed": 129,
       "first": [
+        "AgentSystemPromptLaunchTests",
         "AgentTuiProfileConcurrencyTests",
         "BoardServiceIntegrationTests",
         "Card0168InteractiveProbeTests",
         "CardCorrectionIntegrationTests",
         "CardReviewServiceIntegrationTests",
         "CardVerificationPolicyTests",
-        "CardWorkTransitionServiceTests",
-        "ChannelInboundRecoveryTests"
+        "CardWorkTransitionServiceTests"
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
-        "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
+        "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -24025,6 +24027,7 @@
       "classes": [
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
+        "AgentSessionLaunchFailureTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
@@ -24042,7 +24045,6 @@
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "LoadTimeoutBoundWitnessTests",
-        "MutationDispatchTests",
         "OrchestratorServiceIntegrationTests",
         "OrchestratorStateProjectionTests",
         "PhoneHomeRestartResumeTests",
@@ -29665,9 +29667,9 @@
         "AgentProtocolAdapterFactoryTests",
         "AgentRegistrySettingsTests",
         "AgentRegistryTests",
+        "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
-        "AgentSystemPromptLaunchTests",
         "AgentTuiProfileServiceTests",
         "ApiKeyLaunchPathTests",
         "ClaudeAdapterLocalShellTests",
@@ -47209,6 +47211,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RecordingLogger.cs",
       "classes": [
         "AgentReportStoreLoadTests",
+        "AgentSessionLaunchFailureTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandSourcePersistenceTests",
         "AgentTaskPoolTests",
