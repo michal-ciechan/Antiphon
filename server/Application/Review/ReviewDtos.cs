@@ -357,6 +357,12 @@ public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnl
 
     /// <summary>GitHub #96: the e-mail a trusted proxy sent.</summary>
     public string? Email { get; init; }
+
+    /// <summary>
+    /// GitHub #124: <c>Review:Trace:ViewerUrl</c>, the external trace viewer's URL template with its <c>{traceId}</c>
+    /// placeholder unfilled (the client fills it per run); null when none is configured.
+    /// </summary>
+    public string? TraceViewerUrl { get; init; }
 }
 
 public sealed record ModelUsageDto(string Model, string Provider, ReviewTransport Transport, int Calls, decimal CostUsd);

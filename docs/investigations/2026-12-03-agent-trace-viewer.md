@@ -145,7 +145,7 @@ All of them read a local `~/.claude` or `~/.codex` tree. None has multi-user aut
 - **Rendering:** `SessionTranscriptPanel` already renders a session with prompts, assistant text, thinking, tool calls with input, result, error and duration, and turn ends.
 - **Live:** it tails live over SignalR, with backlog paging.
 - **Run graph:** the run page has the workflow graph, the node side panel, raw artifacts (pack, brief, answer) and paged summaries.
-- **Missing:** a waterfall or timeline view of the run trace, linking a reviewer node to its task's session transcript, run-to-run diff, and search across runs.
+- **Missing:** a waterfall or timeline view of the run trace, linking a reviewer node to its task's session transcript, run-to-run diff, and search across runs. The waterfall and the reviewer-to-session link were added in GitHub #124 (follow-up 1 below), and the run-to-run diff for evals in GitHub #130.
 
 ## Scores
 
@@ -337,7 +337,7 @@ This phase did not build, run or query the server, so the proof of concept has n
 
 Not created; these are drafts.
 
-1. **Review run page: trace waterfall and links to the viewer per node, reviewer and session.**
+1. **Review run page: trace waterfall and links to the viewer per node, reviewer and session.** Done in GitHub #124: the run page's **Trace** tab (`?tab=trace`; `client/src/features/review/run/trace/`), with an "Include sessions" switch for `sessions=true`, collapse and expand per span, and 300 rows at a time. A reviewer row's session button reads the task (`GET /api/agent-tasks/{id}`, an existing route) for its `agentSessionId` and opens `SessionTranscriptPanel` in a drawer. `Review:Trace:ViewerUrl` is a `{traceId}` URL template, checked at startup and sent to the client as `traceViewerUrl` on `GET /api/review-me`. Reference: the review engine's getting-started, "The run's trace: the Trace tab". Not done: per-node viewer links in the Workflow tab's side panel, and a one-shot (`cli`) reviewer's row has no session button (its transcript is the execution's artifact).
    - Add a Trace tab on the run page that renders `GET /api/review-runs/{id}/trace?format=jsonl` as a waterfall (run → iteration → node → call), with tokens, cost and latency per bar.
    - Each reviewer bar links to its task's session in `SessionTranscriptPanel`, through the `antiphon.agent_task` event's task id → `AgentSessionId`.
    - When `Review:Trace:ViewerUrl` is set, add an "Open in Phoenix/Langfuse" link built from the trace id.

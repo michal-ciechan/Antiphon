@@ -535,6 +535,11 @@ export interface ReviewViewerDto {
   loginSource?: 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | (string & {}) | null
   /** GitHub #96: the e-mail a trusted proxy sent */
   email?: string | null
+  /**
+   * GitHub #124: `Review:Trace:ViewerUrl`, the external trace viewer (Phoenix, Langfuse) as a URL template whose
+   * `{traceId}` placeholder the Trace tab fills; absent or null when none is configured.
+   */
+  traceViewerUrl?: string | null
 }
 
 export interface ModelUsageDto {

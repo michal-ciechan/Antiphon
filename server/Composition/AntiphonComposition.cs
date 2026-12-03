@@ -224,6 +224,11 @@ internal static class AntiphonComposition
             })
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewTraceOtlpSettings>, ReviewTraceOtlpSettingsValidator>();
+        // GitHub #124: the Trace tab's external viewer link (none by default); a bad ViewerUrl template stops startup with its key.
+        builder.Services.AddOptions<ReviewTraceViewerSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewTraceViewerSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewTraceViewerSettings>, ReviewTraceViewerSettingsValidator>();
         // GitHub #117: a bad rationale template, facts path pattern, change-ticket pattern or RequireFacts entry stops startup with its key.
         builder.Services.AddOptions<ReviewPolicySettings>()
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))

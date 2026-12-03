@@ -42,7 +42,8 @@ public sealed class ReviewService(
     IOptions<ReviewKafkaEventSettings>? kafkaEvents = null,
     ReviewConfigEvents? configEvents = null,
     IReviewExtensionRegistry? extensions = null,
-    ILogger<ReviewService>? logger = null)
+    ILogger<ReviewService>? logger = null,
+    IOptions<ReviewTraceViewerSettings>? traceViewer = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -74,6 +75,7 @@ public sealed class ReviewService(
     public ReviewViewerDto GetViewer() => viewer.ToDto() with
     {
         MaySaveInstanceWorkflow = reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer),
+        TraceViewerUrl = traceViewer?.Value.NormalizedViewerUrl,
     };
 
     // ---- Runs ----

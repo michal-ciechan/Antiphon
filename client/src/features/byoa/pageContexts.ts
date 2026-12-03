@@ -119,6 +119,7 @@ export function reviewRunContribution(run: ReviewRunDetailDto, findings: ReviewF
       { label: 'This run', href: `/reviews/${run.id}` },
       { label: 'Workflow tab', href: `/reviews/${run.id}?tab=workflow` },
       { label: 'Timeline tab', href: `/reviews/${run.id}?tab=timeline` },
+      { label: 'Trace tab', href: `/reviews/${run.id}?tab=trace` },
       ...(run.subject.url ? [{ label: 'Pull request', href: run.subject.url }] : []),
     ],
     apiRoutes: [

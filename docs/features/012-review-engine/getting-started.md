@@ -305,6 +305,12 @@ How it works:
   Collector; propagation's endpoint takes a base URL in the same form. The exporter never reads propagation's endpoint, and
   propagation never sends the exporter's headers to a reviewer.
 
+**`Review:Trace`** (GitHub #124: the run page's Trace tab, [details](#the-runs-trace-the-trace-tab-github-124))
+
+| Key | Meaning |
+|---|---|
+| `ViewerUrl` (none) | The external trace viewer, as a URL template such as `https://phoenix.example.com/projects/review/traces/{traceId}`. The Trace tab replaces `{traceId}` with the run's trace id and shows an **Open in Phoenix/Langfuse** button. It must contain `{traceId}`, no other `{...}` placeholder, and be an absolute `http` or `https` URL with no user name or password; otherwise the server stops at startup naming the key. Every review viewer receives it, as `traceViewerUrl` on `GET /api/review-me`. |
+
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 
 **`Review:Polling`**
@@ -1900,6 +1906,48 @@ checkout, code host, or model provider. Raw calls for comparison are available i
 case run's artifact ZIP. With PR-text exclusion enabled, the export omits titles and finding
 bodies that could echo PR text. The same report schema is returned, but checks that require
 that text can produce different results.
+
+### The run's trace: the Trace tab (GitHub #124)
+
+The run page has a **Trace** tab (`/reviews/<run id>?tab=trace`). It reads the run's trace export,
+`GET /api/review-runs/{id}/trace?format=jsonl` (GitHub #112), and draws it as a waterfall:
+
+- One row per span, nested by parent span id: the run, each iteration, each node execution (a fan-out
+  item under its fan-out), and under a node its model calls (a Prompt node's chain calls, and the stored
+  Decision and Completion calls, GitHub #128).
+- Each bar is placed by the span's start and end, relative to the start of the run. Its colour is the
+  span status: green for ok, red for error, grey for unset, and blue for a step still running.
+- Each row shows latency, input and output tokens, and cost, from the span attributes
+  (`gen_ai.usage.*`; the run row shows the `antiphon.*` totals). Hover a bar for its times, model and exact cost.
+- Collapse or expand any span with children, or use **Collapse all** and **Expand all**. A large trace
+  draws 300 rows at first; **Show more** adds 300 at a time.
+- **Include sessions** adds `sessions=true`: each delegated reviewer's session transcript as `chat` and
+  `execute_tool` spans under its reviewer (GitHub #127). On a long run this export is slower.
+- The **OTLP/JSON** and **JSONL** links download the same trace, for loading into Phoenix, Langfuse or
+  another OpenTelemetry backend.
+
+A delegated reviewer's row (`invoke_agent <group>`) has a session button. The button takes the
+reviewer task id from the span's `antiphon.agent_task` event (the latest attempt), reads the task
+(`GET /api/agent-tasks/{id}`), and opens its session (`agentSessionId`) in the app's session transcript
+view, in a side drawer. The drawer also links to the task on the Delegations board. A one-shot `cli`
+reviewer has no task, so it has no button; its transcript is the execution's **Transcript** artifact
+(above). Reading the task needs access to the agent tasks API, which a repository-only sign-in does
+not have.
+
+Set `Review:Trace:ViewerUrl` to add an **Open in Phoenix/Langfuse** button to the tab. The value is a
+URL template, and `{traceId}` is replaced with the run's trace id (the run id as 32 hex characters).
+The ids are the ones the export uses, so the button finds the run once its spans are in that backend.
+
+```json
+{ "Review": { "Trace": { "ViewerUrl": "https://phoenix.example.com/projects/review/traces/{traceId}" } } }
+```
+
+For Langfuse the template is `https://langfuse.example.com/project/<project id>/traces/{traceId}`. The
+server checks the template at startup. It must contain `{traceId}` and no other `{...}` placeholder.
+With the placeholder filled, it must be an absolute `http` or `https` URL with no user name or password,
+because every review viewer receives it. Otherwise the server stops and names the key, without
+repeating the value. The template reaches the client as `traceViewerUrl` on `GET /api/review-me`.
+Unset (the default), the tab shows no viewer button.
 
 ### Regression evals (GitHub #94)
 

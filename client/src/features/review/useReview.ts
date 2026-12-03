@@ -18,6 +18,7 @@ import {
   type WorkflowGraphDto,
   type WorkflowScope,
 } from '../../api/reviewEngine'
+import { getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
 import { reviewProblem, notifyReviewError } from './reviewErrors'
 import { currentReviewApiMode, reviewApi } from './reviewApi'
 import { IN_REVIEW_STATUSES } from './runs/runFilters'
@@ -322,5 +323,18 @@ export function useSaveWorkflowRevision() {
   return useMutation({
     mutationFn: (request: SaveWorkflowRevisionRequest) => reviewApi().saveWorkflowRevision(request),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: reviewEngineKeys.savedRevisions }),
+  })
+}
+
+/**
+ * GitHub #124: the run as one trace (`GET /api/review-runs/{id}/trace?format=jsonl`, `sessions=true` with reviewer
+ * sessions), for the Trace tab. Keyed under the run, so `ReviewRunChanged` refetches it while the tab is open. The fake
+ * API keeps no trace, so it is off in fake mode.
+ */
+export function useReviewRunTrace(runId: string, sessions: boolean) {
+  return useQuery({
+    queryKey: reviewTraceKeys.run(runId, sessions),
+    queryFn: () => getReviewRunTrace(runId, sessions),
+    enabled: !!runId && isHttp(),
   })
 }

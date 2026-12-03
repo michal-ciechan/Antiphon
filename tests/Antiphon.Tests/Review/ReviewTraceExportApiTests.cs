@@ -2,11 +2,13 @@ using System.Net;
 using System.Text.Json;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -181,6 +183,29 @@ public sealed class ReviewTraceExportApiTests(AntiphonWebAppFactory factory)
 
         using (var bad = await client.GetAsync($"/api/review-runs/{runId}/trace?sessions=maybe"))
             bad.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Test]
+    public async Task Review_me_carries_the_trace_viewer_template_only_when_it_is_set()
+    {
+        // GitHub #124: the Trace tab reads Review:Trace:ViewerUrl from GET /api/review-me, placeholder unfilled.
+        using (var client = factory.CreateClient())
+        {
+            using var me = await client.GetAsync("/api/review-me");
+            me.StatusCode.ShouldBe(HttpStatusCode.OK);
+            using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync());
+            (body.RootElement.TryGetProperty("traceViewerUrl", out var unset) && unset.ValueKind != JsonValueKind.Null)
+                .ShouldBeFalse("no viewer is configured by default");
+        }
+
+        const string template = "https://phoenix.example/projects/review/traces/{traceId}";
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<ReviewTraceViewerSettings>(settings => settings.ViewerUrl = template)));
+        using var configured = host.CreateClient();
+        using var response = await configured.GetAsync("/api/review-me");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        document.RootElement.GetProperty("traceViewerUrl").GetString().ShouldBe(template);
     }
 
     private static ReviewNodeExecution Execution(Guid runId, string nodeId, ReviewNodeKind kind, int sequence, DateTime start,
