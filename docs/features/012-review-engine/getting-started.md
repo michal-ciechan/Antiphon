@@ -1538,7 +1538,7 @@ Keep each finding short: what is wrong, why it matters, how to fix it.
 The agent skill `.claude/skills/antiphon-review-checks` walks an agent through these steps.
 
 
-### One-shot reviewer artifacts (GitHub #110)
+### Model call artifacts (GitHub #110)
 
 Set `Review:Artifacts:Path` to a directory writable by the server, on local disk or a mounted share.
 The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answer, and call
@@ -1548,6 +1548,13 @@ The scoped API lists the same parts at
 Download all available execution artifacts for a run with
 `GET /api/review-runs/{id}/artifacts.zip`. Entries are grouped by iteration and
 execution ID, with the attempt number in the filename when applicable.
+
+While a workflow node runs, its decision and completion chains retain each submitted HTTP body
+or CLI prompt, the HTTP response body or CLI streams when available, and the parsed result or
+error. Delegated completion calls retain the submitted brief and the returned report. Calls are
+numbered within the execution, including fallback and rate-limit retries. Cache hits have no
+provider exchange to retain. Request headers are excluded, and configured HTTP credentials
+are removed if echoed in a payload. The node panel uses the same artifact reader as the ZIP.
 
 Files are gzip-compressed under `yyyy/MM/dd/runId/iteration/executionId` using the execution's UTC
 start date. `Review:Artifacts:MaxBytes` caps the UTF-8 bytes per part before compression and defaults

@@ -298,6 +298,8 @@ public sealed class ReviewWorkflowExecutor(
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache);
         try
         {
+            using (ReviewModelCallArtifacts.Enter(walk.Services.GetService<IReviewArtifactStore>(),
+                new ReviewArtifactLocation(walk.Run.Id, execution.Id, execution.Iteration, execution.StartedAt ?? now)))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }

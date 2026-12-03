@@ -33,6 +33,7 @@ function PartList({ runId, executionId, status }: { runId: string; executionId: 
   if (!query.data) return <Text size="xs" c={query.isError ? 'danger.4' : 'dimmed'}>{query.isError ? 'Could not load the raw parts.' : 'Loading…'}</Text>
 
   const items = query.data.items
+  if (!items.length) return <NotRetained reason={null} />
   if (items.every((item) => !item.available && item.reason && !(item.reason in REASONS))) return <NotRetained reason={items[0].reason} />
   return (
     <Stack gap={4}>
@@ -72,9 +73,7 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
   return (
     <Box role="group" aria-label={`Raw parts of ${label}`}>
       <Text size="xs" fw={600} mb={2}>{label}</Text>
-      {execution.kind !== 'Agent' ? (
-        <NotRetained reason={`A ${execution.kind} step keeps no raw input or output.`} />
-      ) : shown ? (
+      {shown ? (
         <PartList runId={runId} executionId={execution.id} status={execution.status} />
       ) : (
         <Button variant="subtle" size="compact-xs" onClick={() => setShown(true)}>Show raw input and output</Button>
@@ -84,7 +83,7 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
 }
 
 /**
- * Reviewer artifacts, including JSONL snapshots when one-shot CLI capture is enabled.
+ * Model call artifacts and reviewer transcript snapshots.
  */
 export function ExecutionRawArtifacts({ runId, executions }: { runId: string; executions: NodeExecutionDto[] }) {
   return (

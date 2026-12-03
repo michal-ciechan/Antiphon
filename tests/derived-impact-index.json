@@ -22978,6 +22978,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/ReviewModelCallCapture.cs",
+      "classes": [
+        "CompletionModelTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/RunnerCapabilitiesProbe.cs",
       "classes": [
         "DesktopCapabilitiesSnapshotTests"
@@ -23146,6 +23152,12 @@
     },
     {
       "path": "server/Application/Review/Decisions/DelegationCompletionModel.cs",
+      "classes": [
+        "CompletionModelTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Decisions/ReviewModelCallArtifacts.cs",
       "classes": [
         "CompletionModelTests"
       ]

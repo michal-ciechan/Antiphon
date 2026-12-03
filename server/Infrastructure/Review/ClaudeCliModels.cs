@@ -316,7 +316,17 @@ internal static class ClaudeCliScratch
         Directory.CreateDirectory(directory);
         try
         {
-            var result = await cli.RunAsync(new ClaudeCliRequest(prompt, model, [], directory, timeout, string.IsNullOrWhiteSpace(profile) ? null : profile.Trim()), ct);
+            var request = new ClaudeCliRequest(prompt, model, [], directory, timeout,
+                string.IsNullOrWhiteSpace(profile) ? null : profile.Trim());
+            var capture = ReviewModelCallCapture.Current;
+            if (capture is not null)
+            {
+                capture.Input = prompt;
+                request = request with { CaptureOutput = output => capture.CliOutput = output };
+            }
+            var result = await cli.RunAsync(request, ct);
+            if (capture is not null)
+                capture.CliVersion = result.CliVersion;
             if (string.IsNullOrWhiteSpace(result.Text))
                 throw new ClaudeCliException("claude -p answered with no result text.");
             return result;

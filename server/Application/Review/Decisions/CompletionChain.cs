@@ -69,13 +69,21 @@ public sealed class CompletionChain(
             var timeout = TimeSpan.FromSeconds(Math.Max(1, provider.TimeoutSeconds));
             var started = Stopwatch.GetTimestamp();
             CompletionResult result;
+            var accepted = true;
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 budget.CancelAfter(timeout);
                 try
                 {
-                    result = await model.CompleteAsync(request, new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
+                    result = await ReviewModelCallArtifacts.RunAsync("completion", entry.Provider, entry.Transport, provider.Model,
+                        async () =>
+                        {
+                            var response = await model.CompleteAsync(request,
+                                new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
+                            accepted = validateResponse?.Invoke(response.Text) ?? true;
+                            return response;
+                        }, _ => accepted ? null : "The completion failed the node's response validation.");
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -108,7 +116,6 @@ public sealed class CompletionChain(
             }
 
             var latency = Stopwatch.GetElapsedTime(started);
-            var accepted = validateResponse?.Invoke(result.Text) ?? true;
             // GitHub #118: a wrong-shaped answer is never cached (and a cached one is dropped).
             if (!accepted)
                 Cache.ReviewModelCacheScope.Discard(result.Text);

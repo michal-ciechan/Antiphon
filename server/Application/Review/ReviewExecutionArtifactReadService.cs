@@ -171,7 +171,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     }
 
     private static ReviewArtifactLocation? Location(ReviewExecutionRef execution) =>
-        execution is { Kind: ReviewNodeKind.Agent, StartedAt: { } started }
+        execution.StartedAt is { } started
             ? new(execution.RunId, execution.Id, execution.Iteration, started)
             : null;
 
@@ -180,6 +180,8 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         { Kind: ReviewNodeKind.Agent, Transport: ReviewTransport.OneShot } =>
             "No one-shot CLI artifacts are available for this execution.",
         { Kind: ReviewNodeKind.Agent, ItemKey: not null } => null,
+        { Kind: ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt } =>
+            "No model call artifacts are available for this execution.",
         _ => $"A {execution.Kind} step keeps no raw input or output.",
     };
 

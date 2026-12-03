@@ -222,6 +222,14 @@ internal static class CompletionHttp
     /// <summary>Sends the request and returns the JSON body. Every failure is a <see cref="CompletionProviderException"/>.</summary>
     public static async Task<(JsonObject Root, HttpResponseMessage Response)> SendAsync(HttpClient http, HttpRequestMessage message, CancellationToken ct)
     {
+        var capture = ReviewModelCallCapture.Current;
+        if (capture is not null)
+        {
+            capture.Input = await message.Content!.ReadAsStringAsync(ct);
+            capture.Credential = message.Headers.Authorization?.Parameter
+                ?? (message.Headers.TryGetValues("x-api-key", out var keys) ? keys.FirstOrDefault() : null);
+        }
+
         HttpResponseMessage response;
         try
         {
@@ -248,6 +256,11 @@ internal static class CompletionHttp
         }
 
         var status = (int)response.StatusCode;
+        if (capture is not null)
+        {
+            capture.HttpStatus = status;
+            capture.HttpBody = body;
+        }
         if (!response.IsSuccessStatusCode)
         {
             response.Dispose();

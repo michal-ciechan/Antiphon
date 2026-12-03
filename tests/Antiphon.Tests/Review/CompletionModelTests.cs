@@ -166,7 +166,7 @@ public class CompletionModelTests
     public async Task A_rate_limited_proxy_falls_back_to_the_anthropic_messages_api_in_the_chain()
     {
         var handler = new Handler(r => r.RequestUri!.Host == "llm.example"
-            ? Json(HttpStatusCode.TooManyRequests, """{ "error": { "message": "slow down" } }""")
+            ? Json(HttpStatusCode.TooManyRequests, """{ "error": { "message": "slow down test-echo-credential" } }""")
             : Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
             {
                 model = "claude-haiku-5-5",
@@ -177,6 +177,7 @@ public class CompletionModelTests
         var settings = Settings(s =>
         {
             s.Providers["litellm-chat"] = LiteLlm();
+            s.Providers["litellm-chat"].ApiKey = "test-echo-credential";
             s.Providers["anthropic"] = new ReviewCompletionProvider
             {
                 Dialect = ReviewCompletionDialects.AnthropicMessages, Model = "claude-haiku-5-5", ApiKey = "sk-ant-test",
@@ -188,12 +189,24 @@ public class CompletionModelTests
         var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings), new AnthropicMessagesCompletionModel(http, settings)],
             settings, NullLogger<CompletionChain>.Instance);
 
+        var artifacts = new MemoryArtifacts();
+        using var capture = ReviewModelCallArtifacts.Enter(artifacts, default);
+
         var result = await chain.CompleteAsync("completions-cheap", Request, CancellationToken.None);
 
         result.Text.ShouldBe(Answer);
         result.Calls.Select(c => (c.Provider, c.Outcome)).ShouldBe([("litellm-chat", nameof(DecisionFailureKind.RateLimited)), ("anthropic", "ok")]);
         result.ServedBy.ShouldBe(new DecisionServedBy("anthropic", "Http", "claude-haiku-5-5"));
         result.CostUsd.ShouldBe((1000 * 0.10m + 60 * 0.50m) / 1_000_000m);
+        artifacts.Parts.Keys.OrderBy(key => key.Attempt).ThenBy(key => key.Part).ShouldBe(
+            [(1, "input"), (1, "output"), (2, "input"), (2, "output")]);
+        artifacts.Parts[(1, "input")].ShouldBe(handler.Sent.First().Body);
+        artifacts.Parts[(1, "output")].ShouldContain("slow down ***");
+        artifacts.Parts[(1, "output")].ShouldNotContain("test-echo-credential");
+        artifacts.Parts[(2, "input")].ShouldBe(handler.Sent.Last().Body);
+        artifacts.Parts[(2, "output")].ShouldContain("\"model\":\"claude-haiku-5-5\"");
+        ReviewModelCallCapture.Current.ShouldBeNull();
+
         var sent = handler.Sent.Last();
         sent.Uri.ShouldBe("https://api.anthropic.com/v1/messages");
         sent.Headers["x-api-key"].ShouldBe("sk-ant-test");
@@ -350,6 +363,25 @@ public class CompletionModelTests
     {
         Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example/", Model = "luna", ApiKey = "sk-jev",
     };
+
+    private sealed class MemoryArtifacts : IReviewArtifactStore
+    {
+        public bool Enabled => true;
+        public int MaxBytes => int.MaxValue;
+        public Dictionary<(int Attempt, string Part), string> Parts { get; } = [];
+
+        public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
+        {
+            Parts.Add((attempt, part), text);
+            return Task.CompletedTask;
+        }
+
+        public IReadOnlyList<int> Attempts(ReviewArtifactLocation location, string part) =>
+            Parts.Keys.Where(key => key.Part == part).Select(key => key.Attempt).ToArray();
+
+        public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            Task.FromResult(Parts.GetValueOrDefault((attempt, part)));
+    }
 
     private static CompletionChain TwoProviderChain(Func<CompletionOptions, CompletionResult> complete)
     {

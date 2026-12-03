@@ -207,7 +207,8 @@ public sealed class DecisionChain(
                 DecisionResult result;
                 try
                 {
-                    result = await model.DecideAsync(request, decisionOptions, budget.Token);
+                    result = await ReviewModelCallArtifacts.RunAsync("decision", entry.Provider, entry.Transport, provider.Model,
+                        () => model.DecideAsync(request, decisionOptions, budget.Token));
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
