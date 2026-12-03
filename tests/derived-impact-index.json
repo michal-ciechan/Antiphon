@@ -10245,10 +10245,11 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewRoundsPolicyTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
         "ReviewSourcePinStoreTests",
@@ -10256,6 +10257,7 @@
       ],
       "owedClasses": [
         "AppDbContextModelTests",
+        "ReviewRoundsPolicyTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
         "ReviewSourcePinStoreTests"
@@ -22418,6 +22420,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewExtensionSteps.cs",
+      "classes": [
+        "ReviewExtensionTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewInputResolver.cs",
       "classes": [
         "ReviewPublishSummaryTests"
@@ -22426,6 +22434,7 @@
     {
       "path": "server/Application/Review/Execution/ReviewPromptInputs.cs",
       "classes": [
+        "ReviewExtensionTests",
         "ReviewPromptInputTests"
       ]
     },
@@ -22481,6 +22490,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
+        "ReviewExtensionTests",
         "ReviewPromptExecutionApiTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
@@ -22837,6 +22847,7 @@
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowSteps.cs",
       "classes": [
+        "ReviewExtensionTests",
         "ReviewPromptNodeTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
@@ -22847,6 +22858,7 @@
       "path": "server/Application/Review/Workflows/ReviewWorkflowValidator.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewExtensionTests",
         "ReviewPromptNodeTests",
         "ReviewWorkflowOverlayTests",
         "ReviewWorkflowValidatorTests"
@@ -22856,6 +22868,7 @@
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewExtensionTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
@@ -31129,6 +31142,7 @@
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewExtensionTests",
         "ReviewModelCacheTests",
         "ReviewOpenGateDtoTests",
         "ReviewOutboxSchemaTests",
@@ -31139,7 +31153,6 @@
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewReadScopeTests",
-        "ReviewRoundsPolicyTests",
         "ReviewRunCloseApiTests",
         "ReviewSignInApiTests",
         "ReviewStoreTests",
@@ -33723,6 +33736,12 @@
       "path": "server/Infrastructure/Review/GitHubReviewGitCredentials.cs",
       "classes": [
         "ReviewMirrorCheckoutTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/HttpReviewExtensionRegistry.cs",
+      "classes": [
+        "ReviewExtensionTests"
       ]
     },
     {

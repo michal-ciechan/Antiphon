@@ -108,6 +108,10 @@ public static class ReviewWorkflowValidator
                         diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
                     ValidateControlNode(graph, node, diagnostics);
                     break;
+                case ReviewNodeKind.Extension:
+                    if (!ReviewExtensionSteps.ValidRun(node.Run))
+                        diagnostics.Add(Error(Codes.InvalidParameter, $"Extension '{node.Id}' needs run: ext.<name>.", [node.Id]) with { Field = "run" });
+                    break;
                 case ReviewNodeKind.Prompt:
                     if (node.Run is not null)
                         diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
