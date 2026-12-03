@@ -143,7 +143,7 @@ public sealed class ServerTestsCommandTests
     }
 
     [Test]
-    public void Cancellation_takes_precedence_and_stops_later_phases()
+    public async Task Cancellation_takes_precedence_and_stops_later_phases()
     {
         var calls = new List<BuildSlotOptions>();
         using var cancellation = new CancellationTokenSource();
@@ -159,6 +159,17 @@ public sealed class ServerTestsCommandTests
         exit.ShouldBe(130);
         calls.Count.ShouldBe(3);
         calls[2].Command.ShouldBe(["dotnet", "build", PtyProject]);
+
+        if (OperatingSystem.IsLinux())
+        {
+            using var fixture = new PhaseFixture();
+            var native = await fixture.Run("cancel");
+
+            fixture.HelperIsAlive.ShouldBeFalse("exit 130 must confirm cleanup of the live detached helper");
+            fixture.Phases.ShouldBe(["server build", "server run"]);
+            fixture.Requests.ShouldBe(["POST", "DELETE", "POST", "DELETE"]);
+            native.Exit.ShouldBe(130, native.Output + native.Error);
+        }
     }
 
     [Test]
@@ -186,21 +197,6 @@ public sealed class ServerTestsCommandTests
         fixture.HelperWasStarted.ShouldBeTrue();
         fixture.HelperWasAliveAtPtyAdmission.ShouldBeFalse("the failed host's helper must be gone before PTY admission");
         fixture.HelperIsAlive.ShouldBeFalse();
-    }
-
-    [Test]
-    public async Task Linux_cancellation_with_a_live_detached_helper_confirms_cleanup()
-    {
-        if (!OperatingSystem.IsLinux())
-            throw new TUnit.Core.Exceptions.SkipTestException("Uses POSIX SIGTERM and a helper in a separate Linux session.");
-
-        using var fixture = new PhaseFixture();
-        var result = await fixture.Run("cancel");
-
-        fixture.HelperIsAlive.ShouldBeFalse("exit 130 must confirm cleanup of the live detached helper");
-        fixture.Phases.ShouldBe(["server build", "server run"]);
-        fixture.Requests.ShouldBe(["POST", "DELETE", "POST", "DELETE"]);
-        result.Exit.ShouldBe(130, result.Output + result.Error);
     }
 
     [Test]
