@@ -28,13 +28,7 @@ public class NativeLinuxPolicyWitnessMutationTests
     static readonly Lazy<Assembly> RealHostAssembly = new(() => Compile("R11Real", "R11-real.cs.txt", true));
     static readonly Lazy<MetadataReference[]> PlatformReferences = new(CreatePlatformReferences);
     static readonly Lazy<MetadataReference[]> HostReferences = new(() =>
-    {
-        var references = PlatformReferences.Value;
-        var host = typeof(NativeLinuxOnlyAttribute).Assembly.Location;
-        return references.OfType<PortableExecutableReference>().Any(reference => reference.FilePath == host)
-            ? references
-            : [.. references, MetadataReference.CreateFromFile(host)];
-    });
+        [.. PlatformReferences.Value, MetadataReference.CreateFromFile(typeof(NativeLinuxOnlyAttribute).Assembly.Location)]);
 
     [Test]
     [Arguments("\n")]
@@ -401,12 +395,14 @@ public class NativeLinuxPolicyWitnessMutationTests
     static MetadataReference[] CreatePlatformReferences()
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "native-policy-roslyn-references");
-        return ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Append(typeof(TestAttribute).Assembly.Location)
-            .Distinct(StringComparer.Ordinal)
-            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
-            .ToArray();
+        // The fixtures use runtime types and TUnit attributes. The marker assembly and the missing-dependency
+        // fixture are supplied separately where needed.
+        return
+        [
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location),
+            MetadataReference.CreateFromFile(typeof(TestAttribute).Assembly.Location),
+        ];
     }
 
     static string Policy(params string[] extras) =>
