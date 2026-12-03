@@ -2,7 +2,7 @@ import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@man
 import { useState, type ReactNode, type Ref } from 'react'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
-import type { DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import type { DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -209,6 +209,49 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
   )
 }
 
+/** The approval fields worth showing (GitHub #117): null when the execution recorded no rationale, facts or notes. */
+function approvalFields(approval: NodeApprovalDto | null | undefined): NodeApprovalDto | null {
+  if (!approval) return null
+  const shown = Boolean(approval.rationale) || Boolean(approval.facts?.length) || Boolean(approval.factNotes?.length)
+  return shown ? approval : null
+}
+
+/** GitHub #117: why no person was needed, in the organisation's terms, and the facts that said so. */
+function ApprovalFields({ approval }: { approval: NodeApprovalDto }) {
+  const { rationale, facts, factNotes } = approval
+  return (
+    <Stack gap={4} role="group" aria-label="Approval rationale">
+      {rationale && (
+        <Box>
+          <Text size="xs" c="dimmed">Rationale</Text>
+          <Text size="xs" style={WRAP_OUTPUT} data-field="rationale">{rationale}</Text>
+        </Box>
+      )}
+      {facts && facts.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Facts</Text>
+          <Table aria-label="Facts" fz="xs" verticalSpacing={1} withRowBorders={false} style={{ tableLayout: 'fixed' }}>
+            <Table.Tbody>
+              {facts.map((fact) => (
+                <Table.Tr key={fact.key}>
+                  <Table.Td w={130} ff="monospace" c="dimmed">{fact.key}</Table.Td>
+                  <Table.Td style={WRAP_OUTPUT}>{fact.values.join(', ')}</Table.Td>
+                  <Table.Td w={90} c="dimmed" ta="right">{fact.source}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Box>
+      )}
+      {factNotes && factNotes.length > 0 && (
+        <Text component="ul" aria-label="Fact notes" my={0} pl="md" size="xs" c="danger.4" style={WRAP_OUTPUT}>
+          {factNotes.map((note, index) => <li key={index}>{note}</li>)}
+        </Text>
+      )}
+    </Stack>
+  )
+}
+
 /**
  * The blocks a Prompt node was given, from its pinned parameters: `input.<id>` for each declared producer, then
  * `context.<key>` for each run fact it opts into (`diff`, `findings`).
@@ -291,8 +334,9 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
   const warnings = execution.warnings ?? []
   const decision = decisionFields(execution.decision)
   const prompt = execution.prompt ?? null
+  const approval = approvalFields(execution.approval)
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0 && !decision && !prompt) return null
+  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -304,6 +348,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
       {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
+      {approval && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ApprovalFields approval={approval} /></Box>}
       {prompt && (
         <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}>
           <PromptFields prompt={prompt} inputs={inputs} continued={execution.status === 'FailedContinued'} />
@@ -468,7 +513,7 @@ export function NodeSidePanel({
               </Table>
             </Box>
             <Stack gap={6} mt={6}>
-              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision) || e.prompt).map((e) => (
+              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision) || e.prompt || approvalFields(e.approval)).map((e) => (
                 <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} runId={runId} inputs={inputs} />
               ))}
             </Stack>

@@ -1869,7 +1869,8 @@ public sealed class ReviewService(
             n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
-            NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd);
+            NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd,
+            NodeApprovalFields.Read(n));
     }
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>

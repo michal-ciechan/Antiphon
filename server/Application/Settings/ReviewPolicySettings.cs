@@ -161,6 +161,18 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
     public ReviewSarifSettings? Sarif { get; set; }
 
+    /// <summary>
+    /// GitHub #117: where the facts behind an approval rationale come from (path patterns, static facts per app, a change
+    /// ticket pattern). Null derives no facts; registered <c>IReviewFactsSource</c> extensions still run.
+    /// </summary>
+    public ReviewFactsSettings? Facts { get; set; }
+
+    /// <summary>
+    /// GitHub #117: the "no human needed" path of needs-human-approval: its rationale template, the policy clause it cites, and
+    /// facts every bot approval requires.
+    /// </summary>
+    public ReviewNoHumanSettings? NoHuman { get; set; }
+
     /// <summary>GitHub #66: reconcile replies on other reviewers' threads with its verdict (addressed or still open).</summary>
     public bool ReplyToOthersThreads { get; set; } = true;
 
@@ -211,6 +223,8 @@ public sealed class ReviewPolicySettings
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.DryRun = entry.DryRun ?? DryRun;
         policy.Sarif = entry.Sarif ?? Sarif;
+        policy.Facts = entry.Facts ?? Facts;
+        policy.NoHuman = entry.NoHuman ?? NoHuman;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -285,6 +299,12 @@ public sealed class ReviewRepoPolicySettings
     public bool? DryRun { get; set; }
 
     public ReviewSarifSettings? Sarif { get; set; }
+
+    /// <summary>GitHub #117: replaces the instance <c>Facts</c> whole.</summary>
+    public ReviewFactsSettings? Facts { get; set; }
+
+    /// <summary>GitHub #117: replaces the instance <c>NoHuman</c> whole.</summary>
+    public ReviewNoHumanSettings? NoHuman { get; set; }
 }
 
 /// <summary>
@@ -325,6 +345,60 @@ public sealed class ReviewSimpleChangeRule
     /// (the default): the normal review decides. <c>human</c>: the PR still gets the normal review, and a person must approve it.
     /// </summary>
     public string OnPatternMismatch { get; set; } = "review";
+
+    /// <summary>
+    /// GitHub #117: the business-terms reason recorded when this rule lets a PR through without a person, with <c>{{slot}}</c>
+    /// substitution (<c>env</c>, <c>app.*</c>, <c>old</c>, <c>new</c>, <c>policy.ref</c>, <c>rule.id</c>, <c>change.ticket</c>
+    /// and every other fact). A slot with no value renders as <c>{{name?}}</c>.
+    /// </summary>
+    public string? Rationale { get; set; }
+
+    /// <summary>GitHub #117: the policy clause this rule's rationale cites (<c>{{policy.ref}}</c>); null uses <c>NoHuman:PolicyRef</c>.</summary>
+    public string? PolicyRef { get; set; }
+
+    /// <summary>
+    /// GitHub #117: facts a PR this rule explains must have to go without a person, for example
+    /// <c>{ "app.riskCategory": ["C"] }</c>. A missing fact, or a value outside the list, needs a human (fail closed).
+    /// </summary>
+    public Dictionary<string, List<string>>? RequireFacts { get; set; }
+}
+
+/// <summary>
+/// GitHub #117: the facts an approval rationale and <c>RequireFacts</c> read. Path facts come from named captures in
+/// <see cref="PathPatterns"/>; <see cref="Apps"/> is the built-in static facts source; <see cref="ChangeTicketPattern"/>
+/// finds a change ticket in the PR title, description or head branch.
+/// </summary>
+public sealed class ReviewFactsSettings
+{
+    /// <summary>
+    /// Path patterns with named captures, for example <c>tenants/&lt;team&gt;/&lt;cluster&gt;_&lt;env&gt;/apps/&lt;app&gt;/</c>.
+    /// <c>&lt;name&gt;</c> captures text within one path segment, <c>*</c> is any text in a segment and <c>**</c> crosses
+    /// segments. A pattern ending in <c>/</c> matches a folder and everything under it. Each changed file takes the first
+    /// pattern it matches. The capture <c>app</c> is also the fact <c>app.name</c>.
+    /// </summary>
+    public List<string> PathPatterns { get; set; } = [];
+
+    /// <summary>Static facts by app name, each key read as <c>app.&lt;key&gt;</c>: <c>{ "web": { "riskCategory": "C", "owner": "team-web" } }</c>.</summary>
+    public Dictionary<string, Dictionary<string, string>> Apps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A regular expression over the PR title, description and head branch; each match is the fact <c>change.ticket</c>
+    /// (its <c>ticket</c> group when the pattern has one, else the whole match). Null looks for none.
+    /// </summary>
+    public string? ChangeTicketPattern { get; set; }
+}
+
+/// <summary>GitHub #117: the "no human needed" policy path of needs-human-approval.</summary>
+public sealed class ReviewNoHumanSettings
+{
+    /// <summary>The rationale template when no matched simple-change rule has one of its own (the same slots as a rule's).</summary>
+    public string? Rationale { get; set; }
+
+    /// <summary>The policy clause the rationale cites (<c>{{policy.ref}}</c>).</summary>
+    public string? PolicyRef { get; set; }
+
+    /// <summary>Facts every PR must have to be approved without a person; a missing or other value needs a human (fail closed).</summary>
+    public Dictionary<string, List<string>>? RequireFacts { get; set; }
 }
 
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>

@@ -636,6 +636,32 @@ answers one question: must a human approve? `yes` goes to the `human-approve` ga
 The approval records the SHA it covers and the base it was reviewed against. Either approval then
 goes to `base-moved` (4.12). The UI and summary list which rules fired.
 
+**Approval rationale and facts (GitHub #117).** A `no` also says why, in the organisation's own
+terms, for example "Simple production image bump of a risk category C application (1.2.149 ->
+1.2.150). Policy CP-7 3.2: category C release bumps need no reviewer approval."
+
+- **Facts.** `needs-human-approval` resolves the change's facts once per run and head: named
+  captures from per-repo path patterns (`tenants/<team>/<cluster>_<env>/apps/<app>/` gives `env`,
+  `app` and `app.name`), the change ticket found in the PR title, description or branch
+  (`change.ticket`), then each registered `IReviewFactsSource` in order. The built-in source is
+  static configuration keyed by app (`app.riskCategory`, `app.owner`, `app.criticality`, any key).
+  The first source to answer a key wins, as in the identity resolver chain (GitHub #97). The facts,
+  their values and the source of each are stored on the execution and shown in the decide section;
+  a later execution at the same head reuses them instead of asking the sources again.
+- **Gating.** `RequireFacts` on a matched simple-change rule, or on the policy's `NoHuman` path,
+  lists the allowed values per fact. A missing fact, a value outside the list, or a source that
+  failed (its facts are missing) adds a reason naming the fact and value, so a person must approve.
+  The gate fails closed.
+- **Rationale.** Each matched rule's `Rationale` template is rendered with `{{slot}}` values (the
+  facts, `old`, `new`, `policy.ref`, `rule.id`, `repo`). With none, the policy's
+  `NoHuman:Rationale` is used. A missing slot renders as `{{name?}}`. The rationale is stored on the
+  `needs-human-approval` and `bot-approve` executions and follows the fixed first line of the
+  approval review body. With none configured, the body is unchanged.
+- **Extension points not built yet.** A GitHub #103 extension or a catalog/CMDB/change-system
+  resolver plugs in as another `IReviewFactsSource`; a ticket's risk class comes only from such a
+  source. The summary-template slot `{{approval.rationale}}` (GitHub #114) and the event field
+  (GitHub #106) are reserved; neither is wired, because neither feature is built.
+
 ### 4.11 Status checks
 
 These are commit statuses on the head SHA, linking to the run page in Antiphon:

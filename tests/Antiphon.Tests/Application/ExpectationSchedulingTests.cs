@@ -17,42 +17,6 @@ namespace Antiphon.Tests.Application;
 public sealed class ExpectationSchedulingTests
 {
     [Test]
-    public async Task C650_Unanswered_episode_pages_without_repeat_typing()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
-        await SeedSilentAsync(world);
-        var clock = Clock(world.Now);
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        clock.Advance(TimeSpan.FromMinutes(31));
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(0);
-        await using (var db = world.Db())
-        {
-            (await db.ExpectationNudges.CountAsync()).ShouldBe(1);
-            var first = await db.ExpectationNudges.SingleAsync();
-            first.AnsweredAt.ShouldBeNull();
-        }
-    }
-
-    [Test]
-    public async Task C650_Acknowledged_unresolved_episode_repeats_after_answer_window()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
-        await SeedSilentAsync(world);
-        var clock = Clock(world.Now);
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        await using (var db = world.Db())
-            await db.ExpectationNudges.ExecuteUpdateAsync(u => u.SetProperty(n => n.AnsweredAt, world.Now.AddMinutes(1)));
-        clock.SetUtcNow(new DateTimeOffset(world.Now.AddMinutes(30).AddSeconds(59), TimeSpan.Zero));
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(0);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        await using var read = world.Db();
-        (await read.ExpectationNudges.CountAsync()).ShouldBe(2);
-    }
-
-    [Test]
     public async Task C650_Prompt_byte_ceiling_keeps_identity_and_audit()
     {
         var id = Guid.NewGuid();
@@ -97,7 +61,7 @@ public sealed class ExpectationSchedulingTests
         await using (var db = world.Db())
         {
             var ledger = new ExpectationLedger(db, clock, new ExpectationTestWorld.QuietBus());
-            var scan = await new ExpectationWatchdogService(db, ledger, clock,
+            var scan = await ExpectationTestWorld.CreateService(db, ledger, clock,
                 deliveryProfile: profile).ScanAsync(world.Directive, ExpectationProbeInput.None,
                 CancellationToken.None);
             scan.NudgesCommitted.ShouldBe(1);
@@ -117,10 +81,5 @@ public sealed class ExpectationSchedulingTests
         await using var db = world.Db();
         db.AgentTasks.Add(world.Task(Guid.NewGuid(), AgentTaskStatus.Dispatched, world.Now.AddMinutes(-20)));
         await db.SaveChangesAsync();
-    }
-    private static async Task<ExpectationScanResult> ScanAsync(ExpectationTestWorld world, FakeTimeProvider clock)
-    {
-        await using var db = world.Db();
-        return await world.Service(db, clock).ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
     }
 }

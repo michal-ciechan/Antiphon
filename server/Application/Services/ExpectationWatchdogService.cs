@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -13,31 +13,33 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class ExpectationWatchdogService
 {
-    private readonly AppDbContext _db;
-    private readonly ExpectationSnapshotReader _reader;
-    private readonly ExpectationLedger _ledger;
+    private readonly IExpectationWatchdogStore _store;
+    private readonly IUnitOfWork _work;
+    private readonly ISetBasedWriter _writer;
+    private readonly Func<ExpectationDirectiveSettings, string, DateTime, ExpectationProbeInput, CancellationToken,
+        Task<ExpectationSnapshot>> _readSnapshot;
+    private readonly IExpectationWatchdogLedger _ledger;
     private readonly TimeProvider _time;
     private readonly IExpectationCatchUp _catchUp;
     private readonly ExpectationTimingSettings _timing;
-    private readonly SessionDeliveryProfile? _deliveryProfile;
+    private readonly Func<Guid, CancellationToken, Task<int>>? _readWriteCeiling;
 
     public ExpectationWatchdogService(
-        AppDbContext db,
-        ExpectationLedger ledger,
-        TimeProvider time,
-        DelegationSettings? delegation = null,
-        IExpectationCatchUp? catchUp = null,
-        SupervisionSettings? supervision = null,
-        ExpectationTimingSettings? timing = null,
-        SessionDeliveryProfile? deliveryProfile = null, RetentionSettings? retention = null)
+        IExpectationWatchdogStore store, IUnitOfWork work, ISetBasedWriter writer,
+        Func<ExpectationDirectiveSettings, string, DateTime, ExpectationProbeInput, CancellationToken,
+            Task<ExpectationSnapshot>> readSnapshot,
+        IExpectationWatchdogLedger ledger, TimeProvider time, IExpectationCatchUp? catchUp = null,
+        ExpectationTimingSettings? timing = null, Func<Guid, CancellationToken, Task<int>>? readWriteCeiling = null)
     {
-        _db = db;
-        _timing = timing ?? new ExpectationTimingSettings();
-        _deliveryProfile = deliveryProfile;
-        _reader = new ExpectationSnapshotReader(db, delegation, supervision, _timing, retention);
+        _store = store;
+        _work = work;
+        _writer = writer;
+        _readSnapshot = readSnapshot;
         _ledger = ledger;
         _time = time;
         _catchUp = catchUp ?? NoExpectationCatchUp.Instance;
+        _timing = timing ?? new ExpectationTimingSettings();
+        _readWriteCeiling = readWriteCeiling;
     }
 
     /// <summary>
@@ -50,9 +52,7 @@ public sealed class ExpectationWatchdogService
         CancellationToken ct)
     {
         var ids = directives.Select(directive => directive.Id.Trim()).ToList();
-        var cursors = await _db.ExpectationWatchStates.AsNoTracking()
-            .Where(state => ids.Contains(state.DirectiveId))
-            .ToDictionaryAsync(state => state.DirectiveId, state => state.LastSuccessfulScanAt, ct);
+        var cursors = await _store.ReadScanCursorsAsync(ids, ct);
         var ordered = directives
             .OrderBy(directive => cursors.TryGetValue(directive.Id.Trim(), out var at) ? at ?? DateTime.MinValue : DateTime.MinValue)
             .ThenBy(directive => directive.Id, StringComparer.Ordinal)
@@ -67,17 +67,17 @@ public sealed class ExpectationWatchdogService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 results[directive.Id] = null;
                 var asOf = DateTime.SpecifyKind(_time.GetUtcNow().UtcDateTime, DateTimeKind.Utc);
                 await _ledger.RecordObservationAsync(
                     directive.Id,
-                    await ExpectationConfigIdentity.ResolveAsync(_db, directive, _timing, ct),
+                    await _store.ResolveConfigDigestAsync(directive, _timing, ct),
                     asOf,
                     successful: false,
                     "scan failed: " + ex.GetType().Name,
                     ct);
-                _db.ChangeTracker.Clear();
+                _work.Discard();
             }
         }
 
@@ -90,8 +90,8 @@ public sealed class ExpectationWatchdogService
         CancellationToken ct)
     {
         var asOf = DateTime.SpecifyKind(_time.GetUtcNow().UtcDateTime, DateTimeKind.Utc);
-        var digest = await ExpectationConfigIdentity.ResolveAsync(_db, directive, _timing, ct);
-        var snapshot = await _reader.ReadAsync(directive, digest, asOf, probes, ct);
+        var digest = await _store.ResolveConfigDigestAsync(directive, _timing, ct);
+        var snapshot = await _readSnapshot(directive, digest, asOf, probes, ct);
         var evaluation = ExpectationWatchdogPolicy.Evaluate(snapshot, directive, _timing);
         if (snapshot.ProbeUnknown || evaluation.ObservationUnknown || !snapshot.DirectiveActive)
         {
@@ -102,19 +102,16 @@ public sealed class ExpectationWatchdogService
                 successful: false,
                 snapshot.ProbeError ?? evaluation.ProbeError ?? "observation preserved",
                 ct);
-            _db.ChangeTracker.Clear();
+            _work.Discard();
             return new ExpectationScanResult(evaluation, 0);
         }
 
-        var previousScan = await _db.ExpectationWatchStates.AsNoTracking()
-            .Where(state => state.DirectiveId == directive.Id)
-            .Select(state => state.LastSuccessfulScanAt)
-            .SingleOrDefaultAsync(ct);
+        var previousScan = await _store.ReadLastScanAsync(directive.Id, ct);
 
         if (snapshot.ConfigChanged)
         {
             await _ledger.ResolveDigestMismatchesAsync(directive.Id, digest, asOf, ct);
-            _db.ChangeTracker.Clear();
+            _work.Discard();
         }
 
         var observed = new HashSet<string>(StringComparer.Ordinal);
@@ -143,16 +140,17 @@ public sealed class ExpectationWatchdogService
 
         await _ledger.RecordObservationAsync(directive.Id, digest, asOf,
             successful: true, error: null, ct);
-        _db.ChangeTracker.Clear();
+        _work.Discard();
 
         var nudge = await NudgeAsync(directive, digest, asOf, probes, DueConditions(evaluation).ToList(), ct);
-        await _db.ExpectationWatchStates.Where(state => state.DirectiveId == directive.Id)
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(state => state.ConfigDigest, digest)
-                .SetProperty(state => state.NoteOutboxCursorAt, snapshot.NextNoteOutboxCursorAt)
-                .SetProperty(state => state.NoteOutboxCursorId, snapshot.NextNoteOutboxCursorId)
-                .SetProperty(state => state.NoteQueueCursorAt, snapshot.NextNoteQueueCursorAt)
-                .SetProperty(state => state.NoteQueueCursorId, snapshot.NextNoteQueueCursorId), ct);
+        await _writer.UpdateAsync<ExpectationWatchState>(state => state.DirectiveId == directive.Id,
+        [
+            ColumnValue<ExpectationWatchState>.Of(state => state.ConfigDigest, digest),
+            ColumnValue<ExpectationWatchState>.Of(state => state.NoteOutboxCursorAt, snapshot.NextNoteOutboxCursorAt),
+            ColumnValue<ExpectationWatchState>.Of(state => state.NoteOutboxCursorId, snapshot.NextNoteOutboxCursorId),
+            ColumnValue<ExpectationWatchState>.Of(state => state.NoteQueueCursorAt, snapshot.NextNoteQueueCursorAt),
+            ColumnValue<ExpectationWatchState>.Of(state => state.NoteQueueCursorId, snapshot.NextNoteQueueCursorId),
+        ], ct);
         return nudge is null
             ? new ExpectationScanResult(evaluation, 0)
             : new ExpectationScanResult(evaluation, 1, nudge.Value.Id, nudge.Value.Subjects);
@@ -175,21 +173,12 @@ public sealed class ExpectationWatchdogService
             return null;
 
         var subjects = due.Select(condition => condition.SubjectKey).Distinct().ToList();
-        var episodes = await _db.ExpectationEpisodes.AsNoTracking()
-            .Where(row => row.DirectiveId == directive.Id
-                && row.ResolvedAt == null
-                && row.ConfigDigest == digest
-                && subjects.Contains(row.SubjectKey))
-            .Select(row => new { row.Id, row.SubjectKey, row.FirstObservedAt })
-            .ToListAsync(ct);
+        var episodes = await _store.ReadOpenEpisodesAsync(directive.Id, digest, subjects, ct);
         if (episodes.Count == 0)
             return null;
 
         var since = episodes.Min(row => row.FirstObservedAt);
-        var history = await _db.ExpectationNudges.AsNoTracking()
-            .Where(row => row.DirectiveId == directive.Id && row.CreatedAt >= since)
-            .Select(row => new { row.EpisodeIdsJson, row.CreatedAt, row.AnsweredAt })
-            .ToListAsync(ct);
+        var history = await _store.ReadHistoryAsync(directive.Id, since, ct);
         var lastNudged = new Dictionary<Guid, (DateTime Created, DateTime? Answered)>();
         foreach (var row in history)
         {
@@ -213,12 +202,7 @@ public sealed class ExpectationWatchdogService
         if (eligible.Count == 0)
             return null;
 
-        var recent = await _db.ExpectationNudges.AsNoTracking()
-            .Where(row => row.DirectiveId == directive.Id)
-            .OrderByDescending(row => row.Ordinal)
-            .Select(row => new { row.Id, row.CreatedAt })
-            .Take(2)
-            .ToListAsync(ct);
+        var recent = await _store.ReadRecentNudgesAsync(directive.Id, ct);
         var latest = recent.Count > 0 ? recent[0] : null;
         if (latest is not null && asOf - latest.CreatedAt < TimeSpan.FromMinutes(_timing.NudgeCooldownMinutes))
         {
@@ -233,8 +217,8 @@ public sealed class ExpectationWatchdogService
         // Fresh evidence immediately before minting: a receipt or a settlement may have landed.
         var sessions = await CatchUpSessionsAsync(directive, eligible, ct);
         await _catchUp.CatchUpAsync(sessions, ct);
-        _db.ChangeTracker.Clear();
-        var fresh = await _reader.ReadAsync(directive, digest, asOf, probes, ct);
+        _work.Discard();
+        var fresh = await _readSnapshot(directive, digest, asOf, probes, ct);
         var freshEvaluation = ExpectationWatchdogPolicy.Evaluate(fresh, directive, _timing);
         if (fresh.ProbeUnknown || freshEvaluation.ObservationUnknown || !fresh.DirectiveActive)
             return null;
@@ -248,12 +232,11 @@ public sealed class ExpectationWatchdogService
 
         var nudgeId = Guid.NewGuid();
         var maxBytes = ExpectationPromptFormatter.DefaultCeilingChars;
-        if (_deliveryProfile is not null)
+        if (_readWriteCeiling is not null)
         {
-            var pointer = await _db.Agents.AsNoTracking().Where(a => a.Id == directive.AgentId)
-                .Select(a => a.PersistentSessionId).SingleOrDefaultAsync(ct);
+            var pointer = await _store.ReadSessionPointerAsync(directive.AgentId, ct);
             if (Guid.TryParse(pointer, out var destination))
-                maxBytes = (await _deliveryProfile.ForSessionAsync(_db, destination, ct)).SingleWriteMaxBytes;
+                maxBytes = await _readWriteCeiling(destination, ct);
         }
         var fittedBody = ExpectationPromptFormatter.FormatForWrite(
             nudgeId, directive.Id, directive.BoardId, batch, asOf, maxBytes);
@@ -283,23 +266,22 @@ public sealed class ExpectationWatchdogService
             ct);
         if (commit is not null && fittedBody is null)
         {
-            await using var refusal = await _db.Database.BeginTransactionAsync(ct);
-            await _db.ExpectationNudges.Where(n => n.Id == nudgeId && n.AttemptState == ExpectationAttemptState.None)
-                .ExecuteUpdateAsync(update => update
-                    .SetProperty(n => n.AttemptState, ExpectationAttemptState.Refused)
-                    .SetProperty(n => n.OperatorOutboxState, ExpectationOperatorOutboxState.Due)
-                    .SetProperty(n => n.OperatorFirstDueAt, asOf)
-                    .SetProperty(n => n.OperatorNextAttemptAt, asOf), ct);
-            var audit = await _db.ExpectationNudges.AsNoTracking().Where(n => n.Id == nudgeId)
-                .Select(n => new { n.AuditCommentId, n.CheckEventIdsJson }).SingleAsync(ct);
-            await ExpectationAuditWriter.AddAsync(_db, audit.AuditCommentId, audit.CheckEventIdsJson,
+            await using var refusal = await _work.BeginAsync(ct, joinExisting: false);
+            await _writer.UpdateAsync<ExpectationNudge>(n => n.Id == nudgeId && n.AttemptState == ExpectationAttemptState.None,
+            [
+                ColumnValue<ExpectationNudge>.Of(n => n.AttemptState, ExpectationAttemptState.Refused),
+                ColumnValue<ExpectationNudge>.Of(n => n.OperatorOutboxState, ExpectationOperatorOutboxState.Due),
+                ColumnValue<ExpectationNudge>.Of(n => n.OperatorFirstDueAt, (DateTime?)asOf),
+                ColumnValue<ExpectationNudge>.Of(n => n.OperatorNextAttemptAt, (DateTime?)asOf),
+            ], ct);
+            await _store.AddNudgeAuditAsync(nudgeId,
                 $"[expectation-nudge:{nudgeId:D}] Minimum marked prompt exceeds the destination's "
                 + $"{maxBytes} byte write ceiling; operator page due without terminal input.",
                 ExpectationLedger.AuditAuthor, asOf, ct);
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             await refusal.CommitAsync(ct);
         }
-        _db.ChangeTracker.Clear();
+        _work.Discard();
         return commit is null ? null : (commit.NudgeId, batchSubjects);
     }
 
@@ -311,17 +293,8 @@ public sealed class ExpectationWatchdogService
         var taskIds = conditions.SelectMany(condition => condition.AffectedTaskIds).Distinct().ToList();
         var sessions = taskIds.Count == 0
             ? []
-            : await _db.AgentTasks.AsNoTracking()
-                .Where(task => taskIds.Contains(task.Id) && task.AgentSessionId != null)
-                .Select(task => task.AgentSessionId!.Value)
-                .ToListAsync(ct);
-        var owned = await _db.AgentSessions.AsNoTracking()
-            .Where(session => session.StandingAgentId == directive.AgentId
-                && (session.Status == SessionStatus.Starting
-                    || session.Status == SessionStatus.Running
-                    || session.Status == SessionStatus.Stopping))
-            .Select(session => session.Id)
-            .ToListAsync(ct);
+            : await _store.ReadTaskSessionIdsAsync(taskIds, ct);
+        var owned = await _store.ReadLiveOwnerSessionIdsAsync(directive.AgentId, ct);
         return sessions.Concat(owned).Distinct().ToList();
     }
 
@@ -370,6 +343,6 @@ public sealed class ExpectationWatchdogService
                 null,
                 null),
             ct);
-        _db.ChangeTracker.Clear();
+        _work.Discard();
     }
 }

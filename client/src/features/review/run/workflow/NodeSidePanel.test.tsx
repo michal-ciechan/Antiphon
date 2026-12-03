@@ -86,6 +86,42 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
   })
 })
 
+describe('NodeSidePanel approval rationale (GitHub #117)', () => {
+  const approvalDef: WorkflowNodeDto = { id: 'needs-human-approval', kind: 'Code', run: 'NeedsHumanApproval', description: 'Must a human approve?', params: {} }
+
+  it('shows the rationale, each fact with its source, and a failed source note', () => {
+    renderFor(approvalDef, execution({
+      nodeId: approvalDef.id,
+      kind: 'Code',
+      outcome: 'no',
+      summary: null,
+      approval: {
+        rationale: 'Simple production image bump of a risk category C application.',
+        facts: [
+          { key: 'env', values: ['production'], source: 'path' },
+          { key: 'app.riskCategory', values: ['C'], source: 'static' },
+        ],
+        factNotes: ['facts source catalog failed: timeout'],
+      },
+    }))
+
+    const group = screen.getByRole('group', { name: 'Approval rationale' })
+    expect(within(group).getByText('Simple production image bump of a risk category C application.', { selector: '[data-field="rationale"]' })).toBeTruthy()
+    expect(within(within(group).getByRole('table', { name: 'Facts' })).getAllByRole('row').map((row) => row.textContent))
+      .toEqual(['envproductionpath', 'app.riskCategoryCstatic'])
+    expect(within(group).getByRole('list', { name: 'Fact notes' }).textContent).toBe('facts source catalog failed: timeout')
+  })
+
+  it('renders no approval block for executions without a rationale or facts', () => {
+    renderFor(approvalDef,
+      execution({ nodeId: approvalDef.id, kind: 'Code', summary: 'No rule needs a human' }),
+      execution({ id: 'empty', nodeId: approvalDef.id, kind: 'Code', iteration: 2, summary: 'x', approval: { rationale: null, facts: [], factNotes: null } }),
+    )
+
+    expect(screen.queryAllByRole('group', { name: 'Approval rationale' })).toHaveLength(0)
+  })
+})
+
 describe('NodeSidePanel prompt execution (GH-63)', () => {
   const promptDef: WorkflowNodeDto = {
     id: 'compose',

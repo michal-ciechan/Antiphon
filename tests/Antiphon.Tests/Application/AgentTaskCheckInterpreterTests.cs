@@ -1166,6 +1166,8 @@ public class AgentTaskCheckInterpreterTests
                 services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddScoped<SpecialistRequestService>();
+                services.AddScoped<IRowLocks, EfRowLocks>();
+                services.AddScoped<IStandingSpecialistHealthStore, StandingSpecialistHealthStore>();
                 services.AddScoped<StandingSpecialistHealthService>();
             }
             services.AddScoped<AgentTaskCheckService>();

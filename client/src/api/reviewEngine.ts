@@ -208,6 +208,8 @@ export interface NodeExecutionDto {
   decision?: NodeDecisionDto | null
   /** GH-63: a Prompt execution's parsed output and per-call metadata. Absent or null for other kinds and rows with no output. */
   prompt?: NodePromptDto | null
+  /** GitHub #117: an approval step's rationale and the facts behind it. Absent or null for other executions and older rows. */
+  approval?: NodeApprovalDto | null
   /**
    * GH-61: true when `summary` is only a preview of a longer stored summary; read the rest with
    * `getExecutionSummaryPage`. Not sent by the server yet (the payload cut is a later slice): absent means whole.
@@ -282,6 +284,23 @@ export interface PromptAttemptDto {
   costUsd: number
   costBasis: string
   latencyMs: number
+}
+
+/**
+ * GitHub #117: why an approval step needed no person, in business terms (`rationale`, null when no template is configured
+ * or a person is needed), and the facts it read, each with its values and the source that answered (`path`,
+ * `change-ticket`, `static` or an extension). `factNotes` names a facts source that failed.
+ */
+export interface NodeApprovalDto {
+  rationale: string | null
+  facts: NodeFactDto[] | null
+  factNotes: string[] | null
+}
+
+export interface NodeFactDto {
+  key: string
+  values: string[]
+  source: string
 }
 
 /**
