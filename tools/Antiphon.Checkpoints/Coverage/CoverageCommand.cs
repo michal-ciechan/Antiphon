@@ -7,6 +7,10 @@ namespace Antiphon.Checkpoints.Coverage;
 public sealed class CoverageCommand
 {
     public int Run(string root, string plan, IReadOnlyList<string>? tests = null, string format = "text", string? checklist = null, TextWriter? output = null)
+        => Run(root, plan, tests, format, checklist, output, beforeCheckpoint: null);
+
+    internal int Run(string root, string plan, IReadOnlyList<string>? tests, string format, string? checklist,
+        TextWriter? output, Action<CheckpointSpec>? beforeCheckpoint)
     {
         output ??= Console.Out;
         var report = new PlanCoverageReport { Plan = SafeDisplay(plan) };
@@ -49,6 +53,7 @@ public sealed class CoverageCommand
             }
             foreach (var row in imported.Manifest.Checkpoints)
             {
+                beforeCheckpoint?.Invoke(row);
                 var supported = ClassCensusSelection.Supports(row, out _);
                 if (census is not null && !supported) census.Add(row, planText, null);
                 if (row.IsCommand)
