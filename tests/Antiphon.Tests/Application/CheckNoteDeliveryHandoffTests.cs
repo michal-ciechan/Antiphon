@@ -608,15 +608,33 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_note_whose_queue_row_cannot_be_persisted_fails_cleanly_and_the_retry_delivers()
     {
+        const string observation = "463.3% (configured ceiling 200000 tokens at capture; historical transcript usage at 2026-08-19 14:59:00Z)";
         var failure = new FailFirstInsert("SessionQueuedMessages");
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
             configureDbContext: o => o.AddInterceptors(failure));
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
+        Guid sessionId;
+        await using (var db = h.CreateContext())
+        {
+            sessionId = await db.AgentTasks.Where(t => t.Id == taskId).Select(t => t.AgentSessionId!.Value).SingleAsync();
+            var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => t.Sequence);
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = sessionId, Sequence = sequence + 1,
+                Kind = TranscriptKinds.TurnEnd, InputTokens = 900_000, CacheReadTokens = 20_000,
+                CacheCreationTokens = 6_000, OutputTokens = 651, CreatedAt = DateTime.UtcNow,
+                Timestamp = new DateTime(2026, 8, 19, 14, 59, 0, DateTimeKind.Utc),
+            });
+            await db.SaveChangesAsync();
+        }
 
         failure.Armed = true;
-        (await h.Resolve<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
-            .ShouldBe(AgentTaskCheckService.CheckOutcome.DeliveryFailed);
+        await using (var first = h.H.Provider.CreateAsyncScope())
+        {
+            (await first.ServiceProvider.GetRequiredService<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
+                .ShouldBe(AgentTaskCheckService.CheckOutcome.DeliveryFailed);
+        }
 
         failure.Hits.ShouldBe(1);
         await using (var db = h.CreateContext())
@@ -631,10 +649,19 @@ public partial class CheckNoteDeliveryHandoffTests
         (await h.PromptsAsync(h.SessionId)).ShouldBeEmpty();
         h.Adapter.Inputs.ShouldBeEmpty();
 
-        (await h.Resolve<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
-            .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+        await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.CompactBoundary, "(auto)",
+            timestamp: DateTime.UtcNow, connectionString: h.ConnectionString);
+        await using (var retry = h.H.Provider.CreateAsyncScope())
+        {
+            (await retry.ServiceProvider.GetRequiredService<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
+                .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+        }
 
         await AssertNoteArrivedWholeAsync(h, taskId);
+        var prompt = (await h.PromptsAsync(h.SessionId)).ShouldHaveSingleItem();
+        prompt.ShouldContain(observation);
+        prompt.Split(observation, StringSplitOptions.None).Length.ShouldBe(2, "exactly one captured reading");
+        prompt.ShouldNotContain("context unavailable (compacted)");
     }
 
     // ---- the plain (interpreter-off) digest note, unchanged -----------------------------------

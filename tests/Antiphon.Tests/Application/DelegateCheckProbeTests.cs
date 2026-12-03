@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -73,11 +72,6 @@ public class DelegateCheckProbeTests
         captured.Incidents.ShouldBeEmpty();
 
         var json = JsonSerializer.Serialize(captured);
-        var legacy = JsonNode.Parse(json)!.AsObject();
-        legacy["Session"]!.AsObject().Remove("ContextUsage").ShouldBeTrue();
-        var legacyDigest = DelegateCheckProbe.RenderDigest(Deserialize(legacy.ToJsonString()));
-        legacyDigest.ShouldNotContain("  CONTEXT ");
-        legacyDigest.ShouldContain($"SESSION {seed.SessionId:N}"[..16]);
 
         var boundary = Row(2, TranscriptKinds.CompactBoundary, launch.AddMinutes(1), text: "(auto)");
         db.TranscriptEntries.Add(boundary);
@@ -115,6 +109,7 @@ public class DelegateCheckProbeTests
         await db.SaveChangesAsync(ct);
         fault.Enabled = true;
         var unavailable = await probe.GatherAsync(seed.Task, ct);
+        fault.DeadlineObserved.ShouldBeTrue("the blocked diagnostic must see cancellation before the five-second safety bound");
         DelegateCheckProbe.RenderDigest(unavailable).ShouldContain("context unavailable (lookup unavailable)");
         unavailable.Task.ShouldBe(captured.Task);
         unavailable.PendingMessages.ShouldBeEmpty();
@@ -137,6 +132,63 @@ public class DelegateCheckProbeTests
         async Task<string> ReadDigestAsync() => DelegateCheckProbe.RenderDigest(await probe.GatherAsync(seed.Task, ct));
         static DelegateCheckProbe.CheckFacts Deserialize(string snapshot) =>
             JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(snapshot)!;
+    }
+
+    [Test]
+    public async Task Check_with_an_unrecognized_stored_provider_keeps_the_other_facts()
+    {
+        var seed = await SeedAsync();
+        await using var db = CreateContext();
+        await db.AgentSessions.Where(s => s.Id == seed.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, (AgentKind)999));
+        await SeedTranscriptAsync(seed.SessionId, (TranscriptKinds.UserPrompt, "keep this transcript fact", null));
+
+        var facts = await Probe().GatherAsync(seed.Task, CancellationToken.None);
+
+        facts.Task.Id.ShouldBe(seed.Task.Id);
+        facts.Session!.SessionId.ShouldBe(seed.SessionId);
+        facts.Session.Working.ShouldBeTrue();
+        var digest = DelegateCheckProbe.RenderDigest(facts);
+        digest.ShouldContain("keep this transcript fact");
+        digest.ShouldContain("context unavailable (provider contract unknown)");
+    }
+
+    [Test]
+    public async Task Check_context_budget_counts_only_usage_and_invalidators()
+    {
+        var seed = await SeedAsync();
+        await using var db = CreateContext();
+        var now = FrozenNow.UtcDateTime;
+        db.TranscriptEntries.AddRange(Enumerable.Range(1, 4096)
+            .Select(sequence => Row(sequence, TranscriptKinds.TurnEnd, input: 100_000)));
+        var stub = Row(4097, TranscriptKinds.TurnEnd, input: 0);
+        stub.IsApiError = true;
+        db.TranscriptEntries.Add(stub);
+        await db.SaveChangesAsync();
+        using var probeDb = CreateContext();
+        var probe = new DelegateCheckProbe(probeDb, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            new FakeTimeProvider(FrozenNow), Options.Create(new SupervisionSettings()));
+
+        (await DigestAsync()).ShouldContain("50.0% (configured ceiling 200000 tokens");
+
+        db.TranscriptEntries.AddRange(
+            Row(4098, TranscriptKinds.UserPrompt, text: "Explain <command-name>/clear</command-name>"),
+            Row(4099, TranscriptKinds.UserPrompt, text: "<command-name>/model</command-name> mentions /clear"));
+        await db.SaveChangesAsync();
+        (await DigestAsync()).ShouldContain("50.0% (configured ceiling 200000 tokens");
+
+        db.TranscriptEntries.Add(Row(4100, TranscriptKinds.TurnEnd, input: 80_000));
+        await db.SaveChangesAsync();
+        (await DigestAsync()).ShouldContain("context unavailable (lookup unavailable)");
+
+        TranscriptEntry Row(long sequence, string kind, int? input = null, string? text = null) => new()
+        {
+            Id = Guid.NewGuid(), AgentSessionId = seed.SessionId, Sequence = sequence,
+            Kind = kind, InputTokens = input, Text = text, Timestamp = now, CreatedAt = now,
+        };
+
+        async Task<string> DigestAsync() =>
+            DelegateCheckProbe.RenderDigest(await probe.GatherAsync(seed.Task, CancellationToken.None));
     }
 
     [Test]
@@ -1187,15 +1239,27 @@ public class DelegateCheckProbeTests
     private sealed class ContextLookupFault : DbCommandInterceptor
     {
         public bool Enabled { get; set; }
+        public bool DeadlineObserved { get; private set; }
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
             if (Enabled && command.CommandText.StartsWith("-- Context fullness diagnostic", StringComparison.Ordinal))
-                throw new TimeoutException("Context diagnostic read timed out.");
+            {
+                var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                try
+                {
+                    await blocked.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    DeadlineObserved = true;
+                    throw;
+                }
+            }
 
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+            return result;
         }
     }
 
