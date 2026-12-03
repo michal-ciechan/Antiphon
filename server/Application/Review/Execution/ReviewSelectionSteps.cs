@@ -108,7 +108,7 @@ public static class ReviewSelectionSteps
             var chain = ReviewWorkflowSteps.ChainName(node);
             var state = await ReviewStateTemplate.BuildAsync(walk, "select", scope, async token =>
             {
-                window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
+                window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
                 return ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(token),
                     scope.Description, scope.Files, window, null) + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
             }, ct);
@@ -154,7 +154,7 @@ public static class ReviewSelectionSteps
             + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id
                 : r.DerivedFrom is null ? $"{r.Id} ({r.Layer})" : $"{r.Id} ({r.Layer}, from {r.DerivedFrom})"))}" : "")
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
-            + (window is { Complete: false } ? $"\nSaw {window.Describe()}" : "");
+            + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
     }

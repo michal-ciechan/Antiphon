@@ -127,7 +127,8 @@ public static class ReviewCategorisation
 
     /// <summary>
     /// The decision state: title, description, scope, the file list with stats, and a window of the diff (GitHub #77):
-    /// production code first, tests next, generated files and lockfiles last, with the files left out named.
+    /// production code first, then tests, then config and docs, then snapshots, fixtures and generated files (GitHub #138),
+    /// with the files left out named and the summarised classes counted.
     /// </summary>
     public static string BuildState(string title, string? description, string scope, IReadOnlyList<CodeHostChangedFile> files, string? diff,
         string? diffNote, int diffBudget = MaxDiffChars) =>
@@ -153,7 +154,7 @@ public static class ReviewCategorisation
         {
             diff.AppendLine(window.Complete
                     ? "Diff:"
-                    : $"Diff ({window.Describe()}; production code first, then tests and docs, then generated files and lockfiles):")
+                    : $"Diff ({window.DescribeByClass()}; production code first, then tests, then config and docs, then snapshots, fixtures and generated files):")
                 .AppendLine(window.Text);
         }
 

@@ -322,6 +322,45 @@ is compared with origin's default branch as last fetched.
 
 **`Review:Policy`**: see section 8.
 
+**`Review:Files`** (GitHub #138: file classes)
+
+Every changed file is one of six classes: `Production`, `Test`, `Config`, `Docs`, `Snapshot` (snapshots and
+fixtures) or `Generated` (generated code and lockfiles). The diff window that categorise and select see
+(`DiffWindowChars`, section 8) ranks and summarises by class, and the PR size exclusions of GitHub #137 are meant to
+read the same classes. Globs match the repo-relative path with `/` separators, case-sensitively, with `*` and `**`.
+The first class that matches wins, in this order: `Production` (no globs by default, so it works as an override),
+`Generated`, `Snapshot`, `Docs`, `Test`, `Config`. A path no glob matches is production.
+
+| Key | Meaning |
+|---|---|
+| `Classes:<class>:Globs` (the defaults below) | Replaces the class's default globs. An empty list binds as unset and keeps the defaults; to take files out of a class, list them under `Production`. |
+| `Classes:<class>:ExtraGlobs` (none) | Globs added to the class's globs, for example `["**/Approvals/**"]` under `Snapshot`. |
+| `Classes:<class>:Summarise` (true for `Snapshot` and `Generated`, false otherwise) | When the diff does not fit `DiffWindowChars`, the class's files are shown as a count only ("218 snapshot/fixture files changed, +900 -400 lines; summarised, not shown"). Nothing is summarised when the whole diff fits, or when no other class changed. `Production` cannot be summarised. |
+
+Default globs:
+
+| Class | Globs |
+|---|---|
+| `Generated` | `**/*.g.cs`, `**/*.g.i.cs`, `**/*.generated.*`, `**/*.Designer.cs`, `**/Migrations/*.Designer.cs`, `**/*ModelSnapshot.cs`, `**/generated/**`, `**/Generated/**`, `**/__generated__/**`, `**/dist/**`, `**/node_modules/**`, `**/obj/**`, `**/bin/**`, `**/vendor/**`, `**/*.min.js`, `**/*.min.css`, `**/*.map`, `**/package-lock.json`, `**/npm-shrinkwrap.json`, `**/pnpm-lock.yaml`, `**/packages.lock.json`, `**/go.sum`, `**/*.lock` |
+| `Snapshot` | `**/*.verified.*`, `**/*.received.*`, `**/*.approved.*`, `**/__snapshots__/**`, `**/*.snap`, `**/fixtures/**`, `**/Fixtures/**`, `**/__fixtures__/**`, `**/testdata/**`, `**/TestData/**` |
+| `Docs` | `**/*.md`, `**/*.mdx`, `**/*.rst`, `**/*.adoc`, `**/docs/**`, `**/Docs/**` |
+| `Test` | `**/test/**`, `**/tests/**`, `**/Test/**`, `**/Tests/**`, `**/__tests__/**`, `**/spec/**`, `**/specs/**`, `**/testing/**`, `**/*.Tests/**`, `**/*.Test/**`, `**/*Tests.cs`, `**/*Test.cs`, `**/*Tests.java`, `**/*Test.java`, `**/*.test.*`, `**/*.spec.*`, `**/test_*.py`, `**/*_test.py`, `**/*_test.go` |
+| `Config` | `**/*.json`, `**/*.yaml`, `**/*.yml`, `**/*.toml`, `**/*.ini`, `**/*.config`, `**/*.props`, `**/*.targets`, `**/*.csproj`, `**/*.sln`, `**/*.slnx`, `**/.editorconfig`, `**/.gitignore`, `**/.gitattributes` |
+
+An unknown class name, `Production:Summarise: true`, or an empty glob, a glob with `\`, a leading `/` or a `..`
+segment stops startup naming its key (for example `Review:Files:Classes:Snapshots is not a file class`).
+
+```json
+"Review": {
+  "Files": {
+    "Classes": {
+      "Snapshot": { "ExtraGlobs": ["**/Approvals/**"] },
+      "Production": { "Globs": ["tests/Shared/Contracts/**"] }
+    }
+  }
+}
+```
+
 ## 5. Models: who answers what
 
 The engine makes three kinds of model call:
@@ -960,7 +999,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
-| `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Production code comes first, then tests and docs, then generated files and lockfiles, and each file gets a share. Verify sees only the files its findings are in, plus each finding's hunk. Each step's summary says what was cut. |
+| `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
 | `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change, fenced so the suggestion is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |

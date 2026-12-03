@@ -467,7 +467,7 @@ internal static class ReviewStateTemplate
         async Task<string?> DiffAsync(CodeHostRange range, CancellationToken token)
         {
             var diff = await walk.DiffAsync(range, token);
-            var window = diff is null ? null : ReviewDiffWindow.Build(diff, Math.Min(walk.Policy.DiffWindowChars, 20_000));
+            var window = diff is null ? null : ReviewDiffWindow.Build(diff, Math.Min(walk.Policy.DiffWindowChars, 20_000), walk.Services.GetService<ReviewFileClassifier>());
             return window?.Text;
         }
     }

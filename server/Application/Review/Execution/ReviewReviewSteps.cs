@@ -861,7 +861,7 @@ public static class ReviewReviewSteps
         var files = candidates.Select(c => c.File).Distinct(StringComparer.Ordinal).Where(sections.ContainsKey).ToList();
         if (files.Count == 0)
             return ReviewDiffWindow.Build(diff, budget);
-        return ReviewDiffWindow.Build(string.Concat(files.Select(f => sections[f])), budget);
+        return ReviewDiffWindow.Build(string.Concat(files.Select(f => sections[f])), budget, summarise: false);
     }
 }
 

@@ -570,6 +570,32 @@ The outputs feed:
 - notifications to consuming teams. A contract → consumer register starts from org code search and
   can later read a service catalogue.
 
+#### 4.3.1 The diff window (GitHub #77, #138)
+
+Categorise and select (and the verifier's fallback) see the diff through a window of `DiffWindowChars`
+characters, not its first N characters: git orders a diff by path, so the top of a large PR can hold only
+tests or regenerated snapshots.
+
+1. **Classify.** Each changed file is production, test, config, docs, snapshot or fixture, or generated
+   (`ReviewFileClassifier`, globs under `Review:Files:Classes`). The same classes are meant to drive the PR
+   size exclusions of GitHub #137.
+2. **Summarise.** When the diff does not fit, the summarised classes (snapshots, fixtures and generated
+   files by default) are left out of the window and shown as one line per class: "218 snapshot/fixture
+   files changed, +900 -400 lines; summarised, not shown". Nothing is summarised when the whole diff fits or
+   when no other class changed; the verifier's own window over the findings' files never summarises.
+3. **Rank.** Production code first, then tests, then config and docs, then snapshots, fixtures and generated
+   files. Within a rank, the larger change (added plus removed lines) comes first; git's
+   order breaks the remaining ties. #107's unit relevance scores rank units against a finding, so they are
+   not used here: categorise and select run before there are findings.
+4. **Share.** Every shown file first gets an equal share (at least 1,500 characters), so one large file
+   cannot fill the window; what is left goes to the files cut short, in rank order. Files that get no
+   share are left out by name.
+
+The categorise and select node summaries end with the classes seen, for example "Saw all 3 production
+files; 218 snapshot/fixture files summarised" or "Saw the 1 production file; 1 of 2 test files in full,
+1 cut short", followed by "; left out: " and up to eight file names when any were. The decision state's
+diff heading carries the same text.
+
 ### 4.4 Check selection
 
 1. **Code prefilter.** Each check's triggers (globs, languages, tags, symbol patterns, risk areas) are

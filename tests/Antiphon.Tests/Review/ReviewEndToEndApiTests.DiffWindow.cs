@@ -33,7 +33,7 @@ public partial class ReviewEndToEndApiTests
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
         var run = await WaitForAsync(client, id, "AwaitingFixes");
 
-        Node(run, 1, "categorise").GetProperty("summary").GetString()!.ShouldContain("\nSaw 2 of 3 files in full, 1 cut short");
+        Node(run, 1, "categorise").GetProperty("summary").GetString()!.ShouldContain("\nSaw the 1 production file; 1 of 2 test files in full, 1 cut short");
         Node(run, 1, "verify").GetProperty("summary").GetString().ShouldBe("1 kept, 0 disproved; saw the whole diff (1 files) of the findings' files");
         var request = factory.Completions.Requests.Single(r => r.Instructions.Contains($"verify-{Guid.Parse(id):N}-1", StringComparison.Ordinal));
         var diff = request.Inputs.Single(i => i.Name == "diff").Body;
