@@ -15,6 +15,7 @@ public class ReviewVerificationTests
     [Arguments(ReviewSeverity.Blocker, false, 0.1, 0.9, "dropped")]
     [Arguments(ReviewSeverity.Minor, true, 0.1, 0.1, "kept")]
     [Arguments(ReviewSeverity.Minor, false, null, 0.1, "unverified")]
+    [Arguments(ReviewSeverity.Minor, true, null, 0.1, "unverified")]
     [Arguments(ReviewSeverity.Minor, false, 0.9, null, "kept")]
     public void Facts_control_drops_and_worth_controls_minor_placement(
         ReviewSeverity severity, bool bypass, double? facts, double? worth, string expected)

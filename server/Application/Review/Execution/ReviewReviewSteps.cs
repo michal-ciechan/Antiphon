@@ -338,12 +338,20 @@ public static class ReviewReviewSteps
         var all = candidates.Select(c => c.Cid).ToList();
         if (candidates.Count == 0)
             return NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false));
+
+        VerifyOutput UnverifiedOutput(IReadOnlyList<ReviewFindingContext>? contextSelections = null) =>
+            new(all, [], false)
+            {
+                ContextSelections = contextSelections,
+                Decisions = candidates.Select(c => new VerifyDecision(c.File, c.Line, c.Title, "unverified")).ToList(),
+            };
+
         var chain = ReviewWorkflowSteps.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         if (!completions.IsConfigured(chain))
         {
             return NodeResult.Skip($"No completion chain '{chain}' is configured (Review:Completions); {candidates.Count} findings passed through unverified",
-                new VerifyOutput(all, [], false));
+                UnverifiedOutput());
         }
 
         var requestId = $"verify-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
@@ -412,7 +420,7 @@ public static class ReviewReviewSteps
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {
-            var output = new VerifyOutput(all, [], false) { ContextSelections = selections };
+            var output = UnverifiedOutput(selections);
             return walk.ContinuesOnFailure(node)
                 ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
                 : NodeResult.Fail(reason, spent, selections is null ? null : output);
@@ -700,13 +708,15 @@ public static class ReviewReviewSteps
 
     public static string VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy)
     {
+        if (assessment.Facts is null)
+            return "unverified";
         if (bypass)
             return "kept";
         if (assessment.Facts < (policy.FactsDropBelow ?? policy.VerifyDropBelow))
             return "dropped";
-        if (assessment.Facts is not null && assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
+        if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
             return "summary-only";
-        return assessment.Facts is null ? "unverified" : "kept";
+        return "kept";
     }
 
     private static string FactsName(string cid) => $"facts_{cid.ToLowerInvariant()}";
