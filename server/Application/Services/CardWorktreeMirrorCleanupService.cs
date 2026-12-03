@@ -10,14 +10,14 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 // Callable S7/S8 coordinator. Program and the residue sweep do not compose it
 // (C1032_RecoveryInertServerComposition).
-public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRunnerDirectory runners,
+public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupStore store, IUnitOfWork work,
+    ISessionRunnerDirectory runners,
     ILandingGit git, CardDoneArtifactPreservation artifacts, WorkspaceUseAdmission admission, TimeProvider clock,
     IOptions<WorktreeResidueSettings> settings, ICompletedCardWorkspaceClient? testClient = null,
     IOptions<PhoneHomeRunnerSettings>? phoneHome = null)
@@ -30,10 +30,8 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
 
     public async Task<CompletedCardWorkspaceRemovalResponse> TryAsync(Guid endpointId, Guid? runId, CancellationToken ct)
     {
-        var endpoint = await db.CardWorktreeCleanupEndpoints.Include(e => e.Target).ThenInclude(t => t.Cleanup)
-            .Include(e => e.MirrorBinding).SingleAsync(e => e.Id == endpointId, ct);
-        var preview = runId is Guid run && await db.WorktreeResidueRuns.AsNoTracking()
-            .Where(r => r.Id == run).Select(r => (bool?)r.Preview).SingleOrDefaultAsync(ct) == true;
+        var endpoint = await store.GetEndpointAsync(endpointId, ct);
+        var preview = runId is Guid run && await store.FindPreviewAsync(run, ct) == true;
         if (CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(settings.Value, endpoint.Target.Cleanup.DoneAt, preview) is { } policy)
             return Hold(policy);
         // UTC scheduling fact; a fresh coordinator sends nothing before it (C1032_RecoveryCrashHandoffs).
@@ -52,7 +50,7 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
             if (replay is null) return Hold("immutable_request_unreadable");
             return await SendAsync(endpoint, replay, client, ct);
         }
-        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == endpoint.Target.TaskId, ct);
+        var task = await store.GetTaskAsync(endpoint.Target.TaskId, ct);
         if (await EligibilityAsync(task, endpoint, row, ct) is { } eligibilityReason) return await RefuseAsync(endpoint, eligibilityReason, ct);
         var binding = Binding(row);
         CompletedCardWorkspaceInspectionResponse inspection;
@@ -76,8 +74,8 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
             $"refs/antiphon/land/{task.Id:N}/{Guid.NewGuid():N}/mirror-observed", ct);
         if (!observed.ContainsSource || observed.Reason is not null || !Oid(observed.Sha))
             return await RefuseAsync(endpoint, observed.Reason ?? "unlanded_work", ct);
-        var roots = await CardDoneArtifactRoots.ReadAsync(db, endpoint.Target.CleanupId, ct);
-        var artifact = await artifacts.VerifyMirrorAsync(task, roots, ct);
+        var roots = await store.ListArtifactRootPathsAsync(endpoint.Target.CleanupId, ct);
+        var artifact = await artifacts.VerifyMirrorAsync(task, CardDoneArtifactRoots.Expand(roots), ct);
         if (!artifact.Preserved) return await RefuseAsync(endpoint, "artifact_unpreserved", ct);
         var rebased = publication?.RebasedSourceSha is { } p && p != inspection.HeadSha;
         if (rebased && (phoneHome?.Value is not { Enabled: true } auth || auth.AllowedRunnerId != binding.RunnerId
@@ -94,32 +92,28 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
 
         // Take row locks before the shared admission lock, in the same order as Create and
         // desktop cleanup. Inspection, artifact reads and outbound socket work are outside.
-        using (var admissionLock = admission.MeasureAdmissionLock())
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        using (var admissionLock = store.MeasureAdmissionLock())
+        await using (var tx = await work.BeginAsync(ct, joinExisting: false))
         {
-            await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Id\" = {command.CardId} FOR UPDATE")
-                .AsNoTracking().SingleAsync(ct);
-            var freshEndpoint = await db.CardWorktreeCleanupEndpoints
-                .FromSqlInterpolated($"SELECT * FROM \"CardWorktreeCleanupEndpoints\" WHERE \"Id\" = {endpoint.Id} FOR UPDATE")
-                .AsNoTracking().SingleAsync(ct);
+            await store.LockCardAsync(command.CardId, ct);
+            var freshEndpoint = await store.LockEndpointAsync(endpoint.Id, ct);
             if (freshEndpoint.OperationId is not null)
             {
                 command = ReadCommand(freshEndpoint) ?? throw new InvalidOperationException("immutable_request_unreadable");
-                await tx.CommitAsync(ct); await db.Entry(endpoint).ReloadAsync(ct);
+                await tx.CommitAsync(ct); await store.ReloadEndpointAsync(endpoint, ct);
             }
             else
             {
-                var fresh = await db.AgentTasks.FromSqlInterpolated($"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE")
-                    .AsNoTracking().SingleAsync(ct);
+                var fresh = await store.LockTaskAsync(task.Id, ct);
                 try
                 {
-                    await admissionLock.AcquireAsync(db, ct);
+                    await admissionLock.AcquireAsync(ct);
                 }
                 catch (WorkspaceAdmissionBusyException)
                 {
                     return Hold(WorkspaceAdmissionBusyException.ProblemCode);
                 }
-                var freshBinding = await db.TaskWorktreeMirrorBindings.AsNoTracking().SingleAsync(b => b.Id == row.Id, ct);
+                var freshBinding = await store.GetBindingAsync(row.Id, ct);
                 var reason = await EligibilityAsync(fresh, endpoint, freshBinding, ct);
                 if (reason is null && (fresh.Result != task.Result || fresh.ResultFilePath != task.ResultFilePath
                     || fresh.DeliverablePath != task.DeliverablePath || fresh.DeliverablePdfPath != task.DeliverablePdfPath
@@ -140,13 +134,13 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
                 endpoint.SourceSha = inspection.HeadSha; endpoint.ReportDigest = command.ReportDigest;
                 endpoint.IntentAt = clock.GetUtcNow().UtcDateTime; endpoint.State = CardWorktreeCleanupEndpointState.IntentRecorded;
                 endpoint.Reason = null; endpoint.UpdatedAt = endpoint.IntentAt.Value; endpoint.ConcurrencyToken = Guid.NewGuid();
-                db.WorkspaceUseReservations.Add(new WorkspaceUseReservation
+                store.AddReservation(new WorkspaceUseReservation
                 {
                     Id = Guid.NewGuid(), CanonicalPath = binding.WorktreePath, SourceFullRef = binding.SourceFullRef,
                     CommonDirectory = binding.CommonDirectory, TaskId = task.Id, Kind = WorkspaceReservationKind.HistoricalFence,
                     Active = true, CreatedAt = endpoint.IntentAt.Value
                 });
-                await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+                await work.SaveAsync(ct); await tx.CommitAsync(ct);
             }
         }
         if (AfterIntentAsync is not null) await AfterIntentAsync(ct);
@@ -156,9 +150,8 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
     private async Task<string?> EligibilityAsync(AgentTask task, CardWorktreeCleanupEndpoint endpoint,
         TaskWorktreeMirrorBinding binding, CancellationToken ct)
     {
-        var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == endpoint.Target.Cleanup.CardId, ct);
-        var revision = await db.CardRevisions.AsNoTracking().Where(r => r.CardId == card.Id && r.ToStatus == CardStatus.Done && r.FromStatus != CardStatus.Done)
-            .OrderByDescending(r => r.RevisionNumber).Select(r => r.Id).FirstOrDefaultAsync(ct);
+        var card = await store.GetCardAsync(endpoint.Target.Cleanup.CardId, ct);
+        var revision = await store.LatestDoneRevisionIdAsync(card.Id, ct);
         if (card.Status != CardStatus.Done || revision != endpoint.Target.Cleanup.DoneRevisionId) return "done_generation_revoked";
         if (task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled)) return "terminal_required";
         if (CardWorktreeCleanupPolicy.SettlingRefusal(task.CompletedAt, clock.GetUtcNow().UtcDateTime, settings.Value.MinSettledMinutes) is not null) return "settling";
@@ -175,14 +168,13 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
             || binding.RunnerId != endpoint.RunnerId || binding.WorktreePath != endpoint.WorktreePath
             || binding.CommonDirectory != endpoint.CommonDirectory || binding.GitDirectory != endpoint.GitDirectory
             || binding.RepositoryIdentity != endpoint.RepositoryPath) return "stale_mirror_binding";
-        if (await db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == task.Id && r.IsPending, ct)) return "recovery_debt";
-        if (await db.AgentTaskLandings.AnyAsync(r => r.TaskId == task.Id && r.Active, ct)
-            && (task.ActiveLandingId is null || !await db.AgentTaskLandings.AsNoTracking().AnyAsync(r => r.Id == task.ActiveLandingId
-                && r.RemoteConfirmedAt != null && (r.Publication == LandPublicationOutcome.Landed || r.Publication == LandPublicationOutcome.AlreadyPresent), ct))) return "recovery_debt";
+        if (await store.HasPendingLandRequestAsync(task.Id, ct)) return "recovery_debt";
+        if (await store.HasActiveLandingAsync(task.Id, ct)
+            && (task.ActiveLandingId is null || !await store.HasConfirmedPublicationAsync(task.ActiveLandingId.Value, ct))) return "recovery_debt";
         if (task.AgentId is not null) return "process_ownership_unknown";
         if (await admission.HasLiveTaskConsumerAsync(binding.WorktreePath, binding.SourceFullRef, task.Id, ct)
             || await admission.HasLiveSessionOwnerAsync(binding.WorktreePath, ct)) return "live_owner";
-        var reservations = await db.WorkspaceUseReservations.AsNoTracking().Where(r => r.Active).ToListAsync(ct);
+        var reservations = await store.ListActiveReservationsAsync(ct);
         if (reservations.Any(r => admission.Overlaps(r.CanonicalPath, binding.WorktreePath)
             || r.CommonDirectory == binding.CommonDirectory && WorkspaceReservationKey.NormalizeRef(r.SourceFullRef) == binding.SourceFullRef)) return "live_owner";
         return null;
@@ -192,7 +184,7 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
         TaskWorktreeMirrorBinding binding, string head, string fingerprint, CancellationToken ct)
     {
         if (task.Status != AgentTaskStatus.Succeeded || task.ActiveLandingId is not Guid id) return null;
-        var publications = await db.AgentTaskLandings.AsNoTracking().Where(o => o.TaskId == task.Id && o.Active).ToListAsync(ct);
+        var publications = await store.ListActiveLandingsAsync(task.Id, ct);
         if (publications.Count != 1) return null;
         var op = publications[0];
         // No mapping is inferred from a caller SHA, equal path or task-branch push. An ambiguous
@@ -212,7 +204,7 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
     {
         if (endpoint.RunnerStoreId != command.Binding.RunnerStoreId || endpoint.RunnerId != command.Binding.RunnerId
             || runners.GetLiveStoreId(command.Binding.RunnerId)?.ToString("D") != command.Binding.RunnerStoreId) return Hold("runner_store_mismatch");
-        var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == command.Binding.TaskId, ct);
+        var owner = await store.FindTaskAsync(command.Binding.TaskId, ct);
         if (owner?.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
             && owner.RemoteWorkspaceSlotId is not null && owner.RemoteWorkspaceSlotReleasedAt is null) return Hold("slot_managed");
         CompletedCardWorkspaceRemovalResponse response;
@@ -236,7 +228,7 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
         endpoint.State = CardWorktreeCleanupEndpointState.Complete; endpoint.Reason = null;
         endpoint.Retryable = false; endpoint.NextAttemptAt = null;
         endpoint.UpdatedAt = clock.GetUtcNow().UtcDateTime; endpoint.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return response;
     }
 
@@ -246,7 +238,7 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
             ? CardWorktreeCleanupEndpointState.Revoked : CardWorktreeCleanupEndpointState.Refused;
         endpoint.Reason = reason; endpoint.Retryable = false; endpoint.NextAttemptAt = null;
         endpoint.UpdatedAt = clock.GetUtcNow().UtcDateTime; endpoint.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct); return Hold(reason);
+        await work.SaveAsync(ct); return Hold(reason);
     }
     // State, operation and request bytes are unchanged: only retry metadata and the reason move.
     private async Task<CompletedCardWorkspaceRemovalResponse> RetryAsync(CardWorktreeCleanupEndpoint endpoint, string reason, CancellationToken ct)
@@ -254,7 +246,7 @@ public sealed class CardWorktreeMirrorCleanupService(AppDbContext db, ISessionRu
         var now = clock.GetUtcNow().UtcDateTime;
         endpoint.Retryable = true; endpoint.NextAttemptAt = now + RetryDelay; endpoint.Reason = reason;
         endpoint.UpdatedAt = now; endpoint.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct); return Hold(reason);
+        await work.SaveAsync(ct); return Hold(reason);
     }
     // Only typed transport loss is retryable; any other exception propagates unchanged.
     private static string? TransportLoss(Exception ex) => ex switch

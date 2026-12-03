@@ -215,8 +215,10 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.AddScoped<ReviewEvidenceBindingService>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
+        services.AddScoped<ISettlementSyncRecoveryStore, SettlementSyncRecoveryStore>();
         services.AddScoped(sp => new SettlementSyncRecoveryService(
-            sp.GetRequiredService<AppDbContext>(),
+            sp.GetRequiredService<ISettlementSyncRecoveryStore>(), new EfUnitOfWork(sp.GetRequiredService<AppDbContext>()),
+            new EfRowLocks(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<TaskWorkspaceContextResolver>(),
             sp.GetRequiredService<RemoteWorkspaceService>(),
             sp.GetRequiredService<IEventBus>(),
             DebtClock,

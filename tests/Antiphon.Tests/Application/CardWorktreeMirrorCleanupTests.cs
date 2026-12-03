@@ -342,11 +342,10 @@ public sealed partial class CardWorktreeMirrorCleanupTests
         f.Runtime.CompletedCardWorkspace = null;
         await f.HeldAsync(PhoneHomeProblemTypes.UnsupportedOperation);
     }
-    // case: genuine receipt positive and digest/component/missing identity vectors;
-    // mutation: skip one receipt comparison; red: fresh DB observer false completion/import.
+    // Keep the real receipt import and the failure between intent and receipt saves.
+    // CardWorktreeMirrorReceiptUnitTests covers the proof and removal receipt vectors.
     [Test] public async Task C1032_ReceiptCompleteBoundReceipt()
     {
-        await ReceiptVectorsAsync("schemaVersion", "expectedHeadSha", "preservationProofDigest", "artifactProofDigest", "disposalPolicyDigest", "disposition", "setAsideIdentity", "journalIdentity", "directoryRemoved", "registrationRemoved");
         await using (var fault = await CompletedCardMirrorFixture.CreateAsync())
         {
             fault.FailReceiptImport = true;
