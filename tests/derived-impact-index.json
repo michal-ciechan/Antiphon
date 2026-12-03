@@ -722,7 +722,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 404,
+      "classes": 405,
       "reason": "allowlist"
     },
     {
@@ -46903,6 +46903,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FullCommandCounter.cs",
       "classes": [
+        "AttentionServiceTests",
         "BlockedTaskParkReclaimTests",
         "BlockedTaskParkReplyAdmissionTests",
         "BootStallDetectionTests",
