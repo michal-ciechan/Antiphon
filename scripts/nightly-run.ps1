@@ -146,6 +146,7 @@ param(
     [int]$ContinueParentPid = 0,
     [string]$ContinueParentStartedAt = '',
     [string]$ImpactSelectionPath = '',
+    [string]$RcBuildMode = $env:ANTIPHON_RC_BUILD_MODE,
     [switch]$PassThru,
     [switch]$WhatIf
 )
@@ -228,6 +229,7 @@ if (-not [string]::IsNullOrWhiteSpace($IncrementalInventoryPath)) { $arguments +
 if (-not [string]::IsNullOrWhiteSpace($IncrementalInventoryDigest)) { $arguments += @('--incremental-inventory-digest', $IncrementalInventoryDigest) }
 if (-not [string]::IsNullOrWhiteSpace($IncrementalOwedDigest)) { $arguments += @('--incremental-owed-digest', $IncrementalOwedDigest) }
 if (-not [string]::IsNullOrWhiteSpace($ImpactSelectionPath)) { $arguments += @('--impact-selection-path', $ImpactSelectionPath) }
+if (-not [string]::IsNullOrEmpty($RcBuildMode)) { $arguments += @('--rc-build-mode', $RcBuildMode) }
 
 # Always a result file: -PassThru reads it back, and its absence after exit 9 means the CLI never ran.
 $resultFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'antiphon-nightly-run-' + [guid]::NewGuid().ToString('N') + '.json')

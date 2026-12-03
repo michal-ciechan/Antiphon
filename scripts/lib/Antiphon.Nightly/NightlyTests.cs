@@ -166,10 +166,12 @@ namespace Antiphon.Nightly
             var attempt = options.Attempt.ToString(CultureInfo.InvariantCulture);
 
             object selection = null;
+            string rcBuildMode;
             NightlyRunOptions incremental;
             RcImpactPlan impact = null;
             try
             {
+                rcBuildMode = RcPrerequisiteBuild.BindMode(options.RcBuildMode ?? host.Variables(RcPrerequisiteBuild.Variable));
                 if (!string.IsNullOrEmpty(options.SelectionAttemptPath))
                 {
                     selection = ReleaseSelectionAttempt.Read(new ReleaseSelectionRequest
@@ -195,6 +197,17 @@ namespace Antiphon.Nightly
                 incremental = RcIncrementalCut.BindTests(options, repoRoot, sha, profile, platform, host.UtcNow);
             }
             catch (Exception ex) { return new NightlyTestsResult { ExitCode = 3, Refusal = ex.Message, LaunchCount = 0 }; }
+
+            var rcImpactBuild = rcBuildMode == RcPrerequisiteBuild.Selected && profile == "rc" && impact != null;
+            if (rcImpactBuild)
+            {
+                try
+                {
+                    if (!string.Equals(options.ExpectedSha, sha, StringComparison.Ordinal)) throw new NightlyRefusal("rc-build-pin-required");
+                    RcPrerequisiteBuild.AssertSource(host, repoRoot, sha);
+                }
+                catch (NightlyRefusal ex) { return new NightlyTestsResult { ExitCode = 3, Refusal = ex.Message, LaunchCount = 0 }; }
+            }
 
             var startedAt = host.UtcNow;
             var outcome = "green";
@@ -352,6 +365,9 @@ namespace Antiphon.Nightly
                         var buildWatch = host.Clock.GetTimestamp();
                         object npmCiStarted = null, npmCiSeconds = null, npmBuildStarted = null, npmBuildSeconds = null;
                         object lintStarted = null, lintSeconds = null, dotnetStarted = null, dotnetSeconds = null;
+                        RcPrerequisiteBuild buildPlan = null;
+                        var dotnetBuildCommand = DotnetBuildCommand;
+                        void AssertBuildSource() => RcPrerequisiteBuild.AssertSource(host, repoRoot, sha);
                         var clientDir = Path.Combine(repoRoot, "client");
                         var pathValue = host.Variables("PATH");
                         var comSpec = host.Variables("ComSpec");
@@ -423,16 +439,62 @@ namespace Antiphon.Nightly
                                 environment = NightlyPolicy.SafeChildEnvironment(policy.Object, "antiphon", null);
                                 TestPhaseEnvironment.Remove(environment);
                             }
-                            dotnetStarted = host.UtcNow;
+                            if (rcImpactBuild) AssertBuildSource();
+                            if (rcBuildMode == RcPrerequisiteBuild.Selected)
+                            {
+                                var planStarted = host.UtcNow;
+                                var planWatch = host.Clock.GetTimestamp();
+                                buildPlan = RcPrerequisiteBuild.Plan(repoRoot, logRoot, policy, selectedSuites, requiredSuites, rcImpactBuild);
+                                NightlyChunkRunner.WriteMeasuredPhase(logRoot, phaseTimingDirectory, "rc-build-plan", planStarted, Seconds(host, planWatch));
+                                if (!buildPlan.UsesFilter) RunLine(host, "rc-build: clean fallback " + buildPlan.FallbackReason);
+                            }
+                            var buildArguments = new List<string> { "build", buildPlan?.Target ?? RcPrerequisiteBuild.SolutionName, "-c", "Debug", "--nologo" };
+                            if (buildPlan?.UsesFilter == true)
+                            {
+                                // A filter in the log root need not load the solution's auto-response file.
+                                buildArguments.Add("-nodeReuse:false");
+                                if (int.TryParse(host.Variables("ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"), NumberStyles.None, CultureInfo.InvariantCulture, out var nodes) && nodes > 0)
+                                    buildArguments.Add("-maxcpucount:" + nodes.ToString(CultureInfo.InvariantCulture));
+                            }
+                            var buildLaunch = NightlyChunkRunner.OwnedLaunch("dotnet", buildArguments, repoRoot, 1200000, environment, Path.Combine(logRoot, "dotnet-build.log"));
+                            if (buildPlan?.UsesFilter == true)
+                                dotnetBuildCommand = QualificationDetach.CommandLine(new[] { buildLaunch.FileName }.Concat(buildLaunch.Arguments));
+                            var buildStart = host.UtcNow;
+                            dotnetStarted = buildStart;
                             watch = host.Clock.GetTimestamp();
-                            var dotnetBuild = OwnedProcess(host, "dotnet", new[] { "build", "Antiphon.sln", "-c", "Debug", "--nologo" }, repoRoot, 1200000, environment,
-                                Path.Combine(logRoot, "dotnet-build.log"));
-                            dotnetSeconds = Seconds(host, watch);
-                            buildResults.Add(BuildRow("dotnet build Antiphon.sln", dotnetBuild));
-                            if (dotnetBuild.ExitCode != 0)
+                            NightlyLaunchResult dotnetBuild = null;
+                            var buildFinish = buildStart;
+                            string verification = null;
+                            try
+                            {
+                                dotnetBuild = host.Launch(buildLaunch);
+                                buildFinish = host.UtcNow;
+                                dotnetSeconds = Seconds(host, watch);
+                                if (buildPlan?.UsesFilter == true)
+                                {
+                                    if (!host.Launcher.WaitCleanup(dotnetBuild)) throw new NightlyRefusal("rc-build-child-still-running");
+                                    AssertBuildSource();
+                                    if (dotnetBuild.ExitCode == 0 && !dotnetBuild.TimedOut)
+                                    {
+                                        buildPlan.AssertOutputs(repoRoot);
+                                        verification = "";
+                                    }
+                                }
+                            }
+                            catch (NightlyRefusal ex) when (buildPlan?.UsesFilter == true && dotnetBuild != null)
+                            {
+                                verification = ex.Message;
+                            }
+                            finally
+                            {
+                                buildPlan?.WriteReceipt(logRoot, invocationId, options.Attempt, sha, policyHash, selectedSuites,
+                                    startedAt, buildStart, dotnetBuild == null ? host.UtcNow : buildFinish, buildLaunch, dotnetBuild, verification);
+                            }
+                            buildResults.Add(BuildRow(buildPlan?.UsesFilter == true ? "dotnet build rc-preparation.slnf" : "dotnet build Antiphon.sln", dotnetBuild));
+                            if (dotnetBuild.ExitCode != 0 || (buildPlan?.UsesFilter == true && dotnetBuild.TimedOut) || !string.IsNullOrEmpty(verification))
                             {
                                 dotnetOk = false; overallFailed = true; testsPassed = false; outcome = NightlyTestsPlan.Outcome(outcome, "BUILD"); coverageComplete = false;
-                                reasons.Add("prerequisite-failed:dotnet build");
+                                reasons.Add(string.IsNullOrEmpty(verification) ? "prerequisite-failed:dotnet build" : verification);
                             }
                         }
                         qualificationBuildSeconds = Seconds(host, buildWatch);
@@ -444,10 +506,11 @@ namespace Antiphon.Nightly
                         {
                             foreach (var evidenceSuiteId in selectedSuites)
                             {
+                                if (buildPlan?.UsesFilter == true && !buildPlan.Roots.Any(root => root.Suite == evidenceSuiteId)) continue;
                                 var assembly = suiteMap.TryGetValue(evidenceSuiteId, out var evidenceSuite) ? evidenceSuite?.Assembly ?? "" : "";
                                 if (string.IsNullOrWhiteSpace(assembly)) continue;
                                 var outputDirectory = Path.Combine(repoRoot, "tests", assembly, "bin", "Debug", "net9.0");
-                                rcEvidence.Build(options.RcEvidenceRoot, logRoot, evidenceSuiteId, DotnetBuildCommand, outputDirectory, assembly + ".dll", "", repoRoot, sha);
+                                rcEvidence.Build(options.RcEvidenceRoot, logRoot, evidenceSuiteId, dotnetBuildCommand, outputDirectory, assembly + ".dll", "", repoRoot, sha);
                             }
                         }
                         RcSkipEntry[] rcSkipRoster = new RcSkipEntry[0];
@@ -504,7 +567,11 @@ namespace Antiphon.Nightly
                             SuiteResults = new List<object>(suiteResults),
                             ToleratedSkipRows = new List<object>(toleratedSkipRows),
                             ExpectedSkipWarnings = new List<object>(expectedSkipWarnings),
-                            ProduceDiscovery = request => NightlyDiscoveryProducer.Produce(host, request),
+                            ProduceDiscovery = request =>
+                            {
+                                if (buildPlan?.UsesFilter == true) AssertBuildSource();
+                                return NightlyDiscoveryProducer.Produce(host, request);
+                            },
                             E2EPrerequisites = bindings.E2EPrerequisites,
                             // The executed manifest (TestPhaseManifests.WriteExecuted), into the bound writer context.
                             PublishObservation = seen => TestPhaseManifests.WriteExecuted(seen.Verdict, seen.LogRoot, seen.TrxPath, seen.Suite, seen.Chunk, seen.RunId,
@@ -520,7 +587,17 @@ namespace Antiphon.Nightly
                             if (impact != null)
                             {
                                 dispatchFailure = null;
-                                NightlyDispatch.RunImpact(state, runner.Steps(), selectedSuites.Cast<object>().ToArray(), impact, null, null,
+                                var steps = runner.Steps();
+                                if (buildPlan?.UsesFilter == true)
+                                {
+                                    var runChunk = steps.RunChunk;
+                                    steps.RunChunk = (suite, chunk) =>
+                                    {
+                                        AssertBuildSource();
+                                        runChunk(suite, chunk);
+                                    };
+                                }
+                                NightlyDispatch.RunImpact(state, steps, selectedSuites.Cast<object>().ToArray(), impact, null, null,
                                     PsValue.Str(PsValue.Prop(dispatchInput, "Digest")), PsValue.Prop(dispatchInput, "History"),
                                     PsValue.Str(PsValue.Prop(dispatchInput, "FallbackReason")));
                             }
@@ -566,7 +643,7 @@ namespace Antiphon.Nightly
                 {
                     overallFailed = true;
                     coverageComplete = false;
-                    if (incremental != null) testsPassed = false;
+                    if (incremental != null || rcBuildMode == RcPrerequisiteBuild.Selected) testsPassed = false;
                     preflight["unhandledError"] = ex.Message;
                     RunLine(host, ex.Message);
                     reasons.Add(ex.Message);

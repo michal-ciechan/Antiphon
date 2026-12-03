@@ -89,6 +89,21 @@ namespace Antiphon.Nightly
             public Unparseable(string what) : base(what) { }
         }
 
+        // A filtered Debug build keeps the solution's default Any CPU configuration and project mappings.
+        internal static SolutionProject[] DebugBuildProjects(string text)
+        {
+            Parsed solution;
+            try { solution = Parse(text); }
+            catch (Unparseable) { return null; }
+            const string configuration = "Debug|Any CPU";
+            if (!solution.Sections.TryGetValue("SolutionConfigurationPlatforms", out var configurations)
+                || !configurations.Entries.ContainsKey(configuration)
+                || !solution.Sections.TryGetValue(ProjectConfigurations, out var projects))
+                return null;
+            return solution.Projects.Values.Where(project =>
+                projects.Entries.TryGetValue(project.Guid + "." + configuration + ".Build.0", out var mapped) && mapped == configuration).ToArray();
+        }
+
         /// <summary>The verdict for the solution text at the old and the new SHA (null text: the file is missing there).</summary>
         public static SolutionImpactResult Classify(string oldText, string newText)
         {

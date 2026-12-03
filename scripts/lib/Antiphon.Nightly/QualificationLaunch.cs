@@ -135,6 +135,9 @@ namespace Antiphon.Nightly
             if (host == null) throw new ArgumentNullException(nameof(host));
             if (files == null) throw new ArgumentNullException(nameof(files));
             if (buildSlot == null) throw new ArgumentNullException(nameof(buildSlot));
+            string buildMode;
+            try { buildMode = RcPrerequisiteBuild.BindMode(host.Variables(RcPrerequisiteBuild.Variable)); }
+            catch (NightlyRefusal ex) { return Refuse(host, ex.Message, 2); }
             JsonElement record;
             try
             {
@@ -176,7 +179,12 @@ namespace Antiphon.Nightly
             host.Out.WriteLine(Prefix + host.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " build-slot -> nightly-run " + string.Join(" ", nightlyArguments));
             var command = new List<string> { options.PowerShellPath, "-NoProfile", "-File", System.IO.Path.Combine(checkout, "scripts", "nightly-run.ps1") };
             command.AddRange(nightlyArguments);
-            var code = buildSlot(new BuildSlotOptions { Label = label, Command = command }, null);
+            var code = buildSlot(new BuildSlotOptions
+            {
+                Label = label,
+                Command = command,
+                Environment = new Dictionary<string, string> { [RcPrerequisiteBuild.Variable] = buildMode },
+            }, null);
             host.Out.WriteLine(Prefix + host.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " exit " + code.ToString(CultureInfo.InvariantCulture));
             return code;
         }

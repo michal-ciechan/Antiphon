@@ -26,26 +26,43 @@ public sealed class NightlyPrerequisiteTests
     {
         CheckImpactBuild("selected", missingRoot: false);
         CheckImpactBuild(null, missingRoot: false);
+        CheckImpactBuild("", missingRoot: false);
+        CheckImpactBuild("clean", missingRoot: false);
         CheckImpactBuild("selected", missingRoot: true);
+        CheckImpactBuild("selected", missingRoot: false, omitRunnerOutput: true);
+
+        using var invalid = new NightlyTestsWorld("rc-build-mode", copyProjects: false);
+        invalid.Variable("ANTIPHON_RC_BUILD_MODE", "incremental");
+        invalid.Run().Refusal.ShouldBe("invalid-rc-build-mode: expected clean or selected");
+        invalid.Launcher.Launches.ShouldBeEmpty();
     }
 
-    private static void CheckImpactBuild(string? mode, bool missingRoot)
+    private static void CheckImpactBuild(string? mode, bool missingRoot, bool omitRunnerOutput = false)
     {
         using var world = NightlyTestsRunTests.NpmWorld(out _, out _);
         world.Variable("ANTIPHON_RC_BUILD_MODE", mode);
         world.Probe.PlatformName = "linux";
-        world.Git.Reply("status", new NightlyGitResult(0, ""));
         var solution = File.ReadAllText(Path.Combine(NightlyPlanCases.Repo, "Antiphon.sln"));
         if (missingRoot) solution = solution.Replace(RunnerProject, @"tests\other\other.csproj", StringComparison.Ordinal);
         File.WriteAllText(Path.Combine(world.Clone, "Antiphon.sln"), solution);
         var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact");
         var impact = world.Fixture.PathOf("impact.json");
-        File.WriteAllText(impact, """
-            {"ok":true,"mode":"release-uncapped","schema":1,"complete":true,"incompleteReasons":[],
-             "classes":[{"class":"SampleClass","project":"tests/Antiphon.Tests","assembly":"Antiphon.Tests","lanes":["portable"],
-               "scope":"class","methods":null,"owedOnly":false,"reasons":[{"why":"declared","path":"tests/Antiphon.Tests/SampleClass.cs","kind":null}]}],
-             "owed":[],"filters":[{"project":"tests/Antiphon.Tests","treenodeFilter":"/*/*/(SampleClass*)/*"}],"windowsFilters":[]}
-            """);
+        File.WriteAllText(impact, JsonSerializer.Serialize(new
+        {
+            ok = true,
+            mode = "restart",
+            schema = 1,
+            complete = true,
+            restart = new
+            {
+                run = new[] { new { suite = "antiphon", chunk = "old-antiphon-chunk", classes = new[] { "Ns.SampleClass" } } },
+                skip = new[]
+                {
+                    new { suite = "session-runner", chunk = "old-runner-chunk", classes = new[] { "Ns.CarriedClass" } },
+                    new { suite = "client", chunk = "all", classes = Array.Empty<string>() },
+                },
+            },
+        }));
 
         var order = new List<string>();
         var antiphon = NativePass("uid-antiphon", "SampleClass");
@@ -53,20 +70,25 @@ public sealed class NightlyPrerequisiteTests
         world.Behaviour = launch =>
         {
             var argv = launch.Arguments;
+            if (launch.FileName == "git")
+                return new NightlyLaunchResult { ExitCode = 0, StandardOutputText = argv.Contains("rev-parse") ? NightlyTestsWorld.Sha : "" };
             if (argv[0] == "build")
             {
                 order.Add("dotnet build");
                 foreach (var project in argv[1].EndsWith(".slnf", StringComparison.Ordinal) ? FilterProjects(argv[1]) : [AntiphonProject, RunnerProject])
                 {
+                    if (omitRunnerOutput && project == RunnerProject) continue;
                     var assembly = project.Split('\\')[1];
                     var output = Path.Combine(world.Clone, "tests", assembly, "bin", "Debug", "net9.0");
                     Directory.CreateDirectory(output);
-                    File.WriteAllText(Path.Combine(output, assembly + ".dll"), assembly);
+                    foreach (var suffix in new[] { ".dll", ".deps.json", ".runtimeconfig.json" })
+                        File.WriteAllText(Path.Combine(output, assembly + suffix), assembly);
                 }
                 return NightlyTestsWorld.Result(0);
             }
             if (argv[0] == "exec")
             {
+                File.Exists(argv[1]).ShouldBeTrue("the build must produce the selected host before dispatch opens it");
                 var assembly = Path.GetFileNameWithoutExtension(argv[1]);
                 order.Add((argv.Contains("--list-tests") ? "discover " : "run ") + assembly);
                 return (assembly == "Antiphon.Tests" ? antiphon : runner)(launch);
@@ -78,7 +100,7 @@ public sealed class NightlyPrerequisiteTests
         };
 
         var logs = world.Fixture.PathOf("run logs");
-        var result = world.Run(o =>
+        var options = world.Options(o =>
         {
             o.Suites = ["antiphon", "session-runner", "client"];
             o.LogRoot = logs;
@@ -86,6 +108,7 @@ public sealed class NightlyPrerequisiteTests
             o.CandidateId = request.CandidateId!;
             o.RunId = request.RunId!;
             o.Profile = request.Profile!;
+            o.ExpectedSha = request.CandidateSha!;
             o.GitRef = request.CandidateRef!;
             o.TimingRoot = request.TimingRoot!;
             o.SelectionMode = request.SelectionMode!;
@@ -95,6 +118,9 @@ public sealed class NightlyPrerequisiteTests
             o.SelectionDigest = request.SelectionDigest!;
             o.ImpactSelectionPath = impact;
         });
+        var host = world.Host();
+        host.Variables("ANTIPHON_RC_BUILD_MODE").ShouldBe(mode);
+        var result = NightlyTests.Run(options, host, NightlyTestsWorld.SeamedBindings());
         var build = world.Launcher.Launches.Where(l => l.Arguments.FirstOrDefault() == "build").ShouldHaveSingleItem();
         var filtered = mode == "selected" && !missingRoot;
         Path.GetExtension(build.Arguments[1]).ShouldBe(filtered ? ".slnf" : ".sln",
@@ -102,16 +128,30 @@ public sealed class NightlyPrerequisiteTests
         if (filtered)
         {
             FilterProjects(build.Arguments[1]).ShouldBe([AntiphonProject, RunnerProject]);
+            using var document = JsonDocument.Parse(File.ReadAllText(build.Arguments[1]));
+            var path = document.RootElement.GetProperty("solution").GetProperty("path").GetString()!;
+            Path.GetFullPath(path, logs).ShouldBe(Path.Combine(world.Clone, "Antiphon.sln"));
         }
+        else build.Arguments.ShouldBe(["build", "Antiphon.sln", "-c", "Debug", "--nologo"]);
         if (mode == "selected")
         {
             using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "rc-build-prerequisite.json")));
             var receipt = document.RootElement;
             receipt.GetProperty("argv").EnumerateArray().Select(a => a.GetString()).ShouldBe(build.Arguments);
             receipt.GetProperty("effectiveMode").GetString().ShouldBe(filtered ? "selected" : "clean");
+            receipt.GetProperty("fallbackReason").GetString().ShouldBe(filtered ? "" : "unresolved-solution-root:session-runner");
             receipt.GetProperty("exitCode").GetInt32().ShouldBe(0);
+            receipt.GetProperty("verifiedPreparation").GetBoolean().ShouldBe(filtered && !omitRunnerOutput);
         }
         else File.Exists(Path.Combine(logs, "rc-build-prerequisite.json")).ShouldBeFalse();
+        if (omitRunnerOutput)
+        {
+            result.TestsPassed.ShouldBeFalse();
+            result.Reasons.ShouldContain("rc-build-output-missing:session-runner:Antiphon.SessionRunner.Tests.dll");
+            order.ShouldBe(["ci", "run build", "run lint", "dotnet build"]);
+            File.Exists(Path.Combine(logs, "dispatch-schedule.json")).ShouldBeFalse();
+            return;
+        }
         result.TestsPassed.ShouldBeTrue(string.Join(", ", result.Reasons) + "\n" + world.Fixture.Error);
         order.ShouldBe(["ci", "run build", "run lint", "dotnet build", "discover Antiphon.Tests", "discover Antiphon.SessionRunner.Tests", "run Antiphon.Tests"]);
         using var schedule = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "dispatch-schedule.json")));

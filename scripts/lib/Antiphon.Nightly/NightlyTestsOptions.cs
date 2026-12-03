@@ -22,7 +22,7 @@ namespace Antiphon.Nightly
             "--selection-digest", "--attempt", "--prior-failures-path", "--prior-failures-digest", "--impact-selection-path", "--seed-source-candidate-id", "--rc-evidence-root",
             "--policy-path",
             "--requested-selection-mode", "--incremental-approval-digest", "--incremental-baseline-sha",
-            "--incremental-inventory-path", "--incremental-inventory-digest", "--incremental-owed-digest",
+            "--incremental-inventory-path", "--incremental-inventory-digest", "--incremental-owed-digest", "--rc-build-mode",
         };
 
         /// <summary>The switches of the command.</summary>
@@ -47,6 +47,7 @@ namespace Antiphon.Nightly
         public string ExpectedSha { get; set; } = "";
         public string RunId { get; set; } = "";
         public string SelectionMode { get; set; } = "Full";
+        public string RcBuildMode { get; set; }
         public string RequestedSelectionMode { get; set; } = "";
         public string IncrementalApprovalDigest { get; set; } = "";
         public string IncrementalBaselineSha { get; set; } = "";
@@ -106,6 +107,7 @@ namespace Antiphon.Nightly
                     ?? throw new NightlyUsageException("--selection-mode expects one of " + string.Join(", ", SelectionModes) + ", not '" + mode + "'");
             }
             options.ReleaseRoot = Text("--release-root", options.ReleaseRoot);
+            options.RcBuildMode = flags.Has("--rc-build-mode") ? flags.Value("--rc-build-mode") ?? "" : null;
             options.RequestedSelectionMode = Text("--requested-selection-mode", options.RequestedSelectionMode);
             options.IncrementalApprovalDigest = Text("--incremental-approval-digest", options.IncrementalApprovalDigest);
             options.IncrementalBaselineSha = Text("--incremental-baseline-sha", options.IncrementalBaselineSha);
@@ -159,6 +161,7 @@ namespace Antiphon.Nightly
             Add("--expected-sha", ExpectedSha, defaults.ExpectedSha);
             Add("--run-id", RunId, defaults.RunId);
             Add("--selection-mode", SelectionMode, defaults.SelectionMode);
+            if (RcBuildMode != null) args.AddRange(new[] { "--rc-build-mode", RcBuildMode });
             Add("--release-root", ReleaseRoot, defaults.ReleaseRoot);
             Add("--requested-selection-mode", RequestedSelectionMode, defaults.RequestedSelectionMode);
             Add("--incremental-approval-digest", IncrementalApprovalDigest, defaults.IncrementalApprovalDigest);
