@@ -1793,6 +1793,8 @@ public class AgentSessionLaunchFailureTests
         }, db => db.AddInterceptors(lookup));
         fixture.WireDelivery(retry);
         await fixture.SeedContextUsageAsync(inputTokens: 336_000);
+        // The usage came from a completed turn, so retry has no interrupted work to continue.
+        await fixture.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
 
         await using var db = fixture.CreateObserverContext();
         var sessions = db.AgentSessions.Where(s => s.Id == fixture.SessionId);
@@ -1836,10 +1838,10 @@ public class AgentSessionLaunchFailureTests
             running.StartedAt.ShouldBe(accepted.StartedAt);
             running.Status.ShouldBe(SessionStatus.Running);
             running.FailureReason.ShouldBeNull();
-            var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == fixture.SessionId
-                && t.Kind == TranscriptKinds.UserPrompt, ct);
-            prompt.Text.ShouldBe(retryPrompt);
-            prompt.CreatedAt.ShouldBeGreaterThanOrEqualTo(accepted.StartedAt);
+            var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == fixture.SessionId
+                && t.Kind == TranscriptKinds.UserPrompt).Select(t => new { t.Text, t.CreatedAt }).ToListAsync(ct);
+            prompts.Select(p => p.Text).ShouldBe([retryPrompt]);
+            prompts.Single().CreatedAt.ShouldBeGreaterThanOrEqualTo(accepted.StartedAt);
         }
         finally
         {
