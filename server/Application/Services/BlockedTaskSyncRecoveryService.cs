@@ -2,8 +2,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -11,7 +9,8 @@ namespace Antiphon.Server.Application.Services;
 /// Recovers accepted publication debt, including while new parking is disabled. Claims and
 /// results commit separately from Git. This service cannot settle, approve, release or launch.
 /// </summary>
-public sealed class BlockedTaskSyncRecoveryService(AppDbContext db, RemoteWorkspaceService workspace,
+public sealed class BlockedTaskSyncRecoveryService(IBlockedTaskSyncRecoveryStore store,
+    IUnitOfWork unitOfWork, IRowLocks rowLocks, RemoteWorkspaceService workspace,
     TaskParkPublicationService publication, IEventBus events, TimeProvider clock,
     ILogger<BlockedTaskSyncRecoveryService> logger)
 {
@@ -19,12 +18,10 @@ public sealed class BlockedTaskSyncRecoveryService(AppDbContext db, RemoteWorksp
 
     public async Task<int> SweepAsync(CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null
-            || db.ChangeTracker.HasChanges()) return 0;
+        if (unitOfWork.InTransaction || System.Transactions.Transaction.Current is not null
+            || store.HasPendingChanges) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
-        var ids = await db.AgentTaskParks.AsNoTracking()
-            .Where(p => p.SyncState == AgentTaskParkSyncState.Pending && p.SyncNextAttemptAt <= now)
-            .OrderBy(p => p.SyncNextAttemptAt).ThenBy(p => p.Id).Select(p => p.Id).Take(32).ToListAsync(ct);
+        var ids = await store.ListDueIdsAsync(now, ct);
         var attempted = 0;
         foreach (var id in ids)
         {
@@ -55,14 +52,14 @@ public sealed class BlockedTaskSyncRecoveryService(AppDbContext db, RemoteWorksp
 
     private async Task<Claim?> ClaimAsync(Guid id, DateTime due, CancellationToken ct)
     {
-        var snapshot = await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct);
+        var snapshot = await store.FindParkAsync(id, ct);
         if (snapshot is null) return null;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockTaskAsync(snapshot.TaskId, ct);
-        var park = await db.AgentTaskParks.AsNoTracking().SingleAsync(p => p.Id == id, ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<AgentTask>(snapshot.TaskId, ct);
+        var park = await store.ReadParkAsync(id, ct);
         if (park.SyncState != AgentTaskParkSyncState.Pending || park.SyncNextAttemptAt is null
             || park.SyncNextAttemptAt > due) return null;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == park.TaskId, ct);
+        var task = await store.FindTaskAsync(park.TaskId, ct);
         // Reuse the stored, digest-bound proof. This is a DB-only check: a released runner
         // need not still be online for its desktop debt to recover.
         var read = await publication.ReadEvidenceOrRefusalAsync(id, ct);
@@ -76,31 +73,19 @@ public sealed class BlockedTaskSyncRecoveryService(AppDbContext db, RemoteWorksp
             if (refusal is "park_other_writer" or "park_commit_recovery")
             {
                 var paced = park.SyncAttempts + 1;
-                var pacedChanged = await db.AgentTaskParks.Where(p => p.Id == id && p.Revision == park.Revision)
-                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.SyncState, AgentTaskParkSyncState.Pending)
-                        .SetProperty(p => p.SyncAttempts, paced)
-                        .SetProperty(p => p.SyncNextAttemptAt, NextDue(due, paced))
-                        .SetProperty(p => p.SyncReasonCode, refusal)
-                        .SetProperty(p => p.UpdatedAt, due).SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+                var pacedChanged = await store.PaceAsync(id, park.Revision, paced, NextDue(due, paced), refusal, due, ct);
                 if (pacedChanged != 1) return null;
                 await tx.CommitAsync(ct);
                 return null;
             }
-            var held = await db.AgentTaskParks.Where(p => p.Id == id && p.Revision == park.Revision)
-                .ExecuteUpdateAsync(u => u.SetProperty(p => p.SyncState, AgentTaskParkSyncState.Held)
-                    .SetProperty(p => p.SyncReasonCode, refusal)
-                    .SetProperty(p => p.SyncNextAttemptAt, (DateTime?)null)
-                    .SetProperty(p => p.UpdatedAt, due).SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+            var held = await store.HoldAsync(id, park.Revision, refusal, due, ct);
             if (held != 1) return null;
             await tx.CommitAsync(ct);
             return null;
         }
         var attempts = park.SyncAttempts + 1;
         var next = NextDue(due, attempts);
-        var changed = await db.AgentTaskParks.Where(p => p.Id == id && p.Revision == park.Revision)
-            .ExecuteUpdateAsync(u => u.SetProperty(p => p.SyncAttempts, attempts)
-                .SetProperty(p => p.SyncNextAttemptAt, next).SetProperty(p => p.SyncReasonCode, "park_sync_pending")
-                .SetProperty(p => p.UpdatedAt, due).SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+        var changed = await store.ClaimAsync(id, park.Revision, attempts, next, due, ct);
         if (changed != 1) return null;
         await tx.CommitAsync(ct);
         park.Revision++; park.SyncAttempts = attempts; park.SyncNextAttemptAt = next;
@@ -109,9 +94,9 @@ public sealed class BlockedTaskSyncRecoveryService(AppDbContext db, RemoteWorksp
 
     private async Task<bool> SaveAsync(Claim claim, RemoteSettlementSyncResult result, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockTaskAsync(claim.Task.Id, ct);
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == claim.Task.Id, ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<AgentTask>(claim.Task.Id, ct);
+        var task = await store.FindTaskAsync(claim.Task.Id, ct);
         if (task is null || task.Status != AgentTaskStatus.Blocked || task.Attempt != claim.Task.Attempt
             || task.ConcurrencyToken != claim.Task.ConcurrencyToken
             || task.ProgressBaselineJson != claim.Task.ProgressBaselineJson
@@ -124,19 +109,10 @@ public sealed class BlockedTaskSyncRecoveryService(AppDbContext db, RemoteWorksp
         var state = ready ? AgentTaskParkSyncState.Ready : held ? AgentTaskParkSyncState.Held : AgentTaskParkSyncState.Pending;
         var reason = ready ? "park_source_ready" : result.Reason ?? "park_sync_unavailable";
         var now = clock.GetUtcNow().UtcDateTime;
-        var changed = await db.AgentTaskParks.Where(p => p.Id == claim.Park.Id && p.Revision == claim.Park.Revision
-                && p.SyncState == AgentTaskParkSyncState.Pending && p.SyncSourceSha == claim.Park.SyncSourceSha)
-            .ExecuteUpdateAsync(u => u.SetProperty(p => p.SyncState, state)
-                .SetProperty(p => p.SyncReasonCode, reason)
-                .SetProperty(p => p.SyncNextAttemptAt, state == AgentTaskParkSyncState.Pending ? claim.Park.SyncNextAttemptAt : null)
-                .SetProperty(p => p.SourceReadyAt, ready ? now : (DateTime?)null)
-                .SetProperty(p => p.UpdatedAt, now).SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+        var changed = await store.RecordResultAsync(claim.Park, state, reason, ready, now, ct);
         await tx.CommitAsync(ct);
         return changed == 1;
     }
-
-    private Task<int> LockTaskAsync(Guid taskId, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
-        $"""SELECT "Id" FROM "AgentTasks" WHERE "Id" = {taskId} FOR UPDATE""", ct);
 
     private static DateTime NextDue(DateTime due, int attempts) =>
         due.AddMinutes(attempts switch { 1 => 1, 2 => 2, 3 => 4, _ => 5 });

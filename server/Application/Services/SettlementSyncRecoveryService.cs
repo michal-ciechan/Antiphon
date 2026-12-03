@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -29,7 +27,8 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="DelegationSettings.RunnerSyncDebtMaxAttempts"/> times is Held
 /// <c>settlement_sync_attempts_exhausted</c> at its next due claim, before Git.
 /// </summary>
-public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspaceService workspace,
+public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore store, IUnitOfWork work,
+    IRowLocks locks, TaskWorkspaceContextResolver workspaceContexts, RemoteWorkspaceService workspace,
     IEventBus events, TimeProvider clock, ILogger<SettlementSyncRecoveryService> logger,
     IOptions<DelegationSettings> delegation)
 {
@@ -40,14 +39,10 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
 
     public async Task<int> SweepAsync(CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null
-            || db.ChangeTracker.HasChanges()) return 0;
+        if (work.InTransaction || System.Transactions.Transaction.Current is not null
+            || store.HasPendingChanges) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
-        var ids = await db.AgentTaskSyncDebts.AsNoTracking()
-            .Where(d => (d.State == AgentTaskSyncDebtState.Pending && d.NextAttemptAt <= now)
-                || (d.State == AgentTaskSyncDebtState.Held
-                    && (d.NextAttemptAt == null || d.NextAttemptAt <= now)))
-            .OrderBy(d => d.NextAttemptAt).ThenBy(d => d.Id).Select(d => d.Id).Take(32).ToListAsync(ct);
+        var ids = await store.ListDueAsync(now, ct);
         var attempted = 0;
         foreach (var id in ids)
         {
@@ -81,12 +76,12 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
     {
         (Guid TaskId, long Revision)? rescue = null;
         AgentTask? readyTask = null;
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        await using (var tx = await work.BeginAsync(ct, joinExisting: false))
         {
-            var snapshot = await db.AgentTaskSyncDebts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);
+            var snapshot = await store.FindDebtAsync(id, ct);
             if (snapshot is null) return null;
             await LockTaskAsync(snapshot.TaskId, ct);
-            var debt = await db.AgentTaskSyncDebts.AsNoTracking().SingleAsync(d => d.Id == id, ct);
+            var debt = await store.GetDebtAsync(id, ct);
             if (debt.State == AgentTaskSyncDebtState.Held)
             {
                 if (debt.NextAttemptAt is not null && debt.NextAttemptAt > due) return null;
@@ -97,14 +92,14 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
                     {
                         var matched = await ExhaustedDesktopMatchesAsync(debt, ct);
                         if (matched is not null && debt.SourceSha is string sourceSha
-                            && await MarkExhaustedReadyAsync(id, debt.Revision, sourceSha, due, ct) == 1)
+                            && await store.MarkExhaustedReadyAsync(id, debt.Revision, sourceSha, due, ct) == 1)
                         {
                             await tx.CommitAsync(ct);
                             readyTask = matched;
                         }
                     }
 
-                    if (readyTask is null && await RescheduleHeldAsync(id, debt.Revision, due, ct) == 1)
+                    if (readyTask is null && await store.RescheduleHeldAsync(id, debt.Revision, due.AddMinutes(HeldRecheckMinutes), due, ct) == 1)
                         await tx.CommitAsync(ct);
                     if (readyTask is null) return null;
                 }
@@ -124,9 +119,9 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
             {
                 if (debt.State != AgentTaskSyncDebtState.Pending || debt.NextAttemptAt is null || debt.NextAttemptAt > due)
                     return null;
-                var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == debt.TaskId, ct);
+                var task = await store.FindTaskAsync(debt.TaskId, ct);
                 if (!EpisodeMatches(task, debt)
-                    || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(new TaskWorkspaceContextResolver(db), task!, debt, ct))
+                    || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(workspaceContexts, task!, debt, ct))
                 {
                     await TerminalAsync(debt, AgentTaskSyncDebtState.Held,
                         RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, due, ct);
@@ -154,11 +149,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
                 // Claim the due row and pace recovery of an interrupted claim. Charge the
                 // attempt separately, after workspace admission and before the first sync read.
                 var next = due.AddMinutes(BackoffMinutes(debt.Attempts + 1));
-                var changed = await db.AgentTaskSyncDebts.Where(d => d.Id == id && d.Revision == debt.Revision
-                        && d.Attempts == debt.Attempts && d.NextAttemptAt == debt.NextAttemptAt)
-                    .ExecuteUpdateAsync(u => u.SetProperty(d => d.NextAttemptAt, next)
-                        .SetProperty(d => d.UpdatedAt, due)
-                        .SetProperty(d => d.Revision, d => d.Revision + 1), ct);
+                var changed = await store.PaceClaimAsync(debt, next, due, ct);
                 if (changed != 1) return null;
                 await tx.CommitAsync(ct);
                 debt.Revision++;
@@ -194,26 +185,10 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
     /// </summary>
     private async Task<AgentTask?> ExhaustedDesktopMatchesAsync(AgentTaskSyncDebt debt, CancellationToken ct)
     {
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == debt.TaskId, ct);
+        var task = await store.FindTaskAsync(debt.TaskId, ct);
         if (!EpisodeMatches(task, debt)) return null;
         if (!await workspace.CheckoutHeadMatchesAsync(debt.WorktreePath, debt.SourceSha, ct)) return null;
         return task;
-    }
-
-    private Task<int> MarkExhaustedReadyAsync(Guid id, long revision, string sourceSha, DateTime due, CancellationToken ct)
-    {
-        DateTime? next = null;
-        return db.AgentTaskSyncDebts.Where(d => d.Id == id && d.Revision == revision
-                && d.State == AgentTaskSyncDebtState.Held
-                && d.ReasonCode == RemoteSettlementSyncReasons.SettlementSyncAttemptsExhausted)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(d => d.State, AgentTaskSyncDebtState.Ready)
-                .SetProperty(d => d.ReasonCode, RemoteSettlementSyncReasons.SettlementSyncReady)
-                .SetProperty(d => d.ConfirmedSha, sourceSha)
-                .SetProperty(d => d.SourceReadyAt, due)
-                .SetProperty(d => d.NextAttemptAt, next)
-                .SetProperty(d => d.UpdatedAt, due)
-                .SetProperty(d => d.Revision, d => d.Revision + 1), ct);
     }
 
     private async Task<bool> BeginAttemptAsync(Claim claim, CancellationToken ct)
@@ -222,27 +197,17 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
         // fence can spend an attempt and enter Git. Restamp pacing from the actual start.
         var now = clock.GetUtcNow().UtcDateTime;
         var next = now.AddMinutes(BackoffMinutes(claim.Debt.Attempts + 1));
-        var changed = await PendingClaim(claim)
-            .ExecuteUpdateAsync(u => u.SetProperty(d => d.Attempts, d => d.Attempts + 1)
-                .SetProperty(d => d.NextAttemptAt, next)
-                .SetProperty(d => d.UpdatedAt, now), ct);
+        var changed = await store.BeginAttemptAsync(claim.Debt, next, now, ct);
         if (changed != 1) return false;
         claim.Debt.NextAttemptAt = next;
         return true;
     }
 
-    private IQueryable<AgentTaskSyncDebt> PendingClaim(Claim claim) =>
-        db.AgentTaskSyncDebts.Where(d => d.Id == claim.Debt.Id
-            && d.Revision == claim.Debt.Revision
-            && d.State == AgentTaskSyncDebtState.Pending
-            && d.SourceSha == claim.Debt.SourceSha
-            && d.Attempt == claim.Debt.Attempt);
-
     private async Task<bool> SaveAsync(Claim claim, RemoteSettlementSyncResult result, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await work.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(claim.Task.Id, ct);
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == claim.Task.Id, ct);
+        var task = await store.FindTaskAsync(claim.Task.Id, ct);
         var drifted = task is null
             || task.Status != claim.Task.Status
             || task.Attempt != claim.Task.Attempt
@@ -254,7 +219,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
             || task.RepoPath != claim.Task.RepoPath
             || task.RunnerId != claim.Task.RunnerId
             || task.RemoteWorktreePath != claim.Task.RemoteWorktreePath
-            || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(new TaskWorkspaceContextResolver(db), task, claim.Debt, ct);
+            || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(workspaceContexts, task, claim.Debt, ct);
         var superseded = result.Reason == RemoteSettlementSyncReasons.RetirementReserved
             || (claim.Task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout
                 && result.Reason == RemoteSettlementSyncReasons.IdentityMismatch && WorktreeMissing(claim.Debt))
@@ -302,14 +267,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
         var now = clock.GetUtcNow().UtcDateTime;
         if (state == AgentTaskSyncDebtState.Held)
             next = now.AddMinutes(HeldRecheckMinutes);
-        var changed = await PendingClaim(claim)
-            .ExecuteUpdateAsync(u => u.SetProperty(d => d.State, state)
-                .SetProperty(d => d.ReasonCode, reason)
-                .SetProperty(d => d.NextAttemptAt, next)
-                .SetProperty(d => d.SourceReadyAt, readyAt)
-                .SetProperty(d => d.ConfirmedSha, confirmed)
-                .SetProperty(d => d.UpdatedAt, now)
-                .SetProperty(d => d.Revision, d => d.Revision + 1), ct);
+        var changed = await store.SaveResultAsync(claim.Debt, state, reason, next, readyAt, confirmed, now, ct);
         await tx.CommitAsync(ct);
         return changed == 1;
     }
@@ -318,13 +276,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
         DateTime now, CancellationToken ct)
     {
         DateTime? next = state == AgentTaskSyncDebtState.Held ? now.AddMinutes(HeldRecheckMinutes) : null;
-        await db.AgentTaskSyncDebts.Where(d => d.Id == debt.Id && d.Revision == debt.Revision
-                && d.State == debt.State)
-            .ExecuteUpdateAsync(u => u.SetProperty(d => d.State, state)
-                .SetProperty(d => d.ReasonCode, reason)
-                .SetProperty(d => d.NextAttemptAt, next)
-                .SetProperty(d => d.UpdatedAt, now)
-                .SetProperty(d => d.Revision, d => d.Revision + 1), ct);
+        await store.MarkTerminalAsync(debt, state, reason, next, now, ct);
     }
 
     private static bool EpisodeMatches(AgentTask? task, AgentTaskSyncDebt debt)
@@ -339,28 +291,18 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
             && string.Equals(baseline.FullRef, debt.FullRef, StringComparison.Ordinal);
     }
 
-    private Task<int> RescheduleHeldAsync(Guid id, long revision, DateTime due, CancellationToken ct)
-    {
-        var recheck = due.AddMinutes(HeldRecheckMinutes);
-        return db.AgentTaskSyncDebts.Where(d => d.Id == id && d.Revision == revision
-                && d.State == AgentTaskSyncDebtState.Held)
-            .ExecuteUpdateAsync(u => u.SetProperty(d => d.NextAttemptAt, recheck)
-                .SetProperty(d => d.UpdatedAt, due)
-                .SetProperty(d => d.Revision, d => d.Revision + 1), ct);
-    }
-
     private async Task RescheduleHeldInNewTransactionAsync(
         Guid id, Guid taskId, long revision, DateTime due, CancellationToken ct)
     {
         try
         {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            work.Discard();
+            await using var tx = await work.BeginAsync(ct, joinExisting: false);
             await LockTaskAsync(taskId, ct);
-            var debt = await db.AgentTaskSyncDebts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);
+            var debt = await store.FindDebtAsync(id, ct);
             if (debt is null || debt.State != AgentTaskSyncDebtState.Held || debt.Revision != revision)
                 return;
-            if (await RescheduleHeldAsync(id, revision, due, ct) == 1)
+            if (await store.RescheduleHeldAsync(id, revision, due.AddMinutes(HeldRecheckMinutes), due, ct) == 1)
                 await tx.CommitAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -380,8 +322,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
         // at its identity grants retirement authority. Snapshot/episode drift is Held above.
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly) return false;
         if (WorktreeMissing(debt)) return true;
-        return await db.TaskWorktreeRetirements.AsNoTracking()
-            .AnyAsync(r => r.TaskId == debt.TaskId && r.TaskAttempt == debt.Attempt, ct);
+        return await store.HasRetirementAsync(debt.TaskId, debt.Attempt, ct);
     }
 
     private static bool WorktreeMissing(AgentTaskSyncDebt debt) =>
@@ -389,8 +330,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
 
     private static int BackoffMinutes(int attempts) => attempts switch { 1 => 1, 2 => 2, 3 => 4, _ => 5 };
 
-    private Task<int> LockTaskAsync(Guid taskId, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
-        $"""SELECT "Id" FROM "AgentTasks" WHERE "Id" = {taskId} FOR UPDATE""", ct);
+    private Task<bool> LockTaskAsync(Guid taskId, CancellationToken ct) => locks.LockAsync<AgentTask>(taskId, ct);
 
     private sealed record Claim(AgentTask Task, AgentTaskSyncDebt Debt);
 }

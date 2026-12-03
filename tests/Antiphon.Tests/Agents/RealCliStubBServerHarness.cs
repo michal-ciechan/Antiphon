@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Antiphon.FakeLlmApi;
+using Antiphon.Checkpoints;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -397,11 +397,49 @@ internal static class RealCliStubBServerHarness
     {
         try
         {
-            if (!Directory.Exists(path))
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (Path.GetDirectoryName(path) is null)
                 return;
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(path, recursive: true);
+
+            // This cleanup is for the other providers' fixtures. Codex leaves its fixtures for the temp reclaimer.
+            var windows = OperatingSystem.IsWindows();
+            var mounts = windows ? null : DriveInfo.GetDrives()
+                .Select(drive => Path.TrimEndingDirectorySeparator(drive.Name)).ToHashSet(StringComparer.Ordinal);
+            DeleteOwnedEntry(path);
+
+            void DeleteOwnedEntry(string entry)
+            {
+                var attributes = File.GetAttributes(entry);
+                var isDirectory = (attributes & FileAttributes.Directory) != 0;
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    if (windows && isDirectory)
+                        Directory.Delete(entry, recursive: false);
+                    else
+                        File.Delete(entry);
+                    return;
+                }
+
+                if (mounts?.Contains(entry) == true)
+                    return;
+
+                if (isDirectory)
+                {
+                    foreach (var child in Directory.EnumerateFileSystemEntries(entry))
+                        DeleteOwnedEntry(child);
+                    Directory.Delete(entry, recursive: false);
+                }
+                else
+                {
+                    if (windows && (attributes & FileAttributes.ReadOnly) != 0
+                        && CheckpointCleanupDefaults.Context.Io.CustodyStat(entry) is { Kind: "file", Links: 1 })
+                    {
+                        File.SetAttributes(entry, FileAttributes.Normal);
+                    }
+
+                    File.Delete(entry);
+                }
+            }
         }
         catch
         {

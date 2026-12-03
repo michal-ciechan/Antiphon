@@ -9,10 +9,21 @@ namespace Antiphon.Server.Application.Review.Execution;
 public sealed record RouteOutput(int Blocking, IReadOnlyList<string> BlockingKeys, int BotOnlyRounds, int Limit);
 
 /// <summary>The approval question's answer; <see cref="PolicySource"/> is <c>instance</c> or the <c>Review:Policy:Repos</c> entry that applied.</summary>
-public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reasons, IReadOnlyList<string> NotChecked, string PolicySource = "instance");
+public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reasons, IReadOnlyList<string> NotChecked, string PolicySource = "instance")
+{
+    /// <summary>GitHub #117: why no person is needed, rendered from the rule's or policy's template; null when none is configured or a person is needed.</summary>
+    public string? Rationale { get; init; }
+
+    /// <summary>GitHub #117: the facts the rationale and <c>RequireFacts</c> read; null when the change has none.</summary>
+    public ReviewFactSet? Facts { get; init; }
+}
 
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
-public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, string By, IReadOnlyList<string> NotChecked);
+public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, string By, IReadOnlyList<string> NotChecked)
+{
+    /// <summary>GitHub #117: the rationale the bot approval carried, from needs-human-approval.</summary>
+    public string? Rationale { get; init; }
+}
 
 public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons);
 
@@ -99,11 +110,37 @@ public static class ReviewDecideSteps
                 reasons.Add($"high-severity check {check.Id} was marked unverified (HumanRequiredWhenUnverifiedHighSeverity)");
         }
 
+        // GitHub #117: facts explain a no-human verdict and can gate it. A required fact that is missing or has another value
+        // needs a person, and a facts source that fails leaves its facts missing, so the gate fails closed.
+        var facts = await walk.FactsAsync(ct);
+        if (simple is { Simple: true })
+        {
+            foreach (var ruleId in simple.RuleIds)
+            {
+                var rule = (policy.SimpleChange ?? []).FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.Ordinal));
+                if (rule is null)
+                    reasons.Add($"simple-change {ruleId}: the rule is no longer in the policy, so its RequireFacts could not be read");
+                else
+                    reasons.AddRange(ReviewApprovalRationale.Gate(rule.RequireFacts, facts, $"simple-change {ruleId}"));
+            }
+        }
+
+        reasons.AddRange(ReviewApprovalRationale.Gate(policy.NoHuman?.RequireFacts, facts, "NoHuman"));
+
         var required = reasons.Count > 0;
         run.NeedsHumanApproval = required || run.NeedsHumanApproval == true;
-        var verdict = new ApprovalVerdict(required, reasons, ["author is new to the repo"], source);
+        var rationale = required ? null
+            : ReviewApprovalRationale.Compose(policy, run.Subject.Repo, simple?.Simple == true, simple?.RuleIds ?? [], simple?.Files ?? [], facts);
+        var verdict = new ApprovalVerdict(required, reasons, ["author is new to the repo"], source)
+        {
+            Rationale = rationale,
+            Facts = facts.Facts.Count > 0 || facts.Notes.Count > 0 ? facts : null,
+        };
+        var factsLine = facts.Facts.Count > 0 ? "\nFacts: " + string.Join("; ", facts.Facts.Select(f => $"{f.Key}={f.Text} ({f.Source})")) : "";
+        var notesLine = facts.Notes.Count > 0 ? "\n" + string.Join("\n", facts.Notes) : "";
         return NodeResult.Ok(required ? "yes" : "no",
-            (required ? $"A human must approve: {string.Join("; ", reasons)}" : "No rule needs a human") + $" (policy: {source})", verdict);
+            (required ? $"A human must approve: {string.Join("; ", reasons)}" : "No rule needs a human") + $" (policy: {source})"
+            + (rationale is null ? "" : $"\nRationale: {rationale}") + factsLine + notesLine, verdict);
     }
 
     /// <summary>
@@ -129,10 +166,14 @@ public static class ReviewDecideSteps
         // GitHub #91: open findings below the approval bar are advice; the approval names them.
         var advice = findings.Where(f => ReviewRoundsPolicy.IsAdvice(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
         var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
+        // GitHub #117: the rationale the approval question recorded for this iteration, when it said no person is needed.
+        var rationale = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } verdict ? verdict.Rationale : null;
         var approved = false;
         if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
-            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, ApprovalBody(run.Round, advice), ct);
+            // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
+            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha,
+                ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval")), ct);
             approved = true;
         }
 
@@ -141,17 +182,23 @@ public static class ReviewDecideSteps
         return NodeResult.Ok(null,
             $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}"
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))}" : ""),
-            new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked));
+            new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
     }
 
-    /// <summary>The approval review body; GitHub #91: it names the open advice findings the bot approved over.</summary>
-    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice)
+    /// <summary>
+    /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
+    /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
+    /// body; with none (ShowCost off or summary) the body is unchanged.
+    /// </summary>
+    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
-        if (advice.Count == 0)
-            return body;
-        return body + "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
-            + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+        if (!string.IsNullOrWhiteSpace(rationale))
+            body += $"\n\n{rationale.Trim()}";
+        if (advice.Count > 0)
+            body += "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
+                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+        return costFooter is null ? body : $"{body}\n\n{costFooter}";
     }
 
     /// <summary>
@@ -165,18 +212,20 @@ public static class ReviewDecideSteps
             return NodeResult.Ok(ApproveOutcome, $"Gate off for {repo} (Review:Policy:GatesOff:{node.Id}): passed without a person", new GateSkipped(node.Id, repo));
 
         var kind = GateKindOf(node);
-        if (walk.Run.DryRun)
-            return NodeResult.Ok(ApproveOutcome, $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", GateReasons(walk, execution))}; passed without one (GitHub #88)",
-                new GateSkipped(node.Id, repo));
         if (CanSkipMergeGate(kind) && (!walk.Host.Capabilities.CanMerge || walk.Run.Subject.PrNumber is null))
             return NodeResult.Ok(ApproveOutcome, "Nothing for Antiphon to merge here (no PR, or the code host cannot merge): passed, the merge is left to the author",
                 new GateSkipped(node.Id, repo));
 
-        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
-            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
         IReadOnlyList<string> reasons = kind == ReviewGateKind.MergeGate
             ? ["approved: a person confirms the merge here, or merges on the code host"]
             : GateReasons(walk, execution);
+        if (walk.Run.DryRun)
+            return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
+                $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", reasons)}",
+                new GateOutput(Guid.Empty, reasons));
+
+        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
+            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
         if (gate is null)
         {
             gate = new ReviewGate
@@ -233,6 +282,10 @@ public static class ReviewDecideSteps
     public static Task<NodeResult> WaitAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var awaits = WaitOutcomes(node);
+        if (walk.Run.DryRun)
+            return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
+                $"Dry run: would wait at {node.Id} for {string.Join(", ", awaits)}.", new WaitOutput(awaits)));
+
         var park = awaits.Contains("merge")
             ? new ParkState(ReviewRunStatus.AwaitingMerge, ReviewStage.BranchMaintenance, ReviewWaitingOn.Author)
             : new ParkState(ReviewRunStatus.AwaitingFixes, ReviewStage.AwaitingFixes, ReviewWaitingOn.Author);

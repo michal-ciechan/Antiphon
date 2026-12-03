@@ -16,7 +16,7 @@ public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string So
 /// with the same id. A file that does not parse is skipped and reported.
 /// </summary>
 public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILogger<ReviewCheckCatalogue> logger, CodeHostRouter? router = null,
-    Interfaces.IReviewSourcePinStore? pins = null)
+    Interfaces.IReviewSourcePinStore? pins = null, ReviewSourceWatcher? watcher = null)
 {
     public const string RepoChecksDirectory = ".antiphon/review/checks";
     public const string SeedResourcePrefix = "Antiphon.Server.Review.Checks.Seed/";
@@ -42,14 +42,30 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         }
 
         // GitHub #67: checks from pinned external sources, a layer between the seeds and the instance.
-        var external = router is not null && settings.Value.Sources is { Count: > 0 } configured
-            ? await ReviewSources.LoadChecksAsync(router, configured, problems, Add, ct,
-                pins is null ? null : await ReviewSourcePins.EffectiveAsync(pins, configured, ct))
+        var configured = settings.Value.Sources;
+        var effective = pins is not null && configured.Count > 0 ? await ReviewSourcePins.EffectiveAsync(pins, configured, ct) : null;
+        var external = router is not null && configured.Count > 0
+            ? await ReviewSources.LoadChecksAsync(router, configured, problems, Add, ct, effective)
             : [];
         var includeSeeds = settings.Value.IncludeSeeds;
         var seeds = includeSeeds || instance.Count + repo.Count + external.Count == 0 ? LoadSeeds(problems) : [];
         var (checks, sources) = Layer(seeds, external, instance, repo);
-        return new ReviewCheckSet(checks, sources, problems);
+        return new ReviewCheckSet(WithProvenance(checks, configured, effective, watcher?.Status), sources, problems);
+    }
+
+    /// <summary>
+    /// GitHub #119: marks each check a source declares in <c>Outputs:Checks</c> with the source and its pin, and with the
+    /// upstream commit while the watcher reports the source as moved.
+    /// </summary>
+    internal static IReadOnlyList<ReviewCheck> WithProvenance(IReadOnlyList<ReviewCheck> checks, IReadOnlyList<ReviewSourceSettings> sources,
+        IReadOnlyDictionary<string, string>? pins, IReadOnlyList<ReviewSourceStatusDto>? status)
+    {
+        if (sources.All(s => s.Outputs.Checks.Count == 0))
+            return checks;
+        var moved = (status ?? []).Where(s => s.State == "moved" && s.UpstreamSha is not null)
+            .ToDictionary(s => s.Name, s => s.UpstreamSha!, StringComparer.Ordinal);
+        var derived = ReviewSources.DerivedChecks(sources, pins, moved);
+        return checks.Select(c => derived.TryGetValue(c.Id, out var from) ? c with { DerivedFrom = from } : c).ToList();
     }
 
     /// <summary>

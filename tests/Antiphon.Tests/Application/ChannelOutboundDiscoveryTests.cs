@@ -645,6 +645,7 @@ public sealed class ChannelOutboundDiscoveryTests
             var h = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
             {
                 ConnectionString = isolated.ConnectionString, TimeProvider = clock,
+                QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Drive outbound discovery and publication of already-recorded turns."),
                 ConfigureDbContext = options => { if (interceptor is not null) options.AddInterceptors(interceptor); },
                 Bridge = new ChannelBridgeSettings { Enabled = true, MachineTurnTextOrigins = [QueuedMessageOrigin.Check] },
                 ConfigureServices = services =>

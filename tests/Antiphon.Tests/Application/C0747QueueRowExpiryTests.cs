@@ -371,7 +371,8 @@ public sealed class C0747QueueRowExpiryTests
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var scans = new ScanCounter();
-        await using var h = await CreateHarnessAsync(schema.ConnectionString, scans, clock: clock);
+        await using var h = await CreateHarnessAsync(schema.ConnectionString, scans, clock: clock,
+            clockOptIn: QueueTestClock.WithoutQueueTimers("Cross the stopped caller's queue-expiry retry at exactly one minute."));
         var caller = await AddStoppedCallerAsync(h, ct);
         var row = await SeedRowAsync(h, caller, QueuedMessageOrigin.Delegation, AgentTaskStatus.Succeeded, TimeSpan.FromDays(8), ct);
         var worker = new AgentTaskLandNotificationHostedService(h.Provider.GetRequiredService<IServiceScopeFactory>(),
@@ -553,11 +554,12 @@ public sealed class C0747QueueRowExpiryTests
 
     internal static Task<BridgeQueueHarness> CreateHarnessAsync(string connectionString, LandDeliveryBoundary scans,
         Action<Antiphon.Server.Application.Settings.DeliveryVerificationSettings>? verification = null,
-        TimeProvider? clock = null) =>
+        TimeProvider? clock = null, QueueTestClock? clockOptIn = null) =>
         ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = false, ConnectionString = connectionString, ConfigureDeliveryVerification = verification,
             TimeProvider = clock,
+            QueueClockOptIn = clockOptIn,
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();

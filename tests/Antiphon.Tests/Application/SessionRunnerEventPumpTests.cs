@@ -182,6 +182,7 @@ public class SessionRunnerEventPumpTests
             ConnectionString = store.ConnectionString,
             StartRuntimeActions = true,
             TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.DriveQueueTimers("Advance the registered body, settle and separate-Enter timers before holding confirmation."),
             ConfigureDbContext = options => options.AddInterceptors(read),
             ConfigureDeliveryVerification = v =>
             {

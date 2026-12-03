@@ -1,0 +1,85 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+public partial class ReviewEndToEndApiTests
+{
+    /// <summary>
+    /// GitHub #118: with <c>Review:ModelCache:Mode = eval</c>, a second dry run of the same PR is served from the cache: its
+    /// decisions and reviewer record a hit with what they saved and spend nothing, and the reviewer is not run again. A
+    /// run created with <c>modelCache: bypass</c> makes every call and records it as bypassed; an unknown directive is a 422.
+    /// </summary>
+    [Test]
+    public async Task A_replayed_dry_run_is_served_from_the_model_cache_and_records_hits_and_savings()
+    {
+        const int number = 181;
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewModelCacheSettings>>().Value;
+        using var client = factory.CreateClient();
+        try
+        {
+            settings.Mode = ReviewModelCacheModes.Eval;
+            settings.Epoch = "e2e-" + Guid.NewGuid().ToString("N");
+
+            using var refused = await client.PostAsJsonAsync("/api/review-runs",
+                new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, modelCache = "force" });
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync());
+            (await refused.Content.ReadAsStringAsync()).ShouldContain("modelCache must be one of use, refresh, bypass");
+
+            var first = await DryRunAsync(client, number, null);
+            var categorise = Node(first, 1, "categorise");
+            categorise.GetProperty("cacheStatus").GetString().ShouldBe("miss");
+            categorise.GetProperty("cacheKey").GetString()!.Length.ShouldBe(64);
+            var firstCost = categorise.GetProperty("costUsd").GetDecimal();
+            firstCost.ShouldBeGreaterThan(0m);
+            var reviewerCalls = factory.Reviewer.Requests.Count;
+            reviewerCalls.ShouldBeGreaterThan(0);
+
+            var second = await DryRunAsync(client, number, null);
+            var replayed = Node(second, 1, "categorise");
+            replayed.GetProperty("cacheStatus").GetString().ShouldBe("hit");
+            replayed.GetProperty("cacheKey").GetString().ShouldBe(categorise.GetProperty("cacheKey").GetString());
+            replayed.GetProperty("costUsd").GetDecimal().ShouldBe(0m);
+            replayed.GetProperty("cacheSavedUsd").GetDecimal().ShouldBe(firstCost);
+            var reviewer = second.GetProperty("nodes").EnumerateArray()
+                .Single(n => n.GetProperty("nodeId").GetString() == "reviewer" && n.GetProperty("itemKey").GetString() == "correctness");
+            reviewer.GetProperty("cacheStatus").GetString().ShouldBe("hit");
+            reviewer.GetProperty("costUsd").GetDecimal().ShouldBe(0m);
+            reviewer.GetProperty("cacheSavedUsd").GetDecimal().ShouldBe(0.02m);
+            factory.Reviewer.Requests.Count.ShouldBe(reviewerCalls, "the reviewer session was served from the cache");
+            second.GetProperty("cacheSavedUsd").GetDecimal().ShouldBeGreaterThan(0m);
+            (await FindingsAsync(client, second.GetProperty("id").GetString()!)).Values.ShouldHaveSingleItem();
+
+            var bypassed = await DryRunAsync(client, number, "bypass");
+            bypassed.GetProperty("modelCache").GetString().ShouldBe("bypass");
+            Node(bypassed, 1, "categorise").GetProperty("cacheStatus").GetString().ShouldBe("bypassed");
+            Node(bypassed, 1, "categorise").GetProperty("costUsd").GetDecimal().ShouldBe(firstCost);
+            factory.Reviewer.Requests.Count.ShouldBeGreaterThan(reviewerCalls);
+        }
+        finally
+        {
+            settings.Mode = ReviewModelCacheModes.Off;
+            settings.Epoch = "1";
+        }
+    }
+
+    private static async Task<JsonElement> DryRunAsync(HttpClient client, int number, string? modelCache)
+    {
+        using var created = await client.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, modelCache });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        return await WaitForAsync(client, id, "Closed");
+    }
+}

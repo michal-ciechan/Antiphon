@@ -40,9 +40,7 @@ public sealed class CodexBootWedgeProbeTests
         RealCliStubGate.SkipIfNotEligible(AgentKind.Codex);
         var root = Path.Combine(Path.GetTempPath(), "card1521-" + Guid.NewGuid().ToString("N"));
         var cwd = Path.Combine(root, "cwd");
-        var home = Path.Combine(root, "codex-home");
         Directory.CreateDirectory(cwd);
-        Directory.CreateDirectory(home);
         var evidence = Path.GetFullPath(Path.Combine(".antiphon", "evidence", "card-1521", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(evidence);
         var id = Guid.NewGuid();
@@ -59,7 +57,7 @@ public sealed class CodexBootWedgeProbeTests
         Process? child = null;
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("local stub response"));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, "stub-codex-" + Guid.NewGuid().ToString("N"), home);
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, "stub-codex-" + Guid.NewGuid().ToString("N"));
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase) { ["TERM"] = "xterm-256color" };
         var (app, launchArgs) = BuildInteractiveLaunch(null);
         var args = new List<string>(launchArgs) { "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox" };
@@ -178,7 +176,6 @@ public sealed class CodexBootWedgeProbeTests
                 await File.WriteAllBytesAsync(Path.Combine(evidence, "screen.txt"), Encoding.UTF8.GetBytes(screen).Take(128 * 1024).ToArray(), CancellationToken.None);
                 await File.WriteAllLinesAsync(Path.Combine(evidence, "milestones.txt"), milestones, CancellationToken.None);
                 Console.WriteLine("CARD-1521 evidence=" + evidence);
-                RealCliStubBServerHarness.TryDelete(root);
             }
         }
     }
@@ -269,10 +266,8 @@ public sealed class CodexBootWedgeProbeTests
         var tempRoot = Path.Combine(Path.GetTempPath(), $"card0133-p1-{Guid.NewGuid():N}");
         var cwd = Path.Combine(tempRoot, "cwd");
         var logs = Path.Combine(tempRoot, "logs");
-        var codexHome = Path.Combine(tempRoot, "codex-home");
         Directory.CreateDirectory(cwd);
         Directory.CreateDirectory(logs);
-        Directory.CreateDirectory(codexHome);
         var sessionId = Guid.NewGuid();
         var marker = $"CARD0133-{Guid.NewGuid():N}";
         var body = BuildPointerBody(marker);
@@ -280,7 +275,8 @@ public sealed class CodexBootWedgeProbeTests
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("stub reply"));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}", codexHome);
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}");
+        var codexHome = overlay.Env["CODEX_HOME"];
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
         {
             ["RUST_LOG"] = "codex_tui=debug,codex_core=debug",
@@ -341,9 +337,7 @@ public sealed class CodexBootWedgeProbeTests
         finally
         {
             try { await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), CancellationToken.None); } catch { }
-            if (Environment.GetEnvironmentVariable("ANTIPHON_CARD0133_KEEP_ARTIFACTS") != "1")
-                RealCliStubBServerHarness.TryDelete(tempRoot);
-            else
+            if (Environment.GetEnvironmentVariable("ANTIPHON_CARD0133_KEEP_ARTIFACTS") == "1")
                 Console.WriteLine($"CARD-0133 artifacts={tempRoot}");
         }
 
@@ -498,10 +492,9 @@ public sealed class CodexBootWedgeProbeTests
     {
         var root = Path.Combine(Path.GetTempPath(), $"card0133-p4-{Guid.NewGuid():N}");
         var cwd = Path.Combine(root, "cwd");
-        var home = Path.Combine(root, "codex-home");
         Directory.CreateDirectory(cwd);
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}", home);
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, $"stub-codex-{Guid.NewGuid():N}");
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase) { ["RUST_LOG"] = "codex_tui=debug,codex_core=debug" };
         var (app, launchArgs) = BuildInteractiveLaunch(null);
         var args = new List<string>(launchArgs) { "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox" };
@@ -517,7 +510,6 @@ public sealed class CodexBootWedgeProbeTests
         finally
         {
             try { await runtime.KillAsync(id, TimeSpan.FromSeconds(5), CancellationToken.None); } catch { }
-            RealCliStubBServerHarness.TryDelete(root);
         }
     }
 

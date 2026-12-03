@@ -24,7 +24,7 @@ public partial class ReviewEndToEndApiTests
         factory.Reviewer.Script(number, 1, "correctness",
             new ScriptedFinding("SEED-0001", "major", 0.85, "src/Lease.cs", LeaseAnchor, "The release can run twice",
                 "A second release throws."));
-        factory.Completions.Probability = _ => 0.1;
+        factory.Completions.Probability = name => name.StartsWith("facts_", StringComparison.Ordinal) ? 0.1 : 0.9;
         using var client = factory.CreateClient();
         try
         {
@@ -42,6 +42,11 @@ public partial class ReviewEndToEndApiTests
             item.GetProperty("severity").GetString().ShouldBe("major");
             item.GetProperty("confidence").GetDouble().ShouldBe(0.85);
             item.GetProperty("verifierProbability").GetDouble().ShouldBe(0.1);
+            var verification = item.GetProperty("verification");
+            verification.GetProperty("facts").GetDouble().ShouldBe(0.1);
+            verification.GetProperty("worth").GetDouble().ShouldBe(0.9);
+            verification.GetProperty("factsReason").GetString().ShouldBe("scripted evidence");
+            verification.GetProperty("worthReason").GetString().ShouldBe("scripted evidence");
             item.GetProperty("reason").GetString().ShouldBe("disproved by the verifier (p=0.10)");
             item.GetProperty("filePath").GetString().ShouldBe("src/Lease.cs");
 
@@ -87,6 +92,7 @@ public partial class ReviewEndToEndApiTests
         var export = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/export");
         var posted = export.GetProperty("posted").EnumerateArray().ToList().ShouldHaveSingleItem();
         posted.GetProperty("key").GetString().ShouldBe("F1");
+        posted.GetProperty("verification").GetProperty("facts").GetDouble().ShouldBe(0.9);
         posted.GetProperty("title").GetString().ShouldBe("The lock is released before the flush completes");
         var below = export.GetProperty("notPosted").EnumerateArray().ToList().ShouldHaveSingleItem();
         below.GetProperty("title").GetString().ShouldBe("The released flag is never read");

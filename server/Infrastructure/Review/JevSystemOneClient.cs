@@ -40,9 +40,16 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         var model = options.Model ?? provider.Model
             ?? throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' names no model.");
 
+        var requestBody = BuildBody(request, model).ToJsonString();
+        var capture = ReviewModelCallCapture.Current;
+        if (capture is not null)
+        {
+            capture.Input = requestBody;
+            capture.Credential = apiKey;
+        }
         using var message = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
-            Content = new StringContent(BuildBody(request, model).ToJsonString(), Encoding.UTF8, "application/json"),
+            Content = new StringContent(requestBody, Encoding.UTF8, "application/json"),
         };
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
@@ -54,6 +61,8 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         try
         {
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            if (capture is not null)
+                capture.HttpStatus = (int)response.StatusCode;
             if (!response.IsSuccessStatusCode)
             {
                 var status = (int)response.StatusCode;
@@ -64,6 +73,8 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             }
 
             var body = await response.Content.ReadAsStringAsync(budget.Token);
+            if (capture is not null)
+                capture.HttpBody = body;
             JsonObject root;
             try
             {
@@ -179,6 +190,10 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         {
             return DiagnosticOmitted;
         }
+
+        if (ReviewModelCallCapture.Current is { } capture)
+            capture.HttpBody = Encoding.UTF8.GetString(buffer, 0, Math.Min(bytes, MaxErrorBodyBytes))
+                + (bytes > MaxErrorBodyBytes ? "\n[error body truncated]" : "");
 
         if (budget.IsCancellationRequested || bytes > MaxErrorBodyBytes)
             return DiagnosticOmitted;

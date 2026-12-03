@@ -305,6 +305,7 @@ public sealed class ChannelOutboundTrailingRecoveryTests
             var clock = new ControlledTimeProvider(DateTimeOffset.UtcNow);
             var h = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
             { ConnectionString = isolated.ConnectionString, TimeProvider = clock,
+                QueueClockOptIn = OutboundOnlyClock(),
                 Bridge = new ChannelBridgeSettings { Enabled = true, MachineTurnTextOrigins = [QueuedMessageOrigin.Check] },
                 ConfigureServices = Configure });
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
@@ -317,7 +318,10 @@ public sealed class ChannelOutboundTrailingRecoveryTests
         }
         public Task<BridgeQueueHarness> RestartAsync() => BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
         { ConnectionString = H.ConnectionString, TimeProvider = Clock, AttachSessionId = H.SessionId,
-            AttachAgentId = H.AgentId, Bridge = Bridge, ConfigureServices = Configure });
+            AttachAgentId = H.AgentId, Bridge = Bridge, ConfigureServices = Configure,
+            QueueClockOptIn = OutboundOnlyClock() });
+        private static QueueTestClock OutboundOnlyClock() =>
+            QueueTestClock.WithoutQueueTimers("Advance outbound tail discovery and recovery using persisted turn evidence.");
         public async Task<Guid> MainAsync(string prompt, string answer)
         { var id = await H.SeedChannelCorrelationAsync(prompt, Key); await H.InsertTurnAsync(prompt, answer); return id; }
         public async Task<Guid> MachineAsync(string answer, QueuedMessageOrigin origin = QueuedMessageOrigin.Check)

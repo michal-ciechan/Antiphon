@@ -1,6 +1,10 @@
 # BYOA (bring your own agent): "copy for your agent" on every page (plan)
 
-Status: plan, 2026-11-24. Nothing here is built yet.
+Status: plan, 2026-11-24. GitHub #113 (2026-12-03) built the header button and drawer, the page context
+provider, BYOA keys with scopes, the gateway modes, the audit and the per-area guides; what is built and
+what is not is in [reference.md](reference.md) and [api.md](api.md). Where they differ from this plan
+(the key header is `X-Antiphon-Api-Key`, the guides are served from the server at `/byoa/{area}.md`),
+they are the record.
 
 ## The name
 

@@ -11,6 +11,14 @@ public sealed class ReviewDecisionSettings
 {
     public const string SectionName = "Review:Decisions";
 
+    public ReviewCategoriseSettings Categorise { get; set; } = new();
+
+    /// <summary>Instance state templates keyed by categorise, select, packs, verify or publish.</summary>
+    public Dictionary<string, string> StateTemplates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Optional lower estimated token limits by input name for prompt templates.</summary>
+    public Dictionary<string, int> StateTemplateTokenBudgets { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>Providers by id.</summary>
     public Dictionary<string, ReviewDecisionProvider> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -58,6 +66,30 @@ public sealed class ReviewDecisionSettings
     public const string ClaudeCliDialect = "claude-cli";
 }
 
+public sealed class ReviewCategoriseSettings
+{
+    public Dictionary<string, ReviewCategoriseQuestionSettings> Questions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public List<string> SectionOrder { get; set; } = [];
+
+    public string? Preamble { get; set; }
+
+    public string? ScoreReading { get; set; }
+
+    public double? TailProbability { get; set; }
+}
+
+public sealed class ReviewCategoriseQuestionSettings
+{
+    public string? Instructions { get; set; }
+
+    public Dictionary<string, string> LevelDescriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? ScoreReading { get; set; }
+
+    public double? TailProbability { get; set; }
+}
+
 public static class JevDialects
 {
     public const string TypeSafeNative = "typesafe-native";
@@ -88,6 +120,12 @@ public sealed class ReviewDecisionProvider
 
     /// <summary>Answers below this confidence escalate that question to the next entry (design 7.4, 7.5).</summary>
     public double ConfidenceThreshold { get; set; }
+
+    /// <summary>Overrides <see cref="ConfidenceThreshold"/> for named questions.</summary>
+    public Dictionary<string, double> QuestionConfidenceThresholds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>OpenAI chat only: request token log probabilities as a cap on answer confidence.</summary>
+    public bool UseTokenLogprobs { get; set; }
 
     public int TimeoutSeconds { get; set; } = 30;
 
@@ -404,6 +442,52 @@ public sealed class ReviewSettings
     /// <summary>GitHub #68: how often to compare each watched source's pin with its ref; 0 checks only on request.</summary>
     public int SourceWatchMinutes { get; set; }
 
+    /// <summary>
+    /// GitHub #119: the completion chain (<c>Review:Completions:Chains</c>) that drafts the converted checks and reviewer
+    /// instructions when a watched source moves. Null, the default: no draft is made; the diff and the accept or reject gate
+    /// work without one.
+    /// </summary>
+    public string? SourceDraftChain { get; set; }
+
+    /// <summary>
+    /// GitHub #119: reviewer instructions configured on the instance for some repos only (repo- or team-scoped guidance).
+    /// Each entry's file joins the reviewer instructions after the instance-wide file and before the repo's own
+    /// <c>.antiphon/review/prompts/reviewer.md</c>.
+    /// </summary>
+    public List<ReviewRepoInstructionsSettings> RepoReviewerInstructions { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #119: why the <see cref="Sources"/> and <see cref="RepoReviewerInstructions"/> entries cannot work, each naming
+    /// its configuration key; empty when they can. Refused at startup.
+    /// </summary>
+    public IReadOnlyList<string> SourceProblems()
+    {
+        var problems = new List<string>();
+        for (var i = 0; i < Sources.Count; i++)
+        {
+            var source = Sources[i];
+            var key = $"{SectionName}:Sources:{i}";
+            var mode = source.Mode?.Trim() ?? "";
+            if (!ReviewSourceSettings.Modes.Contains(mode, StringComparer.OrdinalIgnoreCase))
+                problems.Add($"{key}:Mode '{mode}' (source '{source.Name}') is not one of {string.Join(", ", ReviewSourceSettings.Modes)}.");
+            else if (string.Equals(mode, ReviewSourceSettings.WatchMode, StringComparison.OrdinalIgnoreCase)
+                     && (string.IsNullOrWhiteSpace(source.Sha) || string.IsNullOrWhiteSpace(source.Ref)))
+                problems.Add($"{key} (source '{source.Name}') has Mode watch but no Sha and Ref; a watched source needs both.");
+        }
+
+        foreach (var duplicate in Sources.Where(s => !string.IsNullOrWhiteSpace(s.Name)).GroupBy(s => s.Name, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            problems.Add($"{SectionName}:Sources names '{duplicate.Key}' {duplicate.Count()} times; each source needs its own name.");
+
+        for (var i = 0; i < RepoReviewerInstructions.Count; i++)
+        {
+            var entry = RepoReviewerInstructions[i];
+            if (string.IsNullOrWhiteSpace(entry.Path) || entry.Repos.All(string.IsNullOrWhiteSpace))
+                problems.Add($"{SectionName}:RepoReviewerInstructions:{i} ('{entry.Name}') needs a Path and at least one entry in Repos.");
+        }
+
+        return problems;
+    }
+
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 
@@ -416,6 +500,25 @@ public sealed class ReviewSettings
 
     /// <summary>Sign-in (<c>Review:Auth</c>); off by default.</summary>
     public ReviewAuthSettings Auth { get; set; } = new();
+
+    /// <summary>GitHub #116: the runs list (<c>Review:RunsList</c>): which runs count as active.</summary>
+    public ReviewRunsListSettings RunsList { get; set; } = new();
+}
+
+/// <summary>GitHub #116: the runs list's settings, section <c>Review:RunsList</c>.</summary>
+public sealed class ReviewRunsListSettings
+{
+    /// <summary>
+    /// How many days a failed run stays active (shown by default, <c>GET /api/review-runs?active=true</c>) after its last
+    /// update; after that it counts as finished. 0: a failed run is finished at once. A negative value refuses to start.
+    /// </summary>
+    public int FailedActiveDays { get; set; } = 7;
+
+    /// <summary>Why the settings cannot work, each naming its configuration key; empty when they can.</summary>
+    public IReadOnlyList<string> Problems() =>
+        FailedActiveDays < 0
+            ? [$"{ReviewSettings.SectionName}:RunsList:FailedActiveDays is {FailedActiveDays}; it must be 0 or more (days a failed run stays active)."]
+            : [];
 }
 
 public sealed class ReviewViewerSettings
@@ -427,10 +530,18 @@ public sealed class ReviewViewerSettings
 /// <summary>
 /// GitHub #67: one external source: a repo and path on a code host, at a pinned commit (<see cref="Sha"/>) or a floating
 /// <see cref="Ref"/>. <see cref="Mode"/> <c>checks</c> reads every <c>*.md</c> under the path as a check file;
-/// <c>instructions</c> reads the file at the path into the reviewer instructions layer.
+/// <c>instructions</c> reads the file at the path into the reviewer instructions layer; <c>watch</c> (GitHub #119) feeds
+/// nothing into reviews and only tracks the pin, for a source the instance converted into its own checks and instructions.
 /// </summary>
 public sealed class ReviewSourceSettings
 {
+    public const string ChecksMode = "checks";
+    public const string InstructionsMode = "instructions";
+    public const string WatchMode = "watch";
+
+    /// <summary>GitHub #119: the modes a source may have; any other value is refused at startup.</summary>
+    public static readonly IReadOnlyList<string> Modes = [ChecksMode, InstructionsMode, WatchMode];
+
     public string Name { get; set; } = "";
     public Antiphon.Server.Domain.Enums.ReviewHost Host { get; set; } = Antiphon.Server.Domain.Enums.ReviewHost.GitHub;
     public string Repo { get; set; } = "";
@@ -442,5 +553,43 @@ public sealed class ReviewSourceSettings
     /// <summary>A branch or tag, used only without <see cref="Sha"/>: resolved to a commit for each run (floating).</summary>
     public string? Ref { get; set; }
 
-    public string Mode { get; set; } = "checks";
+    public string Mode { get; set; } = ChecksMode;
+
+    /// <summary>
+    /// GitHub #119: what the instance converted from this source, so an upstream move flags exactly these and each check
+    /// shows where it came from.
+    /// </summary>
+    public ReviewSourceOutputs Outputs { get; set; } = new();
+}
+
+/// <summary>GitHub #119: the check ids and reviewer instruction files derived from one source.</summary>
+public sealed class ReviewSourceOutputs
+{
+    /// <summary>Check ids (case-insensitive) converted from the source.</summary>
+    public List<string> Checks { get; set; } = [];
+
+    /// <summary>Reviewer instruction files converted from the source, as the operator names them (a path on the server or in the deployment repo).</summary>
+    public List<string> Instructions { get; set; } = [];
+}
+
+/// <summary>
+/// GitHub #119: reviewer instructions on the instance for some repos: a file on the server and the repos it applies to,
+/// each <c>owner/name</c>, <c>owner/*</c> or <c>*</c> (case-insensitive). A team's guidance is one entry listing its repos.
+/// </summary>
+public sealed class ReviewRepoInstructionsSettings
+{
+    /// <summary>Shown as the layer's name in the pack and the packs step's summary.</summary>
+    public string Name { get; set; } = "";
+
+    public List<string> Repos { get; set; } = [];
+
+    public string? Path { get; set; }
+
+    /// <summary>How specifically the entry matches <paramref name="repo"/>: -1 not at all, 0 <c>*</c>, 1 <c>owner/*</c>, 2 the repo itself.</summary>
+    public int Specificity(string repo) =>
+        Repos.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Select(pattern =>
+            pattern == "*" ? 0
+            : pattern.EndsWith("/*", StringComparison.Ordinal) && repo.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase) ? 1
+            : string.Equals(pattern, repo, StringComparison.OrdinalIgnoreCase) ? 2
+            : -1).DefaultIfEmpty(-1).Max();
 }

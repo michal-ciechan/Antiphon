@@ -23,7 +23,7 @@ public sealed record LandCompletionFacts(string Publication, string Cleanup, str
 
     public static async Task<ReviewEvidenceFacts?> LoadReviewAsync(AppDbContext db, AgentTask task, CancellationToken ct)
     {
-        var row = await StageOutcomeService.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+        var row = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
             .Where(o => o.StageTaskId == task.Id && o.Stage == OrchestrationStage.Review)
             .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id)
             .FirstOrDefaultAsync(ct);

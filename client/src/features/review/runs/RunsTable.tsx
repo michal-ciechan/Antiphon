@@ -5,7 +5,8 @@ import { CostText } from '../components/CostText'
 import { PersonChip } from '../components/PersonChip'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
-import { BOT_ROUND_LIMIT, WAITING_ON_META } from '../reviewMeta'
+import { RunActivity } from '../components/RunActivity'
+import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
@@ -96,7 +97,8 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                 </Table.Td>
                 <Table.Td>
                   <StageText stage={r.stage} openGate={r.openGate} />
-                  <RunStatusBadge status={r.status} size="xs" />
+                  <RunStatusBadge status={displayedRunStatus(r)} size="xs" />
+                  <RunActivity run={r} now={now} />
                 </Table.Td>
                 <Table.Td>
                   <RoundPips round={r.round} botOnly={r.botOnlyRounds} compact />

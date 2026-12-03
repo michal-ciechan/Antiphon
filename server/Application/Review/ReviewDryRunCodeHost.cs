@@ -63,6 +63,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
     public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListReviewThreadsAsync(target, ct);
 
+    public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct) =>
+        inner.ListCommitsAsync(target, baseSha, headSha, ct);
+
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
         inner.ListConversationCommentsAsync(target, since, ct);
 

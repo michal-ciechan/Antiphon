@@ -2,6 +2,8 @@ import { useParams } from 'react-router'
 import { Alert, Box } from '@mantine/core'
 import { useBoardColumns } from '../../api/boards'
 import { useCardThread } from '../../api/cardThread'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { cardThreadContribution } from '../byoa/pageContexts'
 import { CardThreadPanel } from './CardThreadPanel'
 
 /**
@@ -17,6 +19,8 @@ export function CardThreadPage() {
   const { cardId } = useParams<{ cardId: string }>()
   const thread = useCardThread(cardId ?? null)
   const columns = useBoardColumns(thread.data?.card.boardId)
+  // GitHub #113: the card and its thread's tasks, for the header's BYOA drawer.
+  useByoaPageContext(cardId ? cardThreadContribution(cardId, thread.data ?? null) : null)
 
   if (!cardId) {
     return (

@@ -41,7 +41,9 @@ public sealed record ReviewAgentRequest(
     ReviewHost Host = ReviewHost.GitHub,
     string? LocalPath = null,
     Guid? NodeExecutionId = null,
-    string? CliProfile = null);
+    string? CliProfile = null,
+    DateTime? NodeStartedAt = null,
+    ReviewArtifactLocation? ArtifactLocation = null);
 
 public enum ReviewAgentStatus
 {
@@ -63,6 +65,9 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
     public static ReviewAgentResult Pending(string handle) => new(ReviewAgentStatus.Pending, null, handle);
 
     public static ReviewAgentResult Retry() => new(ReviewAgentStatus.Retry, null);
+
+    /// <summary>GitHub #118: the model-call cache's part in a completed answer; null when the cache was not in play.</summary>
+    public ReviewModelCacheOutcome? Cache { get; init; }
 }
 
 /// <summary>
@@ -79,5 +84,17 @@ public sealed record ReviewAgentUsage(
     string CostBasis,
     string? CliName = null,
     string? CliVersion = null);
+
+/// <summary>
+/// GitHub #118: what the model-call cache did for one call: <see cref="Status"/> is <c>hit</c>, <c>miss</c> or
+/// <c>bypassed</c>; <see cref="Key"/> is the cache key (null when the call could not be keyed); <see cref="SavedUsd"/> is
+/// what a hit's original call cost.
+/// </summary>
+public sealed record ReviewModelCacheOutcome(string Status, string? Key, decimal SavedUsd)
+{
+    public const string Hit = "hit";
+    public const string Miss = "miss";
+    public const string Bypassed = "bypassed";
+}
 
 public sealed class ReviewAgentRunnerException(string message) : Exception(message);

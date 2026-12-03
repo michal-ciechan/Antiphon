@@ -213,8 +213,8 @@ public class ProviderEndpointProjectionTests
         {
             var claudeStub = RealCliStubEnv.ForClaude("http://127.0.0.1:9", "stub-claude-key", scratch);
             var grokStub = RealCliStubEnv.ForGrok("http://127.0.0.1:9", "stub-grok-key");
-            var codexStub = RealCliStubEnv.ForCodex(
-                "http://127.0.0.1:9", "stub-codex-key", Path.Combine(scratch, "codex-home"));
+            using var codexStub = RealCliStubEnv.ForCodex(
+                "http://127.0.0.1:9", "stub-codex-key");
 
             var claude = ProviderEndpointProjection.For(AgentKind.ClaudeCode, endpoint);
             var grok = ProviderEndpointProjection.For(AgentKind.Grok, endpoint);

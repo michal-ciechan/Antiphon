@@ -70,6 +70,9 @@ public static class AbfSchemas
     public static readonly IReadOnlyList<string> Severities = ["nit", "minor", "major", "blocker"];
     public static readonly IReadOnlyList<string> CheckStatuses = ["pass", "finding", "n/a", "unverified"];
     public static readonly IReadOnlyList<string> ContextKinds = ["opened", "missing"];
+
+    /// <summary>GitHub #115: a reviewer's word on an outstanding finding.</summary>
+    public static readonly IReadOnlyList<string> OutstandingStatuses = ["fixed", "still-present"];
     public static readonly IReadOnlyList<string> QuestionTypes = ["noul", "choice", "score"];
     public static readonly IReadOnlyList<string> Scopes = ["instance", "path", "repo", "team"];
 
@@ -118,6 +121,13 @@ public static class AbfSchemas
             new("reason", Optional: true),
         ]),
         new("summary", 0, 1, [Text("body", required: true)]),
+        // GitHub #115: optional, so every earlier answer still parses.
+        new("outstanding", 0, 1, [],
+        [
+            new("finding", AbfValueType.Id),
+            new("status", AbfValueType.Enum, Members: OutstandingStatuses),
+            new("detail", Optional: true),
+        ]),
     ]);
 
     public static readonly AbfDocumentSchema DecisionRequest = new("decision-request", 1, 0,

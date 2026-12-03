@@ -29,7 +29,8 @@ internal sealed class ReviewEngineScenario : IDisposable
     public ReviewEngineScenario()
     {
         Git = new LocalReviewRepo();
-        Decisions.Categorise(externalContract: 0.9).Applies().Yes("still_present_f1", 0.1);
+        // GitHub #115: the fix check (fix-verify) judges F1 on the fix commit.
+        Decisions.Categorise(externalContract: 0.9).Applies().Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
         Reviewer1.Script(1, new ScriptedReviewFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, FindingTitle,
             "The release runs while the save's flush is still pending."));
     }

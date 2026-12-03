@@ -15,7 +15,13 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
 {
-    private readonly record struct LaunchOwner(DateTime? Generation, bool AdmissionDeferred = false);
+    // Reference identity distinguishes registrations even when they name the same generation.
+    private sealed class LaunchOwner(DateTime? generation)
+    {
+        public DateTime? Generation { get; } = generation;
+        public volatile bool AdmissionDeferred;
+    }
+
     private readonly object _gate = new();
     private readonly HashSet<Task> _launches = [];
     private readonly ConcurrentDictionary<Guid, LaunchOwner> _owned = new();
@@ -52,10 +58,11 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         Guid sessionId, Guid agentId, DateTime acceptedGeneration, AgentLaunchSpec spec, string? remoteControlName,
         bool resume = false, LaunchNotes? notes = null, string? initialPrompt = null)
     {
-        if (!TryRegister(sessionId, acceptedGeneration)) return;
+        var owner = new LaunchOwner(SessionGeneration.Normalize(acceptedGeneration));
+        if (!_owned.TryAdd(sessionId, owner)) return;
         var launch = Task.Run(() => LaunchInteractiveSessionAsync(
-            sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt));
-        TrackLaunch(launch, sessionId, agentId, interactive: true);
+            sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt, owner));
+        TrackLaunch(launch, sessionId, agentId, owner, interactive: true);
     }
 
     public bool Owns(Guid sessionId) => _owned.ContainsKey(sessionId);
@@ -66,12 +73,15 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
     internal bool IsWorkspaceAdmissionDeferred(Guid sessionId) =>
         _owned.TryGetValue(sessionId, out var owner) && owner.AdmissionDeferred;
 
-    public bool TryRegister(Guid sessionId) => _owned.TryAdd(sessionId, default);
+    public bool TryRegister(Guid sessionId) => _owned.TryAdd(sessionId, new(null));
 
     public bool TryRegister(Guid sessionId, DateTime generation) =>
         _owned.TryAdd(sessionId, new(SessionGeneration.Normalize(generation)));
 
     public void Unregister(Guid sessionId) => _owned.TryRemove(sessionId, out _);
+
+    private void Unregister(Guid sessionId, LaunchOwner owner) =>
+        _owned.TryRemove(KeyValuePair.Create(sessionId, owner));
 
     /// <summary>
     /// The session whose resume this async flow is already inside. The queue registers ownership
@@ -81,11 +91,12 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
 
     public void ResumeInterrupted(Guid sessionId, Guid agentId)
     {
-        if (!TryRegister(sessionId))
+        var owner = new LaunchOwner(null);
+        if (!_owned.TryAdd(sessionId, owner))
             return;
 
         var launch = Task.Run(() => ResumeOwnedAsync(sessionId, agentId));
-        TrackLaunch(launch, sessionId, agentId, interactive: false);
+        TrackLaunch(launch, sessionId, agentId, owner, interactive: false);
     }
 
     private async Task ResumeOwnedAsync(Guid sessionId, Guid agentId)
@@ -102,7 +113,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         }
     }
 
-    private void TrackLaunch(Task launch, Guid sessionId, Guid agentId, bool interactive)
+    private void TrackLaunch(Task launch, Guid sessionId, Guid agentId, LaunchOwner owner, bool interactive)
     {
         lock (_gate)
             _launches.Add(launch);
@@ -112,7 +123,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
             {
                 lock (_gate)
                     _launches.Remove(task);
-                _owned.TryRemove(sessionId, out _);
+                Unregister(sessionId, owner);
 
                 if (task.Exception is not null)
                 {
@@ -172,14 +183,14 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
 
     private async Task LaunchInteractiveSessionAsync(
         Guid sessionId, Guid agentId, DateTime acceptedGeneration, AgentLaunchSpec spec, string? remoteControlName, bool resume, LaunchNotes? notes,
-        string? initialPrompt)
+        string? initialPrompt, LaunchOwner owner)
     {
         using var span = Antiphon.Observability.AntiphonTrace.Span("session.launch-interactive");
         while (true)
         {
             await using (var scope = _scopeFactory.CreateAsyncScope())
             {
-                if (IsWorkspaceAdmissionDeferred(sessionId))
+                if (owner.AdmissionDeferred)
                 {
                     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                     if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
@@ -191,16 +202,19 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                 {
                     var service = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
                     await service.LaunchInteractiveAsync(sessionId, agentId, spec, remoteControlName, resume, notes,
-                        CancellationToken.None, initialPrompt, acceptedGeneration);
+                        CancellationToken.None, initialPrompt, acceptedGeneration,
+                        releaseLaunchOwnership: () => Unregister(sessionId, owner));
                     return;
                 }
                 catch (WorkspaceAdmissionBusyException)
                 {
                     // The committed Starting generation still owns its brief and this queue entry.
                     // No adapter has started. Retry admission without repeating the dispatch claim.
-                    if (_owned.TryGetValue(sessionId, out var owner) && !owner.AdmissionDeferred
-                        && _owned.TryUpdate(sessionId, owner with { AdmissionDeferred = true }, owner))
+                    if (!owner.AdmissionDeferred)
+                    {
+                        owner.AdmissionDeferred = true;
                         _logger.LogInformation("Workspace admission deferred interactive launch for session {SessionId}", sessionId);
+                    }
                 }
             }
             await Task.Delay(WorkspaceAdmissionBusyException.RetryDelay(), _stopping);

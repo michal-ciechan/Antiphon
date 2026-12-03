@@ -69,7 +69,7 @@ public sealed record ExpectationNudgeCommit(
 /// session message, never calls delivery-failure recovery, and never touches CARD-0648 recovery.
 /// BoardChanged is published only after the audit transaction commits.
 /// </summary>
-public sealed class ExpectationLedger
+public sealed class ExpectationLedger : IExpectationWatchdogLedger
 {
     public const int MaxBodyChars = 8000;
     public const int MaxEvidenceChars = 2000;

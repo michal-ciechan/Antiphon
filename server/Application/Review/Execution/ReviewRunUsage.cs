@@ -1,0 +1,239 @@
+using System.Globalization;
+using System.Text;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Review.Execution;
+
+/// <summary>
+/// GitHub #114: <c>Review:Policy:ShowCost</c> and its display settings, read from the effective (per-repo) policy.
+/// <c>off</c> (the default) adds nothing anywhere and renders the usage slots empty; <c>summary</c> renders the usage slots
+/// in a Publish summary template; <c>footer</c> also adds one fixed line to the default summary and the bot approval body.
+/// </summary>
+internal sealed record ReviewCostDisplay(string Mode, string CurrencySymbol, string Layout)
+{
+    public const string Off = "off";
+    public const string Summary = "summary";
+    public const string Footer = "footer";
+    public const string Compact = "compact";
+    public const string Table = "table";
+    public const string DefaultCurrencySymbol = "$";
+    public const int MaxCurrencySymbolLength = 8;
+
+    public static readonly ReviewCostDisplay Hidden = new(Off, DefaultCurrencySymbol, Compact);
+
+    public bool ShowsSlots => Mode is Summary or Footer;
+    public bool ShowsFooter => Mode == Footer;
+
+    /// <summary>The display for <paramref name="policy"/>, already resolved for the repo. An unknown value is <c>off</c>.</summary>
+    public static ReviewCostDisplay For(ReviewPolicySettings policy) => new(
+        ParseMode(policy.ShowCost) ?? Off,
+        CurrencySymbolProblem(policy.CostCurrencySymbol) is null ? policy.CostCurrencySymbol! : DefaultCurrencySymbol,
+        ParseLayout(policy.CostLayout) ?? Compact);
+
+    public static string? ParseMode(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        Off => Off,
+        Summary => Summary,
+        Footer => Footer,
+        _ => null,
+    };
+
+    public static string? ParseLayout(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        Compact => Compact,
+        Table => Table,
+        _ => null,
+    };
+
+    /// <summary>Why <paramref name="symbol"/> cannot be used as the currency symbol, or null when it can.</summary>
+    public static string? CurrencySymbolProblem(string? symbol)
+    {
+        if (symbol is null || symbol.Length == 0)
+            return "is empty; leave it unset for $";
+        if (symbol.Length > MaxCurrencySymbolLength)
+            return $"is longer than {MaxCurrencySymbolLength} characters";
+        return symbol.Any(char.IsControl) ? "holds a control character" : null;
+    }
+}
+
+/// <summary>One row of the by-stage or by-model view: actual (billed) and estimated (api-equivalent) cost apart.</summary>
+internal sealed record ReviewUsageRow(string Name, decimal Actual, decimal Estimated, long InputTokens, long OutputTokens, int Calls,
+    IReadOnlyList<string> Models)
+{
+    public decimal Total => Actual + Estimated;
+}
+
+/// <summary>
+/// GitHub #114: what a run has used so far, from the usage already stored on its node executions (D-20 cost basis). It reads
+/// rows only and never calls a model. A call is an execution that recorded usage and was not served from the model-call cache.
+/// Figures cover the executions recorded when it is built: at Publish that is "up to publish", since route and decide follow.
+/// </summary>
+internal sealed record ReviewRunUsage(
+    ReviewUsageRow Run,
+    decimal RoundCost,
+    decimal IterationCost,
+    TimeSpan RunDuration,
+    TimeSpan IterationDuration,
+    IReadOnlyList<ReviewUsageRow> ByStage,
+    IReadOnlyList<ReviewUsageRow> ByModel)
+{
+    public const string EstimatedBasis = "api-equivalent";
+    private const string CacheHit = "hit";
+    private const string UnknownModel = "unknown model";
+
+    public static ReviewRunUsage From(ReviewRun run, ReviewIteration iteration, DateTime now)
+    {
+        var used = run.Nodes.Where(HasUsage).OrderBy(n => n.Sequence).ToList();
+        var roundIterations = run.Iterations.Where(i => i.Round == run.Round).Select(i => i.Iteration).ToHashSet();
+        roundIterations.Add(iteration.Iteration);
+        return new(
+            Row("run", used),
+            used.Where(n => roundIterations.Contains(n.Iteration)).Sum(n => n.CostUsd),
+            used.Where(n => n.Iteration == iteration.Iteration).Sum(n => n.CostUsd),
+            Elapsed(run.StartedAt, now),
+            Elapsed(iteration.StartedAt, now),
+            used.GroupBy(n => n.NodeId, StringComparer.Ordinal).Select(g => Row(g.Key, g.ToList())).ToList(),
+            used.GroupBy(n => n.Model ?? UnknownModel, StringComparer.Ordinal).Select(g => Row(g.Key, g.ToList()))
+                .OrderByDescending(r => r.Total).ThenBy(r => r.Name, StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>The usage of the walk's run at the walk's clock.</summary>
+    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now());
+
+    /// <summary>True for the slots that show cost or usage; they render only when ShowCost is summary or footer.</summary>
+    public static bool IsUsageSlot(string name) =>
+        name.StartsWith("cost.", StringComparison.Ordinal) || name.StartsWith("tokens.", StringComparison.Ordinal) || name is "calls" or "models";
+
+    /// <summary>
+    /// The one-line footer (ShowCost footer) for the walk's run, or null when the effective policy does not ask for it.
+    /// <paramref name="point"/> names where the figures stop: <c>publish</c> or <c>approval</c>.
+    /// </summary>
+    public static string? FooterFor(ReviewWalk walk, ReviewPolicySettings policy, string point)
+    {
+        var display = ReviewCostDisplay.For(policy);
+        if (!display.ShowsFooter)
+            return null;
+        var url = walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl is { } baseUrl
+            ? ReviewRunUrl.Create(baseUrl, walk.Run.Id)
+            : null;
+        return From(walk).Footer(display, point, walk.Run.Round, url);
+    }
+
+    /// <summary>
+    /// <c>Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · round 2 · 3m12s · [run](link)</c>.
+    /// </summary>
+    public string Footer(ReviewCostDisplay display, string point, int round, string? runUrl)
+    {
+        var text = new StringBuilder()
+            .Append("Cost up to ").Append(point).Append(": ")
+            .Append(Money(Run.Actual, display)).Append(" actual · ")
+            .Append(Money(Run.Estimated, display)).Append(" estimated · ")
+            .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models))
+            .Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
+            .Append(" · ").Append(Duration(RunDuration));
+        if (runUrl is not null)
+            text.Append(" · [run](<").Append(runUrl).Append(">)");
+        return text.ToString();
+    }
+
+    /// <summary>A template slot's value; null for a name that is not a usage, duration or escalation slot.</summary>
+    public string? Slot(string name, ReviewCostDisplay display) => name switch
+    {
+        "cost.total" => Money(Run.Total, display),
+        "cost.actual" => Money(Run.Actual, display),
+        "cost.estimated" => Money(Run.Estimated, display),
+        "cost.round" => Money(RoundCost, display),
+        "cost.iteration" => Money(IterationCost, display),
+        "cost.byStage" => Breakdown("Cost by stage, up to publish", "Stage", ByStage, display, byModel: false),
+        "cost.byModel" => Breakdown("Cost by model, up to publish", "Model", ByModel, display, byModel: true),
+        "tokens.input" => Count(Run.InputTokens),
+        "tokens.output" => Count(Run.OutputTokens),
+        "calls" => Count(Run.Calls),
+        "models" => ModelList(Run.Models),
+        "duration.run" => Duration(RunDuration),
+        "duration.iteration" => Duration(IterationDuration),
+        _ => null,
+    };
+
+    /// <summary>2 decimal places, or 4 under 0.01 so a cheap call never shows as zero; the symbol is escaped literal text.</summary>
+    public static string Money(decimal amount, ReviewCostDisplay display)
+    {
+        var magnitude = Math.Abs(amount);
+        var format = magnitude != 0 && magnitude < 0.01m ? "0.0000" : "0.00";
+        return ReviewSummaryRenderer.Literal(display.CurrencySymbol) + amount.ToString(format, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary><c>45s</c>, <c>3m12s</c> or <c>1h02m</c>.</summary>
+    public static string Duration(TimeSpan elapsed)
+    {
+        var seconds = (long)Math.Max(0, Math.Floor(elapsed.TotalSeconds));
+        return seconds switch
+        {
+            < 60 => FormattableString.Invariant($"{seconds}s"),
+            < 3600 => FormattableString.Invariant($"{seconds / 60}m{seconds % 60:00}s"),
+            _ => FormattableString.Invariant($"{seconds / 3600}h{seconds / 60 % 60:00}m"),
+        };
+    }
+
+    private static string Breakdown(string heading, string column, IReadOnlyList<ReviewUsageRow> rows, ReviewCostDisplay display, bool byModel)
+    {
+        var title = $"**{heading}**";
+        if (rows.Count == 0)
+            return title + " · None";
+        if (display.Layout == ReviewCostDisplay.Table)
+        {
+            var table = new StringBuilder(title).Append("\n\n");
+            table.Append(byModel
+                ? $"| {column} | Actual | Estimated | Input tokens | Output tokens | Calls |\n|---|---:|---:|---:|---:|---:|"
+                : $"| {column} | Actual | Estimated | Calls | Models |\n|---|---:|---:|---:|---|");
+            foreach (var row in rows)
+            {
+                table.Append("\n| ").Append(ReviewSummaryRenderer.Literal(row.Name))
+                    .Append(" | ").Append(Money(row.Actual, display))
+                    .Append(" | ").Append(Money(row.Estimated, display)).Append(" | ");
+                table.Append(byModel
+                    ? $"{Count(row.InputTokens)} | {Count(row.OutputTokens)} | {Count(row.Calls)} |"
+                    : $"{Count(row.Calls)} | {ModelList(row.Models)} |");
+            }
+            return table.ToString();
+        }
+
+        var list = new StringBuilder(title);
+        foreach (var row in rows)
+        {
+            list.Append("\n- ").Append(ReviewSummaryRenderer.Literal(row.Name)).Append(": ")
+                .Append(Money(row.Actual, display)).Append(" actual, ")
+                .Append(Money(row.Estimated, display)).Append(" estimated · ")
+                .Append(CallCount(row.Calls)).Append(" · ");
+            list.Append(byModel
+                ? $"{Count(row.InputTokens)} input and {Count(row.OutputTokens)} output tokens"
+                : ModelList(row.Models));
+        }
+        return list.ToString();
+    }
+
+    private static ReviewUsageRow Row(string name, IReadOnlyList<ReviewNodeExecution> executions)
+    {
+        var estimated = executions.Where(n => n.CostBasis == EstimatedBasis).Sum(n => n.CostUsd);
+        return new(name, executions.Sum(n => n.CostUsd) - estimated, estimated,
+            executions.Sum(n => n.InputTokens), executions.Sum(n => n.OutputTokens),
+            executions.Count(n => n.CacheStatus != CacheHit),
+            executions.Select(n => n.Model).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList());
+    }
+
+    private static bool HasUsage(ReviewNodeExecution execution) =>
+        execution.Model is not null || execution.InputTokens != 0 || execution.OutputTokens != 0 || execution.CostUsd != 0;
+
+    private static TimeSpan Elapsed(DateTime start, DateTime now) =>
+        start == default || now < start ? TimeSpan.Zero : now - start;
+
+    private static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+
+    private static string CallCount(int calls) => calls == 1 ? "1 model call" : $"{Count(calls)} model calls";
+
+    private static string ModelList(IReadOnlyList<string> models) =>
+        models.Count == 0 ? "none" : string.Join(", ", models.Select(ReviewSummaryRenderer.Literal));
+}

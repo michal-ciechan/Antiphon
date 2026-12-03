@@ -24,7 +24,8 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// GitHub #120: that is the <c>claude-code</c> CLI profile; a request may name another profile, whose argument
 /// template and parser are its <see cref="ICliProfileAdapter"/> (<c>codex exec</c>; <c>grok</c> is refused).
 /// </summary>
-public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> settings, ILogger<ClaudeCliProcess> logger) : IClaudeCli
+public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> settings, ILogger<ClaudeCliProcess> logger)
+    : IClaudeCli, IClaudeCliVersionProbe
 {
     /// <summary>The variables a parent Claude Code session sets that would make the child think it is nested.</summary>
     public static readonly IReadOnlyList<string> NestingMarkers =
@@ -66,7 +67,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         try
         {
             outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
-                request.Timeout, adapter.Environment, ct);
+                request.Timeout, adapter.Environment, ct, request.CaptureEventLineAsync);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
         {
@@ -80,6 +81,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
                 ClaudeCliFailureKind.Start);
         }
 
+        request.CaptureOutput?.Invoke(new(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError));
         if (outcome.TimedOut)
             throw new ClaudeCliException($"{profile.Label} did not finish within {Describe(request.Timeout)}. Its process tree was killed.",
                 ClaudeCliFailureKind.Timeout);
@@ -88,6 +90,20 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             profile.Label, request.Model, Stopwatch.GetElapsedTime(started).TotalSeconds, result.Model, result.InputTokens, result.OutputTokens,
             result.CostUsd);
         return result with { CliName = profile.Name, CliVersion = await VersionAsync(command, adapter, ct) };
+    }
+
+    /// <summary>GitHub #118: the profile's executable version (read once per command), for the model-call cache key.</summary>
+    public Task<string?> VersionAsync(string? profile, CancellationToken ct)
+    {
+        try
+        {
+            var resolved = ReviewCliProfiles.RequireReadOnly(profile);
+            return VersionAsync(settings.Value.Cli.CommandFor(resolved), CliProfileAdapters.For(resolved), ct);
+        }
+        catch (CliProfileRefusedException)
+        {
+            return Task.FromResult<string?>(null);
+        }
     }
 
     /// <summary>The executable's version, read once per command with <c>--version</c>; null when it cannot be read.</summary>
@@ -116,7 +132,11 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
     public static IReadOnlyList<string> Arguments(ClaudeCliRequest request)
     {
         var tools = string.Join(",", request.Tools.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()));
-        var arguments = new List<string> { "-p", "--model", request.Model, "--output-format", "json", "--tools", tools };
+        var arguments = new List<string> { "-p", "--model", request.Model, "--output-format",
+            request.CaptureEventLineAsync is null ? "json" : "stream-json" };
+        if (request.CaptureEventLineAsync is not null)
+            arguments.Add("--verbose");
+        arguments.AddRange(["--tools", tools]);
         if (tools.Length > 0)
             arguments.AddRange(["--allowedTools", tools]);
         arguments.AddRange(["--setting-sources", "", "--no-session-persistence", "--strict-mcp-config"]);
@@ -525,7 +545,8 @@ internal static class ReviewChildProcess
     /// <see cref="OperationCanceledException"/> after killing it when <paramref name="ct"/> is cancelled.
     /// </summary>
     public static async Task<Outcome> RunAsync(string fileName, IReadOnlyList<string> arguments, string? stdin, string workingDirectory,
-        TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment, CancellationToken ct)
+        TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment, CancellationToken ct,
+        Func<string, Task>? captureEventLineAsync = null)
     {
         ct.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(fileName)
@@ -556,7 +577,10 @@ internal static class ReviewChildProcess
 
         using var process = new Process { StartInfo = info };
         process.Start();
-        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        using var stopCapture = new CancellationTokenSource();
+        var stdout = captureEventLineAsync is null
+            ? process.StandardOutput.ReadToEndAsync(CancellationToken.None)
+            : ReadEventsAsync(process.StandardOutput, captureEventLineAsync, stopCapture.Token);
         var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout > TimeSpan.Zero ? timeout : TimeSpan.FromMilliseconds(1));
@@ -591,12 +615,24 @@ internal static class ReviewChildProcess
         {
             Kill(process);
             var partialOut = await DrainAsync(stdout);
+            await stopCapture.CancelAsync();
             var partialErr = await DrainAsync(stderr);
             ct.ThrowIfCancellationRequested();
             return new Outcome(-1, partialOut, partialErr, TimedOut: true);
         }
 
         return new Outcome(process.ExitCode, await stdout, await stderr, TimedOut: false);
+    }
+
+    private static async Task<string> ReadEventsAsync(StreamReader reader, Func<string, Task> capture, CancellationToken ct)
+    {
+        var stdout = new StringBuilder();
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            await capture(line);
+            stdout.Append(line).Append('\n');
+        }
+        return stdout.ToString();
     }
 
     public static void TryDeleteDirectory(string directory)

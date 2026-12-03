@@ -52,6 +52,7 @@ public sealed class DelegateCheckProbe
     private readonly IGitWorkspace _git;
     private readonly TimeProvider _timeProvider;
     private readonly SupervisionSettings _supervision;
+    private readonly ContextWindowSettings _contextWindow;
     // CARD-0353 S3. Configuration only, like SupervisionSettings above — the read-only guarantee in
     // the class comment still holds. Optional so every harness that predates the card keeps
     // constructing this; absent, the shipped defaults are used, never a missing DEADLINE line.
@@ -63,7 +64,9 @@ public sealed class DelegateCheckProbe
         IGitWorkspace git,
         TimeProvider timeProvider,
         IOptions<SupervisionSettings> supervision,
-        IOptions<DelegationSettings>? delegation = null, TaskProviderWaitReader? providerWait = null)
+        IOptions<DelegationSettings>? delegation = null,
+        TaskProviderWaitReader? providerWait = null,
+        IOptions<ContextWindowSettings>? contextWindow = null)
     {
         _providerWait = providerWait;
         _db = db;
@@ -71,6 +74,7 @@ public sealed class DelegateCheckProbe
         _timeProvider = timeProvider;
         _supervision = supervision.Value;
         _delegation = delegation?.Value ?? new DelegationSettings();
+        _contextWindow = contextWindow?.Value ?? new ContextWindowSettings();
     }
 
     // ---- the fact bundle -----------------------------------------------------------------------
@@ -139,7 +143,8 @@ public sealed class DelegateCheckProbe
         int TranscriptEntries,
         DateTime? LastEntryAt,
         TimeSpan? SinceLastEntry,
-        CheckBootTurn? BootTurn = null);
+        CheckBootTurn? BootTurn = null,
+        SessionContextDiagnostic? ContextUsage = null);
 
     /// <param name="PromptAt">When the latest real prompt landed.</param>
     /// <param name="SincePrompt">How long the session has been silent since it.</param>
@@ -334,11 +339,12 @@ public sealed class DelegateCheckProbe
         if (task.AgentSessionId is not Guid sessionId)
             return null;
 
-        var status = await _db.AgentSessions.AsNoTracking()
+        var session = await _db.AgentSessions.AsNoTracking()
             .Where(s => s.Id == sessionId)
-            .Select(s => (SessionStatus?)s.Status)
+            .Select(s => new ContextDiagnosticSession(s.Id, s.AgentKind, s.EffectiveModelId,
+                s.Status, s.StartedAt, s.LaunchResumedAt, s.EndedAt))
             .FirstOrDefaultAsync(ct);
-        if (status is not SessionStatus sessionStatus)
+        if (session is null)
             return null;
 
         var count = await _db.TranscriptEntries.AsNoTracking()
@@ -365,9 +371,10 @@ public sealed class DelegateCheckProbe
             }
         }
 
+        var context = await SessionContextUsage.LoadDiagnosticAsync(_db, session, _contextWindow, ct);
         return new CheckSessionFacts(
-            sessionId, sessionStatus, working, count, lastAt,
-            lastAt is { } at ? now - at : null, bootTurn);
+            sessionId, session.Status, working, count, lastAt,
+            lastAt is { } at ? now - at : null, bootTurn, context);
     }
 
     /// <summary>
@@ -617,6 +624,9 @@ public sealed class DelegateCheckProbe
                   .Append(", no qualifying boot-model reply since (").Append(Duration(boot.SincePrompt))
                   .AppendLine("). The prompt was DELIVERED; the provider has not answered it.");
             }
+            if (session.ContextUsage is { } context)
+                sb.Append("  CONTEXT OBSERVATION ").Append(context.Provider).Append(": ")
+                  .AppendLine(SessionContextUsage.FormatDiagnostic(context));
         }
         else
         {

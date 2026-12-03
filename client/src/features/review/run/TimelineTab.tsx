@@ -1,7 +1,9 @@
 import { Badge, Box, Group, Paper, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useMemo, useState } from 'react'
 import type { NodeExecutionDto, ReviewGateDto, ReviewIterationTrigger, ReviewOpenGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { ByoaRunActivity } from '../../byoa/ByoaRunActivity'
 import { CostText } from '../components/CostText'
+import { currentReviewApiMode } from '../reviewApi'
 import { ModelBadge } from '../components/ReviewBadges'
 import { SectionLabel } from '../components/SectionLabel'
 import { NODE_STATUS_META, modelColor } from '../reviewMeta'
@@ -104,15 +106,22 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
   const ticks = [1, 2, 5, 10, 15, 30, 60, 120].find((m) => m * scale >= 44) ?? 240
   const sel = tracks.flatMap((t) => t.bars).find((b) => b.exec.id === selected)?.exec
 
+  // GitHub #113: requests agents made on this run with BYOA keys (only against a real server).
+  const byoaActivity = <ByoaRunActivity runId={run.id} enabled={currentReviewApiMode() === 'http'} />
+
   if (tracks.length === 0)
     return (
-      <Text size="sm" c="dimmed">
-        Nothing has run yet.
-      </Text>
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">
+          Nothing has run yet.
+        </Text>
+        {byoaActivity}
+      </Stack>
     )
 
   return (
     <Stack gap="sm">
+      {byoaActivity}
       <Paper withBorder radius="md" p="xs">
         <SectionLabel>Iterations ribbon</SectionLabel>
         <Group gap={0} wrap="nowrap" align="stretch">

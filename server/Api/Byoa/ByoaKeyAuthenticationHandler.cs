@@ -1,0 +1,68 @@
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Api.Byoa;
+
+/// <summary>
+/// GitHub #113: authenticates a request that carries <c>X-Antiphon-Api-Key</c>. A valid key becomes a principal of
+/// authentication type <see cref="ByoaAuth.Scheme"/> named for the key's owner, with the owner's repository claims as
+/// they were when the key was made (the same claims a review sign-in session carries) and one claim per scope.
+/// <see cref="Middleware.ByoaKeyMiddleware"/> calls it only when the header is present and refuses the request on any
+/// failure, so a bad key never falls back to the anonymous or default viewer.
+/// </summary>
+public sealed class ByoaKeyAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    ByoaKeyService keys,
+    IOptionsMonitor<ReviewSettings> review)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (!Request.Headers.TryGetValue(ByoaAuth.HeaderName, out var values))
+            return AuthenticateResult.NoResult();
+        if (values.Count != 1)
+            return Fail(ByoaKeyService.FailureInvalid, "Send exactly one X-Antiphon-Api-Key header.");
+
+        var settings = review.CurrentValue;
+        var issuer = settings.Auth.IsGitHub ? settings.Auth.Issuer().AbsoluteUri : null;
+        var result = await keys.AuthenticateAsync(values[0], issuer, Context.RequestAborted);
+        if (!result.Succeeded)
+            return Fail(result.FailureCode!, result.FailureMessage!);
+
+        var key = result.Key!;
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, key.OwnerLogin),
+            new(ByoaAuth.KeyIdClaim, key.Id.ToString("D")),
+            new(ByoaAuth.KeyNameClaim, key.Name),
+            new(ByoaAuth.IdentityClaim, key.OwnerIdentity),
+        };
+        claims.AddRange(key.Scopes.Select(s => new Claim(ByoaAuth.ScopeClaim, s)));
+        if (!string.IsNullOrWhiteSpace(key.OwnerDisplayName))
+            claims.Add(new Claim(ReviewViewer.DisplayNameClaim, key.OwnerDisplayName));
+        if (key.OwnerIssuer is not null)
+            claims.Add(new Claim(ReviewViewer.IssuerClaim, key.OwnerIssuer));
+        if (key.RepositoryKeys is null)
+            claims.Add(new Claim(ReviewViewer.AllReposClaim, "true"));
+        else
+            claims.AddRange(key.RepositoryKeys.Select(r => new Claim(ReviewViewer.RepoClaim, r)));
+
+        Context.Items[ByoaRequest.KeyItem] = key;
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, ByoaAuth.Scheme, ClaimTypes.Name, ClaimTypes.Role));
+        return AuthenticateResult.Success(new AuthenticationTicket(principal, ByoaAuth.Scheme));
+    }
+
+    private AuthenticateResult Fail(string code, string message)
+    {
+        Context.Items[ByoaRequest.FailureCodeItem] = code;
+        return AuthenticateResult.Fail(message);
+    }
+}

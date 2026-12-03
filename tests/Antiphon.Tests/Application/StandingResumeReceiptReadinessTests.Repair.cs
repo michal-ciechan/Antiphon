@@ -225,7 +225,9 @@ public partial class StandingResumeReceiptReadinessTests
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
-            ConnectionString = schema.ConnectionString, TimeProvider = time
+            ConnectionString = schema.ConnectionString,
+            TimeProvider = time,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Move UTC backward while checking refused receipt custody and retention.")
         });
         var generation = await OwnAsync(h);
         var oldNote = await EnqueueNoteAsync(h, generation);

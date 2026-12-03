@@ -144,7 +144,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         run.GetProperty("botOnlyRounds").GetInt32().ShouldBe(1);
         Outcomes(run, 1).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "findings"), ("await-fixes", "Waiting", null),
         ]);
@@ -193,7 +193,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         reply.Body.ShouldContain("Moving the release after the flush.");
 
         // 4. The author pushes; round 2 is clean but the change now touches an external contract.
-        factory.Decisions.Categorise(externalContract: 0.9).Yes("still_present_f1", 0.1);
+        factory.Decisions.Categorise(externalContract: 0.9).Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
         pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
         (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
         run = await WaitForAsync(client, id, "AtGate");
@@ -218,11 +218,11 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         listed.GetProperty("openGate").GetProperty("title").GetString().ShouldBe("Approval gate");
         (await client.GetFromJsonAsync<JsonElement>("/api/review-runs?gate=MergeGate")).GetProperty("items").EnumerateArray()
             .ShouldNotContain(i => i.GetProperty("id").GetString() == id);
-        factory.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "still_present_f1"));
+        factory.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "fix_f1"));
         factory.Reviewer.Requests.Where(r => r.Round == 2).ShouldAllBe(r => r.Pack.Contains("F2 [Nit, Open]"));
 
         findings = await FindingsAsync(client, id);
-        findings["F1"].GetProperty("status").GetString().ShouldBe("Fixed", "still_present said no");
+        findings["F1"].GetProperty("status").GetString().ShouldBe("Fixed", "the fix check said fixed");
         findings["F2"].GetProperty("status").GetString().ShouldBe("Open", "an open nit is below round 2's bar");
         await WaitForFindingAsync(client, id, "F1", f => f.GetProperty("syncState").GetString() == "Synced");
         pr.Read(p => p.Replies.Count).ShouldBe(2, "the bot's fixed note is replied in the thread");
@@ -276,7 +276,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         pr.Status("antiphon/approval", updatedHead)!.State.ShouldBe(CodeHostStatusState.Success);
         Outcomes(run, 2).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "incremental"), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "incremental"), ("fix-verify", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
             ("needs-human-approval", "Succeeded", "yes"), ("human-approve", "Succeeded", "approve"), ("merge-gate", "Succeeded", "approve"),
@@ -316,7 +316,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         run = await WaitForAsync(client, id, "Merged");
         Outcomes(run, 1).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
             ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null), ("merge-gate", "Succeeded", "merge"),
@@ -496,6 +496,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.Repos[LargeDeploymentsRepo] = new() { SimpleChange = [ImageBumpRule], LargeSizes = ["XS"] };
                 s.Repos[InfraTeamRepo] = new() { HumanRequiredCategories = ["security"] };
                 s.Repos[ShippedDeploymentsRepo] = new() { ShippedSources = [OrdersSource] };
+                s.Repos[RationaleRepo] = new() { SimpleChange = [RationaleImageBumpRule], Facts = RationaleFacts };
             });
         }
     }

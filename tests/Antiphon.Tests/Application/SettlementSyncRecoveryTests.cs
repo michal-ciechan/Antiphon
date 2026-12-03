@@ -662,29 +662,12 @@ public sealed class SettlementSyncRecoveryTests
     /// re-check keeps the Held warning and moves the next attempt forward 60 minutes,
     /// whether the recorded directory is still present or temporarily absent.
     /// </summary>
+    // Preserve the historical checkpoint selector for these two database-free cases.
     [Test]
     [Arguments("live")]
     [Arguments("absent")]
-    public async Task C1136_RevokedRetirementKeepsHeldDebtAndReschedules(string scenario)
-    {
-        AssertHeldRecheckReadsNoFilesystem();
-        await using var world = await SeedHeldTipAsync();
-        var seeded = await DebtAsync(world);
-        seeded.WorktreePath.ShouldNotBeNullOrWhiteSpace();
-        var path = seeded.WorktreePath!;
-        var head = await world.Git.HeadAsync();
-        await AddRetirementAsync(world, seeded, WorktreeRetirementState.Revoked, active: false, committedRemoval: false);
-        if (scenario == "absent")
-            DeleteTree(path);
-
-        await AssertNotDueAsync(world, seeded, scenario + " is not due yet");
-        world.DebtClock.Advance(TimeSpan.FromMinutes(60));
-        await AssertHeldRescheduledAsync(world, seeded, scenario, scenario == "live" ? head : null);
-        if (scenario == "absent")
-            Directory.Exists(path).ShouldBeFalse(scenario);
-        else
-            Directory.Exists(path).ShouldBeTrue(scenario);
-    }
+    public Task C1136_RevokedRetirementKeepsHeldDebtAndReschedules(string scenario) =>
+        SettlementSyncRecoveryUnitTests.AssertHeldRestampAsync(scenario == "live");
 
     /// <summary>
     /// CARD-1136 F3b. A missing worktree directory without a completed retirement is not
@@ -941,7 +924,7 @@ public sealed class SettlementSyncRecoveryTests
         var source = ReadRepoFile("server/Application/Services/SettlementSyncRecoveryService.cs");
         var closure = ScanHeldRestampClosure(source);
         string.Join(", ", closure.Methods).ShouldBe(
-            "ClaimAsync, LockTaskAsync, ExhaustedDesktopMatchesAsync, MarkExhaustedReadyAsync, RescheduleHeldAsync, RescheduleHeldInNewTransactionAsync, EpisodeMatches",
+            "ClaimAsync, LockTaskAsync, ExhaustedDesktopMatchesAsync, RescheduleHeldInNewTransactionAsync, EpisodeMatches",
             "Held restamp call-path closure");
         closure.FilesystemAccess.ShouldBeEmpty(
             "Held restamp closure " + string.Join(", ", closure.Methods));

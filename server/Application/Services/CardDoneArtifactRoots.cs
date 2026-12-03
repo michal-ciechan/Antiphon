@@ -1,5 +1,4 @@
 using Antiphon.Server.Infrastructure.Git;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
@@ -8,11 +7,10 @@ internal static class CardDoneArtifactRoots
 {
     public static async Task<IReadOnlyList<string>> ReadAsync(AppDbContext db, Guid cleanupId, CancellationToken ct)
     {
-        var roots = await db.CardWorktreeCleanupEndpoints.AsNoTracking()
-            .Where(e => e.Target.CleanupId == cleanupId).Select(e => e.WorktreePath).ToListAsync(ct);
-        roots.AddRange(await db.CardWorktreeCleanupTargets.AsNoTracking()
-            .Where(t => t.CleanupId == cleanupId).Select(t => t.WorktreePath).ToListAsync(ct));
-        return roots.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.Ordinal)
-            .SelectMany(p => new[] { p, WorktreeSetAside.SetAsidePath(p) }).ToArray();
+        return Expand(await new CardWorktreeMirrorCleanupStore(db).ListArtifactRootPathsAsync(cleanupId, ct));
     }
+
+    internal static IReadOnlyList<string> Expand(IEnumerable<string> roots) =>
+        roots.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.Ordinal)
+            .SelectMany(p => new[] { p, WorktreeSetAside.SetAsidePath(p) }).ToArray();
 }

@@ -115,12 +115,10 @@ public sealed class CodexCommandLengthSessionTests
         Directory.CreateDirectory(cwd);
         var logs = Path.Combine(tempRoot, "logs");
         Directory.CreateDirectory(logs);
-        var codexHome = Path.Combine(tempRoot, "codex-home");
-        Directory.CreateDirectory(codexHome);
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
         var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
         {
             ["TERM"] = "xterm-256color",
@@ -226,7 +224,6 @@ public sealed class CodexCommandLengthSessionTests
         {
             try { await adapter.KillAsync(TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch { /* teardown */ }
-            RealCliStubBServerHarness.TryDelete(tempRoot);
         }
     }
 

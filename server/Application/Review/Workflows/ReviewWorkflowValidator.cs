@@ -77,7 +77,8 @@ public static class ReviewWorkflowValidator
         WorkflowDefinition workflow,
         Func<string?, ReviewStepContract?> findStep,
         ReviewWorkflowChainNames? chains = null,
-        Func<WorkflowNode, bool>? continuesOnFailure = null)
+        Func<WorkflowNode, bool>? continuesOnFailure = null,
+        Func<string, string?>? resolveExtensionKind = null)
     {
         var diagnostics = new DiagnosticList();
         var graph = new ValidationGraph(workflow);
@@ -107,6 +108,12 @@ public static class ReviewWorkflowValidator
                     if (node.Run is not null)
                         diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
                     ValidateControlNode(graph, node, diagnostics);
+                    break;
+                case ReviewNodeKind.Extension:
+                    if (!ReviewExtensionSteps.ValidRun(node.Run))
+                        diagnostics.Add(Error(Codes.InvalidParameter, $"Extension '{node.Id}' needs run: ext.<name>.", [node.Id]) with { Field = "run" });
+                    else if (resolveExtensionKind is not null && resolveExtensionKind(node.Run![4..]) is null)
+                        diagnostics.Add(Error(Codes.InvalidParameter, $"Extension '{node.Run}' has no enabled backend.", [node.Id]) with { Field = "run" });
                     break;
                 case ReviewNodeKind.Prompt:
                     if (node.Run is not null)
@@ -292,6 +299,13 @@ public static class ReviewWorkflowValidator
             diagnostics.Add(Error(Codes.UnsupportedInput, $"Node '{node.Id}' does not support declared inputs.", [node.Id]));
             return;
         }
+        if (node.Kind == ReviewNodeKind.Extension)
+        {
+            var ids = inputs.Cast<string>().ToArray();
+            if (ids.Length > ReviewExtensionSteps.MaxInputs || ids.Contains(node.Id, StringComparer.Ordinal)
+                || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+                diagnostics.Add(Error(Codes.InvalidInput, $"Extension '{node.Id}' needs at most {ReviewExtensionSteps.MaxInputs} distinct producer IDs other than itself.", [node.Id]) with { Field = "inputs" });
+        }
         // A Prompt renders an unusable producer row (failed-continued, no output) as an [Unavailable] block,
         // so its producers need only run on every path; a continued failure does not split the route.
         Func<WorkflowNode, bool>? producerContinues = node.Kind == ReviewNodeKind.Prompt ? _ => false : continuesOnFailure;
@@ -392,8 +406,14 @@ public static class ReviewWorkflowValidator
 
         // onFailure: continue | stop, with an optional fallback output (the edge a failed-continued step takes).
         var onFailure = node.StringParam("onFailure");
-        if (onFailure is not null && onFailure is not ("continue" or "stop"))
-            diagnostics.Add(Error(Codes.OnFailure, $"Node '{node.Id}' onFailure '{onFailure}' must be continue or stop.", [node.Id]));
+        if (node.Kind == ReviewNodeKind.Extension && onFailure == "default")
+        {
+            if (!ReviewExtensionSteps.TryReadDefault(node, out _))
+                diagnostics.Add(Error(Codes.OnFailure, $"Extension '{node.Id}' needs defaultValue as a JSON string up to 16 KiB.", [node.Id])
+                    with { Field = "defaultValue" });
+        }
+        else if (onFailure is not null && onFailure is not ("continue" or "stop"))
+            diagnostics.Add(Error(Codes.OnFailure, $"Node '{node.Id}' onFailure '{onFailure}' must be continue or stop{(node.Kind == ReviewNodeKind.Extension ? " or default" : "")}.", [node.Id]));
         else if (onFailure == "continue" && node.Kind is ReviewNodeKind.Gate or ReviewNodeKind.Wait or ReviewNodeKind.FanOut)
             diagnostics.Add(Error(Codes.OnFailure, $"Node '{node.Id}' is a {node.Kind}: only a step that does work can continue past a failure.", [node.Id]));
         if (node.StringParam("fallback") is { } fallback && node.ListParam("outputs") is { Count: > 0 } outputs && !outputs.Contains(fallback, StringComparer.Ordinal))
@@ -465,12 +485,9 @@ public static class ReviewWorkflowValidator
             {
                 if (max < 1)
                     diagnostics.Add(Error(Codes.MaxIterations, $"Edge {edge.From} -> {edge.To} maxIterations must be at least 1.", [edge.From, edge.To], edge));
-                if (edge.Overflow is null)
-                {
-                    diagnostics.Add(Error(Codes.MissingOverflow,
-                        $"Edge {edge.From} -> {edge.To} has maxIterations but no overflow gate to open over the limit (D-2).", [edge.From, edge.To], edge));
-                }
-                else if (graph.Node(edge.Overflow) is not { } overflow)
+                if (edge.Overflow is not { } overflowId)
+                    continue;
+                if (graph.Node(overflowId) is not { } overflow)
                 {
                     diagnostics.Add(Error(Codes.UnknownNode, $"Edge {edge.From} -> {edge.To} overflows to unknown node '{edge.Overflow}'.", [edge.Overflow], edge));
                 }

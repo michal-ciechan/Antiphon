@@ -17,92 +17,6 @@ namespace Antiphon.Tests.Application;
 public sealed class ExpectationSchedulingTests
 {
     [Test]
-    public async Task C650_Unanswered_episode_pages_without_repeat_typing()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
-        await SeedSilentAsync(world);
-        var clock = Clock(world.Now);
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        clock.Advance(TimeSpan.FromMinutes(31));
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(0);
-        await using (var db = world.Db())
-        {
-            (await db.ExpectationNudges.CountAsync()).ShouldBe(1);
-            var first = await db.ExpectationNudges.SingleAsync();
-            first.AnsweredAt.ShouldBeNull();
-        }
-    }
-
-    [Test]
-    public async Task C650_Acknowledged_unresolved_episode_repeats_after_answer_window()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
-        await SeedSilentAsync(world);
-        var clock = Clock(world.Now);
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        await using (var db = world.Db())
-            await db.ExpectationNudges.ExecuteUpdateAsync(u => u.SetProperty(n => n.AnsweredAt, world.Now.AddMinutes(1)));
-        clock.SetUtcNow(new DateTimeOffset(world.Now.AddMinutes(30).AddSeconds(59), TimeSpan.Zero));
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(0);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        await using var read = world.Db();
-        (await read.ExpectationNudges.CountAsync()).ShouldBe(2);
-    }
-
-    [Test]
-    public async Task C650_Config_disable_change_and_expiry_cancel_stale_unsent_work()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
-        await SeedSilentAsync(world);
-        var clock = Clock(world.Now);
-        (await ScanAsync(world, clock)).NudgesCommitted.ShouldBe(1);
-        var original = world.Directive.OperatorChannelId;
-        world.Directive.Enabled = false;
-        await using (var db = world.Db())
-        {
-            var service = new ExpectationNudgeDeliveryService(db, new RefusingSender(), clock);
-            var id = await db.ExpectationNudges.Select(n => n.Id).SingleAsync();
-            (await service.DeliverAsync(world.Directive, id, CancellationToken.None)).Reason
-                .ShouldBe("directive_inactive_or_changed");
-        }
-        world.Directive.Enabled = true;
-        world.Directive.OperatorChannelId = Guid.NewGuid();
-        await using (var db = world.Db())
-        {
-            var service = new ExpectationNudgeDeliveryService(db, new RefusingSender(), clock);
-            var id = await db.ExpectationNudges.Select(n => n.Id).SingleAsync();
-            (await service.DeliverAsync(world.Directive, id, CancellationToken.None)).Reason
-                .ShouldBe("directive_inactive_or_changed");
-        }
-        world.Directive.OperatorChannelId = original;
-        await using (var db = world.Db())
-            await db.ChatChannels.Where(c => c.Id == original).ExecuteUpdateAsync(u =>
-                u.SetProperty(c => c.ExternalId, "c650-operator-moved"));
-        await using (var db = world.Db())
-        {
-            var service = new ExpectationNudgeDeliveryService(db, new RefusingSender(), clock);
-            var id = await db.ExpectationNudges.Select(n => n.Id).SingleAsync();
-            (await service.DeliverAsync(world.Directive, id, CancellationToken.None)).Reason
-                .ShouldBe("directive_inactive_or_changed");
-        }
-        await using (var db = world.Db())
-            await db.ChatChannels.Where(c => c.Id == original).ExecuteUpdateAsync(u =>
-                u.SetProperty(c => c.ExternalId, "c650-operator-" + original.ToString("N")));
-        world.Directive.ActiveUntilUtc = new DateTimeOffset(world.Now.AddSeconds(-1), TimeSpan.Zero);
-        await using (var db = world.Db())
-        {
-            var service = new ExpectationNudgeDeliveryService(db, new RefusingSender(), clock);
-            var id = await db.ExpectationNudges.Select(n => n.Id).SingleAsync();
-            (await service.DeliverAsync(world.Directive, id, CancellationToken.None)).Reason
-                .ShouldBe("directive_inactive_or_changed");
-        }
-    }
-
-    [Test]
     public async Task C650_Prompt_byte_ceiling_keeps_identity_and_audit()
     {
         var id = Guid.NewGuid();
@@ -110,7 +24,7 @@ public sealed class ExpectationSchedulingTests
         var condition = new ExpectationCondition
         {
             Kind = ExpectationEpisodeKind.DispatchFence, SubjectKey = "fence:emoji",
-            Scope = "repo", ReasonCode = "repository-fenced", Evidence = string.Concat(Enumerable.Repeat("😀", 250)),
+            Scope = "repo", ReasonCode = "repository-fenced", Evidence = string.Concat(Enumerable.Repeat("ðŸ˜€", 250)),
             IsDue = true, Immediate = true,
         };
         var minimum = ExpectationPromptFormatter.FormatForWrite(id, "tonight", board, [],
@@ -147,7 +61,7 @@ public sealed class ExpectationSchedulingTests
         await using (var db = world.Db())
         {
             var ledger = new ExpectationLedger(db, clock, new ExpectationTestWorld.QuietBus());
-            var scan = await new ExpectationWatchdogService(db, ledger, clock,
+            var scan = await ExpectationTestWorld.CreateService(db, ledger, clock,
                 deliveryProfile: profile).ScanAsync(world.Directive, ExpectationProbeInput.None,
                 CancellationToken.None);
             scan.NudgesCommitted.ShouldBe(1);
@@ -167,17 +81,5 @@ public sealed class ExpectationSchedulingTests
         await using var db = world.Db();
         db.AgentTasks.Add(world.Task(Guid.NewGuid(), AgentTaskStatus.Dispatched, world.Now.AddMinutes(-20)));
         await db.SaveChangesAsync();
-    }
-    private static async Task<ExpectationScanResult> ScanAsync(ExpectationTestWorld world, FakeTimeProvider clock)
-    {
-        await using var db = world.Db();
-        return await world.Service(db, clock).ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
-    }
-    private sealed class RefusingSender : IExpectationPromptSender
-    {
-        public Task<ExpectationSendResult> SendAsync(Guid sessionId, DateTime generation, Guid agentId,
-            string body, Func<ExpectationSendAttempt, CancellationToken, Task<bool>> commitAttempt,
-            CancellationToken ct, Func<ExpectationSendResult, CancellationToken, Task>? recordOutcome = null) =>
-            throw new InvalidOperationException("inactive directive sent a prompt");
     }
 }

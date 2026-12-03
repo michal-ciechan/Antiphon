@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.NativeLinuxMigrationAudit;
 using Antiphon.TestSupport;
 using Microsoft.CodeAnalysis;
@@ -424,13 +425,11 @@ public class NativeLinuxPolicyWitnessMutationTests
 
     static string MutateFirstLegacy(string policy)
     {
-        using var document = JsonDocument.Parse(policy);
-        var first = document.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions")[0].GetRawText();
-        var changed = first.Replace("canary workflow", "canary workflow changed", StringComparison.Ordinal);
-        changed.ShouldNotBe(first);
-        var rc = policy.IndexOf("\"rc\":", StringComparison.Ordinal);
-        var at = policy.IndexOf(first, rc, StringComparison.Ordinal);
-        return NativeLinuxPolicyWitness.SealPolicyHash(policy[..at] + changed + policy[(at + first.Length)..]);
+        // Policy() keeps only legacy rows when called without fixture extras.
+        var document = JsonNode.Parse(policy)!.AsObject();
+        var first = document["profiles"]!["rc"]!["exclusions"]![0]!.AsObject();
+        first["reason"] = first["reason"]!.GetValue<string>() + " (fixture edit)";
+        return NativeLinuxPolicyWitness.SealPolicyHash(document.ToJsonString());
     }
 
     static string ReplaceRcExclusions(string policy, string arrayLiteral)

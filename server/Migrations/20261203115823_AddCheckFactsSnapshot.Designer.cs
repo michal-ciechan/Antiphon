@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Antiphon.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261203092322_AddSubscriptionQuotaObservations")]
-    partial class AddSubscriptionQuotaObservations
+    [Migration("20261203115823_AddCheckFactsSnapshot")]
+    partial class AddCheckFactsSnapshot
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1071,6 +1071,9 @@ namespace Antiphon.Server.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
+
+                    b.Property<string>("CheckFactsSnapshotJson")
+                        .HasColumnType("text");
 
                     b.Property<string>("CommitBaselineSha")
                         .HasMaxLength(64)
@@ -10609,57 +10612,6 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("StandingSpecialistRoutings", (string)null);
                 });
 
-            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SubscriptionQuotaObservation", b =>
-                {
-                    b.Property<Guid>("BindingId")
-                        .HasColumnType("uuid");
-
-                    b.Property<long>("Generation")
-                        .HasColumnType("bigint");
-
-                    b.Property<DateTime>("SlotAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Bucket")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
-
-                    b.Property<DateTime>("ObservedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Outcome")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("PrimaryDurationMinutes")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("PrimaryRemainingPercent")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime?>("PrimaryResetsAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Provider")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("SecondaryDurationMinutes")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("SecondaryRemainingPercent")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime?>("SecondaryResetsAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("BindingId", "Generation", "SlotAt")
-                        .HasName("PK_SubscriptionQuotaObservations");
-
-                    b.HasIndex("SlotAt");
-
-                    b.ToTable("SubscriptionQuotaObservations", (string)null);
-                });
-
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.SubscriptionUsageSample", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12159,45 +12111,6 @@ namespace Antiphon.Server.Migrations
                         .HasFilter("\"ActionKey\" IS NOT NULL");
 
                     b.ToTable("WorktreeResidueRunCandidates", (string)null);
-                });
-
-            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewOutboxEvent", b =>
-                {
-                    b.Property<long>("Sequence")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
-
-                    b.Property<string>("Data")
-                        .IsRequired()
-                        .HasColumnType("jsonb");
-
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("OccurredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("PublishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Sequence");
-
-                    b.HasIndex("Id")
-                        .IsUnique();
-
-                    b.HasIndex(new[] { "Sequence" }, "IX_ReviewOutboxEvents_Pending")
-                        .HasFilter("\"PublishedAt\" IS NULL");
-
-                    b.ToTable("ReviewOutboxEvents");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Agent", b =>

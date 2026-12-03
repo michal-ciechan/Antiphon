@@ -3,7 +3,10 @@ import { notifications } from '@mantine/notifications'
 import { useMemo, useState } from 'react'
 import { TbArrowsShuffle } from 'react-icons/tb'
 import { Link, useNavigate } from 'react-router'
+import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, QueueItemDto, QueueScope, ReviewViewerDto } from '../../api/reviewEngine'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { reviewQueueContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GatePasses } from './components/GatePasses'
 import { OwnerChips } from './components/OwnerChips'
@@ -185,6 +188,17 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
   const current = scope === 'Mine' ? mine : scope === 'Teams' ? teams : all
   const counts: Record<QueueScope, number | undefined> = { Mine: mine.data?.total, Teams: teams.data?.total, All: all.data?.total }
   const rows = useMemo(() => (current.data?.items ?? []).filter((i) => kinds.length === 0 || kinds.includes(i.gate.kind)), [current.data, kinds])
+  // GitHub #113: the tab, the gate-kind filter and the visible queue, for the header's BYOA drawer.
+  useByoaPageContext(
+    reviewQueueContribution({
+      scope,
+      kinds,
+      viewerLogin: viewer.login,
+      rows,
+      counts,
+      errors: current.error ? [getApiErrorMessage(current.error, 'The queue could not be loaded.')] : [],
+    }),
+  )
 
   return (
     <>

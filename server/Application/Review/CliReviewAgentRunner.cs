@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Logging;
@@ -46,15 +48,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
     private readonly string _root;
+    private readonly IReviewArtifactStore? _artifacts;
+    private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
-        ILogger<CliReviewAgentRunner> logger, string? workRoot = null)
+        ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null)
     {
         _cli = cli;
         _checkout = checkout;
         _settings = settings;
         _time = time;
         _logger = logger;
+        _artifacts = artifacts;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
     }
@@ -79,7 +84,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         }
 
         var id = Guid.NewGuid().ToString("N");
-        var run = new Run();
+        var run = new Run(_settings.Value.Cli.ModelFor(profile, request.Tier));
         var key = HandlePrefix + id;
         _runs[key] = run;
         run.Work = Task.Run(() => ExecuteAsync(request, profile, id, run, _stopping.Token), CancellationToken.None);
@@ -91,6 +96,22 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
 
     /// <summary>The run behind <paramref name="handle"/>, for tests that wait on it; null when unknown.</summary>
     public Task? Completion(string handle) => _runs.TryGetValue(handle, out var run) ? run.Work : null;
+
+    public sealed record Activity(ReviewNodeStatus Status, DateTime? StartedAt, string Model, long InputTokens, long OutputTokens);
+
+    public Activity? GetActivity(string handle)
+    {
+        if (!_runs.TryGetValue(handle, out var run))
+            return null;
+
+        lock (run)
+        {
+            var status = run.FinishedAt is not null ? ReviewNodeStatus.Waiting
+                : run.StartedAt is not null ? ReviewNodeStatus.Running : ReviewNodeStatus.Pending;
+            return new Activity(status, run.StartedAt, run.Usage?.Model ?? run.LiveUsage.Model ?? run.Model,
+                run.Usage?.InputTokens ?? run.LiveUsage.InputTokens, run.Usage?.OutputTokens ?? run.LiveUsage.OutputTokens);
+        }
+    }
 
     /// <summary>Stops every running reviewer (their process trees are killed). The source is not disposed: runs still read its token.</summary>
     public void Dispose() => _stopping.Cancel();
@@ -117,7 +138,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
     private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, string id, Run run, CancellationToken stopping)
     {
         var options = _settings.Value;
-        var model = options.Cli.ModelFor(profile, request.Tier);
+        var model = run.Model;
         var call = string.IsNullOrWhiteSpace(model) ? profile.Label : $"{profile.Label} {model}";
         // The default profile's request stays exactly what it was before GitHub #120 (no profile name on it).
         var requested = profile.Name == ReviewCliProfiles.ClaudeCodeName ? null : profile.Name;
@@ -127,6 +148,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         {
             await _slots.WaitAsync(stopping);
             acquired = true;
+            lock (run)
+                run.StartedAt = _time.GetUtcNow().UtcDateTime;
             var directory = Path.Combine(_root, id);
             var repoPath = RepoPath(request, options);
             var remote = request.Host == ReviewHost.GitHub
@@ -140,7 +163,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             try
             {
                 var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
-                var answer = await _cli.RunAsync(new ClaudeCliRequest(prompt, model, ReviewerTools, directory, timeout, requested), stopping);
+                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested), profile, run, stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
                     ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
@@ -182,6 +205,79 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         {
             if (acquired)
                 _slots.Release();
+        }
+    }
+
+    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, ReviewCliProfile profile, Run run,
+        CancellationToken ct)
+    {
+        call = call with
+        {
+            CaptureEventLineAsync = line =>
+            {
+                lock (run)
+                    run.LiveUsage.Capture(line);
+                return Task.CompletedTask;
+            },
+        };
+        var artifactLocation = request.ArtifactLocation;
+        if (artifactLocation is null && request.NodeExecutionId is { } id && request.NodeStartedAt is { } date)
+            artifactLocation = new(request.RunId, id, request.Iteration, date);
+        if (_artifacts is not { Enabled: true } || artifactLocation is not { } location)
+            return await _cli.RunAsync(call, ct);
+
+        int lastRetained;
+        try
+        {
+            lastRetained = (await _artifacts.ListAsync(location, ct)).Select(part => part.Attempt).DefaultIfEmpty().Max();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Could not list artifacts for review execution {ExecutionId}: {ErrorType}",
+                location.ExecutionId, ex.GetType().Name);
+            return await _cli.RunAsync(call, ct);
+        }
+        var attempt = Math.Max(request.Attempt, lastRetained + 1);
+        await _artifacts.WriteAsync(location, attempt, "input", Redactor.Redact(call.Prompt), ct);
+        var transcript = new ReviewCliTranscript(_artifacts, location, attempt, _time);
+        using var snapshotStop = new CancellationTokenSource();
+        var snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
+        var start = Stopwatch.GetTimestamp();
+        ClaudeCliRawOutput? raw = null;
+        ClaudeCliResult? answer = null;
+        string? error = null;
+        var timedOut = false;
+        try
+        {
+            answer = await _cli.RunAsync(call with
+            {
+                CaptureOutput = output => raw = output,
+                CaptureEventLineAsync = async line =>
+                {
+                    await call.CaptureEventLineAsync!(line);
+                    await transcript.CaptureAsync(line);
+                },
+            }, ct);
+            return answer;
+        }
+        catch (ClaudeCliException ex)
+        {
+            error = ex.Message;
+            timedOut = ex.TimedOut;
+            throw;
+        }
+        finally
+        {
+            await snapshotStop.CancelAsync();
+            await snapshots;
+            var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
+            await transcript.FinishAsync(status, CancellationToken.None);
+            var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
+                $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
+                $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
+                $"Reported cost USD: {answer?.CostUsd}\nError: {error}";
+            var text = $"{metadata}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
+            await _artifacts.WriteAsync(location, attempt, "output", Redactor.Redact(text), CancellationToken.None);
         }
     }
 
@@ -251,8 +347,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         }
     }
 
-    private sealed class Run
+    private sealed class Run(string model)
     {
+        public string Model { get; } = model;
+        public DateTime? StartedAt { get; set; }
+        public ReviewCliLiveUsage LiveUsage { get; } = new();
         public Task? Work { get; set; }
         public string? Text { get; set; }
         public ReviewAgentUsage? Usage { get; set; }

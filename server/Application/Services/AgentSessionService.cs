@@ -191,6 +191,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         AgentSession? session = null;
         IAgentProtocolAdapter? adapter = null;
         var claimedLaunch = false;
+        var enrichReadinessFailure = false;
         DateTime? bootWriteStartedAt = null;
         var bootWriteInFlight = false;
         long? bootWriteBaseline = null;
@@ -233,7 +234,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await _db.SaveChangesAsync(ct);
 
             await CaptureGrokRulesReceiptAsync(session, ct);
-            await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
+            await WaitForReadyOrThrowAsync(adapter, ct);
             session.Status = SessionStatus.Running;
             session.LastSeenAt = UtcNow();
             await _db.SaveChangesAsync(ct);
@@ -397,12 +398,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             await _db.SaveChangesAsync(CancellationToken.None);
 
+            enrichReadinessFailure = ex is AgentNotReadyException;
             throw;
         }
         finally
         {
             if (claimedLaunch && session is not null)
                 _launchOwnership?.Unregister(session.Id);
+            if (enrichReadinessFailure && session is not null)
+                await EnrichReadinessFailureAsync(session.Id, session.StartedAt, session.FailureReason, ct);
         }
     }
 
@@ -425,7 +429,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         LaunchNotes? notes,
         CancellationToken ct,
         string? initialPrompt = null,
-        DateTime? acceptedGeneration = null)
+        DateTime? acceptedGeneration = null,
+        Action? releaseLaunchOwnership = null)
     {
         var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
@@ -442,7 +447,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 session, agentId, launchSpec, remoteControlName,
                 resume ? AgentSessionResumeMode.Resume : null, notes, initialPrompt, generation, ct);
         }
-        catch (Exception ex) when (ex is not WorkspaceAdmissionBusyException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is not WorkspaceAdmissionBusyException
+            && (!ct.IsCancellationRequested || ex is AgentNotReadyException))
         {
             _logger.LogWarning(ex, "Failed to start interactive agent session {SessionId}", sessionId);
             await using var evidenceTransaction = _db.Database.CurrentTransaction is null
@@ -530,16 +536,23 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 await new StandingContinuityState(_db, _timeProvider).HoldAsync(agentId, sessionId,
                     StandingContinuityReason.NativeSessionMissing, CancellationToken.None);
             await _db.SaveChangesAsync(CancellationToken.None);
-            // Let the UI refetch: the now-Failed session is no longer "live", so the agent card returns
+            // Commit the failure before releasing ownership or notifying clients.
             if (evidenceTransaction is not null)
                 await evidenceTransaction.CommitAsync(CancellationToken.None);
             // CARD-0664 D-2: the ended status is committed unless a caller's transaction still holds it;
             // then the row is an orphan after grace and the reconcile releases it.
             if (_db.Database.CurrentTransaction is null)
                 await ReleaseSessionConsumersAsync(sessionId);
-            // to offering recovery controls instead of a dead terminal.
+
+            // A retry must be able to reserve the session as soon as the failed launch is announced.
+            // The queue still observes the original failure after optional diagnostics settle.
+            var enrichReadinessFailure = ex is AgentNotReadyException;
+            if (enrichReadinessFailure)
+                releaseLaunchOwnership?.Invoke();
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), CancellationToken.None);
 
+            if (enrichReadinessFailure)
+                await EnrichReadinessFailureAsync(sessionId, generation, session.FailureReason, ct);
             throw;
         }
     }
@@ -617,7 +630,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
                     if (!(resumeMode == AgentSessionResumeMode.Resume && IsHerdrClaude(session)))
 
-                        await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
+                        await WaitForReadyOrThrowAsync(adapter, ct);
                     break;
                 }
                 // R5 repair (review 137c1631): a re-sent Launch whose first send landed, ran and
@@ -1119,7 +1132,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await ((IAttachableProtocolAdapter)adapter).AttachAsync(session.Id, ct);
             attached = true;
             await CaptureGrokRulesReceiptAsync(session, ct);
-            await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
+            await WaitForReadyOrThrowAsync(adapter, ct);
 
             var task = await _db.AgentTasks
                 .Where(t => t.AgentSessionId == session.Id && t.Status == AgentTaskStatus.Dispatched)
@@ -1237,6 +1250,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 startingSeconds,
                 ex as AgentLaunchBlockedException,
                 CancellationToken.None);
+            if (ex is AgentNotReadyException)
+                await EnrichReadinessFailureAsync(session.Id, resumedGeneration, session.FailureReason, ct);
             throw;
         }
     }
@@ -1359,7 +1374,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
 
             await attachable.AttachAsync(session.Id, ct);
-            await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
+            await WaitForReadyOrThrowAsync(adapter, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -1379,6 +1394,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 }
             }
 
+            if (ex is AgentNotReadyException)
+                LogReadinessFullnessSkipped(session.Id, resumedGeneration, "brief recovery leaves the session running");
             return;
         }
         // A successful attach stays registered. Disposing it here would drop the process the
@@ -2417,6 +2434,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var startingPublished = false;
         var runningPublished = false;
         var reservationOwnedByRuntime = false;
+        var enrichReadinessFailure = false;
         try
         {
             // Reconciliation can see the row as soon as this save commits.
@@ -2427,6 +2445,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             session.ExitCode = null;
             session.ExitSignal = null;
             session.ExitStopIntentJson = null;
+            session.TerminationSource = SessionTerminationSource.Unknown;
             session.FailureReason = null;
             session.Cwd = cwd;
             session.Card.OwnerSessionId = session.Id;
@@ -2445,7 +2464,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
             await adapter.StartAsync(spec, ct);
             await CaptureGrokRulesReceiptAsync(session, ct);
-            await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
+            await WaitForReadyOrThrowAsync(adapter, ct);
 
             // Let an exit or a replacement win over stale boot state in one conditional write.
             // Keep the write cancelable up to commit, then learn its outcome before relinquishing
@@ -2560,16 +2579,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // for the not-found needle, then kill what this resume started (KillAndDisposeAsync —
             // disposing alone leaks the process).
             var sessionNotFound = IsClaudeSessionNotFound(adapter, ex);
-            if (adapter is not null)
-                await KillAndDisposeAsync(adapter, generation, session);
+            var cleanupKill = adapter is null ? null : await KillAndDisposeAsync(adapter, generation, session);
+            var notReady = ex is AgentNotReadyException && !sessionNotFound;
 
             var publishedStatus = runningPublished ? SessionStatus.Running : SessionStatus.Starting;
             await EndDirectResumeClaimAsync(session, cardId, generation, publishedStatus,
-                sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message, CancellationToken.None);
+                sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message, CancellationToken.None,
+                notReady ? cleanupKill : null);
 
             if (sessionNotFound)
                 throw new ConflictException(ClaudeSessionNotFoundFailureReason);
 
+            enrichReadinessFailure = notReady;
             throw;
         }
         finally
@@ -2587,11 +2608,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             {
                 _launchOwnership?.Unregister(sessionId);
             }
+            if (enrichReadinessFailure)
+                await EnrichReadinessFailureAsync(sessionId, generation, session.FailureReason, ct);
         }
     }
 
     private async Task EndDirectResumeClaimAsync(AgentSession session, Guid cardId, DateTime generation,
-        SessionStatus expectedStatus, string? failureReason, CancellationToken ct)
+        SessionStatus expectedStatus, string? failureReason, CancellationToken ct, LaunchCleanupKill? cleanupKill = null)
     {
         await using var transaction = _db.Database.CurrentTransaction is null
             ? await _db.Database.BeginTransactionAsync(ct) : null;
@@ -2604,12 +2627,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
 
         var endedAt = UtcNow();
-        if (session.Status == expectedStatus)
+        var boundToThisKill = LaunchKillOwnsProcessExit(session, cleanupKill, generation);
+        if (session.Status == expectedStatus || boundToThisKill)
         {
             session.Status = failureReason is null ? SessionStatus.Stopped : SessionStatus.Failed;
             session.FailureReason = failureReason;
             session.EndedAt = endedAt;
             session.LastSeenAt = endedAt;
+            if (boundToThisKill)
+                session.TerminationSource = SessionTerminationSource.Unknown;
             SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
         }
 
@@ -3064,14 +3090,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// <summary>
     /// Rung 1 of the delivery evidence ladder: did a process paint a composer and go quiet?
     ///
-    /// <para>CARD-0312 S3 / CARD-0311 item 1: when the failure happens on a session whose context
-    /// fullness is known, the message NAMES it. "Agent process did not become ready" was true and
-    /// useless on 2026-08 when an Antiphon-Orchestrator resume at 168% context failed the 60-second
-    /// readiness budget twice and succeeded on the third try — the fullness was the whole
-    /// explanation and it was nowhere in the sentence a human read.</para>
+    /// A failed wait reports its base verdict so the caller can settle the generation first.
     /// </summary>
-    private async Task WaitForReadyOrThrowAsync(
-        IAgentProtocolAdapter adapter, Guid sessionId, CancellationToken ct)
+    private static async Task WaitForReadyOrThrowAsync(IAgentProtocolAdapter adapter, CancellationToken ct)
     {
         if (await adapter.WaitForReadyAsync(ct))
             return;
@@ -3079,14 +3100,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (adapter.LaunchBlock is { } block)
             throw new AgentLaunchBlockedException(block);
 
-        // Readiness has already failed. A canceled optional diagnostic must not replace that
-        // failure with OCE and bypass the launch caller's KillAndDisposeAsync catch.
-        throw new InvalidOperationException(ct.IsCancellationRequested
-            ? NotReadyBase
-            : NotReadyMessage(await TryReadFullnessAsync(sessionId, ct)));
+        throw new AgentNotReadyException();
     }
 
     internal const string NotReadyBase = "Agent process did not become ready.";
+    private sealed class AgentNotReadyException() : InvalidOperationException(NotReadyBase) { }
+    private static readonly TimeSpan ReadinessFullnessTimeout = TimeSpan.FromSeconds(1);
 
     internal static string NotReadyMessage(double? fullness) =>
         fullness is double value
@@ -3094,32 +3113,106 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             : NotReadyBase;
 
     /// <summary>
-    /// Context fullness for one session, or null when it cannot be computed. Never throws: a
-    /// diagnostic that fails must not replace the launch failure it was decorating.
+    /// Best-effort evidence for a failure whose cleanup has already settled.
     /// </summary>
-    private async Task<double?> TryReadFullnessAsync(Guid sessionId, CancellationToken ct)
+    private async Task EnrichReadinessFailureAsync(
+        Guid sessionId, DateTime generation, string? failureReason, CancellationToken ct)
     {
+        if (ct.IsCancellationRequested)
+        {
+            LogReadinessFullnessSkipped(sessionId, generation, "caller canceled");
+            return;
+        }
+        if (_db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null
+            || failureReason is null || !failureReason.Contains(NotReadyBase, StringComparison.Ordinal))
+        {
+            LogReadinessFullnessSkipped(sessionId, generation, "readiness failure is not committed");
+            return;
+        }
+
+        var scopeFactory = _scopeFactory;
+        var settings = _contextWindow;
+        var logger = _logger;
+        var clock = _timeProvider;
+        var started = clock.GetTimestamp();
+        var lookupCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Separate scope and execution: even synchronously stalled reads stay outside launch cleanup.
+        var lookup = Task.Run(AppendFullnessAsync);
         try
         {
-            var session = await _db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
+            var remaining = ReadinessFullnessTimeout - clock.GetElapsedTime(started);
+            if (!await lookup.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, clock, ct))
+                LogReadinessFullnessSkipped(sessionId, generation, "no current context reading");
+        }
+        catch (Exception ex)
+        {
+            LogReadinessFullnessSkipped(sessionId, generation, ex switch
+            {
+                TimeoutException when clock.GetElapsedTime(started) >= ReadinessFullnessTimeout
+                    => "one-second deadline elapsed",
+                OperationCanceledException when ct.IsCancellationRequested => "caller canceled",
+                _ => ex.GetType().Name
+            });
+        }
+        finally
+        {
+            if (lookup.IsCompleted)
+            {
+                _ = lookup.Exception;
+                lookupCancellation.Dispose();
+            }
+            else
+                _ = CancelAndObserveReadinessLookupAsync(lookup, lookupCancellation);
+        }
+
+        async Task<bool> AppendFullnessAsync()
+        {
+            var token = lookupCancellation.Token;
+            token.ThrowIfCancellationRequested();
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var failure = db.AgentSessions.Where(s => s.Id == sessionId && s.StartedAt == generation
+                && s.Status == SessionStatus.Failed && s.FailureReason == failureReason);
+            var session = await failure.AsNoTracking()
                 .Select(s => new { s.Id, s.EffectiveModelId, s.AgentKind })
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefaultAsync(token);
             if (session is null)
-                return null;
+                return false;
 
             var usage = await SessionContextUsage.LoadFullnessAsync(
-                _db,
+                db,
                 [(session.Id, session.EffectiveModelId, session.AgentKind)],
-                _contextWindow,
-                _logger,
-                ct);
-            return usage.TryGetValue(session.Id, out var snapshot) ? snapshot.Fullness : null;
+                settings,
+                logger,
+                token);
+            token.ThrowIfCancellationRequested();
+            if (clock.GetElapsedTime(started) >= ReadinessFullnessTimeout)
+                throw new TimeoutException();
+            if (usage.GetValueOrDefault(session.Id).Fullness is not double fullness)
+                return false;
+
+            var enrichedReason = ColumnText.Clip(
+                failureReason.Replace(NotReadyBase, NotReadyMessage(fullness), StringComparison.Ordinal), 2000);
+            return await failure.ExecuteUpdateAsync(s => s.SetProperty(x => x.FailureReason, enrichedReason), token) == 1;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+    }
+
+    private void LogReadinessFullnessSkipped(Guid sessionId, DateTime generation, string reason) =>
+        _logger.LogInformation("Skipped readiness context fullness for session {SessionId} generation {Generation:O} ({Reason})",
+            sessionId, generation, reason);
+
+    private static async Task CancelAndObserveReadinessLookupAsync(Task lookup, CancellationTokenSource cancellation)
+    {
+        using (cancellation)
         {
-            _logger.LogDebug(ex, "Could not read context fullness for session {SessionId}", sessionId);
-            return null;
+            try
+            {
+                await Task.WhenAll(lookup, cancellation.CancelAsync());
+            }
+            catch (Exception)
+            {
+                // The readiness caller already recorded why it stopped waiting.
+            }
         }
     }
 

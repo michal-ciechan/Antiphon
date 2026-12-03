@@ -18,15 +18,32 @@ internal static class ReviewSummaryRenderer
 
     public static RenderedSummary Render(ReviewWalk walk, WorkflowNode node, ReviewPublishConfiguration? configuration, ReviewPublishInputs? inputs,
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
-        string? runLink = null)
+        string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
+        if (templateOverride.Text is { } overrideText)
+        {
+            raw = overrideText;
+            authored = true;
+        }
+
         var newline = authored ? "\n" : Environment.NewLine;
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
-        var footer = Footer(belowBar, verify, verifySkipped, newline);
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck);
+        var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
-        var details = walk.Services is not null && walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.SummaryOnlyDetails;
+        var details = policy?.SummaryOnlyDetails ?? false;
+        // GitHub #114: usage figures from stored rows only. ShowCost off (the default) adds nothing, so the default body is the
+        // legacy body byte for byte; footer adds one line after the default body's own footer, never to an authored template.
+        var display = policy is null ? ReviewCostDisplay.Hidden : ReviewCostDisplay.For(policy);
+        ReviewRunUsage? usage = null;
+        var costFooter = policy is not null && ReviewRunUsage.FooterFor(walk, policy, "publish") is { } costLine
+            ? $"{newline}{costLine}{newline}"
+            : "";
+        var closing = footer + costFooter;
+        var runLinkPlaced = false;
+        var usageHidden = false;
         // The composed overview is emitted once: at its slot, else after the header. Without a usable Prompt
         // answer it is empty, so the body is the legacy body byte for byte.
         var overview = Overview(inputs?.Composed, newline);
@@ -34,36 +51,49 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details).Body + footer;
+            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details).Body + closing;
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
         }
         else
         {
+            var sections = new Dictionary<string, string>(StringComparer.Ordinal);
             if (ReviewSummaryTemplate.TryParse(raw, configuration, out var template)
-                && template!.TryRender(Section, MaxCustomBodyBytes, out var rendered))
+                && template!.TryRender(Resolve, MaxCustomBodyBytes, out var rendered))
             {
                 if (overview is not null && !overviewPlaced)
                     rendered = $"{rendered.TrimEnd()}{newline}{newline}{overview}{newline}";
-                var final = runLink is null ? rendered : WithRunLink(rendered, runLink, newline);
+                var final = runLink is null || runLinkPlaced ? rendered : WithRunLink(rendered, runLink, newline);
                 if (Encoding.UTF8.GetByteCount(final) <= MaxCustomBodyBytes)
+                {
+                    if (templateOverride.Text is { } text)
+                        ReviewStateTemplate.Record(walk, "publish", text, templateOverride.Source,
+                            sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal));
                     return new(final, summaryOnly.Count);
+                }
             }
             walk.Warnings.Add("Invalid or oversized Publish summary template; used the default summary.");
+
+            string Resolve(string name)
+            {
+                if (!sections.TryGetValue(name, out var value))
+                    sections[name] = value = Section(name);
+                return value;
+            }
         }
 
         // Reserve whole Markdown blocks before accepting any finding records.
         var notice = $"{newline}{TruncationNotice}{newline}";
-        var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + footer + notice);
+        var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + closing + notice);
         if (budget < 0)
         {
             standardHeader = heading;
-            budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + footer + notice);
+            budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + closing + notice);
         }
 
         var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details);
-        return new(standardHeader + overviewBlock + fallback.Body + footer + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
+        return new(standardHeader + overviewBlock + fallback.Body + closing + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
         {
@@ -81,6 +111,10 @@ internal static class ReviewSummaryRenderer
             "categories" => $"**Categories across all iterations** · {Categories(walk.Run.Categories)}",
             "selectedChecks" => SelectedChecks(inputs?.Selection),
             "composedText" => Placed(),
+            "runLink" => LinkPlaced(),
+            "decisions.escalations" => "**Escalations** · Unavailable",
+            _ when ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots => Hidden(),
+            _ when (usage ??= ReviewRunUsage.From(walk)).Slot(name, display) is { } value => value,
             _ => throw new InvalidOperationException("Unrecognised Publish summary slot."),
         };
 
@@ -88,6 +122,21 @@ internal static class ReviewSummaryRenderer
         {
             overviewPlaced = true;
             return overview ?? "";
+        }
+
+        // GitHub #114: a template that places the run link itself gets no second link appended.
+        string LinkPlaced()
+        {
+            runLinkPlaced = true;
+            return runLink ?? "";
+        }
+
+        string Hidden()
+        {
+            if (!usageHidden)
+                walk.Warnings.Add("Review:Policy:ShowCost is off, so the summary template's cost and usage slots are empty.");
+            usageHidden = true;
+            return "";
         }
     }
 
@@ -109,13 +158,16 @@ internal static class ReviewSummaryRenderer
         return $"{body.TrimEnd()}{newline}{newline}{runLink}{newline}";
     }
 
-    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline)
+    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
             text.Append(newline).Append(below).Append(newline);
         if (Verification(verify, verifySkipped) is { } verification)
             text.Append(newline).Append(verification).Append(newline);
+        // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
+        if (fixCheck is not null)
+            text.Append(newline).Append(fixCheck).Append(newline);
         return text.ToString();
     }
 
@@ -243,7 +295,7 @@ internal static class ReviewSummaryRenderer
         return checks.Count == 0 ? heading + " · None" : heading + "\n" + string.Join("\n", checks);
     }
 
-    private static string Literal(string? value)
+    internal static string Literal(string? value)
     {
         var text = new StringBuilder();
         foreach (var rune in (value ?? "").EnumerateRunes())

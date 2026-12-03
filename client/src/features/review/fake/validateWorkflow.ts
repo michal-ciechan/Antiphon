@@ -1,7 +1,7 @@
 import type { DiagnosticSeverity, NodeKind, WorkflowDiagnosticDto, WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowStepCatalogueDto, WorkflowValidationDto } from '../../../api/reviewEngine'
 
 const STEPS: Record<string, NodeKind> = {
-  Intake: 'Code', Delta: 'Code', SimpleChange: 'Code', Categorise: 'Decision', SelectChecks: 'Decision', GroupChecks: 'Code',
+  Intake: 'Code', Delta: 'Code', FixVerify: 'Code', SimpleChange: 'Code', Categorise: 'Decision', SelectChecks: 'Decision', GroupChecks: 'Code',
   BuildPacks: 'Code', CollateFindings: 'Join', VerifyFindings: 'Completion', Publish: 'Code', RouteAfterRound: 'Code',
   NeedsHumanApproval: 'Code', BotApprove: 'Code', RecordBaseDrift: 'Code', CheckBaseMoved: 'Code',
   BaseDriftCheck: 'Decision', UpdateBranch: 'Code', Merge: 'Code',
@@ -16,7 +16,7 @@ const STEP_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
   BaseDriftCheck: ['affected', 'unaffected'],
   UpdateBranch: ['approved', 'open'],
 }
-const DECISION_STEPS = new Set(['Delta', 'Categorise', 'SelectChecks', 'BaseDriftCheck'])
+const DECISION_STEPS = new Set(['Delta', 'FixVerify', 'Categorise', 'SelectChecks', 'BaseDriftCheck'])
 const REQUIRED_STEPS: Readonly<Record<string, readonly string[]>> = {
   GroupChecks: ['SelectChecks'], BuildPacks: ['GroupChecks'], VerifyFindings: ['CollateFindings'], Publish: ['CollateFindings'],
 }
@@ -159,10 +159,9 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
     if (e.maxIterations != null) {
       if (!Number.isInteger(e.maxIterations) || e.maxIterations < 1)
         add('Error', 'max-iterations', `Edge ${e.from} -> ${e.to} maxIterations must be at least 1.`, [e.from, e.to], edge)
-      if (!e.overflow) add('Error', 'missing-overflow', `Edge ${e.from} -> ${e.to} has maxIterations but no overflow gate to open over the limit (D-2).`, [e.from, e.to], edge)
-      else if (!overflow) add('Error', 'unknown-node', `Edge ${e.from} -> ${e.to} overflows to unknown node '${e.overflow}'.`, [e.overflow], edge)
-      else if (overflow.kind !== 'Gate')
-        add('Error', 'overflow-not-gate', `Edge ${e.from} -> ${e.to} overflows to '${e.overflow}', which is a ${overflow.kind === 'FanOut' ? 'fan-out' : overflow.kind.toLowerCase()} node, not a gate (D-2).`, [e.overflow], edge)
+      if (e.overflow && !overflow) add('Error', 'unknown-node', `Edge ${e.from} -> ${e.to} overflows to unknown node '${e.overflow}'.`, [e.overflow], edge)
+      else if (overflow && overflow.kind !== 'Gate')
+        add('Error', 'overflow-not-gate', `Edge ${e.from} -> ${e.to} overflows to '${e.overflow}', which is a ${overflow.kind === 'FanOut' ? 'fan-out' : overflow.kind.toLowerCase()} node, not a gate (D-2).`, [overflow.id], edge)
     } else if (e.overflow) {
       add('Error', 'max-iterations', `Edge ${e.from} -> ${e.to} names an overflow gate but no maxIterations.`, [e.from, e.to], edge)
     }

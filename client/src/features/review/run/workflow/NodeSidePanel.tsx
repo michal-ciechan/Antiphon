@@ -1,19 +1,21 @@
-import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
+import { Anchor, Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
 import { useState, type ReactNode, type Ref } from 'react'
+import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
-import type { DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import type { DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
-import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
-import { fmtDuration, fmtTokens } from '../../reviewFormat'
+import { NODE_KIND_META, tolerant } from '../../reviewMeta'
+import { fmtCostExact, fmtDuration, fmtTokens } from '../../reviewFormat'
 import { reviewApi } from '../../reviewApi'
 import { CopyOutputButton } from './CopyOutputButton'
 import { ExecutionRawArtifacts } from './ExecutionRawArtifacts'
 import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
 import { ServerPagedText } from './ServerPagedText'
 import classes from './NodeSidePanel.module.css'
+import { workflowStatusMeta } from './overlay'
 
 const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const
 
@@ -22,8 +24,15 @@ function paramText(v: unknown): string {
   return JSON.stringify(v)
 }
 
+/** GitHub #118: 'cache hit 1a2b3c4d5e6f saved $0.0007', 'cache miss 1a2b…', 'cache bypassed'. */
+function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cacheSavedUsd'>): string {
+  const key = e.cacheKey ? ` ${e.cacheKey.slice(0, 12)}` : ''
+  const saved = e.cacheSavedUsd ? ` saved ${fmtCostExact(e.cacheSavedUsd)}` : ''
+  return `cache ${e.cacheStatus}${key}${saved}`
+}
+
 function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionDto; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
-  const meta = NODE_STATUS_META[e.status]
+  const meta = workflowStatusMeta(e.status, e.kind)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
@@ -34,7 +43,12 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
       {showItem && (
         <Table.Td>
           <Text size="xs" fw={600}>
-            {e.itemKey ?? '—'}
+            {e.reviewerTaskId ? (
+              <Anchor component={Link} size="xs" to={`/orchestrator?tab=delegations&task=${e.reviewerTaskId}`}
+                aria-label={`Open reviewer task for ${e.itemKey}`}>
+                {e.itemKey}
+              </Anchor>
+            ) : e.itemKey ?? '—'}
           </Text>
         </Table.Td>
       )}
@@ -57,10 +71,15 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
             {`cli ${e.cliName}${e.cliVersion ? ` ${e.cliVersion}` : ''}`}
           </Text>
         )}
+        {e.cacheStatus && (
+          <Text size="xs" ff="monospace" c="dimmed" title={e.cacheKey ? `Model-call cache key ${e.cacheKey} (GitHub #118)` : 'Model-call cache (GitHub #118)'}>
+            {cacheText(e)}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" ff="monospace" c="dimmed">
-          {e.inputTokens ? `${fmtTokens(e.inputTokens)}/${fmtTokens(e.outputTokens)}` : '—'}
+          {e.inputTokens || e.outputTokens ? `${fmtTokens(e.inputTokens)}/${fmtTokens(e.outputTokens)}` : '—'}
         </Text>
       </Table.Td>
       <Table.Td ta="right">
@@ -142,12 +161,16 @@ const SCORE_LABELS: ReadonlyArray<readonly [keyof DecisionScoresDto, string]> = 
 /** The decision fields worth showing: null when the execution recorded none (other kinds, older rows). */
 function decisionFields(decision: NodeDecisionDto | null | undefined): NodeDecisionDto | null {
   if (!decision) return null
-  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length)
+  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length) || Boolean(decision.answers?.length)
   return shown ? decision : null
 }
 
+function formatProbability(value: number | null | undefined): string {
+  return value == null ? 'unavailable' : value.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 })
+}
+
 function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
-  const { changeKind, scores, categories, selectedChecks } = decision
+  const { changeKind, scores, categories, selectedChecks, answers } = decision
   return (
     <Stack gap={4} role="group" aria-label="Decision fields">
       {changeKind && (
@@ -179,6 +202,29 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
           </Text>
         </Box>
       )}
+      {answers && answers.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Decision answers</Text>
+          <Text component="ul" aria-label="Decision answers" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {answers.map((answer, index) => (
+              <li key={index}>
+                <strong>{answer.question}</strong>{' — '}{answer.refused ? 'Refused' : answer.value ?? 'No value'}
+                {answer.provider && <div>{[answer.provider, answer.model].filter(Boolean).join(' / ')}</div>}
+                <div>Confidence {formatProbability(answer.confidence)} · Threshold {formatProbability(answer.threshold)}</div>
+                {answer.probabilities && (
+                  <div>{Object.entries(answer.probabilities).map(([label, p]) => `${label} ${formatProbability(p)}`).join(' · ')}</div>
+                )}
+                {answer.escalated && <div>Escalated</div>}
+                {answer.escalations.map((step, stepIndex) => (
+                  <div key={stepIndex}>
+                    {step.fromProvider} → {step.toProvider} · Confidence {formatProbability(step.confidence)} · Threshold {formatProbability(step.threshold)}
+                  </div>
+                ))}
+              </li>
+            ))}
+          </Text>
+        </Box>
+      )}
       {selectedChecks && selectedChecks.length > 0 && (
         <Box>
           <Text size="xs" c="dimmed">Selected checks</Text>
@@ -187,10 +233,54 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
               <li key={index}>
                 {check.title ? `${check.id} · ${check.title}` : check.id}
                 {check.layer ? ` (${check.layer})` : ''}
+                {check.derivedFrom ? ` · from ${check.derivedFrom}` : ''}
               </li>
             ))}
           </Text>
         </Box>
+      )}
+    </Stack>
+  )
+}
+
+/** The approval fields worth showing (GitHub #117): null when the execution recorded no rationale, facts or notes. */
+function approvalFields(approval: NodeApprovalDto | null | undefined): NodeApprovalDto | null {
+  if (!approval) return null
+  const shown = Boolean(approval.rationale) || Boolean(approval.facts?.length) || Boolean(approval.factNotes?.length)
+  return shown ? approval : null
+}
+
+/** GitHub #117: why no person was needed, in the organisation's terms, and the facts that said so. */
+function ApprovalFields({ approval }: { approval: NodeApprovalDto }) {
+  const { rationale, facts, factNotes } = approval
+  return (
+    <Stack gap={4} role="group" aria-label="Approval rationale">
+      {rationale && (
+        <Box>
+          <Text size="xs" c="dimmed">Rationale</Text>
+          <Text size="xs" style={WRAP_OUTPUT} data-field="rationale">{rationale}</Text>
+        </Box>
+      )}
+      {facts && facts.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Facts</Text>
+          <Table aria-label="Facts" fz="xs" verticalSpacing={1} withRowBorders={false} style={{ tableLayout: 'fixed' }}>
+            <Table.Tbody>
+              {facts.map((fact) => (
+                <Table.Tr key={fact.key}>
+                  <Table.Td w={130} ff="monospace" c="dimmed">{fact.key}</Table.Td>
+                  <Table.Td style={WRAP_OUTPUT}>{fact.values.join(', ')}</Table.Td>
+                  <Table.Td w={90} c="dimmed" ta="right">{fact.source}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Box>
+      )}
+      {factNotes && factNotes.length > 0 && (
+        <Text component="ul" aria-label="Fact notes" my={0} pl="md" size="xs" c="danger.4" style={WRAP_OUTPUT}>
+          {factNotes.map((note, index) => <li key={index}>{note}</li>)}
+        </Text>
       )}
     </Stack>
   )
@@ -278,8 +368,9 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
   const warnings = execution.warnings ?? []
   const decision = decisionFields(execution.decision)
   const prompt = execution.prompt ?? null
+  const approval = approvalFields(execution.approval)
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0 && !decision && !prompt) return null
+  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -291,6 +382,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
       {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
+      {approval && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ApprovalFields approval={approval} /></Box>}
       {prompt && (
         <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}>
           <PromptFields prompt={prompt} inputs={inputs} continued={execution.status === 'FailedContinued'} />
@@ -455,7 +547,7 @@ export function NodeSidePanel({
               </Table>
             </Box>
             <Stack gap={6} mt={6}>
-              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision) || e.prompt).map((e) => (
+              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision) || e.prompt || approvalFields(e.approval)).map((e) => (
                 <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} runId={runId} inputs={inputs} />
               ))}
             </Stack>

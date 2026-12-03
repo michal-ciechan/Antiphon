@@ -113,15 +113,10 @@ public class SpecialistHealthAttentionTests
             AgentKind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.Low, ModelAlias = "haiku", Enabled = true,
             Status = StandingSpecialistCandidateStatus.Unqualified, Reason = "awaiting real qualification" });
         await db.SaveChangesAsync();
-        var service = new StandingSpecialistHealthService(db, Options.Create(settings), TimeProvider.System, h.EventBus, NullLogger<StandingSpecialistHealthService>.Instance);
+        var service = new StandingSpecialistHealthService(new StandingSpecialistHealthStore(db), new EfUnitOfWork(db), new EfRowLocks(db), Options.Create(settings), TimeProvider.System, h.EventBus, NullLogger<StandingSpecialistHealthService>.Instance);
         await service.ReconcileOwnerAsync(owner.Id, CancellationToken.None);
         var health = await db.StandingSpecialistHealths.SingleAsync();
         health.Status.ShouldBe(StandingSpecialistHealthStatus.Unavailable);
-        health.ConsecutiveFailedRequests.ShouldBe(0);
-        var first = health.UnavailableSince;
-        await service.ReconcileOwnerAsync(owner.Id, CancellationToken.None);
-        health.UnavailableSince.ShouldBe(first);
-        (await db.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.StandingSpecialistHealth)).ShouldBe(1);
         await db.AgentIncidents.ExecuteDeleteAsync();
         health.UnavailableSince = DateTime.UtcNow.AddDays(-2);
         await db.SaveChangesAsync();

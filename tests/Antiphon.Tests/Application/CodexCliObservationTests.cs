@@ -251,7 +251,7 @@ public sealed class CodexCliObservationTests
             using var git = worktree ? new ScratchGitRepo("c959-recovery") : null;
             if (git is not null) await git.CommitFileAsync("seed.txt", "C959 isolated recovery\n");
             using var crash = new CancellationTokenSource();
-            var clock = new RecoveryClock();
+            var clock = QueueTestClock.Advancing();
             var roots = new List<string>();
             try
             {
@@ -474,7 +474,7 @@ public sealed class CodexCliObservationTests
             }
         }
         // The failed task comes from the actual watchdog after a committed, lost launch.
-        var clock = new RecoveryClock();
+        var clock = QueueTestClock.Advancing();
         using var crash = new CancellationTokenSource();
         await using var retry = await DispatchKit.BuildAsync(clock: clock, cancelAfterClaim: crash);
         var first = await retry.CreateAsync();
@@ -778,14 +778,6 @@ public sealed class CodexCliObservationTests
                 ct.ThrowIfCancellationRequested();
             }
         }
-    }
-
-    // Shift durable watchdog time while retaining real queue/launch timers.
-    private sealed class RecoveryClock : TimeProvider
-    {
-        private TimeSpan _offset;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + _offset;
-        public void Advance(TimeSpan delta) => _offset += delta;
     }
 
     // A cold launch writes its own restart boundary. Mark activity AFTER that boundary,

@@ -205,7 +205,7 @@ public partial class AdvisoryChangePolicyTests
         persisted.ResolutionCostUsd.ShouldBe(2.51m);
         persisted.Detail.ShouldBe("Historical advisory finding");
         persisted.SupersedesId.ShouldBeNull();
-        (await new StageOutcomeService(fresh).ListAsync(null, null, "Review", null, true, CancellationToken.None))
+        (await new StageOutcomeService(new StageOutcomeStore(fresh), new EfUnitOfWork(fresh), new EfRowLocks(fresh)).ListAsync(null, null, "Review", null, true, CancellationToken.None))
             .Summary.ShouldHaveSingleItem().Found.ShouldBe(1);
         Compose(AgentTaskRole.Review).ShouldContain("Preserve historical outcomes and costs", customMessage: "history-policy");
     }

@@ -397,15 +397,25 @@ internal sealed class CompletedCardMirrorFixture : IAsyncDisposable
             if (FailReceiptImport && db.ChangeTracker.Entries<CardWorktreeCleanupEndpoint>().Any(e => e.Entity.ImportedReceipt is not null))
                 throw new IOException("fixture receipt import failure");
         };
-        var type = typeof(CardWorktreeCleanupService).Assembly.GetType("Antiphon.Server.Application.Services.CardWorktreeMirrorCleanupService");
-        type.ShouldNotBeNull("S7 requires the authoritative mirror admission producer");
         await using var scope = Card.Host.Services.CreateAsyncScope();
-        var producer = Activator.CreateInstance(type!, db, new ClientDirectory(Wire.Directory, this), Card.Host.Fixture.Git,
+        var store = new CardWorktreeMirrorCleanupStore(db,
+            scope.ServiceProvider.GetService<IOptions<Antiphon.Server.Application.Settings.WorkspaceAdmissionSettings>>(),
+            scope.ServiceProvider.GetService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        var producer = new CardWorktreeMirrorCleanupService(store, new EfUnitOfWork(db),
+            new ClientDirectory(Wire.Directory, this), Card.Host.Fixture.Git,
             Card.Host.Services.GetRequiredService<CardDoneArtifactPreservation>(),
-            scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>(), Card.Host.Clock, Options.Create(Card.Residue), new FaultClient(() => (ICompletedCardWorkspaceClient)Wire.Directory.Resolve(Binding.RunnerId), this), Options.Create(new Antiphon.Server.Application.Settings.PhoneHomeRunnerSettings { Enabled = true, AllowedRunnerId = Binding.RunnerId, SharedSecret = Wire.Secret }))!;
-        type!.GetProperty("BeforeIntentAsync", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(producer, BeforeIntent);
-        type.GetProperty("AfterIntentAsync", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(producer, AfterIntent);
-        return await (Task<CompletedCardWorkspaceRemovalResponse>)type.GetMethod("TryAsync")!.Invoke(producer, [EndpointId, null, ct])!;
+            scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>(), Card.Host.Clock,
+            Options.Create(Card.Residue),
+            new FaultClient(() => (ICompletedCardWorkspaceClient)Wire.Directory.Resolve(Binding.RunnerId), this),
+            Options.Create(new Antiphon.Server.Application.Settings.PhoneHomeRunnerSettings
+            {
+                Enabled = true, AllowedRunnerId = Binding.RunnerId, SharedSecret = Wire.Secret,
+            }))
+        {
+            BeforeIntentAsync = BeforeIntent,
+            AfterIntentAsync = AfterIntent,
+        };
+        return await producer.TryAsync(EndpointId, null, ct);
     }
 
     public async Task<AgentTask> TaskAsync()

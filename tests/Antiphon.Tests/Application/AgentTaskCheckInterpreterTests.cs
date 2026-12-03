@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -9,6 +10,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -484,6 +486,85 @@ public class AgentTaskCheckInterpreterTests
     }
 
     // ---- CARD-0415: the request graph is wired in, but a DECLARATION is what routes to it -------
+
+    [Test]
+    public async Task A_pre_context_snapshot_replays_without_reading_current_context()
+    {
+        const string snapshot = """
+            {
+              "At": "2026-08-19T15:00:00Z",
+              "Task": {
+                "Id": "2c0f09c7-db21-4ecb-b9cf-70728b7d86db", "ShortId": "2c0f09c7",
+                "Title": "Pre-S1 recorded task", "Kind": 0, "AgentKind": 1, "Role": 2,
+                "ModelLevel": 2, "Status": 1, "Settled": false, "Attempt": 1, "MaxAttempts": 3,
+                "DispatchedAt": "2026-08-19T14:49:00Z", "RepliedAt": null, "Age": "00:11:00",
+                "ExpectedDurationMinutes": 10, "CheckNumber": 1, "HasResult": false, "FailureReason": null
+              },
+              "Session": {
+                "SessionId": "dc6e7c50-7699-4bc8-81d0-4e3292cb3510", "Status": 2, "Working": true,
+                "TranscriptEntries": 1, "LastEntryAt": "2026-08-19T14:59:00Z",
+                "SinceLastEntry": "00:01:00", "BootTurn": null
+              },
+              "TranscriptTail": [ { "Sequence": 1, "Kind": "UserPrompt", "Excerpt": "pre-S1 recorded prompt",
+                "At": "2026-08-19T14:59:00Z", "ToolInput": null, "IsError": null } ],
+              "Git": null, "PendingMessages": [], "Incidents": [], "PreviousCheckAt": null,
+              "Deadline": null, "Card": null, "ProviderInputWait": null
+            }
+            """;
+        var reads = new ContextDiagnosticReads();
+        await using var h = await Harness.CreateAsync(wireRequests: true, interceptor: reads);
+        var specialist = await h.EnsureSpecialistAsync();
+        await h.DeclareRoutingAsync(specialist.Id, StandingSpecialistCandidateStatus.Qualified);
+        var seed = await h.SeedDelegateAsync(taskId: Guid.Parse("2c0f09c7-db21-4ecb-b9cf-70728b7d86db"),
+            sessionId: Guid.Parse("dc6e7c50-7699-4bc8-81d0-4e3292cb3510"));
+        var requestId = Guid.NewGuid();
+        await using (var db = h.CreateContext())
+        {
+            await db.AgentTasks.Where(t => t.Id == seed.Task.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.CheckCount, 1));
+            await db.AgentSessions.Where(s => s.Id == seed.DelegateSessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, AgentKind.ClaudeCode));
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = seed.DelegateSessionId, Sequence = 1,
+                Kind = TranscriptKinds.TurnEnd, InputTokens = 100_000, CreatedAt = h.StartedAt,
+            });
+            db.SpecialistRequests.Add(new SpecialistRequest
+            {
+                Id = requestId, AgentId = specialist.Id, CheckedTaskId = seed.Task.Id, CheckNumber = 1,
+                Purpose = SpecialistRequestPurpose.Check, Status = SpecialistRequestStatus.Succeeded,
+                StartedAt = h.StartedAt, DeadlineAt = h.StartedAt.AddMinutes(1), CompletedAt = h.StartedAt,
+                HealthAppliedAt = h.StartedAt,
+                FactsSnapshotJson = snapshot,
+            });
+            await db.SaveChangesAsync();
+        }
+        (await h.Checks.RunCheckAsync(seed.Task.Id, CancellationToken.None))
+            .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+
+        var note = (await h.NotesToCallerAsync(seed.CallerSessionId)).ShouldHaveSingleItem();
+        note.ShouldContain("SESSION dc6e7c50: Running, WORKING");
+        note.ShouldContain("pre-S1 recorded prompt");
+        note.ShouldNotContain("CONTEXT OBSERVATION");
+        reads.Count.ShouldBe(0);
+        await using var verify = h.CreateContext();
+        var published = await verify.SpecialistRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
+        published.CallerPublishedAt.ShouldNotBeNull();
+    }
+
+    private sealed class ContextDiagnosticReads : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("-- Context fullness diagnostic", StringComparison.Ordinal))
+                Count++;
+            return ValueTask.FromResult(result);
+        }
+    }
 
     /// <summary>
     /// Program.cs registers <see cref="SpecialistRequestService"/> unconditionally and this service
@@ -1084,12 +1165,12 @@ public class AgentTaskCheckInterpreterTests
         /// PRESENT, and whether a check routes through it must still depend on a declaration.
         /// </param>
         public static async Task<Harness> CreateAsync(
-            Action<DelegationSettings>? configure = null, bool wireRequests = false)
+            Action<DelegationSettings>? configure = null, bool wireRequests = false, IInterceptor? interceptor = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             try
             {
-                return new Harness(schema, configure, wireRequests);
+                return new Harness(schema, configure, wireRequests, interceptor);
             }
             catch
             {
@@ -1098,7 +1179,7 @@ public class AgentTaskCheckInterpreterTests
             }
         }
 
-        private Harness(IsolatedTestSchema schema, Action<DelegationSettings>? configure, bool wireRequests = false)
+        private Harness(IsolatedTestSchema schema, Action<DelegationSettings>? configure, bool wireRequests, IInterceptor? interceptor)
         {
             _schema = schema;
             _scratch = Directory.CreateTempSubdirectory("antiphon-interp-wire").FullName;
@@ -1123,7 +1204,12 @@ public class AgentTaskCheckInterpreterTests
 
             var services = new ServiceCollection();
             services.AddLogging();
-            services.AddDbContext<AppDbContext>(o => o.UseNpgsql(_schema.ConnectionString));
+            services.AddDbContext<AppDbContext>(o =>
+            {
+                o.UseNpgsql(_schema.ConnectionString);
+                if (interceptor is not null)
+                    o.AddInterceptors(interceptor);
+            });
             services.AddSingleton<IEventBus, MockEventBus>();
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton(Options.Create(new SupervisionSettings()));
@@ -1166,6 +1252,8 @@ public class AgentTaskCheckInterpreterTests
                 services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddScoped<SpecialistRequestService>();
+                services.AddScoped<IRowLocks, EfRowLocks>();
+                services.AddScoped<IStandingSpecialistHealthStore, StandingSpecialistHealthStore>();
                 services.AddScoped<StandingSpecialistHealthService>();
             }
             services.AddScoped<AgentTaskCheckService>();
@@ -1383,11 +1471,12 @@ public class AgentTaskCheckInterpreterTests
                 .ToListAsync();
         }
 
-        public async Task<Seeded> SeedDelegateAsync(int expectedMinutes = 10, Guid? cardId = null)
+        public async Task<Seeded> SeedDelegateAsync(
+            int expectedMinutes = 10, Guid? cardId = null, Guid? taskId = null, Guid? sessionId = null)
         {
             var callerSessionId = Guid.NewGuid();
-            var delegateSessionId = Guid.NewGuid();
-            var id = Guid.NewGuid();
+            var delegateSessionId = sessionId ?? Guid.NewGuid();
+            var id = taskId ?? Guid.NewGuid();
             var dispatched = DateTime.UtcNow.AddMinutes(-expectedMinutes - 1);
             SeedCallerSessionId = callerSessionId;
 

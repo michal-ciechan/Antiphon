@@ -87,11 +87,35 @@ describe('Execution raw input and output (GH-61)', () => {
     expect(page).toHaveBeenLastCalledWith('run-1', 'review-execution', 'output', 1, 0)
   })
 
-  it('says a decision execution keeps no raw input or output without asking the server', () => {
+  it('opens a partial transcript for a running one-shot reviewer attempt', async () => {
+    const snapshot = '{"type":"antiphon_transcript_snapshot","status":"partial","eventOffset":1}'
+    list.mockResolvedValueOnce({
+      executionId: 'review-execution',
+      kind: 'Agent',
+      items: [{ part: 'transcript', attempt: 2, taskId: null, available: true, reason: null }],
+    })
+    page.mockResolvedValueOnce({ text: snapshot, nextOffset: null })
+    renderPanel(reviewer, execution(reviewer, { status: 'Running', transport: 'OneShot' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open transcript, attempt 2' }))
+    const transcript = await screen.findByRole('region', { name: 'transcript, attempt 2' })
+    expect(within(transcript).getByText(snapshot)).toBeInTheDocument()
+    expect(page).toHaveBeenLastCalledWith('run-1', 'review-execution', 'transcript', 2, 0)
+  })
+
+  it('opens retained decision input', async () => {
+    list.mockResolvedValueOnce({
+      executionId: 'categorise-execution',
+      kind: 'Decision',
+      items: [{ part: 'input', attempt: 1, taskId: null, available: true, reason: null }],
+    })
+    page.mockResolvedValueOnce({ text: 'the decision request', nextOffset: null })
     renderPanel(categorise, execution(categorise, { summary: 'feature' }))
 
-    expect(screen.queryByText('not retained')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show raw input and output' })).not.toBeInTheDocument()
-    expect(list).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open input, attempt 1' }))
+    expect(await screen.findByText('the decision request')).toBeInTheDocument()
+    expect(page).toHaveBeenLastCalledWith('run-1', 'categorise-execution', 'input', 1, 0)
   })
 })

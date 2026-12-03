@@ -46,6 +46,9 @@ public sealed class ReviewEvalExpectations
     public List<string> SelectIncludes { get; set; } = [];
     public List<string> SelectExcludes { get; set; } = [];
 
+    /// <summary>Verifier outcomes for candidates identified by file suffix and title substring.</summary>
+    public List<ReviewEvalVerifyExpectation> Verify { get; set; } = [];
+
     public int? MaxPosted { get; set; }
     public decimal? MaxCostUsd { get; set; }
 }
@@ -68,6 +71,13 @@ public sealed class ReviewEvalFindingExpectation
         $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}{(Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")}";
 }
 
+public sealed class ReviewEvalVerifyExpectation
+{
+    public string File { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Outcome { get; set; } = "";
+}
+
 /// <summary>What the scorer reads of one finding.</summary>
 public sealed record ReviewEvalFinding(string Key, string File, int Line, ReviewSeverity Severity, string Title, string Body, bool Posted);
 
@@ -78,7 +88,11 @@ public sealed record ReviewEvalRunState(
     IReadOnlyList<string> Categories,
     IReadOnlyList<string> Selected,
     IReadOnlyList<ReviewEvalFinding> Findings,
-    decimal CostUsd);
+    decimal CostUsd,
+    decimal SavedUsd = 0m)
+{
+    public IReadOnlyList<Execution.VerifyDecision> VerifyDecisions { get; init; } = [];
+}
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
 
@@ -92,6 +106,9 @@ public sealed record ReviewEvalCaseScore(
     decimal CostUsd)
 {
     public bool Passed => State == "scored" && Checks.All(c => c.Passed);
+
+    /// <summary>GitHub #118: what the run's model-cache hits saved; <see cref="CostUsd"/> is what it spent.</summary>
+    public decimal SavedUsd { get; init; }
 }
 
 public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
@@ -107,7 +124,11 @@ public sealed record ReviewEvalScore(
     int Noise,
     decimal CostUsd,
     string? BaselineEvalId = null,
-    IReadOnlyList<ReviewEvalCaseDiff>? Diff = null);
+    IReadOnlyList<ReviewEvalCaseDiff>? Diff = null)
+{
+    /// <summary>GitHub #118: what the eval's model-cache hits saved across its cases; <see cref="CostUsd"/> is what it spent.</summary>
+    public decimal SavedUsd { get; init; }
+}
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
 public static partial class ReviewEvals
@@ -244,7 +265,7 @@ public static partial class ReviewEvals
         if (run is null)
             return new(@case.Name, null, "missing", [], null, 0, 0);
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
-            return new(@case.Name, run.RunId, "pending", [], null, 0, run.CostUsd);
+            return new(@case.Name, run.RunId, "pending", [], null, 0, run.CostUsd) { SavedUsd = run.SavedUsd };
 
         var checks = new List<ReviewEvalCheck>();
         if (run.Status == ReviewRunStatus.Failed)
@@ -279,6 +300,17 @@ public static partial class ReviewEvals
         foreach (var check in @case.Expect.SelectExcludes)
             checks.Add(new($"select excludes {check}", !run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
 
+        foreach (var expected in @case.Expect.Verify)
+        {
+            var outcomes = run.VerifyDecisions.Where(d =>
+                    !string.IsNullOrWhiteSpace(expected.File) && d.File.EndsWith(expected.File, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(expected.Title) && d.Title.Contains(expected.Title, StringComparison.OrdinalIgnoreCase))
+                .Select(d => d.Outcome).Distinct(StringComparer.Ordinal).ToList();
+            checks.Add(new($"verify {expected.File} \"{expected.Title}\" as {expected.Outcome}",
+                outcomes.Count == 1 && outcomes[0] == expected.Outcome,
+                outcomes.Count == 0 ? "no matching verifier decision" : string.Join(", ", outcomes)));
+        }
+
         var posted = run.Findings.Where(f => f.Posted).ToList();
         if (@case.Expect.MaxPosted is { } maxPosted)
             checks.Add(new($"at most {maxPosted} posted", posted.Count <= maxPosted, $"{posted.Count} posted"));
@@ -287,7 +319,7 @@ public static partial class ReviewEvals
 
         var recall = @case.Expect.MustFind.Count == 0 ? (double?)null : (double)found / @case.Expect.MustFind.Count;
         var noise = posted.Count(f => !matched.Contains(f.Key));
-        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd);
+        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd) { SavedUsd = run.SavedUsd };
     }
 
     public static ReviewEvalScore Summarise(string evalId, string suite, IReadOnlyList<ReviewEvalCaseScore> cases)
@@ -299,7 +331,10 @@ public static partial class ReviewEvals
             cases.Count(c => c.State == "pending"),
             recalls.Count == 0 ? null : Math.Round(recalls.Average(), 4),
             cases.Sum(c => c.Noise),
-            cases.Sum(c => c.CostUsd));
+            cases.Sum(c => c.CostUsd))
+        {
+            SavedUsd = cases.Sum(c => c.SavedUsd),
+        };
     }
 
     /// <summary>Per case: expectations that passed in the baseline and fail now (regressions), and the reverse.</summary>

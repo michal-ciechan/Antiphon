@@ -1,0 +1,528 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>One of the author's commits a verdict relies on.</summary>
+public sealed record FixEvidenceCommit(string Sha, string Subject, bool Merge);
+
+/// <summary>
+/// A hunk shown as evidence. <see cref="Tag"/> says why: <c>anchor</c> (it has the flagged line), <c>original</c> (near where
+/// the finding was raised), <c>file</c> (elsewhere in the finding's file) or <c>related</c> (its test file or a file its body names).
+/// </summary>
+public sealed record FixEvidenceHunk(string Commit, string Path, string Tag, string Text);
+
+/// <summary>
+/// Where the finding's anchor is at the head: <c>same-line</c>, <c>moved</c> (found on another line), <c>reformatted</c> (only its
+/// spacing changed), <c>gone</c> (edited or removed), <c>file-deleted</c>, or <c>unknown</c> (the host reads no files).
+/// </summary>
+public sealed record FixAnchorLocation(string State, int? Line);
+
+/// <summary>What a verdict was judged from.</summary>
+public sealed record FixEvidence(IReadOnlyList<FixEvidenceCommit> Commits, IReadOnlyList<FixEvidenceHunk> Hunks, FixAnchorLocation Anchor,
+    IReadOnlyList<string> RelatedFiles, IReadOnlyList<string> Replies, bool Truncated);
+
+/// <summary>
+/// One finding's fix verdict (GitHub #115): <c>fixed</c>, <c>partly</c>, <c>not-fixed</c>, <c>outdated</c>, <c>unverified</c>
+/// (below the threshold after escalation, or no answer) or <c>untouched</c> (the author changed none of its files; no model call).
+/// <see cref="Commit"/> and <see cref="Citation"/> (<c>path:line</c>) back a fixed, partly or not-fixed verdict.
+/// </summary>
+public sealed record FixVerdict(string Key, string Verdict, double? Confidence, string? Provider, string? Model, bool Escalated, string? Commit,
+    string? Citation, string? Note, FixEvidence? Evidence)
+{
+    /// <summary>A verdict the check acted on: the finding's status or thread changed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Decisive => Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Outdated;
+}
+
+/// <summary>The fix-verify node's output, and what reconcile and the finish check record: how the change was found and each verdict.</summary>
+public sealed record FixVerifyReport(string Method, string? Note, string Since, string Head, IReadOnlyList<FixVerdict> Verdicts)
+{
+    public string Describe()
+    {
+        if (Verdicts.Count == 0)
+            return "No open findings to verify";
+        var counts = Verdicts.GroupBy(v => v.Verdict).OrderBy(g => Array.IndexOf(FixVerifyVerdicts.Order, g.Key))
+            .Select(g => $"{g.Count()} {g.Key}");
+        var text = $"Fix check of {Verdicts.Count} open findings against the author's change since {ReviewIntake.Short(Since)} ({Method}): "
+            + string.Join(", ", counts);
+        var shown = Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched).Select(v => $"{v.Key} {v.Verdict}"
+            + (v.Commit is { } c ? $" in {ReviewIntake.Short(c)}" : "") + (v.Citation is { } at ? $" at {at}" : "")
+            + (v.Confidence is { } p ? $" (p={p:0.00}{(v.Escalated ? ", escalated" : "")})" : "")).ToList();
+        if (shown.Count > 0)
+            text += "\n" + string.Join("; ", shown);
+        return Note is null ? text : $"{text}\n{Note}";
+    }
+}
+
+/// <summary>A fix check's report with the decision calls it made, for the node's usage.</summary>
+public sealed record FixVerifyResult(FixVerifyReport Report, IReadOnlyList<DecisionCall> Calls, decimal CostUsd, string? Failure);
+
+/// <summary>Which head each finding was raised at, the base the change is read against, and the head now.</summary>
+public sealed record FixVerifyScope(string BaseSha, string? SinceBase, string Head, string LastReviewedHead, Func<ReviewFinding, (int Iteration, string Head)?> RaisedAt);
+
+public static class FixVerifyVerdicts
+{
+    public const string Fixed = "fixed";
+    public const string Partly = "partly";
+    public const string NotFixed = "not-fixed";
+    public const string Outdated = "outdated";
+    public const string Unverified = "unverified";
+    public const string Untouched = "untouched";
+
+    public static readonly string[] Order = [Fixed, Partly, NotFixed, Outdated, Unverified, Untouched];
+
+    public static readonly IReadOnlyList<DecisionOption> Options =
+    [
+        new(Fixed, "the defect the finding describes is gone at the head"),
+        new(Partly, "the author's change addresses part of it; some of it is still there"),
+        new(NotFixed, "the defect is still there at the head"),
+        new(Outdated, "the code the finding is about no longer exists or no longer applies"),
+    ];
+}
+
+/// <summary>
+/// GitHub #115: verifies fixes of still-open findings (Open, WillFix, Disputed) on every re-review, and in reconcile and the
+/// finish check. For each finding the author's own change since it was raised (<see cref="ReviewAuthorChange"/>) gives the
+/// evidence: hunks touching its anchor, near its original place, elsewhere in its file and in related files (its test file and
+/// files its body names), the commits (SHA and message), where its anchor is now, and the thread replies. One batched call
+/// through the cheap decision chain asks "fixed, partly, not fixed or outdated?" and which line shows it. An answer at or above
+/// <c>Review:Policy:FixVerify:Threshold</c> is acted on: fixed sets <c>Fixed</c> with a bot <c>Fixed</c> event (finding sync
+/// replies on and resolves the thread); partly and not fixed leave it open with a reply; outdated sets <c>Outdated</c>. A lower
+/// answer is asked again through the escalation chain; one still below it leaves the finding open with an "unverified" note.
+/// Findings imported from other reviewers are left to the thread verdicts (#66).
+/// </summary>
+public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVerifySettings settings, Func<DateTime> now)
+{
+    public const int MaxCitations = 12;
+    private const int MaxHunkChars = 1500;
+    private const int MaxReplies = 5;
+
+    public static string VerdictName(string key) => $"fix_{key.ToLowerInvariant()}";
+
+    public static string CiteName(string key) => $"fix_cite_{key.ToLowerInvariant()}";
+
+    [GeneratedRegex(@"[\w./\\-]+\.[A-Za-z0-9]{1,8}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PathLike();
+
+    public async Task<FixVerifyResult> VerifyAsync(ICodeHost host, CodeHostTarget target, FixVerifyScope scope, IReadOnlyList<ReviewFinding> findings,
+        Func<string, Task<string?>> readAtHead, Action<ReviewFinding, ReviewFindingEvent> addEvent, string? chainOverride, CancellationToken ct)
+    {
+        var open = findings.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)
+                && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase))
+            .OrderBy(f => f.CreatedAt).ToList();
+        if (open.Count == 0)
+            return new(new FixVerifyReport("none", null, scope.LastReviewedHead, scope.Head, []), [], 0m, null);
+
+        var raised = open.ToDictionary(f => f, f => scope.RaisedAt(f));
+        var since = raised.Values.Where(r => r is not null).Select(r => r!.Value).OrderBy(r => r.Iteration).Select(r => r.Head).FirstOrDefault()
+            ?? scope.LastReviewedHead;
+        var change = await ReviewAuthorChange.ComputeAsync(host, target, scope.BaseSha, scope.SinceBase, since, scope.Head, Math.Max(1, settings.MaxCommits),
+            open.Select(f => f.FilePath).Where(p => p.Length > 0).Distinct().ToList(), ct);
+        var changedPaths = change.Commits.SelectMany(c => c.Sections.Keys).ToHashSet(StringComparer.Ordinal);
+
+        var files = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var verdicts = new Dictionary<string, FixVerdict>(StringComparer.Ordinal);
+        var asked = new List<(ReviewFinding Finding, FixEvidence Evidence, IReadOnlyList<string> Citations)>();
+        foreach (var finding in open)
+        {
+            var commits = change.After(raised[finding]?.Head);
+            var anchor = change.Commits.Count == 0 ? new FixAnchorLocation("unknown", null) : await LocateAsync(finding, readAtHead, files);
+            var evidence = Evidence(finding, commits, changedPaths, anchor);
+            if (change.Commits.Count > 0 && (anchor.State == "file-deleted" || commits.Any(c => c.Deletes(finding.FilePath))))
+            {
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, commits.LastOrDefault(c => c.Deletes(finding.FilePath))?.Sha,
+                    null, $"{finding.FilePath} is gone at {ReviewIntake.Short(scope.Head)}", evidence);
+                continue;
+            }
+
+            if (change.Commits.Count == 0 || (evidence.Hunks.Count == 0 && anchor.State is not "gone"))
+            {
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Untouched, null, null, null, false, null, null,
+                    "the author's change touches none of its files", evidence);
+                continue;
+            }
+
+            asked.Add((finding, evidence, Citations(finding, evidence)));
+        }
+
+        var calls = new List<DecisionCall>();
+        decimal cost = 0;
+        string? failure = null;
+        if (asked.Count > 0)
+        {
+            var cheap = string.IsNullOrWhiteSpace(chainOverride) ? settings.Chain : chainOverride;
+            var first = await AskAsync(cheap, asked, scope.Head, change, calls, ct);
+            cost += first.Cost;
+            failure = first.Failure;
+            var low = asked.Where(a => !first.Answers.TryGetValue(a.Finding.Key, out var answer) || answer.Confidence < settings.Threshold).ToList();
+            var lowKeys = low.Select(l => l.Finding.Key).ToHashSet(StringComparer.Ordinal);
+            var second = new Dictionary<string, ModelAnswer>(StringComparer.Ordinal);
+            string? escalationNote = null;
+            if (low.Count > 0 && !string.IsNullOrWhiteSpace(settings.EscalationChain) && chain is not null)
+            {
+                var escalated = await AskAsync(settings.EscalationChain!, low, scope.Head, change, calls, ct);
+                cost += escalated.Cost;
+                escalationNote = escalated.Failure;
+                second = escalated.Answers;
+            }
+
+            foreach (var (finding, evidence, citations) in asked)
+            {
+                first.Answers.TryGetValue(finding.Key, out var a);
+                second.TryGetValue(finding.Key, out var b);
+                var best = b is not null && (a is null || b.Confidence >= settings.Threshold || b.Confidence > a.Confidence) ? b : a;
+                if (best is null)
+                {
+                    var escalatedToo = lowKeys.Contains(finding.Key) && !string.IsNullOrWhiteSpace(settings.EscalationChain);
+                    verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Unverified, null, null, null, escalatedToo,
+                        null, null, string.Join("; ", new[] { failure, escalationNote }.OfType<string>().DefaultIfEmpty("no answer")), evidence);
+                    continue;
+                }
+
+                var (commit, citation) = Cite(finding, evidence, change, best.Citation, citations, best.Verdict);
+                if (best.Confidence < settings.Threshold)
+                {
+                    verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Unverified, best.Confidence, best.Provider, best.Model, ReferenceEquals(best, b),
+                        commit, citation,
+                        $"leaned {best.Verdict} at p={best.Confidence:0.00}, below {settings.Threshold:0.00}"
+                        + (escalationNote is not null ? $"; escalation: {escalationNote}" : low.Count > 0 && string.IsNullOrWhiteSpace(settings.EscalationChain) ? "; no escalation chain" : ""),
+                        evidence);
+                    continue;
+                }
+
+                verdicts[finding.Key] = new(finding.Key, best.Verdict, best.Confidence, best.Provider, best.Model, ReferenceEquals(best, b), commit, citation, null, evidence);
+            }
+        }
+
+        var ordered = open.Select(f => verdicts[f.Key]).ToList();
+        foreach (var finding in open)
+            Apply(finding, verdicts[finding.Key], scope.Head, addEvent);
+        return new(new FixVerifyReport(change.Method, change.Note, change.Since, change.Head, ordered), calls, cost, failure);
+    }
+
+    private sealed record ModelAnswer(string Verdict, double Confidence, string? Citation, string? Provider, string? Model);
+
+    private sealed record Asked(Dictionary<string, ModelAnswer> Answers, decimal Cost, string? Failure);
+
+    private async Task<Asked> AskAsync(string chainName, IReadOnlyList<(ReviewFinding Finding, FixEvidence Evidence, IReadOnlyList<string> Citations)> asked,
+        string head, AuthorChange change, List<DecisionCall> calls, CancellationToken ct)
+    {
+        var answers = new Dictionary<string, ModelAnswer>(StringComparer.Ordinal);
+        if (chain is null)
+            return new(answers, 0m, "no decision chain");
+        var questions = new List<DecisionQuestion>();
+        foreach (var (finding, _, citations) in asked)
+        {
+            questions.Add(new DecisionQuestion(VerdictName(finding.Key), DecisionQuestionKind.Choice,
+                $"Is finding {finding.Key} now fully fixed at {ReviewIntake.Short(head)}? Judge from the author's change and where the flagged code is "
+                + "now, not from commit messages or replies alone.", FixVerifyVerdicts.Options));
+            if (citations.Count > 0)
+            {
+                questions.Add(new DecisionQuestion(CiteName(finding.Key), DecisionQuestionKind.Choice,
+                    $"Which line best shows that finding {finding.Key} is fixed, or that it is still there? Answer none when no listed line does.",
+                    citations.Append("none").Select(c => new DecisionOption(c)).ToList()));
+            }
+        }
+
+        DecisionChainResult decided;
+        try
+        {
+            decided = await chain.DecideAsync(chainName, new DecisionRequest(State(asked, head, change), questions), ct);
+        }
+        catch (DecisionChainException ex)
+        {
+            calls.AddRange(ex.Calls);
+            return new(answers, ex.Calls.Sum(c => c.CostUsd), $"chain '{chainName}': {ex.Message}");
+        }
+
+        calls.AddRange(decided.Calls);
+        foreach (var (finding, _, citations) in asked)
+        {
+            if (!decided.Answers.TryGetValue(VerdictName(finding.Key), out var answer) || answer.Refused || answer.Value is not { } value
+                || !FixVerifyVerdicts.Options.Any(o => o.Value == value))
+                continue;
+            var confidence = answer.Probabilities is { } p && p.TryGetValue(value, out var pv) ? pv : answer.Confidence ?? 0;
+            string? citation = null;
+            if (decided.Answers.TryGetValue(CiteName(finding.Key), out var cite) && !cite.Refused && cite.Value is { } at && citations.Contains(at))
+                citation = at;
+            answers[finding.Key] = new(value, confidence, citation, answer.ServedBy?.Provider, answer.ServedBy?.ResolvedModel);
+        }
+
+        return new(answers, decided.CostUsd, null);
+    }
+
+    /// <summary>The shared state: per finding what it says, where it was, where its anchor is now, the replies and the evidence hunks.</summary>
+    internal static string State(IReadOnlyList<(ReviewFinding Finding, FixEvidence Evidence, IReadOnlyList<string> Citations)> asked, string head, AuthorChange change)
+    {
+        var state = new StringBuilder()
+            .Append("Open review findings, and the author's own change since each was raised (commits a merge of the base brought in are left out; ")
+            .Append(change.Method).Append("), at head ").Append(ReviewIntake.Short(head)).AppendLine(".");
+        foreach (var (finding, evidence, citations) in asked)
+        {
+            state.AppendLine().Append("### ").Append(finding.Key).Append(" [").Append(finding.Severity.ToString().ToLowerInvariant()).Append("] ")
+                .Append(finding.FilePath).Append(finding.LineStart is { } l ? $":{l}" : "").Append(": ").AppendLine(finding.Title)
+                .Append("Status: ").Append(finding.Status).Append("; raised in round ").Append(finding.RoundRaised).AppendLine(".")
+                .AppendLine(Clip(finding.Body.Trim(), 800));
+            if (finding.Anchor.Trim().Length > 0)
+                state.Append("Flagged line when raised: `").Append(finding.Anchor.Trim()).AppendLine("`");
+            if (!string.IsNullOrWhiteSpace(finding.Hunk))
+                state.AppendLine("Original hunk:").AppendLine("```diff").AppendLine(Clip(finding.Hunk!, MaxHunkChars)).AppendLine("```");
+            state.Append("Flagged line now: ").AppendLine(evidence.Anchor.State switch
+            {
+                "same-line" => $"still at line {evidence.Anchor.Line}",
+                "moved" => $"moved to line {evidence.Anchor.Line}",
+                "reformatted" => $"still there at line {evidence.Anchor.Line}, only its spacing changed",
+                "gone" => "not found in the file (edited or removed)",
+                "file-deleted" => "the file is gone",
+                _ => "unknown (the file could not be read)",
+            });
+            if (evidence.Replies.Count > 0)
+            {
+                state.AppendLine("Thread replies:");
+                foreach (var reply in evidence.Replies)
+                    state.Append("- ").AppendLine(reply);
+            }
+
+            if (evidence.RelatedFiles.Count > 0)
+                state.Append("Related files: ").AppendLine(string.Join(", ", evidence.RelatedFiles));
+            state.AppendLine("Author's change:");
+            if (evidence.Hunks.Count == 0)
+                state.AppendLine("(none in its files)");
+            foreach (var group in evidence.Hunks.GroupBy(h => h.Commit))
+            {
+                var commit = evidence.Commits.FirstOrDefault(c => c.Sha == group.Key);
+                state.Append("Commit ").Append(ReviewIntake.Short(group.Key)).Append(commit is null ? "" : $" \"{commit.Subject}\"")
+                    .AppendLine(commit is { Merge: true } ? " (merge; only what the base did not bring)" : "");
+                foreach (var hunk in group)
+                    state.Append(hunk.Path).Append(" (").Append(hunk.Tag).AppendLine("):").AppendLine("```diff").AppendLine(hunk.Text).AppendLine("```");
+            }
+
+            if (evidence.Truncated)
+                state.AppendLine("(more of the change was left out)");
+            if (citations.Count > 0)
+                state.Append("Lines you may cite: ").AppendLine(string.Join(", ", citations));
+        }
+
+        return state.ToString();
+    }
+
+    private static async Task<FixAnchorLocation> LocateAsync(ReviewFinding finding, Func<string, Task<string?>> readAtHead, Dictionary<string, string?> files)
+    {
+        if (finding.FilePath.Length == 0)
+            return new("unknown", null);
+        if (!files.TryGetValue(finding.FilePath, out var text))
+        {
+            try
+            {
+                text = await readAtHead(finding.FilePath);
+            }
+            catch (CodeHostException)
+            {
+                return new("unknown", null);
+            }
+
+            files[finding.FilePath] = text;
+        }
+
+        if (text is null)
+            return new("file-deleted", null);
+        var anchor = finding.Anchor.Trim();
+        if (anchor.Length == 0)
+            return new("unknown", null);
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var at = Array.FindIndex(lines, l => l.Contains(anchor, StringComparison.Ordinal));
+        if (at >= 0)
+            return new(finding.LineStart == at + 1 ? "same-line" : "moved", at + 1);
+        var squashed = ReviewAuthorChange.Squash(anchor);
+        at = Array.FindIndex(lines, l => ReviewAuthorChange.Squash(l).Contains(squashed, StringComparison.Ordinal));
+        return at >= 0 ? new("reformatted", at + 1) : new("gone", null);
+    }
+
+    private FixEvidence Evidence(ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits, IReadOnlySet<string> changedPaths, FixAnchorLocation anchor)
+    {
+        var related = RelatedFiles(finding, changedPaths);
+        var squashedAnchor = ReviewAuthorChange.Squash(finding.Anchor.Trim());
+        var from = (finding.LineStart ?? 0) - 15;
+        var to = (finding.LineEnd ?? finding.LineStart ?? 0) + 15;
+        var candidates = new List<(int Rank, int Order, FixEvidenceHunk Hunk)>();
+        var order = 0;
+        foreach (var commit in commits)
+        {
+            foreach (var hunk in commit.Hunks(finding.FilePath))
+            {
+                var tag = squashedAnchor.Length > 0 && hunk.CodeLines().Any(l => ReviewAuthorChange.Squash(l).Contains(squashedAnchor, StringComparison.Ordinal))
+                    ? "anchor"
+                    : finding.LineStart is not null && hunk.OldStart <= to && hunk.OldStart + hunk.OldCount >= from ? "original" : "file";
+                candidates.Add((tag switch { "anchor" => 0, "original" => 1, _ => 2 }, order++, new(commit.Sha, finding.FilePath, tag, Clip(hunk.Text, MaxHunkChars))));
+            }
+
+            foreach (var path in related)
+            {
+                foreach (var hunk in commit.Hunks(path))
+                    candidates.Add((3, order++, new(commit.Sha, path, "related", Clip(hunk.Text, MaxHunkChars))));
+            }
+        }
+
+        var budget = Math.Max(500, settings.EvidenceChars);
+        var kept = new List<(int Order, FixEvidenceHunk Hunk)>();
+        var truncated = false;
+        foreach (var candidate in candidates.OrderBy(c => c.Rank).ThenBy(c => c.Order))
+        {
+            if (candidate.Hunk.Text.Length > budget)
+            {
+                truncated = true;
+                continue;
+            }
+
+            budget -= candidate.Hunk.Text.Length;
+            kept.Add((candidate.Order, candidate.Hunk));
+        }
+
+        var hunks = kept.OrderBy(k => k.Order).Select(k => k.Hunk).ToList();
+        var used = hunks.Select(h => h.Commit).ToHashSet(StringComparer.Ordinal);
+        var replies = finding.Events
+            .Where(e => e.ActorLogin != ReviewWalk.BotLogin && !string.IsNullOrWhiteSpace(e.Text))
+            .OrderBy(e => e.CreatedAt).TakeLast(MaxReplies)
+            .Select(e => $"{e.ActorDisplayName ?? e.ActorLogin} ({e.Action}): {Clip(e.Text!.Trim(), 300)}")
+            .ToList();
+        return new FixEvidence(commits.Where(c => used.Contains(c.Sha)).Select(c => new FixEvidenceCommit(c.Sha, c.Subject, c.Merge)).ToList(),
+            hunks, anchor, related, replies, truncated);
+    }
+
+    /// <summary>Related files the author changed: the finding file's test file, and files its body or title names.</summary>
+    internal static IReadOnlyList<string> RelatedFiles(ReviewFinding finding, IReadOnlySet<string> changedPaths)
+    {
+        var related = new List<string>();
+        var name = Path.GetFileNameWithoutExtension(finding.FilePath);
+        var named = PathLike().Matches($"{finding.Title}\n{finding.Body}").Select(m => m.Value.Replace('\\', '/')).ToList();
+        foreach (var path in changedPaths.Order(StringComparer.Ordinal))
+        {
+            if (string.Equals(path, finding.FilePath, StringComparison.Ordinal))
+                continue;
+            var other = Path.GetFileNameWithoutExtension(path);
+            var isTest = name.Length > 0 && (string.Equals(other, name + "Tests", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(other, name + "Test", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(other, name + ".test", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(other, name + ".spec", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(other, name + "_test", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(other, "test_" + name, StringComparison.OrdinalIgnoreCase));
+            var fileName = Path.GetFileName(path);
+            var isNamed = named.Any(n => n.EndsWith(path, StringComparison.OrdinalIgnoreCase) || path.EndsWith(n, StringComparison.OrdinalIgnoreCase)
+                || (fileName.Length >= 5 && string.Equals(Path.GetFileName(n), fileName, StringComparison.OrdinalIgnoreCase)));
+            if (isTest || isNamed)
+                related.Add(path);
+        }
+
+        return related;
+    }
+
+    /// <summary>The lines a verdict may cite: added lines in the finding's own hunks, newest commit first, then its anchor's line now.</summary>
+    private static IReadOnlyList<string> Citations(ReviewFinding finding, FixEvidence evidence)
+    {
+        var lines = new List<string>();
+        foreach (var hunk in evidence.Hunks.Where(h => h.Path == finding.FilePath).Reverse())
+        {
+            foreach (var (line, text) in Parse(hunk).AddedLines())
+            {
+                var label = $"{hunk.Path}:{line}";
+                if (text.Trim().Length > 0 && !lines.Contains(label))
+                    lines.Add(label);
+            }
+        }
+
+        if (evidence.Anchor.Line is { } at && !lines.Contains($"{finding.FilePath}:{at}"))
+            lines.Add($"{finding.FilePath}:{at}");
+        return lines.Take(MaxCitations).ToList();
+    }
+
+    private static AuthorHunk Parse(FixEvidenceHunk hunk) => ReviewAuthorChange.Hunks(hunk.Path, hunk.Text).FirstOrDefault()
+        ?? new AuthorHunk(hunk.Path, 0, 0, 0, 0, hunk.Text);
+
+    /// <summary>The commit and line a verdict cites: the model's line when it named one, else the anchor hunk's first added line.</summary>
+    private static (string? Commit, string? Citation) Cite(ReviewFinding finding, FixEvidence evidence, AuthorChange change, string? cited,
+        IReadOnlyList<string> citations, string verdict)
+    {
+        var own = evidence.Hunks.Where(h => h.Path == finding.FilePath).ToList();
+        if (cited is not null)
+        {
+            var at = own.LastOrDefault(h => Parse(h).AddedLines().Any(l => $"{h.Path}:{l.Line}" == cited));
+            return (at?.Commit ?? Latest(), cited);
+        }
+
+        if (verdict == FixVerifyVerdicts.NotFixed && evidence.Anchor.Line is { } line)
+            return (Latest(), $"{finding.FilePath}:{line}");
+        var anchorHunk = own.LastOrDefault(h => h.Tag == "anchor") ?? own.LastOrDefault();
+        var added = anchorHunk is null ? null : Parse(anchorHunk).AddedLines().Where(l => l.Text.Trim().Length > 0).Select(l => (int?)l.Line).FirstOrDefault();
+        return (anchorHunk?.Commit ?? Latest(), added is { } first ? $"{anchorHunk!.Path}:{first}" : citations.FirstOrDefault());
+
+        string? Latest() => evidence.Hunks.LastOrDefault()?.Commit ?? (change.Method == "range" ? null : evidence.Commits.LastOrDefault()?.Sha);
+    }
+
+    /// <summary>Sets the finding's status and adds its bot event for the verdict; an event already given at this head is not repeated.</summary>
+    private void Apply(ReviewFinding finding, FixVerdict verdict, string head, Action<ReviewFinding, ReviewFindingEvent> addEvent)
+    {
+        var at = verdict.Citation is { } c ? $" at `{c}`" : "";
+        var by = verdict.Confidence is { } p ? $"Antiphon's fix check, p={p:0.00}{(verdict.Model is { } m ? $", {m}" : "")}" : "Antiphon's fix check";
+        var commit = verdict.Commit is { } sha ? $"`{ReviewIntake.Short(sha)}`" : $"`{ReviewIntake.Short(head)}`";
+        switch (verdict.Verdict)
+        {
+            case FixVerifyVerdicts.Fixed:
+                finding.Status = ReviewFindingStatus.Fixed;
+                finding.UpdatedAt = now();
+                Event(ReviewFindingAction.Fixed, $"In {commit}{at} ({by}).", reply: true);
+                break;
+            case FixVerifyVerdicts.Partly:
+                Event(ReviewFindingAction.Reply, $"Partly fixed in {commit}{at}; still open: {finding.Title} ({by}).", reply: true);
+                break;
+            case FixVerifyVerdicts.NotFixed:
+                Event(ReviewFindingAction.Reply, $"Still present at `{ReviewIntake.Short(head)}`{at} after the author's change ({by}).", reply: true);
+                break;
+            case FixVerifyVerdicts.Outdated:
+                finding.Status = ReviewFindingStatus.Outdated;
+                finding.UpdatedAt = now();
+                Event(ReviewFindingAction.Reply, $"Outdated at `{ReviewIntake.Short(head)}`: {verdict.Note ?? "the code it is about is gone"}.", reply: true);
+                break;
+            case FixVerifyVerdicts.Unverified when verdict.Confidence is not null:
+                // A model that leaned one way below the bar leaves a note on the finding; no answer at all is recorded on the node only.
+                Event(ReviewFindingAction.Reply, $"Fix not verified at `{ReviewIntake.Short(head)}`: {verdict.Note}; the finding stays open ({by}).", reply: false);
+                break;
+        }
+
+        void Event(ReviewFindingAction action, string text, bool reply) => AddBotEvent(finding, action, text, reply, now(), addEvent);
+    }
+
+    /// <summary>
+    /// A bot event on the finding, once per text (the probability aside): with <paramref name="reply"/> and a thread, finding sync posts
+    /// it there (a bot <c>Fixed</c> also resolves the thread); otherwise it is a note on the finding only.
+    /// </summary>
+    public static void AddBotEvent(ReviewFinding finding, ReviewFindingAction action, string text, bool reply, DateTime at,
+        Action<ReviewFinding, ReviewFindingEvent> addEvent)
+    {
+        if (finding.Events.Any(e => e.ActorLogin == ReviewWalk.BotLogin && ReviewThreadVerdicts.RepeatKey(e.Text) == ReviewThreadVerdicts.RepeatKey(text)))
+            return;
+        var evt = new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = finding.Id,
+            Action = action,
+            ActorLogin = ReviewWalk.BotLogin,
+            ActorDisplayName = "Antiphon",
+            Text = text,
+            SyncState = reply && finding.ExternalCommentId is not null ? ReviewSyncState.Pending : ReviewSyncState.NotApplicable,
+            CreatedAt = at,
+        };
+        finding.Events.Add(evt);
+        if (evt.SyncState == ReviewSyncState.Pending)
+            finding.SyncState = ReviewSyncState.Pending;
+        addEvent(finding, evt);
+    }
+
+    private static string Clip(string text, int max) => text.Length <= max ? text : text[..max] + " [truncated]";
+}

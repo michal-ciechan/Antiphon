@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -92,7 +93,8 @@ public partial class CheckNoteDeliveryHandoffTests
 
         public static async Task<Handoff> CreateAsync(bool withInterpreter,
             Action<DbContextOptionsBuilder>? configureDbContext = null,
-            Action<IServiceCollection>? configureServices = null)
+            Action<IServiceCollection>? configureServices = null,
+            bool inlineCheckNote = false)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var scratch = Directory.CreateTempSubdirectory("antiphon-c501-handoff").FullName;
@@ -114,6 +116,9 @@ public partial class CheckNoteDeliveryHandoffTests
                     CheckInterpreterWorkingDirectory = scratch,
                     CheckInterpreterWaitSeconds = 60,
                 };
+                // Inline cases carry the complete digest in the prompt through this fake adapter.
+                if (inlineCheckNote)
+                    delegation.PtySingleChunkBytes = 2_000;
                 var harness = await ClaudeDialogFixture.CreateBridgeAsync(new()
                 {
                     ConnectionString = schema.ConnectionString,
@@ -608,15 +613,37 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_note_whose_queue_row_cannot_be_persisted_fails_cleanly_and_the_retry_delivers()
     {
+        const string observation = "463.3% (configured ceiling 200000 tokens at capture; historical transcript usage at 2026-08-19 14:59:00Z)";
+        var observedAt = new DateTime(2026, 8, 19, 14, 59, 0, DateTimeKind.Utc);
         var failure = new FailFirstInsert("SessionQueuedMessages");
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
-            configureDbContext: o => o.AddInterceptors(failure));
+            configureDbContext: o => o.AddInterceptors(failure),
+            inlineCheckNote: true);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
+        Guid sessionId;
+        await using (var db = h.CreateContext())
+        {
+            sessionId = await db.AgentTasks.Where(t => t.Id == taskId).Select(t => t.AgentSessionId!.Value).SingleAsync();
+            await db.AgentSessions.Where(s => s.Id == sessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, observedAt.AddMinutes(1)));
+            var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => t.Sequence);
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = sessionId, Sequence = sequence + 1,
+                Kind = TranscriptKinds.TurnEnd, InputTokens = 900_000, CacheReadTokens = 20_000,
+                CacheCreationTokens = 6_000, OutputTokens = 651, CreatedAt = DateTime.UtcNow,
+                Timestamp = observedAt,
+            });
+            await db.SaveChangesAsync();
+        }
 
         failure.Armed = true;
-        (await h.Resolve<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
-            .ShouldBe(AgentTaskCheckService.CheckOutcome.DeliveryFailed);
+        await using (var first = h.H.Provider.CreateAsyncScope())
+        {
+            (await first.ServiceProvider.GetRequiredService<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
+                .ShouldBe(AgentTaskCheckService.CheckOutcome.DeliveryFailed);
+        }
 
         failure.Hits.ShouldBe(1);
         await using (var db = h.CreateContext())
@@ -626,15 +653,30 @@ public partial class CheckNoteDeliveryHandoffTests
             (await db.AgentTaskEvents.CountAsync(
                     e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Check))
                 .ShouldBe(0, "and no timeline row claiming the caller was told");
+            var snapshot = await db.AgentTasks.Where(t => t.Id == taskId)
+                .Select(t => t.CheckFactsSnapshotJson).SingleAsync();
+            snapshot.ShouldNotBeNull("the first capture is durable before the caller enqueue");
+            DelegateCheckProbe.RenderDigest(JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(snapshot)!)
+                .ShouldContain(observation);
         }
 
         (await h.PromptsAsync(h.SessionId)).ShouldBeEmpty();
         h.Adapter.Inputs.ShouldBeEmpty();
 
-        (await h.Resolve<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
-            .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+        await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.CompactBoundary, "(auto)",
+            timestamp: DateTime.UtcNow, connectionString: h.ConnectionString);
+        await using (var retry = h.H.Provider.CreateAsyncScope())
+        {
+            (await retry.ServiceProvider.GetRequiredService<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None))
+                .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+        }
 
         await AssertNoteArrivedWholeAsync(h, taskId);
+        var prompt = (await h.PromptsAsync(h.SessionId)).ShouldHaveSingleItem();
+        prompt.Split('\n').Single(line => line.StartsWith("  CONTEXT OBSERVATION ", StringComparison.Ordinal))
+            .ShouldBe($"  CONTEXT OBSERVATION ClaudeCode: {observation}");
+        prompt.Split(observation, StringSplitOptions.None).Length.ShouldBe(2, "exactly one captured reading");
+        prompt.ShouldNotContain("context unavailable (compacted)");
     }
 
     // ---- the plain (interpreter-off) digest note, unchanged -----------------------------------
@@ -648,7 +690,8 @@ public partial class CheckNoteDeliveryHandoffTests
         var queueLog = new RecordingLogger<SessionMessageQueueService>();
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
             configureServices: services =>
-                services.AddSingleton<ILogger<SessionMessageQueueService>>(queueLog));
+                services.AddSingleton<ILogger<SessionMessageQueueService>>(queueLog),
+            inlineCheckNote: true);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
 
@@ -675,7 +718,7 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery()
     {
-        await using var h = await Handoff.CreateAsync(withInterpreter: false);
+        await using var h = await Handoff.CreateAsync(withInterpreter: false, inlineCheckNote: true);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
 
@@ -699,7 +742,7 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_a_busy_recipient_as_one_whole_prompt_after_recovery()
     {
-        await using var h = await Handoff.CreateAsync(withInterpreter: false);
+        await using var h = await Handoff.CreateAsync(withInterpreter: false, inlineCheckNote: true);
         var taskId = await SeedCheckedDelegateAsync(h);
 
         await h.H.MarkWorkingAsync();

@@ -68,7 +68,9 @@ public sealed class HerdrLane : IHerdrLane
         ILaunchOwnership launchQueue, IEventBus? eventBus = null,
         HerdrLaunchContextResolver? attachContext = null) =>
         new HerdrLane(
-            db, new HerdrSupervisionStateService(db, settings, clock, launchQueue, eventBus),
+            db, new HerdrSupervisionStateService(
+                new HerdrSupervisionStateStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+                settings, clock, launchQueue, eventBus),
             new HerdrPendingAlertState(), attachContext: attachContext);
 
     /// <summary>

@@ -1,0 +1,295 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Abf;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// GitHub #115: the author's own change since a reviewed head (a merged-in base left out, a rebase matched by patch id, a range
+/// diff as the fallback), and the fix check's verdicts, thresholds and escalation, over a scripted code host and decision model.
+/// No database.
+/// </summary>
+[Category("Unit")]
+public class ReviewFixVerifierTests
+{
+    private static readonly DateTime Now = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly string A = new('a', 40);
+    private static readonly string L = new('b', 40);
+    private static readonly string B1 = new('d', 40);
+    private static readonly string M = new('1', 40);
+    private static readonly string F = new('2', 40);
+    private static readonly CodeHostTarget Target = new("github", ReviewHost.GitHub, "acme/widgets", PrNumber: 7);
+
+    private const string LeaseFix = """
+        diff --git a/src/Lease.cs b/src/Lease.cs
+        --- a/src/Lease.cs
+        +++ b/src/Lease.cs
+        @@ -11,3 +11,3 @@ public sealed class Lease
+             {
+        -        try { await _db.SaveChangesAsync(ct); }
+        +        try { await _db.SaveChangesAsync(ct); await _flush; }
+                 finally { _lock.Release(); }
+        @@ -20,2 +20,2 @@ public sealed class Lease
+        -        _released = true;
+        +        _released = Volatile.Read(ref _flag);
+        diff --git a/src/Gone.cs b/src/Gone.cs
+        deleted file mode 100644
+        --- a/src/Gone.cs
+        +++ /dev/null
+        @@ -1,1 +0,0 @@
+        -public class Gone { }
+        """;
+
+    [Test]
+    public async Task A_merge_of_the_base_keeps_only_what_the_base_did_not_change_and_its_commits_are_left_out()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(B1, A), Commit(M, L, B1), Commit(F, M)]);
+        pr.Ranges[(L, M)] = ([], Diff("docs/CHANGELOG.md", "+- base") + Diff("src/Resolve.cs", "+resolved"));
+        pr.Ranges[(L, B1)] = ([new("docs/CHANGELOG.md", CodeHostFileStatus.Modified, 1, 0)], Diff("docs/CHANGELOG.md", "+- base"));
+        pr.Ranges[(M, F)] = ([], LeaseFix);
+
+        var change = await ReviewAuthorChange.ComputeAsync(host, Target, B1, A, L, F, 30, [], CancellationToken.None);
+
+        change.Method.ShouldBe("interdiff");
+        change.Commits.Select(c => c.Sha).ShouldBe([M, F], "B1 came in with the merge");
+        change.Commits[0].Merge.ShouldBeTrue();
+        change.Commits[0].Sections.Keys.ShouldBe(["src/Resolve.cs"], "the base side changed the changelog, not the conflict resolution");
+        change.Note!.ShouldContain("1 commits the merges brought in were left out");
+        change.After(M).Select(c => c.Sha).ShouldBe([F], "a finding raised at the merge sees only what came after it");
+    }
+
+    [Test]
+    public async Task After_a_rebase_only_commits_with_a_new_patch_id_count()
+    {
+        var (host, pr) = Host();
+        string p1 = new('5', 40), q1 = new('6', 40), q2 = new('7', 40);
+        // The old branch A <- P1 <- L, rebased onto B1 as Q1 <- Q2, then one more fix F on top.
+        pr.Commits.AddRange([Commit(A), Commit(p1, A), Commit(L, p1), Commit(B1, A), Commit(q1, B1), Commit(q2, q1), Commit(F, q2)]);
+        pr.Ranges[(A, p1)] = ([], Diff("src/A.cs", "+one", start: 3));
+        pr.Ranges[(p1, L)] = ([], Diff("src/B.cs", "+two", start: 5));
+        pr.Ranges[(B1, q1)] = ([], Diff("src/A.cs", "+one", start: 9));
+        pr.Ranges[(q1, q2)] = ([], Diff("src/B.cs", "+  two", start: 12));
+        pr.Ranges[(q2, F)] = ([], Diff("src/B.cs", "+three", start: 13));
+
+        var change = await ReviewAuthorChange.ComputeAsync(host, Target, B1, A, L, F, 30, [], CancellationToken.None);
+
+        change.Method.ShouldBe("patch-id");
+        change.Commits.Select(c => c.Sha).ShouldBe([F], "the rebased copies keep their patch ids (line numbers and spacing aside)");
+        change.Note!.ShouldContain("2 of 3 commits matched earlier ones by patch id");
+    }
+
+    [Test]
+    public async Task Without_a_commit_listing_one_range_diff_limited_to_the_findings_files_is_used()
+    {
+        var (host, pr) = Host();
+        pr.Ranges[(L, F)] = ([], Diff("src/A.cs", "+a") + Diff("docs/CHANGELOG.md", "+- base"));
+
+        var change = await ReviewAuthorChange.ComputeAsync(host, Target, B1, A, L, F, 30, ["src/A.cs"], CancellationToken.None);
+
+        change.Method.ShouldBe("range");
+        change.Commits.ShouldHaveSingleItem().Sections.Keys.ShouldBe(["src/A.cs"]);
+    }
+
+    [Test]
+    public async Task Confident_verdicts_fix_keep_open_or_outdate_findings_and_leave_untouched_ones_alone()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions()
+            .Answer("cheap", "fix_f1", "fixed", 0.95).Answer("cheap", "fix_cite_f1", "src/Lease.cs:12", 0.9)
+            .Answer("cheap", "fix_f2", "partly", 0.9)
+            .Answer("cheap", "fix_f5", "not-fixed", 0.9);
+        var f1 = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1");
+        var f2 = Finding("F2", "src/Lease.cs", "_released = true;", 20, null);
+        var f3 = Finding("F3", "src/Other.cs", "var x = 1;", 4, "c3");
+        var f4 = Finding("F4", "src/Gone.cs", "public class Gone { }", 1, "c4");
+        var f5 = Finding("F5", "src/Lease.cs", "try { await _db.SaveChangesAsync(ct); await _flush; }", 12, "c5");
+        var events = new List<ReviewFindingEvent>();
+        var files = new Dictionary<string, string?>
+        {
+            ["src/Lease.cs"] = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"// {i}"))
+                + "\n    {\n        try { await _db.SaveChangesAsync(ct); await _flush; }\n        finally { _lock.Release(); }\n",
+            ["src/Gone.cs"] = null,
+            ["src/Other.cs"] = "var x = 1;\n",
+        };
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [f1, f2, f3, f4, f5], p => Task.FromResult(files[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
+        (f1.Status, verdicts["F1"].Verdict, verdicts["F1"].Commit, verdicts["F1"].Citation).ShouldBe((ReviewFindingStatus.Fixed, "fixed", F, "src/Lease.cs:12"));
+        verdicts["F1"].Evidence!.Anchor.ShouldBe(new FixAnchorLocation("same-line", 13), "the fix left the flagged line in place");
+        verdicts["F1"].Evidence!.Hunks.First().Tag.ShouldBe("anchor");
+        var fixedEvent = events.Single(e => e.FindingId == f1.Id);
+        (fixedEvent.Action, fixedEvent.SyncState).ShouldBe((ReviewFindingAction.Fixed, ReviewSyncState.Pending), "finding sync replies and resolves");
+        fixedEvent.Text!.ShouldContain("In `2222222` at `src/Lease.cs:12`");
+
+        f2.Status.ShouldBe(ReviewFindingStatus.Open, "partly stays open");
+        var partly = events.Single(e => e.FindingId == f2.Id);
+        (partly.Action, partly.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.NotApplicable), "a summary-only finding has no thread");
+        partly.Text!.ShouldContain("still open: Title of F2");
+
+        (f3.Status, verdicts["F3"].Verdict).ShouldBe((ReviewFindingStatus.Open, "untouched"));
+        (f4.Status, verdicts["F4"].Verdict).ShouldBe((ReviewFindingStatus.Outdated, "outdated"));
+        (f5.Status, verdicts["F5"].Verdict).ShouldBe((ReviewFindingStatus.Open, "not-fixed"));
+        events.Single(e => e.FindingId == f5.Id).Text!.ShouldStartWith("Still present at `2222222`");
+        events.ShouldNotContain(e => e.FindingId == f3.Id);
+        model.Requests.ShouldHaveSingleItem().Provider.ShouldBe("cheap", "every verdict cleared the threshold: no escalation");
+        model.Requests[0].Request.Questions.Select(q => q.Name).ShouldNotContain("fix_f3", "an untouched finding costs no question");
+    }
+
+    [Test]
+    public async Task A_verdict_below_the_threshold_is_escalated_and_one_still_below_it_stays_open_unverified()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions()
+            .Answer("cheap", "fix_f1", "fixed", 0.6).Answer("strong", "fix_f1", "fixed", 0.92)
+            .Answer("cheap", "fix_f2", "partly", 0.5).Answer("strong", "fix_f2", "not-fixed", 0.55);
+        var f1 = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1");
+        var f2 = Finding("F2", "src/Lease.cs", "_released = true;", 20, "c2");
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [f1, f2], NoFiles, (_, e) => events.Add(e), null, CancellationToken.None);
+
+        var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
+        (f1.Status, verdicts["F1"].Escalated, verdicts["F1"].Model).ShouldBe((ReviewFindingStatus.Fixed, true, "strong-model"));
+        verdicts["F1"].Confidence.ShouldBe(0.92);
+        (f2.Status, verdicts["F2"].Verdict).ShouldBe((ReviewFindingStatus.Open, "unverified"));
+        verdicts["F2"].Note!.ShouldContain("below 0.80");
+        var note = events.Single(e => e.FindingId == f2.Id);
+        (note.Action, note.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.NotApplicable), "an unverified note is not posted");
+        note.Text!.ShouldStartWith("Fix not verified");
+        model.Requests.Select(r => r.Provider).ShouldBe(["cheap", "strong"]);
+        model.Requests[1].Request.Questions.Select(q => q.Name).Where(n => n.StartsWith("fix_f", StringComparison.Ordinal)).ShouldBe(["fix_f1", "fix_f2"]);
+    }
+
+    [Test]
+    public async Task Without_an_escalation_chain_a_low_verdict_is_unverified_and_no_answer_leaves_no_note()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "fixed", 0.6);
+        var f1 = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1");
+        var f2 = Finding("F2", "src/Lease.cs", "_released = true;", 20, "c2");
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model, escalation: "decisions-missing").VerifyAsync(host, Target, Scope(), [f1, f2], NoFiles,
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        result.Report.Verdicts.Select(v => v.Verdict).ShouldBe(["unverified", "unverified"]);
+        result.Report.Verdicts[0].Note!.ShouldContain("decisions-missing");
+        f1.Status.ShouldBe(ReviewFindingStatus.Open);
+        events.ShouldHaveSingleItem().FindingId.ShouldBe(f1.Id, "F2 got no answer at all: recorded on the node only");
+    }
+
+    [Test]
+    public void The_outstanding_record_is_optional_and_parsed_per_finding()
+    {
+        const string withRecord = """
+            @abf 1 review-findings/1.0
+            === checks
+            SEED-0001 pass
+            === outstanding
+            F1 fixed the flush now runs first
+            F2 still-present
+            F1 still-present the release still races
+            === end
+            """;
+        var parsed = AbfParser.ParseReviewFindings(withRecord);
+        parsed.HasErrors.ShouldBeFalse(string.Join(", ", parsed.Document.Diagnostics.Select(d => d.Code)));
+        parsed.Value!.Outstanding.Select(o => (o.Finding, o.Status, o.Detail)).ShouldBe(
+            [("F2", "still-present", null), ("F1", "still-present", "the release still races")], ignoreOrder: true);
+
+        var without = AbfParser.ParseReviewFindings("@abf 1 review-findings/1.0\n=== checks\nSEED-0001 pass\n=== end\n");
+        without.HasErrors.ShouldBeFalse();
+        without.Value!.Outstanding.ShouldBeEmpty();
+    }
+
+    private static Task<string?> NoFiles(string path) => throw new CodeHostException(CodeHostFailureKind.Unsupported, "no file reads");
+
+    private static (ScriptedCodeHost Host, ScriptedPr Pr) Host()
+    {
+        var host = new ScriptedCodeHost();
+        return (host, host.Open(7, "Fix", "dana", A, F, [], ""));
+    }
+
+    private static CodeHostCommit Commit(string sha, params string[] parents) => new(sha, parents, $"Commit {sha[..7]}");
+
+    private static string Diff(string path, string added, int start = 1) =>
+        $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -{start},1 +{start},2 @@\n context\n{added}\n";
+
+    private static FixVerifyScope Scope() => new(B1, A, F, L, _ => (1, L));
+
+    private static ReviewFixVerifier Verifier(ProviderDecisions model, string escalation = "decisions-strong")
+    {
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
+        settings.Providers["strong"] = new ReviewDecisionProvider { Dialect = "test", Model = "strong-model" };
+        settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
+        settings.Chains["decisions-strong"] = [new ReviewDecisionChainEntry { Provider = "strong" }];
+        var chain = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
+        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings { EscalationChain = escalation }, () => Now);
+    }
+
+    private static ReviewFinding Finding(string key, string file, string anchor, int line, string? commentId) => new()
+    {
+        Id = Guid.NewGuid(),
+        RunId = Guid.Empty,
+        Key = key,
+        CheckId = "SEED-0001",
+        Severity = ReviewSeverity.Major,
+        Confidence = 0.9,
+        FilePath = file,
+        LineStart = line,
+        Anchor = anchor,
+        Title = $"Title of {key}",
+        Body = "The defect.",
+        Status = ReviewFindingStatus.Open,
+        RoundRaised = 1,
+        Posted = true,
+        ExternalCommentId = commentId,
+        CreatedAt = Now.AddMinutes(key[1] - '0'),
+        UpdatedAt = Now,
+    };
+
+    /// <summary>Answers per (provider, question); anything else is refused.</summary>
+    private sealed class ProviderDecisions : IDecisionModel
+    {
+        private readonly Dictionary<(string Provider, string Question), (string Value, double Confidence)> _answers = new();
+
+        public List<(string Provider, DecisionRequest Request)> Requests { get; } = [];
+
+        public ProviderDecisions Answer(string provider, string question, string value, double confidence)
+        {
+            _answers[(provider, question)] = (value, confidence);
+            return this;
+        }
+
+        public bool Serves(string dialect) => true;
+
+        public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            Requests.Add((options.ProviderId, request));
+            var answers = request.Questions.Where(q => _answers.ContainsKey((options.ProviderId, q.Name))).ToDictionary(q => q.Name, q =>
+            {
+                var (value, confidence) = _answers[(options.ProviderId, q.Name)];
+                return new DecisionAnswer(q.Name, q.Kind, value, confidence, null, false);
+            });
+            return Task.FromResult(new DecisionResult(answers, new DecisionUsage(10, 0), 0m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", options.ProviderId + "-model")));
+        }
+    }
+}

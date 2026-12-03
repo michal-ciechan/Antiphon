@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
-import { TbAlertTriangle, TbArrowLeft, TbChecks, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
+import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -9,7 +9,7 @@ import { PersonChip } from '../components/PersonChip'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, runCostSplit, shortSha } from '../reviewFormat'
-import { WAITING_ON_META } from '../reviewMeta'
+import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { useReconcileReviewRun } from '../useReview'
 
 /** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
@@ -70,7 +70,7 @@ export function RunHeader({
                 </Group>
               </Anchor>
             )}
-            <RunStatusBadge status={run.status} />
+            <RunStatusBadge status={displayedRunStatus(run)} />
             <StageText stage={run.stage} openGate={run.openGate} />
             {run.dryRun && (
               <Tooltip
@@ -160,6 +160,10 @@ export function RunHeader({
             </Box>
             <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
               Refresh
+            </Button>
+            <Button component="a" href={`/api/review-runs/${encodeURIComponent(run.id)}/artifacts.zip`} download
+              size="xs" variant="default" leftSection={<TbDownload size={14} />}>
+              Download artifacts
             </Button>
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
             {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (

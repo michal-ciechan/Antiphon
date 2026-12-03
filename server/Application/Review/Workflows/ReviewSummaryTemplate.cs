@@ -45,7 +45,7 @@ internal sealed partial class ReviewSummaryTemplate
                 return false;
             position = slot.Index + slot.Length;
 
-            if (name is "run.title" or "run.subject" or "round" or "iteration")
+            if (IsInline(name))
                 continue;
             if (!IsSection(name, configuration) || !StandsAlone(text, slot))
                 return false;
@@ -115,9 +115,19 @@ internal sealed partial class ReviewSummaryTemplate
     private static bool HasDelimiters(ReadOnlySpan<char> segment) =>
         segment.Contains("{{", StringComparison.Ordinal) || segment.Contains("}}", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Slots that may sit inside a line. GitHub #114 adds the server-rendered usage figures, durations and the run link; their
+    /// values are numbers, escaped model names or the server-built link, never model-written text.
+    /// </summary>
+    private static bool IsInline(string name) => name is "run.title" or "run.subject" or "round" or "iteration"
+        or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
+        or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink";
+
     private static bool IsSection(string name, ReviewPublishConfiguration? configuration) => name switch
     {
         "defaultBody" or "findings" or "verification" or "belowBar" or "blastRadius" or "categories" => true,
+        // GitHub #114: multi-line usage breakdowns; decisions.escalations is reserved for GitHub #104 and renders Unavailable.
+        "cost.byStage" or "cost.byModel" or "decisions.escalations" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,
         "composedText" => configuration?.Prompt is not null,

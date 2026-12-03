@@ -21,9 +21,32 @@ public partial class AppDbContext
     public DbSet<ReviewContextPack> ReviewContextPacks => Set<ReviewContextPack>();
     public DbSet<ReviewPackLedgerEntry> ReviewPackLedgerEntries => Set<ReviewPackLedgerEntry>();
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
+    public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
+
+    public DbSet<ReviewArtifactBlob> ReviewArtifactBlobs => Set<ReviewArtifactBlob>();
+
+    public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewArtifactBlob>(e =>
+        {
+            e.ToTable("ReviewArtifactBlobs");
+            e.HasKey(row => new { row.RunId, row.ExecutionId, row.Iteration, row.Attempt, row.Part });
+            e.Property(row => row.Part).HasMaxLength(16);
+            e.Property(row => row.Body).HasColumnType("bytea");
+            e.HasIndex(row => row.LastWrittenAt);
+        });
+
+        model.Entity<ReviewOutboxEvent>(e =>
+        {
+            e.HasKey(row => row.Sequence);
+            e.HasIndex(row => row.Id).IsUnique();
+            e.HasIndex(row => row.Sequence, "IX_ReviewOutboxEvents_Pending")
+                .HasFilter("\"PublishedAt\" IS NULL");
+            e.Property(row => row.Data).HasColumnType("jsonb");
+        });
+
         model.Entity<ReviewSourcePinEvent>(e =>
         {
             e.ToTable("ReviewSourcePinEvents");
@@ -35,6 +58,7 @@ public partial class AppDbContext
             e.Property(p => p.Action).HasMaxLength(32);
             e.Property(p => p.Actor).HasMaxLength(200);
             e.Property(p => p.Note).HasMaxLength(2000);
+            e.Property(p => p.DraftOrigin).HasMaxLength(16);
             e.HasIndex(p => new { p.SourceName, p.At });
         });
 
@@ -76,6 +100,7 @@ public partial class AppDbContext
             e.Property(r => r.WorkflowHash).HasMaxLength(64);
             e.Property(r => r.BaseTipSha).HasMaxLength(64);
             e.Property(r => r.CliProfile).HasMaxLength(64);
+            e.Property(r => r.ModelCache).HasMaxLength(16);
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(r => r.Iterations).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReviewWorkflowRevision>().WithMany().HasForeignKey(r => r.WorkflowRevisionId).OnDelete(DeleteBehavior.Restrict);
@@ -104,11 +129,33 @@ public partial class AppDbContext
             e.Property(n => n.CostBasis).HasMaxLength(32);
             e.Property(n => n.CliName).HasMaxLength(64);
             e.Property(n => n.CliVersion).HasMaxLength(100);
+            e.Property(n => n.CacheStatus).HasMaxLength(16);
+            e.Property(n => n.CacheKey).HasMaxLength(64);
+            e.Property(n => n.CacheSavedUsd).HasPrecision(18, 6);
             e.Property(n => n.InputsHash).HasMaxLength(64);
             e.Property(n => n.ItemKey).HasMaxLength(200);
             e.Property(n => n.Outcome).HasMaxLength(100);
             e.Property(n => n.OutputJson).HasColumnType("jsonb");
             e.HasIndex(n => new { n.RunId, n.Iteration });
+        });
+
+        // GitHub #118: the content-addressed model-call cache; one row per key, pruned by TTL, epoch and size cap.
+        model.Entity<ReviewModelCacheEntry>(e =>
+        {
+            e.ToTable("ReviewModelCacheEntries");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Key).HasMaxLength(64);
+            e.HasIndex(c => c.Key).IsUnique();
+            e.Property(c => c.Kind).HasMaxLength(16);
+            e.Property(c => c.Epoch).HasMaxLength(64);
+            e.Property(c => c.Provider).HasMaxLength(200);
+            e.Property(c => c.Model).HasMaxLength(200);
+            e.Property(c => c.Transport).HasMaxLength(32);
+            e.Property(c => c.CostUsd).HasPrecision(18, 6);
+            e.Property(c => c.CostBasis).HasMaxLength(32);
+            e.Property(c => c.CliName).HasMaxLength(64);
+            e.Property(c => c.CliVersion).HasMaxLength(100);
+            e.HasIndex(c => c.LastUsedAt);
         });
 
         model.Entity<ReviewContextPack>(e =>

@@ -159,30 +159,12 @@ public class OutputDistillationTests
     }
 
     [Test]
-    public async Task disabled_writes_no_ledger_row()
-    {
-        using var h = new OutputDistillationHarness(s => s.OutputDistillerEnabled = false);
-        var seed = await h.SeedSourceAsync();
-
-        await h.Distiller.RequestAsync(seed.Task.Id, seed.QueuedMessageId, CancellationToken.None);
-
-        (await h.LedgerAsync(seed.Task.Id)).ShouldBeEmpty();
-    }
+    public Task disabled_writes_no_ledger_row() =>
+        new OutputDistillationRequestUnitTests().disabled_writes_no_ledger_row();
 
     [Test]
-    public async Task short_and_long_reports_are_skipped_with_reasons()
-    {
-        using var h = new OutputDistillationHarness();
-        var shortSeed = await h.SeedSourceAsync(report: new string('a', 200));
-        await h.Distiller.RequestAsync(shortSeed.Task.Id, shortSeed.QueuedMessageId, CancellationToken.None);
-        (await h.LedgerAsync(shortSeed.Task.Id)).ShouldHaveSingleItem()
-            .Outcome.ShouldBe(DistillationOutcome.SkippedShort);
-
-        var longSeed = await h.SeedSourceAsync(report: new string('b', 21_000));
-        await h.Distiller.RequestAsync(longSeed.Task.Id, longSeed.QueuedMessageId, CancellationToken.None);
-        (await h.LedgerAsync(longSeed.Task.Id)).ShouldHaveSingleItem()
-            .Outcome.ShouldBe(DistillationOutcome.SkippedLong);
-    }
+    public Task short_and_long_reports_are_skipped_with_reasons() =>
+        new OutputDistillationRequestUnitTests().short_and_long_reports_are_skipped_with_reasons();
 
     [Test]
     public async Task a_blocked_task_is_never_requested()

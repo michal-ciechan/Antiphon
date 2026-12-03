@@ -1,0 +1,185 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using Amazon;
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Logging;
+
+namespace Antiphon.Review.Artifacts.S3;
+
+public sealed class S3ReviewArtifactStore(
+    IAmazonS3 client, ReviewArtifactSettings settings, TimeProvider time, ILogger<S3ReviewArtifactStore> logger)
+    : IReviewArtifactStore, IDisposable
+{
+    private readonly string _bucket = settings.S3.Bucket ?? throw new ArgumentException("Review:Artifacts:S3:Bucket is required.");
+    private readonly string _prefix = settings.S3.Prefix.Trim('/');
+    private readonly ServerSideEncryptionMethod? _encryption = ParseEncryption(settings.S3.ServerSideEncryption);
+
+    public bool Enabled => true;
+    public int MaxBytes => settings.EffectiveMaxBytes;
+    private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-settings.EffectiveRetentionDays);
+
+    public static S3ReviewArtifactStore Create(ReviewArtifactSettings settings, TimeProvider time,
+        ILogger<S3ReviewArtifactStore> logger)
+    {
+        var s3 = settings.S3;
+        if (string.IsNullOrWhiteSpace(s3.Bucket) || string.IsNullOrWhiteSpace(s3.Region))
+            throw new ArgumentException("Review:Artifacts:S3 requires Bucket and Region.");
+        if (string.IsNullOrWhiteSpace(s3.AccessKeyId) != string.IsNullOrWhiteSpace(s3.SecretAccessKey)
+            || (!string.IsNullOrWhiteSpace(s3.SessionToken) && string.IsNullOrWhiteSpace(s3.AccessKeyId)))
+            throw new ArgumentException("Review:Artifacts:S3 requires both AccessKeyId and SecretAccessKey for explicit credentials.");
+        _ = ParseEncryption(s3.ServerSideEncryption);
+        var config = new AmazonS3Config { ForcePathStyle = s3.ForcePathStyle, MaxErrorRetry = 2 };
+        if (string.IsNullOrWhiteSpace(s3.ServiceUrl))
+            config.RegionEndpoint = RegionEndpoint.GetBySystemName(s3.Region);
+        else
+        {
+            if (!Uri.TryCreate(s3.ServiceUrl, UriKind.Absolute, out var url)
+                || url.Scheme is not ("https" or "http") || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0)
+                throw new ArgumentException("Review:Artifacts:S3:ServiceUrl must be an HTTP or HTTPS endpoint.");
+            config.ServiceURL = s3.ServiceUrl;
+            config.AuthenticationRegion = s3.Region;
+        }
+
+        var client = string.IsNullOrWhiteSpace(s3.AccessKeyId)
+            ? new AmazonS3Client(config)
+            : new AmazonS3Client(string.IsNullOrWhiteSpace(s3.SessionToken)
+                ? new BasicAWSCredentials(s3.AccessKeyId, s3.SecretAccessKey)
+                : new SessionAWSCredentials(s3.AccessKeyId, s3.SecretAccessKey, s3.SessionToken), config);
+        return new(client, settings, time, logger);
+    }
+
+    private static ServerSideEncryptionMethod? ParseEncryption(string? value) => value switch
+    {
+        null or "" => null,
+        "AES256" => ServerSideEncryptionMethod.AES256,
+        "aws:kms" => ServerSideEncryptionMethod.AWSKMS,
+        _ => throw new ArgumentException("Review:Artifacts:S3:ServerSideEncryption must be AES256 or aws:kms."),
+    };
+
+    public async Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
+    {
+        if (Key(location, attempt, part) is not { } key)
+            return;
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            using var compressed = new MemoryStream();
+            await ReviewArtifactFormat.WriteGzipAsync(compressed, text, MaxBytes, budget.Token);
+            // A unique gzip header comment gives identical rewrites different ETags, so an
+            // expiry sweep cannot delete a fresh rewrite using an old conditional delete.
+            using var body = AddGzipComment(compressed);
+            var request = new PutObjectRequest
+            {
+                BucketName = _bucket, Key = key, ContentType = "application/gzip", InputStream = body,
+                ServerSideEncryptionMethod = _encryption,
+            };
+            await client.PutObjectAsync(request, budget.Token);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is AmazonServiceException or IOException or OperationCanceledException)
+        {
+            logger.LogWarning("Could not write review artifact for {ExecutionId}: {ErrorType}", location.ExecutionId, ex.GetType().Name);
+        }
+    }
+
+    private static MemoryStream AddGzipComment(MemoryStream compressed)
+    {
+        var bytes = compressed.GetBuffer();
+        bytes[3] |= 0x10; // RFC 1952 FCOMMENT
+        var result = new MemoryStream(checked((int)compressed.Length + 33));
+        result.Write(bytes, 0, 10);
+        result.Write(System.Text.Encoding.ASCII.GetBytes(Guid.NewGuid().ToString("N")));
+        result.WriteByte(0);
+        result.Write(bytes, 10, checked((int)compressed.Length - 10));
+        result.Position = 0;
+        return result;
+    }
+
+    public async Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct)
+    {
+        if (ReviewArtifactFormat.DirectoryKey(location) is not { } directory)
+            return [];
+        var prefix = Prefix + directory + "/";
+        var cutoff = Cutoff;
+        var parts = new List<ReviewArtifactPart>();
+        await foreach (var item in ObjectsAsync(prefix, ct))
+            if (item.LastModified >= cutoff && ReviewArtifactFormat.ParseFileName(item.Key[prefix.Length..]) is { } part)
+                parts.Add(part);
+        return parts.OrderBy(part => part.Attempt).ToArray();
+    }
+
+    public async Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
+    {
+        if (Key(location, attempt, part) is not { } key)
+            return null;
+        try
+        {
+            using var response = await client.GetObjectAsync(_bucket, key, ct);
+            return response.LastModified < Cutoff ? null : await ReviewArtifactFormat.ReadGzipAsync(response.ResponseStream, ct);
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound && ex.ErrorCode != "NoSuchBucket")
+        {
+            return null;
+        }
+    }
+
+    public async Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
+    {
+        if (Key(location, attempt, part) is { } key)
+            await client.DeleteObjectAsync(new DeleteObjectRequest { BucketName = _bucket, Key = key }, ct);
+    }
+
+    public async Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct)
+    {
+        var removed = 0;
+        await foreach (var item in ObjectsAsync(Prefix, ct))
+        {
+            if (item.LastModified is not { } written || written >= cutoff.UtcDateTime || string.IsNullOrEmpty(item.ETag)
+                || !ReviewArtifactFormat.IsArtifactKey(item.Key[Prefix.Length..]))
+                continue;
+            try
+            {
+                await client.DeleteObjectAsync(new DeleteObjectRequest { BucketName = _bucket, Key = item.Key, IfMatch = item.ETag }, ct);
+                removed++;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict)
+            {
+                // Another writer changed the object between listing and deletion.
+            }
+        }
+        return removed;
+    }
+
+    private string Prefix => _prefix.Length == 0 ? "" : _prefix + "/";
+
+    private string? Key(ReviewArtifactLocation location, int attempt, string part) =>
+        attempt > 0 && ReviewArtifactFormat.ValidPart(part) && ReviewArtifactFormat.DirectoryKey(location) is { } directory
+            ? Prefix + directory + "/" + ReviewArtifactFormat.FileName(attempt, part) : null;
+
+    private async IAsyncEnumerable<S3Object> ObjectsAsync(string prefix, [EnumeratorCancellation] CancellationToken ct)
+    {
+        string? continuation = null;
+        do
+        {
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(TimeSpan.FromSeconds(20));
+            var page = await client.ListObjectsV2Async(new ListObjectsV2Request
+            {
+                BucketName = _bucket, Prefix = prefix, ContinuationToken = continuation,
+            }, budget.Token);
+            foreach (var item in page.S3Objects ?? [])
+                if (item.Key.StartsWith(prefix, StringComparison.Ordinal))
+                    yield return item;
+            continuation = page.IsTruncated == true
+                ? page.NextContinuationToken ?? throw new IOException("S3 returned a truncated page without a continuation token.")
+                : null;
+        } while (continuation is not null);
+    }
+
+    public void Dispose() => client.Dispose();
+}

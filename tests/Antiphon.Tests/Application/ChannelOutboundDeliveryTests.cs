@@ -34,7 +34,7 @@ public sealed partial class ChannelOutboundDeliveryTests
     public async Task Pending_conversion_is_not_an_inbound_lost_reply()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = QueueTestClock.Advancing();
         await using var h = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
         {
             ConnectionString = isolated.ConnectionString,

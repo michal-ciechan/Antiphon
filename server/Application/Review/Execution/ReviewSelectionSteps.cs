@@ -17,7 +17,7 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// <summary>One candidate check as select recorded it (design 4.4 step 4: selected and rejected are both stored).</summary>
 /// <summary>A candidate check and the selection's verdict; <see cref="Layer"/> is seed, instance or repo (GitHub #73).</summary>
 public sealed record CheckSelection(string Id, string Title, string Category, ReviewSeverity Severity, double? Probability, bool Selected, string Reason,
-    string? Layer = null);
+    string? Layer = null, string? DerivedFrom = null);
 
 public sealed record SelectOutput(string Sources, IReadOnlyList<string> Problems, IReadOnlyList<CheckSelection> Candidates)
 {
@@ -95,9 +95,12 @@ public static class ReviewSelectionSteps
             try
             {
             var chain = ReviewWorkflowSteps.ChainName(node);
-            window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
-            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(ct), scope.Description, scope.Files, window, null)
-                + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
+            var state = await ReviewStateTemplate.BuildAsync(walk, "select", scope, async token =>
+            {
+                window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
+                return ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(token),
+                    scope.Description, scope.Files, window, null) + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
+            }, ct);
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
             foreach (var chunk in candidates.Chunk(MaxQuestionsPerCall))
             {
@@ -137,7 +140,8 @@ public static class ReviewSelectionSteps
         var picked = output.Selected;
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"{picked.Count} checks selected", ct);
         var summary = $"{set.Checks.Count} checks ({set.Sources}): {candidates.Count} candidates, {picked.Count} selected"
-            + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id : $"{r.Id} ({r.Layer})"))}" : "")
+            + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id
+                : r.DerivedFrom is null ? $"{r.Id} ({r.Layer})" : $"{r.Id} ({r.Layer}, from {r.DerivedFrom})"))}" : "")
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
             + (window is { Complete: false } ? $"\nSaw {window.Describe()}" : "");
         var result = NodeResult.Ok(null, summary, output, usage);
@@ -164,14 +168,23 @@ public static class ReviewSelectionSteps
     public static async Task<NodeResult> BuildPacksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var groups = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [];
-        var scope = await walk.ScopeAsync(ct);
-        var diff = await walk.DiffAsync(scope.Range, ct);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
-        // GitHub #71: the PR description, and optionally whole changed files, so a reviewer without a checkout can judge intent.
-        var description = await walk.PullRequestDescriptionAsync(ct);
-        var wholeFiles = await WholeFilesAsync(walk, scope, ct);
-        var (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+        var prefix = await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
+        List<ReviewPackLedgerEntry> ledger = [];
+        if (prefix is null)
+        {
+            var scope = await walk.ScopeAsync(ct);
+            var diff = await walk.DiffAsync(scope.Range, ct);
+            var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
+            // GitHub #71: the description and optional whole files help reviewers without a checkout.
+            var description = await walk.PullRequestDescriptionAsync(ct);
+            var wholeFiles = await WholeFilesAsync(walk, scope, ct);
+            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+        }
+        else
+        {
+            prefix = prefix.TrimEnd() + "\n\n";
+        }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
@@ -185,9 +198,10 @@ public static class ReviewSelectionSteps
             ? await Checks.ReviewSources.LoadInstructionsAsync(walk.Services.GetRequiredService<CodeHostRouter>(), configuredSources, sourceProblems, ct,
                 await ReviewSourcePins.EffectiveAsync(new Infrastructure.Data.ReviewSourcePinStore(walk.Db), configuredSources, ct))
             : [];
+        // GitHub #119: the instance's per-repo instructions sit between the instance-wide file and the repo's own.
         var instructions = await ReviewReviewerInstructions.LoadAsync(
-            walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
-            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers);
+            reviewSettings.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
+            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers, reviewSettings.RepoReviewerInstructions);
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;
@@ -289,7 +303,7 @@ public static class ReviewSelectionSteps
     }
 
     private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) =>
-        new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer);
+        new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
 
     private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
         IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles)
@@ -338,6 +352,14 @@ public static class ReviewSelectionSteps
             text.Append("- ").Append(finding.Key).Append(" [").Append(finding.Severity).Append(", ").Append(finding.Status).Append("] ")
                 .Append(finding.FilePath).Append(": ").AppendLine(finding.Title);
         }
+
+        // GitHub #115: what the fix check found this iteration, so reviewers do not re-raise a fixed finding and can challenge a verdict.
+        var fixCheck = ReviewFixVerifySteps.PackSection(ReviewFixVerifySteps.Report(walk));
+        if (fixCheck.Length > 0)
+            text.Append(fixCheck);
+        else if (open.Count > 0)
+            text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
+                + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
 
         text.AppendLine().AppendLine("## Changed files");
         foreach (var file in scope.Files)

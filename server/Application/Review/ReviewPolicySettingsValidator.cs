@@ -1,0 +1,100 @@
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>
+/// GitHub #117: startup refusal of an approval rationale template, facts path pattern, change-ticket pattern or
+/// <c>RequireFacts</c> entry that cannot be used, and (GitHub #114) an unknown <c>ShowCost</c> or <c>CostLayout</c> or an
+/// unusable <c>CostCurrencySymbol</c>, at the instance level and in every <c>Review:Policy:Repos</c> entry.
+/// Registered with <c>ValidateOnStart</c>; each problem names its configuration key.
+/// </summary>
+public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolicySettings>
+{
+    public ValidateOptionsResult Validate(string? name, ReviewPolicySettings options)
+    {
+        var problems = Problems(options);
+        return problems.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(problems);
+    }
+
+    public static IReadOnlyList<string> Problems(ReviewPolicySettings options)
+    {
+        var problems = new List<string>();
+        var root = ReviewPolicySettings.SectionName;
+        Check(problems, root, options.SimpleChange, options.Facts, options.NoHuman);
+        VerifyThresholds(problems, root, options.FactsDropBelow, options.WorthSummaryBelow);
+        if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
+            problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
+        CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
+        foreach (var (repo, entry) in options.Repos)
+        {
+            Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
+            VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
+            CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+        }
+        return problems;
+    }
+
+    private static void VerifyThresholds(List<string> problems, string prefix, double? facts, double? worth)
+    {
+        if (facts is { } f && (double.IsNaN(f) || f is < 0 or > 1))
+            problems.Add($"{prefix}:FactsDropBelow must be between 0 and 1.");
+        if (worth is { } w && (double.IsNaN(w) || w is < 0 or > 1))
+            problems.Add($"{prefix}:WorthSummaryBelow must be between 0 and 1.");
+    }
+
+    /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>
+    private static void CostDisplay(List<string> problems, string prefix, string? showCost, string? symbol, string? layout)
+    {
+        if (showCost is not null && ReviewCostDisplay.ParseMode(showCost) is null)
+            problems.Add($"{prefix}:ShowCost '{showCost}' is not off, summary or footer.");
+        if (symbol is not null && ReviewCostDisplay.CurrencySymbolProblem(symbol) is { } bad)
+            problems.Add($"{prefix}:CostCurrencySymbol {bad}.");
+        if (layout is not null && ReviewCostDisplay.ParseLayout(layout) is null)
+            problems.Add($"{prefix}:CostLayout '{layout}' is not compact or table.");
+    }
+
+    private static void Check(List<string> problems, string prefix, IReadOnlyList<ReviewSimpleChangeRule>? rules, ReviewFactsSettings? facts,
+        ReviewNoHumanSettings? noHuman)
+    {
+        for (var i = 0; i < (rules?.Count ?? 0); i++)
+        {
+            var rule = rules![i];
+            var key = $"{prefix}:SimpleChange:{i}";
+            if (ReviewRationaleTemplate.Problem(rule.Rationale) is { } template)
+                problems.Add($"{key}:Rationale (rule '{rule.Id}') {template}.");
+            RequireFacts(problems, $"{key}:RequireFacts", rule.RequireFacts);
+        }
+
+        if (facts is not null)
+        {
+            for (var i = 0; i < facts.PathPatterns.Count; i++)
+            {
+                if (ReviewPathFacts.Problem(facts.PathPatterns[i]) is { } path)
+                    problems.Add($"{prefix}:Facts:PathPatterns:{i} {path}.");
+            }
+
+            if (facts.ChangeTicketPattern is { } ticket && (string.IsNullOrWhiteSpace(ticket) ? "is empty; leave it unset to look for none" : ReviewChangeTicket.Problem(ticket)) is { } bad)
+                problems.Add($"{prefix}:Facts:ChangeTicketPattern {bad}.");
+        }
+
+        if (noHuman is not null)
+        {
+            if (ReviewRationaleTemplate.Problem(noHuman.Rationale) is { } template)
+                problems.Add($"{prefix}:NoHuman:Rationale {template}.");
+            RequireFacts(problems, $"{prefix}:NoHuman:RequireFacts", noHuman.RequireFacts);
+        }
+    }
+
+    private static void RequireFacts(List<string> problems, string key, Dictionary<string, List<string>>? required)
+    {
+        foreach (var (fact, allowed) in required ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(fact))
+                problems.Add($"{key} has an empty fact name.");
+            else if (allowed is null || !allowed.Any(a => !string.IsNullOrWhiteSpace(a)))
+                problems.Add($"{key}:{fact} lists no allowed value, so it could never pass; list the values that need no person.");
+        }
+    }
+}

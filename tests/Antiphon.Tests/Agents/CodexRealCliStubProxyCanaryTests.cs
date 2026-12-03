@@ -43,17 +43,20 @@ public class CodexRealCliStubProxyCanaryTests
         var nonce = $"STUBCANARY-{Guid.NewGuid():N}";
         var reply = $"STUBREPLY-{Guid.NewGuid():N}";
         var syntheticKey = $"stub-codex-{Guid.NewGuid():N}";
-        var codexHome = Directory.CreateTempSubdirectory("antiphon-codex-stub-home").FullName;
+        RealCliStubEnv.CodexLaunchOverlay? overlay = null;
 
         try
         {
             await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
 
-            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+            overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
             overlay.Args.Count.ShouldBe(10); // five (-c, value) pairs
             overlay.Env["OPENAI_API_KEY"].ShouldBe(syntheticKey);
-            overlay.Env["CODEX_HOME"].ShouldBe(Path.GetFullPath(codexHome));
+            var launchHome = overlay.Env["CODEX_HOME"];
+            Path.GetFullPath(launchHome).ShouldBe(launchHome);
+            overlay.WriteFixtureMarker(nonce);
+            File.ReadAllText(Path.Combine(launchHome, "fixture-owner.txt")).ShouldBe(nonce);
 
             var codex = HeadedCodexGate.ResolveOrThrow();
             var (app, launchArgs) = HeadedCodexGate.BuildLaunch(codex);
@@ -96,9 +99,11 @@ public class CodexRealCliStubProxyCanaryTests
         }
         finally
         {
-            RealCliStubBServerHarness.TryDelete(codexHome);
+            CleanupExecFixture(overlay);
         }
     }
+
+    internal static void CleanupExecFixture(RealCliStubEnv.CodexLaunchOverlay? overlay) => overlay?.Dispose();
 
     [Test]
     [Timeout(PerTestBudgetSeconds * 1000)]
@@ -110,17 +115,13 @@ public class CodexRealCliStubProxyCanaryTests
 
         var nonce = $"STUBCANARY-{Guid.NewGuid():N}";
         var syntheticKey = $"stub-codex-{Guid.NewGuid():N}";
-        var codexHome = Directory.CreateTempSubdirectory("antiphon-codex-stub-home").FullName;
+        await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
+        // Probe-observed: models 400 → reconnect-looping POST /v1/responses. Keep responses as
+        // error too so a loop cannot "succeed" into a real-looking turn.
+        stub.Script.SetDefault(StubEndpointKeys.CodexModels, new ScriptedError(400));
+        stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedError(400));
 
-        try
-        {
-            await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
-            // Probe-observed: models 400 → reconnect-looping POST /v1/responses. Keep responses as
-            // error too so a loop cannot "succeed" into a real-looking turn.
-            stub.Script.SetDefault(StubEndpointKeys.CodexModels, new ScriptedError(400));
-            stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedError(400));
-
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
         var codex = HeadedCodexGate.ResolveOrThrow();
         var (app, launchArgs) = HeadedCodexGate.BuildLaunch(codex);
         var args = new List<string>(launchArgs) { "exec", "--skip-git-repo-check" };
@@ -150,11 +151,6 @@ public class CodexRealCliStubProxyCanaryTests
             "loop did not bound itself within the test budget.");
 
         stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
-        }
-        finally
-        {
-            RealCliStubBServerHarness.TryDelete(codexHome);
-        }
     }
 
     /// <summary>
@@ -178,13 +174,11 @@ public class CodexRealCliStubProxyCanaryTests
         Directory.CreateDirectory(tempRoot);
         var cwd = Path.Combine(tempRoot, "cwd");
         Directory.CreateDirectory(cwd);
-        var codexHome = Path.Combine(tempRoot, "codex-home");
-        Directory.CreateDirectory(codexHome);
 
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn(reply));
 
-        var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, codexHome);
+        using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
         var codex = HeadedCodexGate.ResolveOrThrow();
         var (app, launchArgs) = HeadedCodexGate.BuildLaunch(codex);
         var args = new List<string>(launchArgs)
@@ -245,7 +239,6 @@ public class CodexRealCliStubProxyCanaryTests
         {
             try { await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch { /* teardown */ }
-            RealCliStubBServerHarness.TryDelete(tempRoot);
         }
     }
 
@@ -266,7 +259,7 @@ public class CodexRealCliStubProxyCanaryTests
             var syntheticKey = $"stub-codex-{Guid.NewGuid():N}";
             await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("STUBREPLY"));
-            var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey, Path.Combine(root, "synthetic-home"));
+            using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
             var (app, prefix) = HeadedCodexGate.BuildLaunch(HeadedCodexGate.ResolveOrThrow());
             var settings = new AgentRegistrySettings
             {
@@ -325,7 +318,7 @@ public class CodexRealCliStubProxyCanaryTests
         }
         finally
         {
-            RealCliStubBServerHarness.TryDelete(root);
+            Console.Error.WriteLine($"Retained Codex canary fixture: {root}");
         }
     }
 }

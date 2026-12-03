@@ -9,6 +9,14 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed record ReviewListDto<T>(IReadOnlyList<T> Items, int Total);
 
+/// <summary>
+/// GitHub #116: <c>GET /api/review-runs</c>. <see cref="Finished"/> counts the finished runs that match the other filters
+/// (status, repo, stage, q, gate); with <see cref="ActiveOnly"/> they are left out of <see cref="Items"/>, and
+/// <see cref="FinishedHidden"/> is that count (otherwise 0). <see cref="FailedActiveDays"/> is the window in force.
+/// </summary>
+public sealed record ReviewRunListDto(
+    IReadOnlyList<ReviewRunSummaryDto> Items, int Total, bool ActiveOnly, int Finished, int FinishedHidden, int FailedActiveDays);
+
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
 /// <summary>
@@ -70,9 +78,16 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #90: the gate the run is parked on, or null.</summary>
     public ReviewOpenGateDto? OpenGate { get; init; }
 
+    public IReadOnlyList<ReviewActiveExecutionDto> ActiveExecutions { get; init; } = [];
+
     /// <summary>GitHub #88: a dry run sends nothing to the code host.</summary>
     public bool DryRun { get; init; }
+
+    /// <summary>GitHub #118: the run's model-call cache directive (<c>use</c>, <c>refresh</c>, <c>bypass</c>); null is <c>use</c>.</summary>
+    public string? ModelCache { get; init; }
 }
+
+public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, DateTime? StartedAt);
 
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
 public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
@@ -126,6 +141,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #64: findings imported from other reviewers' PR threads (found by others, not by Antiphon).</summary>
     public int FoundByOthers { get; init; }
+
+    /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
+    public decimal CacheSavedUsd { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
@@ -153,7 +171,21 @@ public sealed record NodeExecutionDto(
     bool SummaryTruncated = false,
     int? SummaryLength = null,
     string? CliName = null,
-    string? CliVersion = null);
+    string? CliVersion = null,
+    string? CacheStatus = null,
+    string? CacheKey = null,
+    decimal CacheSavedUsd = 0m,
+    NodeApprovalDto? Approval = null,
+    Guid? ReviewerTaskId = null);
+
+/// <summary>
+/// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.
+/// Null for other executions and older rows.
+/// </summary>
+public sealed record NodeApprovalDto(string? Rationale, IReadOnlyList<NodeFactDto>? Facts, IReadOnlyList<string>? FactNotes);
+
+/// <summary>GitHub #117: one fact (<c>env</c>, <c>app.riskCategory</c>, <c>change.ticket</c>), its values and the source that answered.</summary>
+public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, string Source);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
@@ -163,12 +195,14 @@ public sealed record NodeDecisionDto(
     string? ChangeKind,
     DecisionScoresDto? Scores,
     IReadOnlyList<string>? Categories,
-    IReadOnlyList<DecisionCheckDto>? SelectedChecks);
+    IReadOnlyList<DecisionCheckDto>? SelectedChecks,
+    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
-public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null);
+/// <summary>A selected check; <see cref="DerivedFrom"/> is the source it was converted from (GitHub #119).</summary>
+public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null, string? DerivedFrom = null);
 
 /// <summary>
 /// A Prompt execution's stored output (GH-63): the accepted schema values (null after a failure), every
@@ -217,7 +251,10 @@ public sealed record ReviewFindingDto(
     bool Posted,
     ReviewSyncState SyncState,
     string? ExternalThreadUrl,
-    IReadOnlyList<FindingEventDto> Events);
+    IReadOnlyList<FindingEventDto> Events)
+{
+    public Execution.ReviewVerification? Verification { get; init; }
+}
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an
@@ -236,7 +273,8 @@ public sealed record DroppedFindingDto(
     string? Severity,
     double? Confidence,
     double? VerifierProbability,
-    string Reason);
+    string Reason,
+    Execution.ReviewVerification? Verification = null);
 
 /// <summary><c>GET /api/review-runs/{id}/findings/export</c>: posted, kept below the bar (not posted), and dropped.</summary>
 public sealed record ReviewFindingsExportDto(
@@ -326,7 +364,8 @@ public sealed record CreateReviewRunRequest(
     string? Title = null,
     bool DryRun = false,
     Guid? WorkflowRevisionId = null,
-    string? CliProfile = null);
+    string? CliProfile = null,
+    string? ModelCache = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

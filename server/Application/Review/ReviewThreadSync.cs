@@ -56,6 +56,7 @@ public static class ReviewThreadSync
                         Id = Guid.NewGuid(),
                         FindingId = finding.Id,
                         Action = action,
+                        ImportedCommentId = comment.CommentId,
                         ActorLogin = comment.AuthorLogin,
                         Text = $"{comment.Body.Trim()}\n\n{marker}",
                         SyncState = ReviewSyncState.NotApplicable,
@@ -93,6 +94,7 @@ public static class ReviewThreadSync
                 Status = ReviewFindingStatus.Open,
                 RoundRaised = run.Round,
                 Posted = true,
+                PostingMode = "external_thread",
                 ExternalCommentId = first.CommentId,
                 ExternalThreadId = thread.ThreadId,
                 ExternalThreadUrl = first.Url,
@@ -160,6 +162,7 @@ public static class ReviewThreadSync
                     Id = Guid.NewGuid(),
                     FindingId = finding.Id,
                     Action = ReviewFindingAction.Reply,
+                    ObservedResolvedThreadId = thread.ThreadId,
                     ActorLogin = ReviewWalk.BotLogin,
                     Text = note,
                     SyncState = ReviewSyncState.NotApplicable,
@@ -173,6 +176,7 @@ public static class ReviewThreadSync
         if (open && thread.IsResolved)
         {
             finding.Status = ReviewFindingStatus.Accepted;
+            finding.ObservedResolvedThreadId = thread.ThreadId;
             finding.UpdatedAt = now;
             return true;
         }

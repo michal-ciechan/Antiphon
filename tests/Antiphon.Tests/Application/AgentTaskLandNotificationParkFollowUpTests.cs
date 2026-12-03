@@ -51,6 +51,7 @@ public sealed class AgentTaskLandNotificationParkFollowUpTests
             AlwaysOn = false,
             ConnectionString = _schema.ConnectionString,
             TimeProvider = _clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Advance the receipt scan's park backoff and reconcile persisted evidence."),
             ConfigureDbContext = options => options.AddInterceptors(_stamps),
             ConfigureServices = services =>
             {

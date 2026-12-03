@@ -57,6 +57,8 @@ public sealed class ReviewPolicySettings
 
     /// <summary>The verifier drops a finding when p(holds) is below this (never a bypass finding alone).</summary>
     public double VerifyDropBelow { get; set; } = 0.5;
+    public double? FactsDropBelow { get; set; }
+    public double WorthSummaryBelow { get; set; } = 0.5;
 
     /// <summary>The group suffix budget: the selected checks' <c>@model</c> sections, in estimated tokens.</summary>
     public int GroupTokenBudget { get; set; } = 6000;
@@ -161,6 +163,18 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
     public ReviewSarifSettings? Sarif { get; set; }
 
+    /// <summary>
+    /// GitHub #117: where the facts behind an approval rationale come from (path patterns, static facts per app, a change
+    /// ticket pattern). Null derives no facts; registered <c>IReviewFactsSource</c> extensions still run.
+    /// </summary>
+    public ReviewFactsSettings? Facts { get; set; }
+
+    /// <summary>
+    /// GitHub #117: the "no human needed" path of needs-human-approval: its rationale template, the policy clause it cites, and
+    /// facts every bot approval requires.
+    /// </summary>
+    public ReviewNoHumanSettings? NoHuman { get; set; }
+
     /// <summary>GitHub #66: reconcile replies on other reviewers' threads with its verdict (addressed or still open).</summary>
     public bool ReplyToOthersThreads { get; set; } = true;
 
@@ -178,6 +192,26 @@ public sealed class ReviewPolicySettings
 
     /// <summary>GitHub #65: post the finish report (what was fixed and what is left) as a PR comment on merge or close.</summary>
     public bool FinishComment { get; set; }
+
+    /// <summary>
+    /// GitHub #115: the fix check. On every re-review (the <c>fix-verify</c> node), and in reconcile and the finish check, each
+    /// still-open finding is judged against the author's own change since it was raised. On by default.
+    /// </summary>
+    public ReviewFixVerifySettings FixVerify { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #114: run cost, tokens, models and duration on the PR, from the usage stored on the node executions (no model
+    /// call). <c>off</c> (the default) posts every body exactly as before and renders the usage slots empty; <c>summary</c>
+    /// renders the <c>cost.*</c>, <c>tokens.*</c>, <c>calls</c> and <c>models</c> slots in a Publish summary template;
+    /// <c>footer</c> also adds one fixed line to the default summary and to the bot approval body. Any other value stops startup.
+    /// </summary>
+    public string ShowCost { get; set; } = "off";
+
+    /// <summary>GitHub #114: the symbol in front of every amount (at most 8 characters). Amounts are USD.</summary>
+    public string CostCurrencySymbol { get; set; } = "$";
+
+    /// <summary>GitHub #114: <c>compact</c> (a list, the default) or <c>table</c> for the <c>cost.byStage</c> and <c>cost.byModel</c> slots.</summary>
+    public string CostLayout { get; set; } = "compact";
 
     /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
@@ -203,6 +237,8 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
         policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
+        policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
+        policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
@@ -211,6 +247,11 @@ public sealed class ReviewPolicySettings
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.DryRun = entry.DryRun ?? DryRun;
         policy.Sarif = entry.Sarif ?? Sarif;
+        policy.Facts = entry.Facts ?? Facts;
+        policy.NoHuman = entry.NoHuman ?? NoHuman;
+        policy.ShowCost = entry.ShowCost ?? ShowCost;
+        policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
+        policy.CostLayout = entry.CostLayout ?? CostLayout;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -270,6 +311,10 @@ public sealed class ReviewRepoPolicySettings
 
     public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
 
+    public double? FactsDropBelow { get; set; }
+
+    public double? WorthSummaryBelow { get; set; }
+
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
     public List<ReviewShippedSource>? ShippedSources { get; set; }
@@ -285,6 +330,55 @@ public sealed class ReviewRepoPolicySettings
     public bool? DryRun { get; set; }
 
     public ReviewSarifSettings? Sarif { get; set; }
+
+    /// <summary>GitHub #117: replaces the instance <c>Facts</c> whole.</summary>
+    public ReviewFactsSettings? Facts { get; set; }
+
+    /// <summary>GitHub #117: replaces the instance <c>NoHuman</c> whole.</summary>
+    public ReviewNoHumanSettings? NoHuman { get; set; }
+
+    /// <summary>GitHub #114: <c>off</c>, <c>summary</c> or <c>footer</c> for this repo.</summary>
+    public string? ShowCost { get; set; }
+
+    /// <summary>GitHub #114: the currency symbol for this repo.</summary>
+    public string? CostCurrencySymbol { get; set; }
+
+    /// <summary>GitHub #114: <c>compact</c> or <c>table</c> for this repo.</summary>
+    public string? CostLayout { get; set; }
+}
+
+/// <summary>
+/// GitHub #115: <c>Review:Policy:FixVerify</c>. Each still-open finding (Open, WillFix, Disputed) whose file or related files the
+/// author changed since it was raised is asked "fixed, partly, not fixed or outdated?" through <see cref="Chain"/>, given the
+/// author's own commits (base commits left out), the hunks around the finding, where its anchor is now and the thread replies.
+/// An answer at or above <see cref="Threshold"/> is accepted; a lower one is asked again through <see cref="EscalationChain"/>,
+/// and a finding still below it stays open with an "unverified" note.
+/// </summary>
+public sealed class ReviewFixVerifySettings
+{
+    /// <summary>
+    /// On by default: GitHub #115 is a bug (fixed findings stayed open and kept blocking the run), and the check costs one
+    /// batched cheap-model call per re-review only when an open finding's files changed. False restores the delta-only recheck.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The confidence a verdict needs to be acted on (0 to 1).</summary>
+    public double Threshold { get; set; } = 0.8;
+
+    /// <summary>The cheap decision chain asked first; a workflow node's <c>chain</c> param overrides it.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>
+    /// The strong decision chain a verdict below <see cref="Threshold"/> is escalated to. Not configured by default
+    /// (<c>Review:Decisions:Chains</c>); without it a low-confidence verdict leaves the finding open, noted as unverified.
+    /// </summary>
+    public string? EscalationChain { get; set; } = "decisions-strong";
+
+    /// <summary>The most author commits read one by one; a longer range falls back to one diff over it.</summary>
+    public int MaxCommits { get; set; } = 30;
+
+    /// <summary>The evidence shown per finding, in characters.</summary>
+    public int EvidenceChars { get; set; } = 6000;
 }
 
 /// <summary>
@@ -325,6 +419,60 @@ public sealed class ReviewSimpleChangeRule
     /// (the default): the normal review decides. <c>human</c>: the PR still gets the normal review, and a person must approve it.
     /// </summary>
     public string OnPatternMismatch { get; set; } = "review";
+
+    /// <summary>
+    /// GitHub #117: the business-terms reason recorded when this rule lets a PR through without a person, with <c>{{slot}}</c>
+    /// substitution (<c>env</c>, <c>app.*</c>, <c>old</c>, <c>new</c>, <c>policy.ref</c>, <c>rule.id</c>, <c>change.ticket</c>
+    /// and every other fact). A slot with no value renders as <c>{{name?}}</c>.
+    /// </summary>
+    public string? Rationale { get; set; }
+
+    /// <summary>GitHub #117: the policy clause this rule's rationale cites (<c>{{policy.ref}}</c>); null uses <c>NoHuman:PolicyRef</c>.</summary>
+    public string? PolicyRef { get; set; }
+
+    /// <summary>
+    /// GitHub #117: facts a PR this rule explains must have to go without a person, for example
+    /// <c>{ "app.riskCategory": ["C"] }</c>. A missing fact, or a value outside the list, needs a human (fail closed).
+    /// </summary>
+    public Dictionary<string, List<string>>? RequireFacts { get; set; }
+}
+
+/// <summary>
+/// GitHub #117: the facts an approval rationale and <c>RequireFacts</c> read. Path facts come from named captures in
+/// <see cref="PathPatterns"/>; <see cref="Apps"/> is the built-in static facts source; <see cref="ChangeTicketPattern"/>
+/// finds a change ticket in the PR title, description or head branch.
+/// </summary>
+public sealed class ReviewFactsSettings
+{
+    /// <summary>
+    /// Path patterns with named captures, for example <c>tenants/&lt;team&gt;/&lt;cluster&gt;_&lt;env&gt;/apps/&lt;app&gt;/</c>.
+    /// <c>&lt;name&gt;</c> captures text within one path segment, <c>*</c> is any text in a segment and <c>**</c> crosses
+    /// segments. A pattern ending in <c>/</c> matches a folder and everything under it. Each changed file takes the first
+    /// pattern it matches. The capture <c>app</c> is also the fact <c>app.name</c>.
+    /// </summary>
+    public List<string> PathPatterns { get; set; } = [];
+
+    /// <summary>Static facts by app name, each key read as <c>app.&lt;key&gt;</c>: <c>{ "web": { "riskCategory": "C", "owner": "team-web" } }</c>.</summary>
+    public Dictionary<string, Dictionary<string, string>> Apps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A regular expression over the PR title, description and head branch; each match is the fact <c>change.ticket</c>
+    /// (its <c>ticket</c> group when the pattern has one, else the whole match). Null looks for none.
+    /// </summary>
+    public string? ChangeTicketPattern { get; set; }
+}
+
+/// <summary>GitHub #117: the "no human needed" policy path of needs-human-approval.</summary>
+public sealed class ReviewNoHumanSettings
+{
+    /// <summary>The rationale template when no matched simple-change rule has one of its own (the same slots as a rule's).</summary>
+    public string? Rationale { get; set; }
+
+    /// <summary>The policy clause the rationale cites (<c>{{policy.ref}}</c>).</summary>
+    public string? PolicyRef { get; set; }
+
+    /// <summary>Facts every PR must have to be approved without a person; a missing or other value needs a human (fail closed).</summary>
+    public Dictionary<string, List<string>>? RequireFacts { get; set; }
 }
 
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>

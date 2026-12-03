@@ -73,34 +73,70 @@ public static class RealCliStubEnv
         return new LaunchOverlay(env, Array.Empty<string>());
     }
 
+    public sealed class CodexLaunchOverlay : IDisposable
+    {
+        private readonly CodexTestHome.OwnedHome _home;
+
+        internal CodexLaunchOverlay(CodexTestHome.OwnedHome home, Dictionary<string, string> env, List<string> args)
+        {
+            _home = home;
+            Env = env.AsReadOnly();
+            Args = args.AsReadOnly();
+        }
+
+        public IReadOnlyDictionary<string, string> Env { get; }
+
+        public IReadOnlyList<string> Args { get; }
+
+        internal void WriteFixtureMarker(string nonce) => _home.WriteSeed("fixture-owner.txt", nonce, beforeSeedCreate: null);
+
+        public void Dispose() => _home.Dispose();
+    }
+
+    /// <summary>
+    /// Creates a unique temporary Codex home and the corresponding launch overlay.
+    /// Dispose after the child exits to report the retained home to the test log.
+    /// </summary>
+    public static CodexLaunchOverlay ForCodex(string baseUrl, string syntheticKey)
+        => BuildCodexOverlay(baseUrl, syntheticKey, candidate: null, fixtureRoot: null,
+            inputs: null, beforeSeedCreate: null);
+
     /// <summary>
     /// Codex: OPENAI_API_KEY plus the FIVE <c>-c</c> launch arguments
     /// (model_providers.stub.{{name,base_url,env_key,wire_api}} + model_provider=stub).
     /// Base URL for the provider includes <c>/v1</c> — Codex hits <c>/v1/models</c> and
     /// <c>/v1/responses</c> relative to that.
     /// </summary>
-    public static LaunchOverlay ForCodex(string baseUrl, string syntheticKey, string codexHome)
+    /// <param name="baseUrl">The stub server base URL.</param>
+    /// <param name="syntheticKey">The key the stub expects on the wire.</param>
+    /// <param name="codexHome">A fresh home name reserved by the fixture, with an existing parent.</param>
+    /// <param name="fixtureRoot">The existing private temporary directory owned by this fixture.</param>
+    public static CodexLaunchOverlay ForCodex(
+        string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot)
+        => ForCodex(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs: null);
+
+    internal static CodexLaunchOverlay ForCodex(
+        string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot,
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(codexHome);
+        ArgumentNullException.ThrowIfNull(fixtureRoot);
+        return BuildCodexOverlay(baseUrl, syntheticKey, codexHome, fixtureRoot, inputs, beforeSeedCreate);
+    }
+
+    private static CodexLaunchOverlay BuildCodexOverlay(
+        string baseUrl, string syntheticKey, string? candidate, DirectoryInfo? fixtureRoot,
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(codexHome);
-
         var providerBase = TrimTrailingSlash(baseUrl);
         if (!providerBase.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
             providerBase += "/v1";
 
-        // Codex only refreshes a custom provider's /models endpoint when its local auth state
-        // identifies a ChatGPT account. A disposable, unsigned fixture token enables that code
-        // path; the provider's Authorization header still comes from OPENAI_API_KEY below.
-        SeedCodexHome(codexHome);
-
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["OPENAI_API_KEY"] = syntheticKey,
-            // A real Codex CLI persists every exec run under CODEX_HOME. Stub-proxy tests must
-            // never inherit the operator's home, which would put synthetic test threads in the
-            // Codex Desktop sidebar.
-            ["CODEX_HOME"] = Path.GetFullPath(codexHome),
         };
 
         // Five -c overrides. Quoted values match the probe-confirmed launch line.
@@ -113,15 +149,36 @@ public static class RealCliStubEnv
             "-c", "model_provider=stub",
         };
 
-        return new LaunchOverlay(env, args);
+        CodexTestHome.OwnedHome? home = null;
+        try
+        {
+            home = CodexTestHome.OwnedHome.Create(candidate, fixtureRoot, inputs);
+            SeedCodexHome(home, beforeSeedCreate);
+            home.RequireLaunchPath();
+            env["CODEX_HOME"] = home.Path;
+            var overlay = new CodexLaunchOverlay(home, env, args);
+            home = null; // The returned overlay reports retention at disposal.
+            return overlay;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Could not exclusively seed the disposable test CODEX_HOME.");
+        }
+        finally
+        {
+            home?.Dispose();
+        }
     }
 
-    private static void SeedCodexHome(string codexHome)
+    private static void SeedCodexHome(CodexTestHome.OwnedHome home, Action<string>? beforeSeedCreate)
     {
-        Directory.CreateDirectory(codexHome);
-        // This is intentionally synthetic and unsigned: it is only local bootstrap metadata for
-        // a throwaway CODEX_HOME, never a credential or a token capable of authenticating.
-        File.WriteAllText(Path.Combine(codexHome, "auth.json"), """
+        const string auth = "auth.json", config = "config.toml";
+        home.PreflightSeed(auth);
+        home.PreflightSeed(config);
+
+        // This unsigned fixture state enables Codex's ChatGPT-mode /models refresh.
+        // The provider wire authorization still comes from the synthetic OPENAI_API_KEY.
+        const string authContents = """
             {
               "auth_mode": "chatgpt",
               "tokens": {
@@ -132,7 +189,7 @@ public static class RealCliStubEnv
               },
               "last_refresh": "2026-01-01T00:00:00Z"
             }
-            """);
+            """;
 
         // CARD-0133 S0 (measured 2026-08-30, codex-cli 0.151.0): an isolated CODEX_HOME carries no
         // Windows sandbox decision, so the interactive TUI shows the "Set up the Codex agent sandbox"
@@ -151,13 +208,16 @@ public static class RealCliStubEnv
         //
         // Codex edits this file in place when the trust prompt is accepted (adds [projects.*]);
         // the keys below survive that.
-        File.WriteAllText(Path.Combine(codexHome, "config.toml"), """
+        const string configContents = """
             [windows]
             sandbox = "unelevated"
 
             [features]
             apps = false
-            """);
+            """;
+
+        home.WriteSeed(auth, authContents, beforeSeedCreate);
+        home.WriteSeed(config, configContents, beforeSeedCreate);
     }
 
     private static string TrimTrailingSlash(string url)

@@ -134,6 +134,7 @@
     <Compile Include="../Antiphon.Tests/Scripts/WindowsScriptHarnessProcess.cs" Link="Scripts/WindowsScriptHarnessProcess.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs" Link="TestHelpers/BridgeQueueHarness.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/QueueTestClock.cs" Link="TestHelpers/QueueTestClock.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ChannelOutboundTestDriver.cs" Link="TestHelpers/ChannelOutboundTestDriver.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ClaudeDialogFixture.cs" Link="TestHelpers/ClaudeDialogFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DelegationTestServices.cs" Link="TestHelpers/DelegationTestServices.cs" />

@@ -537,7 +537,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
     private static DispatchGraph CreateDispatcher(
         IsolatedTestSchema schema, PhoneHomeTestHost host, RecordingLaunchSink sink,
         PushGit? git = null, bool allowDelegatedTasks = true,
-        bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null)
+        bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null,
+        TimeProvider? dispatcherClock = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -594,7 +595,10 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddSingleton<RemoteWorkspacePreparer>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         services.AddScoped<AgentTaskService>();
-        services.AddScoped<AgentTaskDispatcher>();
+        if (dispatcherClock is null)
+            services.AddScoped<AgentTaskDispatcher>();
+        else
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp, dispatcherClock));
         var provider = services.BuildServiceProvider();
         return new DispatchGraph(
             provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(),
