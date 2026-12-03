@@ -8,6 +8,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,92 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public class TrackerBidirectionalSyncTests
 {
+    [Test]
+    public async Task Stored_key_authenticates_scheduled_and_explicit_imports()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            const string keyName = "tracker-import-test";
+            const string blockerId = "acme/app#90";
+            var first = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var second = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var graphs = new[] { first, second };
+            var testCredentials = new[] { "fake-first-project", "fake-second-project" };
+            for (var index = 0; index < graphs.Length; index++)
+            {
+                graphs[index].Board.WorkflowDefinitions.Single().Content =
+                    WorkflowYaml(syncOutCreate: false, tokenKey: keyName);
+                AddStoredKey(db, graphs[index], keyName, testCredentials[index], clock);
+            }
+            await db.SaveChangesAsync(ct);
+
+            var candidateReads = new List<int>();
+            var byIdReads = new List<int>();
+            var issueNumbers = new[] { 10, 20 };
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config =>
+                {
+                    var project = Array.IndexOf(testCredentials, config.ResolvedToken);
+                    candidateReads.Add(project);
+                    return project < 0 ? [] :
+                        [Issue($"acme/app#{issueNumbers[project]}", "open", "Project issue", "Body", [])
+                            with { BlockedByExternalIds = [blockerId] }];
+                },
+                ReadByIds = (config, ids) =>
+                {
+                    if (!ids.Contains(blockerId))
+                        return [];
+                    var project = Array.IndexOf(testCredentials, config.ResolvedToken);
+                    byIdReads.Add(project);
+                    return project < 0 ? [] : [Issue(blockerId, "closed", "Blocker", "Body", [])];
+                }
+            };
+
+            var tokens = new TrackerTokenResolver(
+                db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+            using var services = new ServiceCollection().AddSingleton(tokens).BuildServiceProvider();
+            var importer = ActivatorUtilities.CreateInstance<ExternalTrackerSyncService>(services,
+                db, new IIssueTracker[] { fake }, new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
+
+            await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+
+            candidateReads.Order().ShouldBe([0, 1], "Each scheduled candidate read must use its board's stored credential.");
+            byIdReads.Order().ShouldBe([0, 1]);
+            await using var verify = CreateContext();
+            (await verify.ExternalIssueRefs.AnyAsync(r =>
+                r.Card.BoardId == first.Board.Id && r.ExternalId == "acme/app#10", ct)).ShouldBeTrue();
+            (await verify.ExternalIssueRefs.AnyAsync(r =>
+                r.Card.BoardId == second.Board.Id && r.ExternalId == "acme/app#20", ct)).ShouldBeTrue();
+
+            candidateReads.Clear();
+            byIdReads.Clear();
+            issueNumbers = [11, 21];
+            var explicitSync = NewSut(db, fake, clock);
+            foreach (var graph in graphs)
+            {
+                var result = (await explicitSync.RunAsync(graph.Board.Id, ct)).Boards.Single();
+                result.Error.ShouldBeNull();
+                result.IssuesPulled.ShouldBe(1);
+            }
+
+            candidateReads.ShouldBe([0, 0, 1, 1]);
+            byIdReads.ShouldBe([0, 1]);
+            (await verify.ExternalIssueRefs.AnyAsync(r =>
+                r.Card.BoardId == first.Board.Id && r.ExternalId == "acme/app#11", ct)).ShouldBeTrue();
+            (await verify.ExternalIssueRefs.AnyAsync(r =>
+                r.Card.BoardId == second.Board.Id && r.ExternalId == "acme/app#21", ct)).ShouldBeTrue();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
     [Test]
     public async Task Comments_IN_land_as_External_CardComments_and_loop_pin_a_holds()
     {
@@ -1674,7 +1761,25 @@ public class TrackerBidirectionalSyncTests
             Board = board
         };
 
-    private static string WorkflowYaml(bool syncOutCreate, string? importColumn = null) =>
+    private static void AddStoredKey(
+        AppDbContext db, Graph graph, string name, string value, TimeProvider clock)
+    {
+        var id = Guid.NewGuid();
+        var now = clock.GetUtcNow().UtcDateTime;
+        db.ApiKeys.Add(new ApiKey
+        {
+            Id = id,
+            Name = name,
+            ProjectId = graph.Project.Id,
+            Ciphertext = new FakeApiKeyProtector().Protect(id, value),
+            ProtectionVersion = "v1",
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+    }
+
+    private static string WorkflowYaml(
+        bool syncOutCreate, string? importColumn = null, string? tokenKey = null) =>
         string.Join('\n',
             "---",
             "tracker:",
@@ -1683,6 +1788,7 @@ public class TrackerBidirectionalSyncTests
             "  active_states: [open]",
             $"  sync_out_create: {syncOutCreate.ToString().ToLowerInvariant()}",
             importColumn is null ? "" : $"  import_column: {importColumn}",
+            tokenKey is null ? "" : $"  token_key: {tokenKey}",
             "---",
             "Work on {{ issue.identifier }}.");
 

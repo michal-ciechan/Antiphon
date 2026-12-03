@@ -11,6 +11,8 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
 {
     public TrackerKind Kind { get; } = kind;
     public IReadOnlyList<TrackedIssue> Candidates { get; set; } = [];
+    public Func<IssueTrackerConfig, IReadOnlyList<TrackedIssue>>? ReadCandidates { get; set; }
+    public Func<IssueTrackerConfig, IReadOnlyList<string>, IReadOnlyList<TrackedIssue>>? ReadByIds { get; set; }
     public IReadOnlyList<TrackedIssueComment> CommentsSince { get; set; } = [];
     public bool EchoPostedComments { get; set; }
     public bool ThrowOnPostComment { get; set; }
@@ -42,7 +44,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     }
 
     public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct) =>
-        Task.FromResult(Candidates);
+        Task.FromResult(ReadCandidates?.Invoke(config) ?? Candidates);
 
     public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
         IssueTrackerConfig config, IReadOnlyList<string> states, CancellationToken ct) =>
@@ -53,7 +55,8 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     {
         FetchByIdsCalls++;
         return Task.FromResult<IReadOnlyList<TrackedIssue>>(
-            Candidates.Where(i => externalIds.Contains(i.ExternalId)).ToList());
+            ReadByIds?.Invoke(config, externalIds)
+            ?? Candidates.Where(i => externalIds.Contains(i.ExternalId)).ToList());
     }
 
     public Task<IReadOnlyList<TrackedIssueComment>> FetchCommentsSinceAsync(
