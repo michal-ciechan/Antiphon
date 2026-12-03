@@ -23318,7 +23318,8 @@
     {
       "path": "server/Application/Review/Execution/ReviewExtensionSteps.cs",
       "classes": [
-        "ReviewExtensionTests"
+        "ReviewExtensionTests",
+        "ReviewFixVerifierTests"
       ]
     },
     {

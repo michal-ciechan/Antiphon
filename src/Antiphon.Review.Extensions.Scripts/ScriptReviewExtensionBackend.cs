@@ -20,8 +20,23 @@ public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExt
         if (!settings.Extensions.TryGetValue(name, out var script)
             || string.IsNullOrWhiteSpace(script.Executable) || !Path.IsPathFullyQualified(script.Executable)
             || !settings.ScriptAllowedExecutables.Contains(script.Executable, pathComparer)
+            || script.Isolation is not ("none" or "job-limits" or "sandbox")
             || !int.TryParse(script.TimeoutSeconds ?? "10", out var seconds) || seconds is < 1 or > 30)
             return new("invalid-configuration");
+
+        var isolation = script.Isolation switch
+        {
+            "none" => "none",
+            "job-limits" when OperatingSystem.IsWindows() => "windows-job",
+            "sandbox" when OperatingSystem.IsWindows() => "windows-job-low-integrity",
+            "sandbox" when OperatingSystem.IsLinux() && settings.ScriptBubblewrapExecutable is { } wrapper
+                && Path.IsPathFullyQualified(wrapper) && File.Exists(wrapper)
+                && script.SandboxReadOnlyPaths.All(path => Path.IsPathFullyQualified(path) && Path.GetPathRoot(path) != path)
+                => "linux-bubblewrap",
+            _ => null,
+        };
+        if (isolation is null)
+            return new("isolation-unavailable");
 
         var input = JsonSerializer.SerializeToUtf8Bytes(request, JsonSerializerOptions.Web);
         if (input.Length > MaxBytes)
@@ -49,9 +64,40 @@ public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExt
                     start.Environment[key] = value;
             }
 
-            return await RunAsync(start, input, seconds, ct);
+            if (OperatingSystem.IsWindows() && isolation != "none")
+            {
+                using var child = WindowsScriptProcess.Start(start, seconds, script.Isolation == "sandbox");
+                return (await RunAsync(child.Process, child.Input, child.Output, child.Error, child.Stop, input, seconds, ct))
+                    with { Isolation = isolation };
+            }
+
+            if (isolation == "linux-bubblewrap")
+            {
+                start.FileName = settings.ScriptBubblewrapExecutable!;
+                start.ArgumentList.Clear();
+                foreach (var argument in new[] { "--unshare-all", "--disable-userns", "--die-with-parent",
+                    "--new-session", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+                    "--dir", "/work", "--chdir", "/work" })
+                    start.ArgumentList.Add(argument);
+                foreach (var path in script.SandboxReadOnlyPaths.Append(script.Executable).Distinct(StringComparer.Ordinal))
+                {
+                    start.ArgumentList.Add("--ro-bind");
+                    start.ArgumentList.Add(path);
+                    start.ArgumentList.Add(path);
+                }
+                start.ArgumentList.Add("--");
+                start.ArgumentList.Add(script.Executable);
+                foreach (var argument in script.Arguments)
+                    start.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(start);
+            if (process is null)
+                return new("process-error");
+            return (await RunAsync(process, process.StandardInput.BaseStream, process.StandardOutput.BaseStream,
+                process.StandardError.BaseStream, () => Stop(process), input, seconds, ct)) with { Isolation = isolation };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException or InvalidOperationException)
         {
             ct.ThrowIfCancellationRequested();
             return new("process-error");
@@ -69,15 +115,12 @@ public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExt
         }
     }
 
-    private static async Task<ReviewExtensionResult> RunAsync(ProcessStartInfo start, byte[] input, int seconds, CancellationToken ct)
+    private static async Task<ReviewExtensionResult> RunAsync(Process process, Stream stdin, Stream stdoutStream,
+        Stream stderrStream, Action terminate, byte[] input, int seconds, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
-        using var process = Process.Start(start);
-        if (process is null)
-            return new("process-error");
-        using var stop = budget.Token.Register(() => Stop(process));
+        using var stop = budget.Token.Register(terminate);
         var oversized = 0;
 
         async Task<ArraySegment<byte>> ReadAsync(Stream stream)
@@ -94,9 +137,9 @@ public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExt
 
         try
         {
-            var stdout = ReadAsync(process.StandardOutput.BaseStream);
-            var stderr = ReadAsync(process.StandardError.BaseStream);
-            await Task.WhenAll(stdout, stderr, WriteInputAsync(process, input, budget.Token),
+            var stdout = ReadAsync(stdoutStream);
+            var stderr = ReadAsync(stderrStream);
+            await Task.WhenAll(stdout, stderr, WriteInputAsync(stdin, input, budget.Token),
                 process.WaitForExitAsync(budget.Token));
             ct.ThrowIfCancellationRequested();
             if (oversized != 0)
@@ -119,19 +162,19 @@ public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExt
         }
         finally
         {
-            Stop(process);
+            terminate();
         }
     }
 
-    private static async Task WriteInputAsync(Process process, byte[] input, CancellationToken ct)
+    private static async Task WriteInputAsync(Stream stdin, byte[] input, CancellationToken ct)
     {
         try
         {
-            await process.StandardInput.BaseStream.WriteAsync(input, ct);
+            await stdin.WriteAsync(input, ct);
         }
         finally
         {
-            process.StandardInput.Close();
+            stdin.Close();
         }
     }
 

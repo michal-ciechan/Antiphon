@@ -27,15 +27,18 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
 
     public IReadOnlyList<ReviewExtensionDescriptor> List(string? repositoryKey) =>
         configuration.GetSection("Review:Extensions").GetChildren()
+            .Where(entry => !ReviewPathExtension.IsName(entry.Key))
+            .Append(configuration.GetSection($"Review:Extensions:{ReviewPathExtension.Name}"))
             .Where(entry => ValidName(entry.Key))
             .Select(entry =>
             {
                 var kind = ResolveKind(entry.Key);
+                var builtIn = ReviewPathExtension.IsName(entry.Key);
                 var enabled = kind is not null && (repositoryKey is null
                     ? entry.GetSection("Repositories").GetChildren().Any(item => !string.IsNullOrWhiteSpace(item.Value))
                     : Contains(entry.GetSection("Repositories"), repositoryKey));
-                return new ReviewExtensionDescriptor(entry.Key, entry["Kind"], ReadSchema(entry["InputSchema"]),
-                    ReadSchema(entry["Schema"]), enabled, enabled
+                return new ReviewExtensionDescriptor(entry.Key, kind ?? entry["Kind"], ReadSchema(builtIn ? ReviewPathExtension.InputSchema : entry["InputSchema"]),
+                    ReadSchema(builtIn ? null : entry["Schema"]), enabled, enabled
                         && bool.TryParse(entry["AllowTest"], out var allowTest) && allowTest);
             }).OrderBy(entry => entry.Name, StringComparer.Ordinal).ToList();
 
@@ -50,6 +53,8 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
     {
         if (!ValidName(name))
             return null;
+        if (ReviewPathExtension.IsName(name))
+            return "builtin";
         var kind = configuration[$"Review:Extensions:{name}:Kind"];
         if (string.Equals(kind, "http", StringComparison.OrdinalIgnoreCase))
             return "http";
@@ -63,15 +68,17 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             return new("invalid-configuration");
         var registry = configuration.GetSection("Review:Extensions");
         var entry = registry.GetSection(name);
-        if (input.Context.RepositoryKey is not { } repositoryKey || !Contains(entry.GetSection("Repositories"), repositoryKey))
+        var builtIn = ReviewPathExtension.IsName(name);
+        if (string.IsNullOrWhiteSpace(input.Context.RepositoryKey)
+            || !Contains(entry.GetSection("Repositories"), input.Context.RepositoryKey))
             return new("not-enabled");
 
-        var output = entry["Output"] ?? "json";
-        var schemaJson = entry["Schema"];
-        if (entry.GetSection("Schema").GetChildren().Any()
+        var output = builtIn ? "json" : entry["Output"] ?? "json";
+        var schemaJson = builtIn ? null : entry["Schema"];
+        if ((!builtIn && entry.GetSection("Schema").GetChildren().Any())
             || !ReviewExtensionOutputSchema.TryParse(schemaJson, out var schema)
-            || entry.GetSection("InputSchema").GetChildren().Any()
-            || !ReviewExtensionOutputSchema.TryParse(entry["InputSchema"], out var inputSchema))
+            || (!builtIn && entry.GetSection("InputSchema").GetChildren().Any())
+            || !ReviewExtensionOutputSchema.TryParse(builtIn ? ReviewPathExtension.InputSchema : entry["InputSchema"], out var inputSchema))
             return new("invalid-configuration");
 
         var arguments = JsonSerializer.SerializeToElement(input.Arguments);
@@ -80,12 +87,14 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         if (!ReviewExtensionOutputSchema.Matches(inputSchema, arguments))
             return new("input-schema-mismatch");
 
-        var contract = entry["ResultContract"];
+        var contract = builtIn ? "review" : entry["ResultContract"];
         if (contract is not (null or "review") || (contract == "review" && output != "json"))
             return new("invalid-configuration");
         var kind = ResolveKind(name);
         if (kind is null)
             return new("invalid-configuration");
+        if (builtIn)
+            return Validate(ReviewPathExtension.Invoke(input.Arguments), schema, contract);
         if (_backends.TryGetValue(kind, out var backend))
         {
             if (output != "json")
@@ -194,7 +203,7 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         if (result.Status != "ok")
             return result;
         if (result.Value is not { } value || !ReviewExtensionOutputSchema.Matches(schema, value))
-            return new("schema-mismatch");
+            return result with { Status = "schema-mismatch", Value = null };
         if (contract is null)
             return result;
         try
@@ -211,12 +220,12 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
                     || string.IsNullOrWhiteSpace(finding.File) || finding.File.Length > 1024
                     || finding.File.Any(c => char.IsControl(c) || c is '\\' or ':')
                     || finding.File.Split('/').Any(part => part is "" or "." or "..")) == true)
-                return new("invalid-output");
+                return result with { Status = "invalid-output", Value = null };
             return result with { Evidence = evidence };
         }
         catch (JsonException)
         {
-            return new("invalid-output");
+            return result with { Status = "invalid-output", Value = null };
         }
     }
 

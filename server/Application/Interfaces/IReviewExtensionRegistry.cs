@@ -19,6 +19,7 @@ public sealed record ReviewExtensionContext(string? RepositoryKey, int? PullRequ
 
 public sealed record ReviewExtensionResult(string Status, JsonElement? Value = null, bool CacheHit = false)
 {
+    public string? Isolation { get; init; }
     public ReviewExtensionEvidence? Evidence { get; init; }
 }
 

@@ -19,6 +19,33 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewExtensionTests
 {
     [Test]
+    public async Task Bundled_path_check_is_discovered_without_a_backend_and_keeps_repository_admission()
+    {
+        var clients = new FakeClient("{}", "GET");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Review:Extensions:path_check:Repositories:0"] = "repo-1",
+            ["Review:Extensions:path_check:AllowTest"] = "true",
+        }).Build();
+        using var registry = new HttpReviewExtensionRegistry(configuration, clients);
+        var descriptor = registry.List("repo-1").ShouldHaveSingleItem();
+        descriptor.Kind.ShouldBe("builtin");
+        descriptor.InputSchema.ShouldNotBeNull();
+        descriptor.TestEnabled.ShouldBeTrue();
+        registry.List("other").ShouldHaveSingleItem().TestEnabled.ShouldBeFalse();
+
+        ReviewExtensionSteps.TryBind("""ext.path_check({"path":"config/example.pem"})""", out var name, out var arguments)
+            .ShouldBeTrue();
+        (await registry.InvokeAsync(name, Request("other") with { Arguments = arguments }, CancellationToken.None))
+            .Status.ShouldBe("not-enabled");
+        var result = await registry.InvokeAsync(name, Request("repo-1") with { Arguments = arguments }, CancellationToken.None);
+        result.Status.ShouldBe("ok");
+        result.Evidence!.Findings!.ShouldHaveSingleItem().File.ShouldBe("config/example.pem");
+        result.Evidence.Decision.ShouldBe("needs-human");
+        clients.Calls.ShouldBe(0);
+    }
+
+    [Test]
     [Arguments("""{"findings":[{"severity":"major","file":"src/a.cs","line":2,"message":"Check the call","ruleId":"X1"}],"decision":"needs-human"}""", "ok")]
     [Arguments("""{"findings":[{"severity":"urgent","file":"src/a.cs","line":2,"message":"Check the call","ruleId":"X1"}]}""", "invalid-output")]
     [Arguments("""{"decision":"allow"}""", "invalid-output")]
@@ -87,9 +114,9 @@ public sealed class ReviewExtensionTests
     {
         using var registry = Registry("{}", out var client, method: "POST", allowTest: true,
             inputSchema: """{"type":"object","required":["service"]}""");
-        registry.List("repo-1").Single().TestEnabled.ShouldBeTrue();
-        registry.List("other").Single().TestEnabled.ShouldBeFalse();
-        registry.List(null).Single().InputSchema.ShouldNotBeNull();
+        registry.List("repo-1").Single(entry => entry.Name == "catalog").TestEnabled.ShouldBeTrue();
+        registry.List("other").Single(entry => entry.Name == "catalog").TestEnabled.ShouldBeFalse();
+        registry.List(null).Single(entry => entry.Name == "catalog").InputSchema.ShouldNotBeNull();
         (await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("input-schema-mismatch");
         client.Calls.ShouldBe(0);
     }

@@ -199,7 +199,7 @@ public static class ReviewRunEndpoints
         {
             RequireInstance(reads, viewer, "Review template previews");
             http.Response.Headers.CacheControl = "no-store";
-            if (request.Template is not ("categorise" or "select" or "packs" or "verify") || string.IsNullOrWhiteSpace(request.Text))
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish") || string.IsNullOrWhiteSpace(request.Text))
                 return Results.BadRequest();
             var run = await store.FindRunAsync(ReviewRunScope.Instance, id, ReviewRunGraph.Walk, tracked: false, ct)
                 ?? throw reads.RunNotFound(id);
@@ -214,8 +214,11 @@ public static class ReviewRunEndpoints
             IReadOnlyList<string>? truncated = null;
             try
             {
-                var rendered = await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text,
-                    inspect: (sizes, dropped) => (sectionCharacters, truncated) = (sizes, dropped));
+                void Inspect(IReadOnlyDictionary<string, int> sizes, IReadOnlyList<string> dropped) =>
+                    (sectionCharacters, truncated) = (sizes, dropped);
+                var rendered = request.Template == "publish"
+                    ? await ReviewSummaryRenderer.PreviewAsync(walk, request.Text, Inspect, ct)
+                    : await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text, inspect: Inspect);
                 return Results.Ok(new { rendered, sectionCharacters, truncated });
             }
             catch (FormatException ex)

@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Antiphon.Server.Application.Review.Execution;
 
 internal sealed record ReviewExtensionOutput(string Extension, string ArgumentsHash, long LatencyMs, string Status,
-    JsonElement? Value, bool CacheHit = false, bool UsedDefault = false, ReviewExtensionEvidence? Evidence = null);
+    JsonElement? Value, bool CacheHit = false, bool UsedDefault = false, ReviewExtensionEvidence? Evidence = null, string? Isolation = null);
 
 internal sealed class ReviewExtensionCallCache
 {
@@ -131,16 +131,19 @@ internal static class ReviewExtensionSteps
     }
 
     internal static async Task<ReviewExtensionOutput> CallAsync(ReviewWalk walk, string name,
-        IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken ct)
+        IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken ct) =>
+        await CallAsync(walk.Services.GetRequiredService<IReviewExtensionRegistry>(), walk.ExtensionCalls,
+            new(walk.Run.GitHubRepositoryKey, walk.Run.GitHubPrNumber, walk.Iteration.BaseSha, walk.Iteration.HeadSha, walk.Run.Round),
+            name, arguments, ct);
+
+    internal static async Task<ReviewExtensionOutput> CallAsync(IReviewExtensionRegistry registry, ReviewExtensionCallCache cache,
+        ReviewExtensionContext context, string name, IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
         var canonical = arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         var argumentsHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical)));
-        var request = new ReviewExtensionRequest(canonical, new(walk.Run.GitHubRepositoryKey, walk.Run.GitHubPrNumber,
-            walk.Iteration.BaseSha, walk.Iteration.HeadSha, walk.Run.Round));
-        var registry = walk.Services.GetRequiredService<IReviewExtensionRegistry>();
+        var request = new ReviewExtensionRequest(canonical, context);
         var start = Stopwatch.GetTimestamp();
-        var cache = walk.ExtensionCalls;
         await cache.Gate.WaitAsync(ct);
         try
         {
@@ -153,7 +156,7 @@ internal static class ReviewExtensionSteps
                     cache.Results.Add(key, result);
             }
             return new(name, argumentsHash, (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-                result!.Status, result.Value, cacheHit || result.CacheHit, Evidence: result.Evidence);
+                result!.Status, result.Value, cacheHit || result.CacheHit, Evidence: result.Evidence, Isolation: result.Isolation);
         }
         finally
         {
@@ -163,5 +166,6 @@ internal static class ReviewExtensionSteps
 
     internal static void Audit(ReviewWalk walk, ReviewExtensionOutput output) =>
         walk.Warnings.Add($"Extension {output.Extension}: {output.Status}, arguments SHA-256 {output.ArgumentsHash}, "
-            + $"{output.LatencyMs} ms, cache hit {output.CacheHit}");
+            + $"{output.LatencyMs} ms, cache hit {output.CacheHit}"
+            + (output.Isolation is { } isolation ? $", isolation {isolation}" : ""));
 }

@@ -39,7 +39,8 @@ public sealed class ReviewService(
     Decisions.DecisionChain? decisions = null,
     CliReviewAgentRunner? cliReviewers = null,
     IOptions<ReviewKafkaEventSettings>? kafkaEvents = null,
-    ReviewConfigEvents? configEvents = null)
+    ReviewConfigEvents? configEvents = null,
+    IReviewExtensionRegistry? extensions = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -989,15 +990,23 @@ public sealed class ReviewService(
         CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
     {
         var settings = policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify;
-        if (!settings.Enabled || decisions is null || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
+        var extension = extensions is null || string.IsNullOrWhiteSpace(settings.Extension) ? null : settings.Extension;
+        if (!settings.Enabled || (decisions is null && extension is null) || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
             return null;
         var last = run.Iterations.Where(i => i.HeadSha != null).MaxBy(i => i.Iteration);
         var scope = new FixVerifyScope(baseSha ?? last?.BaseSha ?? run.Subject.BaseSha, last?.BaseSha, finalHead, reviewedHead,
             f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue));
         try
         {
-            var result = await new ReviewFixVerifier(decisions, settings, () => now)
-                .VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => db.ReviewFindingEvents.Add(e), null, ct);
+            var cache = new ReviewExtensionCallCache();
+            var context = new ReviewExtensionContext(run.GitHubRepositoryKey, run.GitHubPrNumber, scope.BaseSha, scope.Head, run.Round);
+            var verifier = new ReviewFixVerifier(decisions, settings, () => now)
+            {
+                CallExtension = extension is null ? null
+                    : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(extensions!, cache, context, extension,
+                        ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
+            };
+            var result = await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => db.ReviewFindingEvents.Add(e), null, ct);
             return result.Report;
         }
         catch (CodeHostException)

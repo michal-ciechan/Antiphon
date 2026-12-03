@@ -79,6 +79,20 @@ public class ReviewCostSummaryTests
     }
 
     [Test]
+    public async Task Publish_preview_uses_the_summary_renderer_without_recording_an_artifact()
+    {
+        var walk = Walk(new() { ShowCost = "summary" });
+        IReadOnlyDictionary<string, int>? sections = null;
+        var rendered = await ReviewSummaryRenderer.PreviewAsync(walk, "Preview {{round}}\n\n{{findings}}\n",
+            (sizes, dropped) => { sections = sizes; dropped.ShouldBeEmpty(); }, CancellationToken.None);
+        rendered.ShouldStartWith("Preview 2");
+        sections!.Keys.ShouldContain("findings");
+        walk.TemplateRender.ShouldBeNull();
+        await Should.ThrowAsync<FormatException>(() => ReviewSummaryRenderer.PreviewAsync(
+            walk, "{{unknown}}", (_, _) => { }, CancellationToken.None));
+    }
+
+    [Test]
     public void Amounts_use_two_places_or_four_under_a_cent_with_the_configured_symbol_and_durations_are_short()
     {
         var dollars = ReviewCostDisplay.Hidden;

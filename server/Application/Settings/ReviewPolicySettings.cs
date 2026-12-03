@@ -373,6 +373,9 @@ public sealed class ReviewFixVerifySettings
     /// <summary>The cheap decision chain asked first; a workflow node's <c>chain</c> param overrides it.</summary>
     public string Chain { get; set; } = "decisions-default";
 
+    /// <summary>A repository-admitted extension name to consult before the model chain.</summary>
+    public string? Extension { get; set; }
+
     /// <summary>
     /// The strong decision chain a verdict below <see cref="Threshold"/> is escalated to. Not configured by default
     /// (<c>Review:Decisions:Chains</c>); without it a low-confidence verdict leaves the finding open, noted as unverified.

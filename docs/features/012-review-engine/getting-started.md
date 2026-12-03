@@ -1531,7 +1531,11 @@ entries still fail when they exceed that ceiling.
 
 Instance-wide reviewers can submit proposed text for an existing run to
 `POST /api/review-runs/{id}/template-preview` with `template`, `text`, and an optional
-`iteration`. The preview supports categorise, select, packs and verify with read-only evidence.
+`iteration`. The preview supports categorise, select, packs, verify and publish with read-only
+evidence. Publish uses the pinned workflow's summary renderer and the selected
+iteration's stored Publish placements. Before Publish has run, the findings
+section is empty. The preview returns rendered text and section character counts
+without posting a review or recording a render artifact.
 When review artifact storage is enabled and PR text retention is permitted,
 `GET /api/review-runs/{id}/executions/{executionId}/template-render` shows the recorded override
 render, its SHA-256, section character counts and the inputs shortened by the renderer. This
