@@ -963,6 +963,10 @@ public sealed partial class AttentionService
                 && sessionIds.Contains(m.AgentSessionId))
             .Select(m => new { m.AgentSessionId, m.Body, m.Status, m.CreatedAt })
             .ToListAsync(ct);
+        var pendingDelegationCounts = briefs
+            .Where(m => m.Status == QueuedMessageStatus.Pending)
+            .GroupBy(m => m.AgentSessionId)
+            .ToDictionary(group => group.Key, group => group.Count());
 
         // CARD-0738. Closed or archived cards among this open set. One query, then a first-match
         // arm: the close is the cause, and a task created after it is legitimate later work.
@@ -1370,7 +1374,10 @@ public sealed partial class AttentionService
             }
 
             var stall = await TaskProgressPolicy.EvaluateAsync(
-                _db, task, now, _delegation, ct, workspace);
+                _db, task, now, _delegation, ct, workspace,
+                pendingDelegationCount: task.AgentSessionId is Guid progressSession
+                    ? pendingDelegationCounts.GetValueOrDefault(progressSession)
+                    : 0);
             if (stall is not null)
             {
                 items.Add(new AttentionItemDto(

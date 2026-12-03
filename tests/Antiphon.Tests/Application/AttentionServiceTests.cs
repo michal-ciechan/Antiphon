@@ -1421,9 +1421,11 @@ public partial class AttentionServiceTests
                 item.Kind.ShouldBe(AttentionKind.ProgressStalled);
                 item.Headline.ShouldEndWith(suffix);
             }
+            // The listing also counts all parked messages once for pagination.
             countStatements.Add(counter.Commands.Count(sql =>
                 sql.Contains("COUNT(", StringComparison.OrdinalIgnoreCase)
-                && sql.Contains("FROM \"SessionQueuedMessages\"", StringComparison.Ordinal)));
+                && sql.Contains("FROM \"SessionQueuedMessages\"", StringComparison.Ordinal)
+                && sql.Contains(".\"AgentSessionId\" = @", StringComparison.Ordinal)));
         }
 
         probe.Calls.ShouldBe(0);

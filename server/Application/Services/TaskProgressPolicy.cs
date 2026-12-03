@@ -63,6 +63,10 @@ internal static class TaskProgressPolicy
     /// this evaluation. Null reads it here. False returns null without a second read. True skips
     /// the read and continues the transcript check.
     /// </param>
+    /// <param name="pendingDelegationCount">
+    /// The caller's count of pending delegation messages for this session, including zero.
+    /// Null lets the policy read the count if a stall is found.
+    /// </param>
     internal static async Task<Verdict?> EvaluateAsync(
         AppDbContext db,
         AgentTask task,
@@ -70,7 +74,8 @@ internal static class TaskProgressPolicy
         DelegationSettings settings,
         CancellationToken ct,
         WorkspaceProgressArm? workspace = null,
-        bool? knownWorking = null)
+        bool? knownWorking = null,
+        int? pendingDelegationCount = null)
     {
         var stall = settings.StallDetection;
         if (!stall.Enabled || stall.StallMinutes <= 0)
@@ -168,7 +173,7 @@ internal static class TaskProgressPolicy
         if (stalledFor < TimeSpan.FromMinutes(stall.StallMinutes))
             return null;
 
-        var pending = await db.SessionQueuedMessages.AsNoTracking()
+        var pending = pendingDelegationCount ?? await db.SessionQueuedMessages.AsNoTracking()
             .CountAsync(m => m.AgentSessionId == sessionId
                 && m.Origin == QueuedMessageOrigin.Delegation
                 && m.Status == QueuedMessageStatus.Pending, ct);
