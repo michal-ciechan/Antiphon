@@ -57,18 +57,25 @@ namespace Antiphon.Scripts
             };
             var projects = new[] { ("tests/Antiphon.Tests", serverFilter), ("tests/Antiphon.Agents.Pty.Tests", ptyFilter) };
             var firstFailure = 0;
-            foreach (var (project, filter) in projects)
+            try
             {
-                var exit = RunPhase(project, "build", ["dotnet", "build", project]);
-                if (exit == 0)
+                foreach (var (project, filter) in projects)
                 {
-                    List<string> command = ["dotnet", "run", "--project", project, "--no-build"];
-                    if (filter is not null) command.AddRange(["--", "--treenode-filter", filter]);
-                    exit = RunPhase(project, "run", command, hostEnvironment);
-                }
+                    var exit = RunPhase(project, "build", ["dotnet", "build", project]);
+                    if (exit == 0)
+                    {
+                        List<string> command = ["dotnet", "run", "--project", project, "--no-build"];
+                        if (filter is not null) command.AddRange(["--", "--treenode-filter", filter]);
+                        exit = RunPhase(project, "run", command, hostEnvironment);
+                    }
 
-                if (cancellation.IsCancellationRequested) return BuildSlot.Interrupted;
-                if (firstFailure == 0) firstFailure = exit;
+                    if (cancellation.IsCancellationRequested) return BuildSlot.Interrupted;
+                    if (firstFailure == 0) firstFailure = exit;
+                }
+            }
+            catch (BuildSlotCleanupException)
+            {
+                return 1;
             }
 
             return firstFailure;
@@ -78,13 +85,24 @@ namespace Antiphon.Scripts
             {
                 if (cancellation.IsCancellationRequested) return BuildSlot.Interrupted;
 
-                var exit = runner(new BuildSlotOptions
+                int exit;
+                try
                 {
-                    Label = $"{Name} {project} {phase}",
-                    WorkingDirectory = checkout,
-                    Command = command,
-                    Environment = environment,
-                }, null);
+                    exit = runner(new BuildSlotOptions
+                    {
+                        Label = $"{Name} {project} {phase}",
+                        WorkingDirectory = checkout,
+                        Command = command,
+                        Environment = environment,
+                        ConfirmPhaseCleanup = true,
+                    }, null);
+                }
+                catch (BuildSlotCleanupException e)
+                {
+                    var operation = cancellation.IsCancellationRequested ? "cancellation cleanup" : "cleanup";
+                    error.WriteLine($"{Name}: {project} {phase} {operation} failed: {e.Message}");
+                    throw;
+                }
 
                 if (exit != 0) error.WriteLine($"{Name}: {project} {phase} exited {exit}");
                 return exit;

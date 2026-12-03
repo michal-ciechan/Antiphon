@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -168,8 +169,9 @@ public sealed class ServerTestsCommandTests
 
         fixture.Requests.ShouldBe(["POST", "DELETE"],
             "the same holder can reacquire an unreleased lease, bypassing admission for the next phase");
-        result.Exit.ShouldNotBe(0);
-        (result.Output + result.Error).ShouldContain("release failed");
+        result.Exit.ShouldBe(1);
+        result.Output.ShouldContain("release failed");
+        result.Error.ShouldContain("build slot release could not be confirmed");
         fixture.Phases.ShouldBe(["server build"]);
     }
 
@@ -179,10 +181,11 @@ public sealed class ServerTestsCommandTests
         using var fixture = new PhaseFixture();
         var result = await fixture.Run("fail");
 
+        result.Exit.ShouldBe(17, result.Output + result.Error);
         fixture.Phases.ShouldBe(["server build", "server run", "pty build", "pty run"]);
+        fixture.HelperWasStarted.ShouldBeTrue();
         fixture.HelperWasAliveAtPtyAdmission.ShouldBeFalse("the failed host's helper must be gone before PTY admission");
         fixture.HelperIsAlive.ShouldBeFalse();
-        result.Exit.ShouldBe(17);
     }
 
     [Test]
@@ -197,7 +200,7 @@ public sealed class ServerTestsCommandTests
         fixture.HelperIsAlive.ShouldBeFalse("exit 130 must confirm cleanup of the live detached helper");
         fixture.Phases.ShouldBe(["server build", "server run"]);
         fixture.Requests.ShouldBe(["POST", "DELETE", "POST", "DELETE"]);
-        result.Exit.ShouldBe(130);
+        result.Exit.ShouldBe(130, result.Output + result.Error);
     }
 
     [Test]
@@ -265,13 +268,13 @@ public sealed class ServerTestsCommandTests
             if (OperatingSystem.IsWindows())
             {
                 File.WriteAllText(Path.Combine(_scratch.FullName, "dotnet.ps1"), """
-                    param([Parameter(ValueFromRemainingArguments)] [string[]]$command)
+                    $command = $args
                     $phase = if ($command[0] -eq 'build') { 'build' } else { 'run' }
                     $project = if ($command -contains 'tests/Antiphon.Tests') { 'server' } else { 'pty' }
                     Add-Content -LiteralPath "$env:C0275_FIXTURE/phases" "$project $phase"
                     if ($project -eq 'server' -and $phase -eq 'run' -and $env:C0275_MODE -eq 'fail') {
                         $helper = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList '-NoProfile -Command "Start-Sleep -Seconds 90"' -RedirectStandardOutput "$env:C0275_FIXTURE/helper.out" -RedirectStandardError "$env:C0275_FIXTURE/helper.err" -PassThru
-                        Set-Content -LiteralPath "$env:C0275_FIXTURE/helper" $helper.Id
+                        Set-Content -LiteralPath "$env:C0275_FIXTURE/helper" "$($helper.Id) $($helper.StartTime.ToUniversalTime().Ticks)"
                         exit 17
                     }
                     """);
@@ -288,10 +291,14 @@ public sealed class ServerTestsCommandTests
                     done
                     echo "$project $phase" >> "$C0275_FIXTURE/phases"
                     if [ "$project $phase" = "server run" ] && [ "$C0275_MODE" != normal ]; then
-                        setsid /bin/sh -c 'echo "$$" > "$C0275_FIXTURE/helper"; exec /bin/sleep 90' </dev/null >/dev/null 2>&1 &
+                        ( setsid /bin/sh -c '
+                            start=$(cut -d " " -f 22 "/proc/$$/stat")
+                            printf "%s %s\n" "$$" "$start" > "$C0275_FIXTURE/helper"
+                            exec /bin/sleep 90
+                        ' </dev/null >/dev/null 2>&1 & )
                         while [ ! -s "$C0275_FIXTURE/helper" ]; do /bin/sleep .01; done
                         if [ "$C0275_MODE" = fail ]; then exit 17; fi
-                        wait
+                        exec /bin/sleep 90
                     fi
                     """.Replace("\r\n", "\n"));
                 File.SetUnixFileMode(driver, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -303,25 +310,37 @@ public sealed class ServerTestsCommandTests
         internal List<string> Requests { get; } = [];
         internal string[] Phases => File.ReadAllLines(Path.Combine(_scratch.FullName, "phases"));
         internal bool HelperWasAliveAtPtyAdmission { get; private set; }
-        private int? HelperPid => File.Exists(Path.Combine(_scratch.FullName, "helper"))
-            && int.TryParse(File.ReadAllText(Path.Combine(_scratch.FullName, "helper")), out var pid) ? pid : null;
+        internal bool HelperWasStarted => HelperIdentity is not null;
+        private (int Pid, long Start)? HelperIdentity
+        {
+            get
+            {
+                var path = Path.Combine(_scratch.FullName, "helper");
+                if (!File.Exists(path)) return null;
+                var fields = File.ReadAllText(path).Trim().Split(' ');
+                return fields.Length == 2 && int.TryParse(fields[0], out var pid)
+                    && long.TryParse(fields[1], out var start) ? (pid, start) : null;
+            }
+        }
 
         internal bool HelperIsAlive
         {
             get
             {
-                if (HelperPid is not int pid) return false;
+                if (HelperIdentity is not { } identity) return false;
                 try
                 {
-                    using var helper = Process.GetProcessById(pid);
                     if (OperatingSystem.IsLinux())
                     {
-                        var stat = File.ReadAllText($"/proc/{pid}/stat");
-                        return stat[stat.LastIndexOf(')') + 2] is not ('Z' or 'X' or 'x');
+                        var stat = File.ReadAllText($"/proc/{identity.Pid}/stat");
+                        var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                        return fields[0] is not ("Z" or "X" or "x")
+                            && fields[19] == identity.Start.ToString(CultureInfo.InvariantCulture);
                     }
-                    return !helper.HasExited;
+                    using var helper = Process.GetProcessById(identity.Pid);
+                    return !helper.HasExited && helper.StartTime.ToUniversalTime().Ticks == identity.Start;
                 }
-                catch (Exception e) when (e is ArgumentException or FileNotFoundException or DirectoryNotFoundException)
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
                 {
                     return false;
                 }
@@ -382,7 +401,7 @@ public sealed class ServerTestsCommandTests
                 catch (ObjectDisposedException) { return; }
 
                 Requests.Add(request.Request.HttpMethod);
-                if (request.Request.HttpMethod == "POST")
+                if (request.Request.HttpMethod == "POST" && request.Request.Url?.AbsolutePath == "/build-slots")
                 {
                     using var body = await JsonDocument.ParseAsync(request.Request.InputStream);
                     var holder = body.RootElement.GetProperty("pid").GetRawText()
@@ -398,11 +417,13 @@ public sealed class ServerTestsCommandTests
                     await request.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(
                         $$"""{"leaseId":"{{_lease}}","maxCpuCount":2}"""));
                 }
-                else
+                else if (request.Request.HttpMethod == "DELETE" && _lease != null
+                    && request.Request.Url?.AbsolutePath == "/build-slots/" + _lease)
                 {
                     request.Response.StatusCode = _missDelete ? 503 : 204;
                     if (!_missDelete) _lease = null;
                 }
+                else request.Response.StatusCode = 404;
                 request.Response.Close();
             }
         }
@@ -416,9 +437,9 @@ public sealed class ServerTestsCommandTests
             try { _broker.GetAwaiter().GetResult(); }
             finally
             {
-                if (HelperIsAlive && HelperPid is int pid)
+                if (HelperIsAlive && HelperIdentity is { } identity)
                 {
-                    using var helper = Process.GetProcessById(pid);
+                    using var helper = Process.GetProcessById(identity.Pid);
                     helper.Kill(entireProcessTree: true);
                     helper.WaitForExit(5000);
                 }
