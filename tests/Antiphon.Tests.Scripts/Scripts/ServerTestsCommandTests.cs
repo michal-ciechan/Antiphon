@@ -253,19 +253,6 @@ public sealed class ServerTestsCommandTests
     }
 
     [Test]
-    [NativeLinuxOnly("Linux verifies the private phase supervisor through procfs.")]
-    public async Task Linux_phase_has_an_exclusive_supervisor_separate_from_the_lease_holder()
-    {
-        using var fixture = new PhaseFixture();
-        var result = await fixture.Run("normal");
-
-        result.Exit.ShouldBe(0, result.Output + result.Error);
-        fixture.PhaseParents.Length.ShouldBe(4);
-        foreach (var parent in fixture.PhaseParents)
-            parent.ShouldNotBe(fixture.HolderPid, "a phase must have a private reaper that cannot adopt unrelated children when the CLI is PID 1");
-    }
-
-    [Test]
     public void Legacy_blank_lease_returns_without_stopping_renewal()
     {
         using var renewalEntered = new ManualResetEventSlim();
@@ -332,6 +319,13 @@ public sealed class ServerTestsCommandTests
 
         result.Exit.ShouldBe(17, result.Output + result.Error);
         fixture.Phases.ShouldBe(["server build", "server run", "pty build", "pty run"]);
+        if (OperatingSystem.IsLinux())
+        {
+            var parents = fixture.PhaseParents;
+            parents.Length.ShouldBe(4);
+            foreach (var parent in parents)
+                parent.ShouldNotBe(fixture.HolderPid, "a phase must have a private reaper that cannot adopt unrelated children when the CLI is PID 1");
+        }
         fixture.HelperWasStarted.ShouldBeTrue();
         fixture.HelperWasAliveAtPtyAdmission.ShouldBeFalse("the failed host's helper must be gone before PTY admission");
         fixture.HelperIsAlive.ShouldBeFalse();

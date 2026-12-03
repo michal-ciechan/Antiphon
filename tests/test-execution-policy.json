@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e8d25ed73b9028d3da555a89d633b88267ef9f8a90459edaad38533294f5f255",
+  "policyHash": "9ff7d1ee83dc5a8880c54a4e47fa2299bb09f871163cfb3795481eb6b5991f15",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -77,14 +77,6 @@
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
-        {
-          "suite": "antiphon-scripts",
-          "class": "ServerTestsCommandTests",
-          "methods": ["Linux_phase_has_an_exclusive_supervisor_separate_from_the_lease_holder"],
-          "platform": "windows",
-          "reason": "The private Linux subreaper is observed through procfs.",
-          "owner": "CARD-0275"
-        },
         {
           "suite": "antiphon-scripts",
           "class": "ServerTestsCommandTests",

@@ -47,14 +47,25 @@ Checked on `origin/master` at `dd34bd6cae52f5743303df5565e0382a8fa16398`. The [i
 - **R-4.** A renewable legacy grant with a blank lease ID returns without stopping renewal or sending a DELETE. The test controls the renewal thread's exit.
 - **V-2.** Run CP-1 on the repair and verify the R-2 to R-4 witnesses alongside V-1. Run CP-2 for the shared wrapper's legacy contract. Windows rc owes native job startup, failed-root helper cleanup and live cancellation. Each platform skips the other platform's exact native case.
 
+### Final gate repair
+
+The R-3 supervisor assertions now run on Linux in `A_failed_host_leaves_no_live_helper_when_the_pty_phase_starts`. The staged test runs on both platforms. On Linux, CP-1 skips the native Windows cancellation case registered in `WindowsUnitSkipRoster`, and CP-2 skips the two registered Windows PowerShell 5.1 cases. Validate both receipts at the committed repair SHA. CP-3 checks census and marker agreement. CP-4 checks the sealed execution policy and its profile rules. CP-5 checks the compiled native-policy guard and its exclusion digest. The Windows rc still owes real job startup, failed-root cleanup and live cancellation.
+
 ### Checkpoints
 
 The original S1 selection was CP-1 with ten intended cases. The repair adds direct checks to CP-1 and names CP-2 for legacy wrapper coverage. Red witnesses R-2 to R-4 share an isolated build and select only their exact methods. Run the closed green rows through the checkpoint tool on the committed repair SHA and inspect fresh TRX identities, counts and platform skips. Leave the native Windows qualification to rc.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c0275-s1-r2/` | server-test-command | `/*/*/ServerTestsCommandTests/*` | R-1, V-1, R-2 to R-4, V-2 | 16 pass, 0 fail, 1 native platform skip | 16 | 5 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c0275-s1-r2/` | server-test-command | `/*/*/ServerTestsCommandTests/*` | R-1, V-1, R-2 to R-4, V-2 | Linux: 15 pass, 0 fail, 1 Windows skip. Windows: 16 pass, 0 fail. | 15 | 5 | true |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c0275-slot-r2/` | legacy-build-slot | `/*/*/BuildSlotScriptTests/*` | V-2 | 22 pass, 0 fail, 2 native platform skips | 22 | 8 | true |
+| CP-3 | S1 | CP-2 | linux-only-census | `/*/*/ReleaseGatePlatformTests/(C1686_LinuxOnlyCensus*)\|(LinuxOnlyWindowsExclusionPolicy*)` | Linux-only census | 3 pass, 0 fail | 3 | 1 | true |
+| CP-4 | S1 | CP-2 | execution-policy | `/*/*/(NightlyPolicyTests)\|(ReleaseGatePolicyTests)/*` | Execution policy and rc coverage | 10 pass, 0 fail | 10 | 1 | true |
+| CP-5 | S1 | CP-2 | compiled-native-policy | `/*/*/NativeLinuxPolicyWitnessTests/*` | Compiled native policy witness | 3 pass, 0 fail | 3 | 1 | true |
+| CP-6 | S1 | CP-2 | platform-roster-closure | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates` | Native Linux roster closure | 1 pass, 0 fail | 1 | 1 | true |
+| CP-7 | S1 | CP-2 | live-lane-policy | `/*/*/(LiveLaneRunnerTests)\|(NightlyCoreGoldenTests)/*` | Protected live-lane inputs and nightly fixtures | 37 pass, 0 fail | 37 | 2 | true |
+| CP-8 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c0275-fixture-guard/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | Fixture ownership and cleanup | 1 pass, 0 fail | 1 | 2 | true |
+| CP-9 | S1 | CP-2 | test-lane-category | `/*/*/TestLaneCategoryGuardTests/*` | Unit and Integration category census | 1 pass, 0 fail | 1 | 1 | true |
 
 ## Performance budget
 
@@ -63,6 +74,10 @@ broker for real phases and keep per-case process isolation. CP-2 builds the
 integration assembly and selects the wrapper class. Its eight-minute estimate
 is provisional under CARD-1404. Record the checkpoint build and run phase logs
 and TRX separately from slot admission.
+
+CP-3 through CP-5 share CP-2's build and add three provisionally estimated minutes for separate test hosts. They read the repository or use scratch fixtures without a database or server startup. Record their host and slot times separately in the same report.
+
+CP-6 through CP-9 cover the declared impact rows for the roster, the live-lane policy pin and the test source edits. CP-8 builds only the server-free invariant project. The other rows reuse CP-2's build. Allow six provisional minutes for this group under CARD-1404, excluding slot admission.
 
 The Scripts Unit row builds the staged Scripts CLI, its existing `Antiphon.Nightly` dependency and the existing Scripts test graph. The only real child per execution of the class is the help witness. The staged build is shared once per row, help gets a private process environment and scratch directory, and recording fakes are fresh per case. The tested pair is represented by fakes. Container, readiness, DB, migrations, clone/restore and web-host phases are inapplicable.
 
