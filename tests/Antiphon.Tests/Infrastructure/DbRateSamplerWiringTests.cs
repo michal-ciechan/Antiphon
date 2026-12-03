@@ -108,6 +108,9 @@ public class DbRateSamplerWiringTests
                     nextRead.TrySetResult();
             });
         await using var provider = CreateProvider(database);
+        // Initialize EF metadata before timing the worker's response to the intercepted deadline.
+        await using (var scope = provider.CreateAsyncScope())
+            _ = scope.ServiceProvider.GetRequiredService<AppDbContext>().Model;
         var window = new DbRateWindow();
         var logger = new RecordingLogger<DbRateSampler>();
         using var sampler = CreateSampler(provider, window, logger, clock);
