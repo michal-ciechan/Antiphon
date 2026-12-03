@@ -13,7 +13,7 @@ internal sealed record ReviewExtensionOutput(string Extension, string ArgumentsH
 internal static class ReviewExtensionSteps
 {
     private const string Prefix = "ext.";
-    private static readonly string EmptyArgumentsHash = Convert.ToHexString(SHA256.HashData("{}"u8));
+    internal const int MaxInputs = 8;
 
     internal static bool ValidRun(string? run) =>
         run is { Length: > 4 and <= 68 } && run.StartsWith(Prefix, StringComparison.Ordinal)
@@ -26,10 +26,22 @@ internal static class ReviewExtensionSteps
             return NodeResult.Fail("An extension node needs run: ext.<name>.");
 
         var name = node.Run![Prefix.Length..];
+        var resolver = new ReviewInputResolver(walk, execution);
+        var arguments = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var id in node.ListParam("inputs"))
+        {
+            var records = ReviewPromptInputs.Project(walk.Workflow.Node(id), resolver.Latest(id));
+            if (records is null)
+                return NodeResult.Fail("A declared extension input is unavailable.");
+            arguments[id] = JsonSerializer.SerializeToElement(records, ReviewWalk.Json);
+        }
+        var argumentsHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(arguments)));
+        var request = new ReviewExtensionRequest(arguments, new(walk.Run.GitHubRepositoryKey, walk.Run.GitHubPrNumber,
+            walk.Iteration.BaseSha, walk.Iteration.HeadSha, walk.Run.Round));
         var registry = walk.Services.GetRequiredService<IReviewExtensionRegistry>();
         var start = Stopwatch.GetTimestamp();
-        var result = await registry.InvokeAsync(name, walk.Run.GitHubRepositoryKey, ct);
-        var output = new ReviewExtensionOutput(name, EmptyArgumentsHash, (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+        var result = await registry.InvokeAsync(name, request, ct);
+        var output = new ReviewExtensionOutput(name, argumentsHash, (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds,
             result.Status, result.Value);
         return result.Status == "ok"
             ? NodeResult.Ok(null, "Extension completed.", output)

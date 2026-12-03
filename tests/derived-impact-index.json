@@ -22113,6 +22113,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewExtensionRegistry.cs",
+      "classes": [
+        "ReviewExtensionTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewIntakeGit.cs",
       "classes": [
         "ReviewIntakeResolverTests"

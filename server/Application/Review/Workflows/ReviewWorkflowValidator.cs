@@ -296,6 +296,13 @@ public static class ReviewWorkflowValidator
             diagnostics.Add(Error(Codes.UnsupportedInput, $"Node '{node.Id}' does not support declared inputs.", [node.Id]));
             return;
         }
+        if (node.Kind == ReviewNodeKind.Extension)
+        {
+            var ids = inputs.Cast<string>().ToArray();
+            if (ids.Length > ReviewExtensionSteps.MaxInputs || ids.Contains(node.Id, StringComparer.Ordinal)
+                || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+                diagnostics.Add(Error(Codes.InvalidInput, $"Extension '{node.Id}' needs at most {ReviewExtensionSteps.MaxInputs} distinct producer IDs other than itself.", [node.Id]) with { Field = "inputs" });
+        }
         // A Prompt renders an unusable producer row (failed-continued, no output) as an [Unavailable] block,
         // so its producers need only run on every path; a continued failure does not split the route.
         Func<WorkflowNode, bool>? producerContinues = node.Kind == ReviewNodeKind.Prompt ? _ => false : continuesOnFailure;
