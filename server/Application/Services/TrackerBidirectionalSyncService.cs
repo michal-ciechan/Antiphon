@@ -56,7 +56,7 @@ public sealed class TrackerBidirectionalSyncService
         if (boardId is Guid id)
             query = query.Where(b => b.Id == id);
 
-        var boards = await query.Select(b => new { b.Id, b.Name }).ToListAsync(ct);
+        var boards = await query.OrderBy(b => b.Id).Select(b => new { b.Id, b.Name }).ToListAsync(ct);
         var results = new List<TrackerSyncBoardResult>();
         var concurrentSkipped = false;
 
@@ -77,6 +77,8 @@ public sealed class TrackerBidirectionalSyncService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // A board can fail after staging changes. Its sibling must never save them.
+                _db.ChangeTracker.Clear();
                 _logger.LogWarning(
                     "Bidirectional tracker sync failed for board {BoardId} ({FailureType})",
                     board.Id, ex.GetType().Name);

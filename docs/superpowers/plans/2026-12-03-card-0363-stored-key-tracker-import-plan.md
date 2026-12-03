@@ -59,14 +59,19 @@ Use one witness before the combined fix, then CP-1 on the committed fix. Commit 
 | V-1 | `TrackerBidirectionalSyncTests.Stored_key_authenticates_scheduled_and_explicit_imports` seeds same-config, same-key-name boards in two projects with distinct synthetic credentials. Make candidate and by-ID results depend on the expected credential, with a valid later explicit re-fetch unable to substitute for the first import. Assert per-board imports and correct candidate and by-ID calls after invoking the scheduled importer entry and the explicit service. On current source, the first import omits the credential. Assert credential comparisons as booleans, without logging headers or serializing configs. Red filter `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/Stored_key_authenticates_scheduled_and_explicit_imports`. |
 | R-1 | In the same class, cover unresolved stored credentials with a configured env-key name, a healthy sibling board, and a credential-free workflow. Assert zero tracker calls for the unresolved board, a safe nonempty explicit error, and continued import for the other boards. |
 | R-2 | In the same class, make the first candidate GET fail as a simulated 403 and leave the later calls capable of success. Assert the explicit board error and zero downstream calls for that board. Cover a secondary-read partial result and a failed save, including the retained or discarded count. The existing CLI contract converts the nonempty board error to exit 1. |
+| R-3 | `TrackerBidirectionalSyncTests.Stored_key_import_rejects_http_before_the_first_request` runs both import triggers through the GitHub adapter and asserts zero handler requests, a typed scheduled warning and a fixed explicit error. The adapter requires HTTPS before sending a stored key. |
+| R-4 | `TrackerBidirectionalSyncTests.Scheduled_import_assigns_one_owner_to_a_shared_new_issue_and_saves_other_boards` gives two stored-key boards the same new issue and a third board a distinct issue. Persisted links keep their owner. Among attempted new links in one pass, the first eligible board by ID owns the issue. The distinct issue commits in the same save. |
+| R-5 | `TrackerBidirectionalSyncTests.Explicit_board_read_failure_discards_staged_cards_before_the_sibling_saves` injects a stale-reference query failure after staging the first board's card. The failed board reports an error with zero pulled, and the sibling commits only its own import. |
+
+For the round-1 repairs, select the three R-3 through R-5 methods in one red row on the witness-only commit, then run CP-1 on the repair commit. Use the provisional 26-minute red and 28-minute green execution deadlines above. The repairs add no test infrastructure or native OS branches.
 
 ### Checkpoints
 
-Single namespace-qualified class selectors and exact red methods have no suffix collisions in the intended roster. CP-1's execution floor includes the 33 existing methods and V-1. Check newly added methods in the same TRX.
+Single namespace-qualified class selectors and the repair witness methods have no suffix collisions in the intended roster. CP-1's execution floor includes the 39 cases executed in round 1 and the three repair witnesses. Check newly added methods in the same TRX.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2 | direct class, 0 failed | 34 | 14 |
+| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2, R-3, R-4, R-5 | direct class, 0 failed | 42 | 14 |
 
 ### Optional S3 checkpoint
 

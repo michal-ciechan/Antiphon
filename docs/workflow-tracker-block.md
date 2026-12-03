@@ -84,6 +84,7 @@ Workflows without a stored key can use `api_key_env` or run unauthenticated.
 
 An explicit import failure appears in the board's `error` field and makes `github-sync` exit 1.
 That board stops before comments, pushes or creates, and the run continues with other boards.
+An unexpected failure discards the board's pending changes before the next board runs.
 If a follow-up read fails, successfully saved candidate updates still count as pulled. If saving
 fails, the pull count excludes discarded work. Scheduled imports log a warning with the board ID
 and failure code, then wait for the next configured sync interval.
