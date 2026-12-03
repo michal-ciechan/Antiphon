@@ -3897,6 +3897,10 @@ namespace Antiphon.Server.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Agent")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone");
 
@@ -8409,6 +8413,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Text")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("ViaByoaKeyId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FindingId", "CreatedAt");
@@ -8436,6 +8443,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("DecidedBy")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("DecidedViaByoaKeyId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Decision")
                         .HasMaxLength(32)

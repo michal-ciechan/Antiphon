@@ -25,6 +25,11 @@ first when the contract changes. Owner design: [design.md](design.md).
   `reviews.write` for other BYOA-enabled writes (including a run that is not a dry run), and `reviews.approve` for
   `POST /api/review-gates/{id}/decision`. Otherwise 403 `byoa_scope_required`. The BYOA requests made
   against a run are `GET /api/byoa/activity?reviewRunId=`. Contract: [BYOA API](../014-byoa/api.md).
+- GitHub #133: the key may also be sent as `Authorization: Bearer byoa_...`. A finding response or gate
+  decision made with a key is stored "via BYOA" (`FindingEventDto.viaByoa`, `ReviewGateDto.decidedViaByoa`),
+  and the code-host reply and `antiphon/approval` status say "via BYOA" after the person's name. A gate
+  decision, or a response that dismisses a finding or clears a blocker (`Dismiss`, `NotABlocker`), made with
+  a key answers with the usual body plus `hint`: the rule not to approve unless asked.
 
 ## Enums
 
@@ -89,7 +94,7 @@ interface NodeExecutionDto {
   inputTokens: number; outputTokens: number; costUsd: number
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
-  decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
+  decision?: NodeDecisionDto | null /* GH-61: Decision executions; also a Completion execution with answer traces or stored calls (GitHub #104, #128) */
   prompt?: NodePromptDto | null /* GH-63: Prompt executions only */
   approval?: NodeApprovalDto | null /* GitHub #117: needs-human-approval and bot-approve executions only */
   summaryTruncated?: boolean /* GH-61 S-PAY: summary is a preview; page the rest from .../summary */
@@ -108,6 +113,12 @@ interface NodeDecisionDto {
   scores: { reach: number; externalContract: number; data: number; rollbackAtRelease: number; reversalAfterMonths: number; exposure: number } | null /* categorise, 1-5 each */
   categories: string[] | null /* categorise */
   selectedChecks: { id: string; title: string | null }[] | null /* select: the candidates marked selected */
+  answers?: DecisionAnswerTrace[] | null /* GitHub #104: per-question confidence, threshold, provider, model and escalations */
+  calls?: { chain: string; entry: number; provider: string; transport: string; model?: string | null; outcome: string
+    questions: string[] /* at most 16 */; questionCount: number; inputTokens: number; outputTokens: number
+    costUsd: number; costBasis: string; latencyMs: number; startedAt?: string | null }[] | null
+    /* GitHub #128: every chain call of a Decision or Completion execution, in order; the first 64, text cut to 128 characters; null for older rows */
+  callsOmitted?: number /* GitHub #128: calls past the 64-call cap */
 }
 
 interface ReviewIterationDto {
@@ -128,6 +139,7 @@ interface FindingEventDto {
   id: string; action: FindingAction; actorLogin: string; actorDisplayName: string | null
   reasonCategory: ReasonCategory | null; scope: DismissScope | null; text: string | null
   syncState: SyncState; createdAt: string
+  viaByoa: boolean /* GitHub #133: responded through a BYOA key */
 }
 
 interface ReviewFindingDto {
@@ -152,6 +164,7 @@ interface ReviewGateDto {
   allowedDecisions: GateDecision[]
   viewerCanDecide: boolean; viewerCannotDecideReason: string | null /* e.g. 'You are the author' */
   passes: { login: string; reason: string; at: string }[]
+  decidedViaByoa: boolean /* GitHub #133: decidedBy decided through a BYOA key */
 }
 
 interface GateDecisionRequest { decision: GateDecision; steerPrompt?: string }
@@ -317,7 +330,7 @@ on the `kind` field. See the
 | GET | `/api/review-runs/{id}/nodes/{executionId}/artifacts/{part}` | As for the `/executions/` form | Alias of `/executions/{executionId}/artifacts/{part}` (GitHub #110). |
 | POST | `/api/review-runs/{id}/events/replay` | Run GUID. No body or query. | 202 `{ requeued: number }` counts acknowledged Kafka outbox events returned to the pending queue. Already pending events stay queued. A later replay can resend events once they are acknowledged again, using the same event IDs. Requires instance-wide review access. In GitHub sign-in mode, unsigned requests get 401 and repository-scoped sessions get 403 `review_instance_scope_required`. BYOA keys get 403 `byoa_route_not_allowed`. Returns 404 for an unknown run and 409 `review_events_disabled` when `Review:Events:Kafka:Enabled` is false. |
 | GET | `/api/review-runs/{id}/artifacts.zip` | | `application/zip` of every available execution artifact for the run, grouped by iteration and execution id, with the attempt number in the file name when there is one (GitHub #110). `Cache-Control: no-store`. |
-| GET | `/api/review-runs/{id}/trace` | Optional `?format=`: `otlp` (default) or `jsonl` (GitHub #112). | The run as one trace, read through the viewer's scope from what the run already keeps: run, subject, iterations, node executions and gates. No new storage. `otlp` is `application/json`, an OTLP/HTTP JSON `ExportTraceServiceRequest` (resource `service.name` `antiphon-review`, scope `Antiphon.Review.TraceExport`). `jsonl` is `application/x-ndjson`: a header line `{ type: "trace", schema: "antiphon.review-trace.v1", traceId, runId, exportedAt, spanCount }`, then one `{ type: "span", traceId, spanId, parentSpanId, name, kind, startTime, endTime, durationMs, status, attributes, events }` line per span. The trace id is the run id without hyphens, and span ids are stable across exports. Spans are the run (root, with gate events), each iteration, each node execution (a fan-out item under the fan-out that started it) and, for a Prompt execution, one `chat {model}` client span per completion-chain call (start offsets derived from latency). An Agent execution is `invoke_agent {group}` with an `antiphon.agent_task` event per delegated attempt. Attributes use the OTel GenAI names (`gen_ai.operation.name`, `gen_ai.provider.name` and the older `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`/`output_tokens`), the OpenInference names (`openinference.span.kind`, `llm.model_name`, `llm.token_count.*`) and `antiphon.*` (cost, cost basis, transport, CLI, cache, outcome, decision fields, redacted summary). Tokens and cost are on model-call spans only. An open run or running node ends at export time with `antiphon.in_progress: true`. `Cache-Control: no-store`. 404 when out of scope or missing; 422 for another format. Mapping and viewer loading: [the trace investigation](../../investigations/2026-12-03-agent-trace-viewer.md). |
+| GET | `/api/review-runs/{id}/trace` | Optional `?format=`: `otlp` (default) or `jsonl` (GitHub #112). | The run as one trace, read through the viewer's scope from what the run already keeps: run, subject, iterations, node executions and gates. No new storage. `otlp` is `application/json`, an OTLP/HTTP JSON `ExportTraceServiceRequest` (resource `service.name` `antiphon-review`, scope `Antiphon.Review.TraceExport`). `jsonl` is `application/x-ndjson`: a header line `{ type: "trace", schema: "antiphon.review-trace.v1", traceId, runId, exportedAt, spanCount }`, then one `{ type: "span", traceId, spanId, parentSpanId, name, kind, startTime, endTime, durationMs, status, attributes, events }` line per span. The trace id is the run id without hyphens, and span ids are stable across exports. Spans are the run (root, with gate events), each iteration, each node execution (a fan-out item under the fan-out that started it) and, for a Prompt execution, one `chat {model}` client span per completion-chain call (start offsets derived from latency). A Decision or Completion execution that stored its chain calls (GitHub #128) gets one `chat {model}` span per stored call too, with `antiphon.call.chain`, `antiphon.call.entry`, `antiphon.call.questions` and `antiphon.call.question_count`; a call placed at its recorded start has `antiphon.timing: recorded`, else `derived`. Calls past the stored cap become one `chat (N more calls)` span holding the rest of the node's usage (`antiphon.calls.omitted`). Older executions keep their usage on the node span. An Agent execution is `invoke_agent {group}` with an `antiphon.agent_task` event per delegated attempt. Attributes use the OTel GenAI names (`gen_ai.operation.name`, `gen_ai.provider.name` and the older `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`/`output_tokens`), the OpenInference names (`openinference.span.kind`, `llm.model_name`, `llm.token_count.*`) and `antiphon.*` (cost, cost basis, transport, CLI, cache, outcome, decision fields, redacted summary). `gen_ai.provider.name` and `gen_ai.system` are the GenAI well-known value (`anthropic`, `openai`, `x_ai`, `gcp.gemini`, `aws.bedrock`, `azure.ai.openai`, …) where Antiphon knows the vendor from the provider's configured dialect, CLI profile, agent kind or base URL host, or from its own reviewer names (`claude-cli`, `delegate-codex`, …), else the stored alias; `llm.provider` is OpenInference's name for the same vendor; `antiphon.provider.alias` is always the stored alias (GitHub #131). Tokens and cost are on model-call spans only. An open run or running node ends at export time with `antiphon.in_progress: true`. `Cache-Control: no-store`. 404 when out of scope or missing; 422 for another format. Mapping and viewer loading: [the trace investigation](../../investigations/2026-12-03-agent-trace-viewer.md). |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }` |
 | GET | `/api/review-runs/{id}/findings/dropped` | none | `{ items: DroppedFindingDto[] }` |
 | GET | `/api/review-runs/{id}/findings/export` | none | `{ runId, exportedAt, posted, notPosted, dropped }` |
@@ -353,6 +366,9 @@ on the `kind` field. See the
 | POST | `/api/review-evals/suites/{suite}/import` | `{ runId, case, overwrite? }` | GitHub #94. Writes `<suite>/<case>.yaml` from a past run's labelled outcomes: findings fixed, will-fix or accepted, and other reviewers' findings (#64), become `mustFind` (file, line window of 5, severity); dismissed ones become `mustNotPost`. 409 `review_eval_case_exists` without `overwrite`; 422 when the run has nothing labelled. Instance-wide access. |
 | POST | `/api/review-evals/runs` | `{ suite, modelCache? }` | GitHub #94. 202 `{ evalId, suite, cases: [{ case, runId }] }`: one dry run per case. `modelCache` (GitHub #118: `use`, `refresh`, `bypass`) applies to every case run; any other value is a 422. |
 | GET | `/api/review-evals/runs/{evalId}` | Optional query `baseline` | GitHub #94. `ReviewEvalScore`: per case pass or fail per expectation, recall, noise and cost (`costUsd` spent and, GitHub #118, `savedUsd` served from the model-call cache, also totalled); with `baseline`, the regressions and improvements. |
+| GET | `/api/review-evals/runs/{evalId}/trace-diff` | Required query `baseline` (another eval id) | GitHub #130. Per case, the eval's run against the baseline eval's run for that case: node executions (the node spans of each run's #112 trace) aligned by (iteration, node id, item key), each row with `change` (`Same`, `Changed`, `RunOnly`, `BaselineOnly`), the `changed` fields (status, outcome, provider, model, tokens, cost, duration, execution count), both sides (with `spanId` into the run's trace; Prompt usage from its chain calls) and run-minus-baseline deltas; nodes present in one run only are listed with that side alone. Case `state` is `compared`, `run-missing` or `baseline-missing`. Durations count as changed only past 20% and one second. Instance-wide access, then each run through the read scope. `Cache-Control: no-store`. 404 for an unknown eval; 422 without `baseline`. |
+| GET | `/api/review-evals/runs/{evalId}/artifacts` | | Versioned eval artifact bundle from retained case states. Requires instance-wide access. Returns 404 if no captured case is available. |
+| POST | `/api/review-evals/replay` | Eval artifact bundle from the GET route | Grades the captured state against the current suite and returns `ReviewEvalScore`. Requires instance-wide access. |
 | GET | `/api/review-me` | | `ReviewViewerDto`. With sign-in on (`Review:Auth:Mode` GitHub), the signed-in GitHub login. With it off, the server resolves the viewer from `Review:DefaultViewerLogin`. The `X-Review-Viewer` header may override that login when `Review:AllowViewerHeader` is true. This defaults to enabled in Development and can be explicitly enabled in other environments. Mutations record this viewer as the actor. `maySaveInstanceWorkflow` is false when the viewer is repository-restricted or off a non-empty `Review:WorkflowEditors` list; the Workflow tab then disables the all-repositories save scope. |
 | GET | `/api/review-auth/status` | | `{ mode: 'None' \| 'GitHub', signedIn, login, displayName }`. Always open. |
 | GET | `/api/review-auth/login` | Optional `?returnUrl=` | 302 to GitHub's authorize page, with a one-time state in a 10-minute cookie. 404 while sign-in is off. Always open. |
@@ -393,6 +409,7 @@ fetch path and the environment variable name. Task credentials authorize this pa
 | `GET /api/review-runs/{id}/executions/{executionId}/summary` | A bounded page of one execution's stored summary | Yes | Yes |
 | `GET /api/review-runs/{id}/executions/{executionId}/artifacts[/{part}]` | One execution's raw parts: the pack, the reviewer task brief and answer | Yes | Yes |
 | `GET /api/review-runs/{id}/trace` | Run, subject, iterations, executions and gates, exported as one trace | Yes | Yes |
+| `GET /api/review-evals/runs/{evalId}/trace-diff` | Two evals' case runs (subject, iterations, executions), aligned node by node | Yes: instance-wide access, then each run through the viewer's scope | Yes |
 | `GET /api/review-runs/{id}/findings` | Run, findings and response history | Yes | Yes |
 | `GET /api/review-runs/{id}/packs/{iteration}/{group}` | Context pack for the run, iteration and group | Yes | Yes |
 | `GET /api/agent-tasks/{id}` | Reviewer task detail including its goal, result and events | Yes, via its stored run binding | Yes |
@@ -484,3 +501,16 @@ curl -fsS "$api/api/review-runs/$run_id/packs/1/security" -o review-pack.md
 
 Trust scores, teams/org sync, checks catalogue, pack viewer UI, stats rollups, prompt layers, the learn
 loop and seeding. Their screens stay as Storybook proposals until their APIs exist.
+
+### Retained transcript timeline
+
+- `GET /api/review-runs/{id}/executions/{executionId}/transcripts?taskId={taskId}` lists retained
+  CLI streams, native one-shot files, and task ranges for the execution. The optional task ID
+  filters the list to ranges owned by that task.
+- `GET /api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt={attempt}&offset={offset}`
+  opens a bounded page of JSONL events, using a zero-based event offset. Pass `taskId` to require
+  the same ownership check. The existing raw artifact endpoint can page large events by byte.
+
+Both operations use the repository review scope and return no-store responses. The node panel
+shows attempt, snapshot timestamp and status. `review.node.transcript_partial` Kafka notices
+contain the execution, task, attempt and scoped artifact link.

@@ -315,7 +315,9 @@ public static class ReviewDecideSteps
             .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve)
             .OrderByDescending(g => g.DecidedAt).FirstOrDefaultAsync(ct);
         var by = gate?.DecidedBy ?? "a human";
-        await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, $"Approved by {by}", ct);
+        // GitHub #133: an approval made through a BYOA key says so on the code host too.
+        await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success,
+            $"Approved by {by}{ReviewViewer.Via(gate?.DecidedViaByoaKeyId)}", ct);
         walk.Run.Status = ReviewRunStatus.Approved;
         execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []));
     }

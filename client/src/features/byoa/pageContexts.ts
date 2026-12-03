@@ -417,3 +417,57 @@ export function agentsContribution(agents: AgentSummaryDto[], selected: AgentSum
     omitted,
   }
 }
+
+/** GitHub #133: `/agents/:id/files`, the full-screen files review: the agent, its session and the open file. */
+export function agentFilesContribution(
+  agentId: string,
+  agent: AgentSummaryDto | null,
+  selectedPath: string | null,
+  view: string | null,
+): ByoaPageContribution {
+  const files = `/api/agents/${agentId}/files`
+  const sessionId = agent?.liveSession?.id ?? null
+  return {
+    area: 'agents',
+    title: agent ? `Agent files: ${agent.name}` : 'Agent files',
+    route: '/agents/:id/files',
+    guide: 'cards-and-agents',
+    ids: { agentId, ...(sessionId ? { sessionId } : {}) },
+    ...(selectedPath ? { filters: { file: selectedPath, ...(view ? { view } : {}) } } : {}),
+    visible: agent ? { status: agent.status, board: agent.boardName, workingDirectory: agent.workingDirectory } : {},
+    selection: selectedPath
+      ? [
+          {
+            kind: 'file',
+            id: selectedPath,
+            label: selectedPath,
+            fields: { agentId, view: view ?? 'default' },
+            link: `/agents/${agentId}/files?file=${encodeURIComponent(selectedPath)}`,
+          },
+        ]
+      : [],
+    links: [
+      { label: 'Agent files', href: `/agents/${agentId}/files` },
+      { label: 'Agents', href: `/agents?agent=${agentId}` },
+    ],
+    apiRoutes: [
+      { method: 'GET', path: `/api/agents/${agentId}`, description: 'the agent', scope: 'agents.read' },
+      { method: 'GET', path: `${files}?since=checkpoint`, description: 'the files the agent changed since its checkpoint', scope: 'agents.read' },
+      { method: 'GET', path: `${files}/tree`, description: "the agent's workspace tree", scope: 'agents.read' },
+      ...(selectedPath
+        ? [
+            {
+              method: 'GET' as const,
+              path: `${files}/content?path=${encodeURIComponent(selectedPath)}&rev=work&since=checkpoint`,
+              description: 'the open file (rev=head for the committed copy)',
+              scope: 'agents.read',
+            },
+          ]
+        : []),
+      ...(sessionId
+        ? [{ method: 'GET' as const, path: `/api/sessions/${sessionId}/transcript`, description: "the live session's transcript", scope: 'agents.read' }]
+        : []),
+    ],
+    omitted: ['File contents and diffs are not included; fetch the open file.', 'Live terminal output is not included; fetch the session transcript.'],
+  }
+}

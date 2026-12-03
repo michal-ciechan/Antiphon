@@ -105,6 +105,17 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
         }
     }
 
+    public async Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(
+        Guid sessionId, Guid taskId, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).GetTaskTranscriptRangesAsync(sessionId, taskId, ct);
+
+    public async Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(
+        Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).ReadTaskTranscriptRangeAsync(sessionId, request, ct);
+
+    public async Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).SendTaskInputAsync(sessionId, request, ct);
+
     public async Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
         await (await Route(sessionId, ct)).SendInputAsync(sessionId, input, ct);
 

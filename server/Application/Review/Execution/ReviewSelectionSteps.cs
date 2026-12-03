@@ -26,7 +26,10 @@ public sealed record SelectOutput(string Sources, IReadOnlyList<string> Problems
 
 public sealed record GroupOutput(IReadOnlyList<ReviewGroup> Groups);
 
-public sealed record PackRef(string Group, string Hash, int Tokens);
+public sealed record PackRef(string Group, string Hash, int Tokens)
+{
+    public IReadOnlyList<ReviewPromptSpan>? Spans { get; init; }
+}
 
 public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs, int LedgerIncluded, int LedgerExcluded)
 {
@@ -171,6 +174,7 @@ public static class ReviewSelectionSteps
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         var prefix = await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
         List<ReviewPackLedgerEntry> ledger = [];
+        List<ReviewPromptSpan> spans = [];
         if (prefix is null)
         {
             var scope = await walk.ScopeAsync(ct);
@@ -179,17 +183,22 @@ public static class ReviewSelectionSteps
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
             var wholeFiles = await WholeFilesAsync(walk, scope, ct);
-            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
+            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles, spans);
         }
         else
         {
             prefix = prefix.TrimEnd() + "\n\n";
+            spans.Add(new("template-context", 0, prefix.Length));
         }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
-        prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
+        var shippedSection = ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
+        spans.Add(new("shipped-diff", prefix.Length, shippedSection.Length));
+        prefix += shippedSection;
         // GitHub #80: what the analyzers already reported, so reviewers do not repeat it.
-        prefix += ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
+        var sarif = ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
+        spans.Add(new("analyzer-output", prefix.Length, sarif.Length));
+        prefix += sarif;
         var prefixHash = Sha(prefix);
         // GitHub #72: the instance and repo reviewer instructions close every pack.
         var reviewSettings = walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
@@ -213,7 +222,8 @@ public static class ReviewSelectionSteps
         var refs = new List<PackRef>();
         foreach (var group in groups)
         {
-            var content = prefix + Suffix(group, checks) + instructions.Section;
+            var suffix = Suffix(group, checks);
+            var content = prefix + suffix + instructions.Section;
             var hash = Sha(content);
             var tokens = content.Length / 4;
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
@@ -228,7 +238,11 @@ public static class ReviewSelectionSteps
             pack.PrefixHash = prefixHash;
             pack.TokenEstimate = tokens;
             pack.CreatedAt = walk.Now();
-            refs.Add(new PackRef(group.Key, hash, tokens));
+            refs.Add(new PackRef(group.Key, hash, tokens)
+            {
+                Spans = [.. spans, new("checks", prefix.Length, suffix.Length),
+                    new("policy", prefix.Length + suffix.Length, instructions.Section.Length)],
+            });
         }
 
         foreach (var stale in existing.Where(p => groups.All(g => g.Key != p.GroupKey)))
@@ -306,15 +320,17 @@ public static class ReviewSelectionSteps
         new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
 
     private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
-        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles)
+        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
+        List<ReviewPromptSpan> spans)
     {
         var run = walk.Run;
         var subject = run.Subject;
         var text = new StringBuilder()
             .AppendLine("# Review context")
             .Append("Repo: ").Append(subject.Repo).Append(subject.PrNumber is { } n ? $" #{n}" : "").AppendLine()
-            .Append("Title: ").AppendLine(subject.Title)
-            .Append("Author: ").AppendLine(subject.AuthorLogin)
+            .Append("Title: ");
+        AppendSource("pr-title", subject.Title);
+        text.AppendLine().Append("Author: ").AppendLine(subject.AuthorLogin)
             .Append("Base: ").Append(subject.BaseRef).Append(' ').Append(walk.Iteration.BaseSha).Append("; head: ").Append(subject.HeadRef).Append(' ')
             .AppendLine(walk.Iteration.HeadSha)
             .Append("Round ").Append(run.Round).Append(", iteration ").Append(walk.Iteration.Iteration).Append(" (").Append(walk.Iteration.Trigger)
@@ -328,18 +344,32 @@ public static class ReviewSelectionSteps
         }
 
         if (!string.IsNullOrWhiteSpace(run.SteerPrompt))
-            text.Append("Human steer: ").AppendLine(run.SteerPrompt);
+        {
+            text.Append("Human steer: ");
+            AppendSource("model-evidence", run.SteerPrompt);
+            text.AppendLine();
+        }
         if (ReviewWalk.Output<BaseDriftOutput>(walk.LatestAnywhereOf("BaseDriftCheck", e => e.Outcome == "affected" && e.Iteration < walk.Iteration.Iteration))
                 is { Steer: { Length: > 0 } steer }
             && walk.Iteration.Trigger == "base-moved")
-            text.Append("Base steer: ").AppendLine(steer);
+        {
+            text.Append("Base steer: ");
+            AppendSource("model-evidence", steer);
+            text.AppendLine();
+        }
 
         var ledger = new List<ReviewPackLedgerEntry>();
         text.AppendLine().AppendLine("## Description");
         var shown = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         if (shown is { Length: > ReviewCategorisation.MaxDescriptionChars })
             shown = shown[..ReviewCategorisation.MaxDescriptionChars] + " [truncated]";
-        text.AppendLine(shown ?? "(none)");
+        if (shown is null)
+            text.AppendLine("(none)");
+        else
+        {
+            AppendSource("pr-description", shown);
+            text.AppendLine();
+        }
         if (shown is not null)
             ledger.Add(Ledger(walk, "(pull request description)", "description",
                 shown.EndsWith(" [truncated]", StringComparison.Ordinal) ? "the PR description, truncated" : "the PR description", shown.Length, true));
@@ -350,13 +380,15 @@ public static class ReviewSelectionSteps
         foreach (var finding in open)
         {
             text.Append("- ").Append(finding.Key).Append(" [").Append(finding.Severity).Append(", ").Append(finding.Status).Append("] ")
-                .Append(finding.FilePath).Append(": ").AppendLine(finding.Title);
+                .Append(finding.FilePath).Append(": ");
+            AppendSource("model-evidence", finding.Title);
+            text.AppendLine();
         }
 
         // GitHub #115: what the fix check found this iteration, so reviewers do not re-raise a fixed finding and can challenge a verdict.
         var fixCheck = ReviewFixVerifySteps.PackSection(ReviewFixVerifySteps.Report(walk));
         if (fixCheck.Length > 0)
-            text.Append(fixCheck);
+            AppendSource("model-evidence", fixCheck);
         else if (open.Count > 0)
             text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
                 + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
@@ -377,7 +409,7 @@ public static class ReviewSelectionSteps
             var fits = section.Length > 0 && used + section.Length <= budget;
             if (fits)
             {
-                text.Append(section);
+                AppendSource("diff", section);
                 used += section.Length;
             }
 
@@ -400,12 +432,20 @@ public static class ReviewSelectionSteps
             text.AppendLine().AppendLine("## Whole changed files (at the head)");
             foreach (var (path, content) in wholeFiles)
             {
-                text.AppendLine().Append("### ").AppendLine(path).AppendLine("```").AppendLine(content.TrimEnd()).AppendLine("```");
+                text.AppendLine().Append("### ").AppendLine(path).AppendLine("```");
+                AppendSource("file", content.TrimEnd());
+                text.AppendLine().AppendLine("```");
                 ledger.Add(Ledger(walk, path, "file", "whole file under PackWholeFileMaxChars", content.Length, true));
             }
         }
 
         return (text.ToString(), ledger);
+
+        void AppendSource(string source, string value)
+        {
+            spans.Add(new(source, text.Length, value.Length));
+            text.Append(value);
+        }
     }
 
     private static ReviewPackLedgerEntry Ledger(ReviewWalk walk, string path, string source, string reason, int chars, bool included) => new()

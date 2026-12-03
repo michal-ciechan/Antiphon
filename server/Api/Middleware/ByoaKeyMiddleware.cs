@@ -9,7 +9,8 @@ using Serilog.Context;
 namespace Antiphon.Server.Api.Middleware;
 
 /// <summary>
-/// GitHub #113: the BYOA key gate. A request without <c>X-Antiphon-Api-Key</c> passes untouched. A request with one
+/// GitHub #113: the BYOA key gate. A request without a key passes untouched; a key is <c>X-Antiphon-Api-Key</c> or
+/// (GitHub #133) <c>Authorization: Bearer byoa_...</c>, and any other bearer token is not a key. A request with one
 /// must carry a valid key (else 401, never a fall back to the default viewer), its route must be open to keys and need a
 /// scope the key holds (<see cref="ByoaRouteScopes"/>; else 403, fail closed), and the key must be under its per-minute
 /// limit (else 429 with <c>Retry-After</c>). The request then runs as the key's owner, and every outcome (allowed,
@@ -20,7 +21,7 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
 {
     public async Task InvokeAsync(HttpContext context, ByoaKeyRateLimiter limiter, IServiceScopeFactory scopes, TimeProvider time)
     {
-        if (!context.Request.Headers.ContainsKey(ByoaAuth.HeaderName))
+        if (!ByoaRequest.CarriesKey(context.Request))
         {
             await next(context);
             return;
@@ -38,10 +39,12 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
         var path = context.Request.Path.Value ?? "/";
         var decision = ByoaRouteScopes.Resolve(method, path);
         var started = Stopwatch.GetTimestamp();
+        // GitHub #133: the agent's own name, a label recorded with the request (sanitised there); it grants nothing.
+        IReadOnlyList<string?> agent = context.Request.Headers[ByoaAuth.AgentHeaderName];
 
         if (!decision.Allows(key.Scopes))
         {
-            await RecordAsync(scopes, time, key, method, path, 403, decision.Scope, ByoaKeyService.OutcomeScopeDenied, started);
+            await RecordAsync(scopes, time, key, method, path, 403, decision.Scope, ByoaKeyService.OutcomeScopeDenied, started, agent);
             var reason = decision.Reason
                          ?? $"{method} {path} needs the BYOA scope {decision.Scope}; the key '{key.Name}' holds {ByoaRequest.Describe(key.Scopes)}.";
             throw new ForbiddenException(reason, decision.Denied || !decision.Mapped ? "byoa_route_not_allowed" : "byoa_scope_required");
@@ -50,7 +53,7 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
         var (allowed, retryAfter) = limiter.TryAcquire(key.Id, key.RateLimitPerMinute);
         if (!allowed)
         {
-            await RecordAsync(scopes, time, key, method, path, 429, decision.Scope, ByoaKeyService.OutcomeRateLimited, started);
+            await RecordAsync(scopes, time, key, method, path, 429, decision.Scope, ByoaKeyService.OutcomeRateLimited, started, agent);
             throw new TooManyRequestsException(
                 $"The BYOA key '{key.Name}' is over its limit of {key.RateLimitPerMinute} requests a minute.", "byoa_rate_limited", retryAfter);
         }
@@ -77,14 +80,14 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
             }
             finally
             {
-                await RecordAsync(scopes, time, key, method, path, status, decision.Scope, ByoaKeyService.OutcomeAllowed, started);
+                await RecordAsync(scopes, time, key, method, path, status, decision.Scope, ByoaKeyService.OutcomeAllowed, started, agent);
             }
         }
     }
 
     private async Task RecordAsync(
         IServiceScopeFactory scopes, TimeProvider time, ByoaKeyIdentity key, string method, string path, int status, string? scope,
-        string outcome, long started)
+        string outcome, long started, IReadOnlyList<string?> agent)
     {
         try
         {
@@ -101,7 +104,8 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
                 outcome,
                 ReviewRunIdOf(path),
                 time.GetUtcNow().UtcDateTime,
-                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds), CancellationToken.None);
+                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                agent), CancellationToken.None);
         }
         catch (Exception ex)
         {

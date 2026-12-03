@@ -199,7 +199,7 @@ public class CompletionModelTests
         result.ServedBy.ShouldBe(new DecisionServedBy("anthropic", "Http", "claude-haiku-5-5"));
         result.CostUsd.ShouldBe((1000 * 0.10m + 60 * 0.50m) / 1_000_000m);
         artifacts.Parts.Keys.OrderBy(key => key.Attempt).ThenBy(key => key.Part).ShouldBe(
-            [(1, "input"), (1, "output"), (2, "input"), (2, "output")]);
+            [(1, "input"), (1, "input-spans"), (1, "output"), (2, "input"), (2, "input-spans"), (2, "output")]);
         artifacts.Parts[(1, "input")].ShouldBe(handler.Sent.First().Body);
         artifacts.Parts[(1, "output")].ShouldContain("slow down ***");
         artifacts.Parts[(1, "output")].ShouldNotContain("test-echo-credential");
@@ -216,6 +216,48 @@ public class CompletionModelTests
         body.RootElement.GetProperty("max_tokens").GetInt32().ShouldBe(AnthropicMessagesCompletionModel.DefaultMaxTokens);
         body.RootElement.GetProperty("output_config").GetProperty("effort").GetString().ShouldBe("low");
         body.RootElement.TryGetProperty("temperature", out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Verifier_retains_wire_provenance_and_excludes_pr_text_and_response_echoes()
+    {
+        const string privateText = "PR body: \"private\" \u2603\r\nsecond line";
+        const string diff = "+ unchanged evidence";
+        var request = new CompletionRequest("Grade this finding.",
+            [new("pr-description", privateText) { ArtifactSource = "pr-description" },
+                new("diff", diff) { ArtifactSource = "diff" }], "text") { HasArtifactSources = true };
+        var handler = new Handler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content = privateText }, finish_reason = "stop" } },
+        })));
+        var settings = Settings(s =>
+        {
+            s.Providers["litellm-chat"] = LiteLlm();
+            s.Chains["verify"] = [new() { Provider = "litellm-chat" }];
+        });
+        using var http = new HttpClient(handler);
+        var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings)], settings, NullLogger<CompletionChain>.Instance);
+        var artifacts = new MemoryArtifacts();
+        using var scope = ReviewModelCallArtifacts.Enter(artifacts, default, exclude: true);
+
+        (await chain.CompleteAsync("verify", request, CancellationToken.None)).Text.ShouldBe(privateText);
+        using var sent = JsonDocument.Parse(handler.Sent.Single().Body);
+        sent.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!.ShouldContain(privateText);
+        var input = artifacts.Parts[(1, "input")];
+        using var retained = JsonDocument.Parse(input);
+        retained.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!.ShouldContain(diff);
+        input.ShouldNotContain("second line");
+        using var map = JsonDocument.Parse(artifacts.Parts[(1, ReviewArtifactParts.PromptSpans)]);
+        var span = map.RootElement.GetProperty("spans").EnumerateArray()
+            .Single(part => part.GetProperty("source").GetString() == "pr-description");
+        input.Substring(span.GetProperty("start").GetInt32(), span.GetProperty("length").GetInt32())
+            .ShouldBe("[excluded from retention]");
+        artifacts.Parts.ContainsKey((1, "output")).ShouldBeFalse();
+        artifacts.Parts[(1, ReviewArtifactParts.OutputMetadata)].ShouldNotContain("second line");
+
+        var delegated = DelegationCompletionModel.Goal(request, "fake");
+        var delegatedSpan = ReviewModelCallArtifacts.SourceSpans(delegated, request, "completion").Single(p => p.Source == "pr-description");
+        delegated.Substring(delegatedSpan.Start, delegatedSpan.Length).ShouldBe(privateText.ReplaceLineEndings("\n"));
     }
 
     [Test]
@@ -289,6 +331,8 @@ public class CompletionModelTests
             ]);
         result.Calls[0].Latency.ShouldBeGreaterThan(TimeSpan.Zero);
         result.CostUsd.ShouldBe(0.0072m);
+        result.Calls.Select(c => c.StartedAt).ShouldBe([Clock.GetUtcNow().UtcDateTime, Clock.GetUtcNow().UtcDateTime],
+            "GitHub #128: each call records its start from the chain's clock");
     }
 
     [Test]
@@ -448,8 +492,10 @@ public class CompletionModelTests
             s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat };
             s.Chains["completions-cheap"] = [new() { Provider = "primary" }, new() { Provider = "fallback" }];
         });
-        return new CompletionChain([new ScriptedCompletionModel(complete)], settings, NullLogger<CompletionChain>.Instance);
+        return new CompletionChain([new ScriptedCompletionModel(complete)], settings, NullLogger<CompletionChain>.Instance, time: Clock);
     }
+
+    private static readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock = new(new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero));
 
     private sealed class ScriptedCompletionModel(Func<CompletionOptions, CompletionResult> complete) : ICompletionModel
     {

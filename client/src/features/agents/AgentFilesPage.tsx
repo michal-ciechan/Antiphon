@@ -3,6 +3,9 @@ import { useLocalStorage } from '@mantine/hooks'
 import { Link, useParams } from 'react-router'
 import { TbArrowLeft, TbLayoutBottombar, TbLayoutSidebarRight } from 'react-icons/tb'
 import { useAgent } from '../../api/agents'
+import { ByoaHeaderButton } from '../byoa/ByoaHeaderButton'
+import { useByoaPageContext } from '../byoa/byoaContext'
+import { agentFilesContribution } from '../byoa/pageContexts'
 import { AgentActivityBadge } from './AgentActivityBadge'
 import { SessionContextBadge } from './SessionContextBadge'
 import { FilesReviewPanel, type FilesPanelHeights } from './FilesReviewPanel'
@@ -39,6 +42,8 @@ export function AgentFilesPage() {
   // The open file (and any non-default view) lives in the query string — refreshing this page,
   // or sharing the link, reopens what you were reading.
   const selection = useFilesViewUrlState()
+  // GitHub #133: this page has no app header, so it carries its own BYOA button and describes itself to the drawer.
+  useByoaPageContext(id ? agentFilesContribution(id, agent.data ?? null, selection.selectedPath, selection.view) : null)
 
   if (!id) return null
   const sessionId = agent.data?.liveSession?.id ?? agent.data?.persistentSessionId ?? null
@@ -70,29 +75,32 @@ export function AgentFilesPage() {
             {agent.data?.workingDirectory}
           </Text>
         </Group>
-        <SegmentedControl
-          size="xs"
-          value={dock}
-          onChange={(v) => setDock(v as DockSide)}
-          data={[
-            {
-              value: 'bottom',
-              label: (
-                <Tooltip label="Conversation at the bottom" withArrow>
-                  <TbLayoutBottombar size={15} aria-label="Dock conversation at bottom" />
-                </Tooltip>
-              ),
-            },
-            {
-              value: 'right',
-              label: (
-                <Tooltip label="Conversation on the right" withArrow>
-                  <TbLayoutSidebarRight size={15} aria-label="Dock conversation on the right" />
-                </Tooltip>
-              ),
-            },
-          ]}
-        />
+        <Group gap="xs" wrap="nowrap">
+          <ByoaHeaderButton />
+          <SegmentedControl
+            size="xs"
+            value={dock}
+            onChange={(v) => setDock(v as DockSide)}
+            data={[
+              {
+                value: 'bottom',
+                label: (
+                  <Tooltip label="Conversation at the bottom" withArrow>
+                    <TbLayoutBottombar size={15} aria-label="Dock conversation at bottom" />
+                  </Tooltip>
+                ),
+              },
+              {
+                value: 'right',
+                label: (
+                  <Tooltip label="Conversation on the right" withArrow>
+                    <TbLayoutSidebarRight size={15} aria-label="Dock conversation on the right" />
+                  </Tooltip>
+                ),
+              },
+            ]}
+          />
+        </Group>
       </Group>
 
       <Box

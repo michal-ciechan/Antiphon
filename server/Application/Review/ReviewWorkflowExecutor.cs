@@ -310,7 +310,8 @@ public sealed class ReviewWorkflowExecutor(
         try
         {
             using (ReviewModelCallArtifacts.Enter(walk.Services.GetService<IReviewArtifactStore>(),
-                ReviewArtifactLocation.For(walk.Run, execution)))
+                ReviewArtifactLocation.For(walk.Run, execution),
+                walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
@@ -355,10 +356,9 @@ public sealed class ReviewWorkflowExecutor(
         // Already-open browser bundles read refused statuses from the summary.
         if (execution.Warnings is { } warnings)
             execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
-        if (result.Usage?.AnswerTraces is { Count: > 0 } answers)
-            execution.OutputJson = NodeDecisionFields.Write(result.Output, answers);
-        else if (result.Output is not null)
-            execution.OutputJson = ReviewWalk.ToJson(result.Output);
+        // GitHub #104 answer traces and GitHub #128 chain calls (Decision and Completion only) ride beside the step's output.
+        if (NodeDecisionFields.StoredOutput(execution.Kind, result.Output, result.Usage) is { } stored)
+            execution.OutputJson = stored;
         if (result.Usage is { } usage)
         {
             execution.Provider = usage.Provider;
@@ -698,7 +698,37 @@ public sealed class ReviewWorkflowExecutor(
     {
         if (!await walk.SaveIfOpenAsync(ct))
             throw new RunFinishedUnderWalkException();
+        await CaptureEvalStateAsync(walk, ct);
         await PublishAsync(walk, ct);
+    }
+
+    private static async Task CaptureEvalStateAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var run = walk.Run;
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running
+            || ReviewEvals.ParseTrigger(run.Iterations.FirstOrDefault(i => i.Iteration == 1)?.Trigger) is null
+            || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts
+            || ReviewEvalArtifactReplay.Location(run) is not { } location)
+            return;
+
+        try
+        {
+            var findings = await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == run.Id).ToListAsync(ct);
+            var selected = ReviewWalk.Output<SelectOutput>(run.Nodes.Where(n => n.NodeId == "select"
+                && n.Kind == ReviewNodeKind.Decision && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).FirstOrDefault())?.Selected ?? [];
+            var verifyIds = walk.Workflow.Nodes.Where(n => n.Run == "VerifyFindings").Select(n => n.Id).ToHashSet();
+            var state = ReviewEvalArtifactReplay.Project(run, findings, selected,
+                ReviewEvalArtifactReplay.Decisions(run.Nodes.Where(n => verifyIds.Contains(n.NodeId))),
+                run.Nodes.Sum(n => n.CacheSavedUsd));
+            var exclude = walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true;
+            await ReviewEvalArtifactReplay.SaveAsync(artifacts, location, state, exclude, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            walk.Services.GetRequiredService<ILogger<ReviewWorkflowExecutor>>().LogWarning(
+                "Could not retain eval state for {RunId}: {ErrorType}", run.Id, ex.GetType().Name);
+        }
     }
 
     /// <summary>The run was closed or merged while this walk ran; the walk ends without saving.</summary>

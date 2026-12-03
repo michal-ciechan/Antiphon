@@ -319,6 +319,11 @@ public sealed class AgentTaskService
         return await CreateCoreAsync(request, caller, null, ct, admissionWait, reservedTaskId: taskId, reviewerBinding: binding);
     }
 
+    internal Task<AgentTaskCreatedDto> CreateReviewModelCallTaskAsync(CreateAgentTaskRequest request, Caller caller,
+        ReviewArtifactLocation location, int attempt, CancellationToken ct) =>
+        CreateCoreAsync(request, caller, null, ct, WorkspaceAdmissionWaitPolicy.Background,
+            reviewerBinding: new ReviewPackTaskBinding(location.RunId, location.Iteration, "", location.ExecutionId, attempt));
+
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false, Guid? reservedTaskId = null,

@@ -32,8 +32,12 @@ public sealed class CompletionChain(
     IEnumerable<ICompletionModel> models,
     IOptions<ReviewCompletionSettings> settings,
     ILogger<CompletionChain> logger,
-    Cache.ReviewModelCache? cache = null)
+    Cache.ReviewModelCache? cache = null,
+    TimeProvider? time = null)
 {
+    // GitHub #128: each call records when it began; the system clock when none is registered.
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     // GitHub #118: with a model-call cache registered, each model is served through it (a pass-through when it is off).
     private readonly IReadOnlyList<ICompletionModel> _models = cache is null ? models.ToList() : models.Select(m => cache.Wrap(m)).ToList();
 
@@ -62,12 +66,16 @@ public sealed class CompletionChain(
             if (!options.Providers.TryGetValue(entry.Provider, out var provider)
                 || _models.FirstOrDefault(m => m.Serves(provider.Dialect)) is not { } model)
             {
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "not-configured", asked, 0, 0, 0m, "actual", TimeSpan.Zero));
+                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "not-configured", asked, 0, 0, 0m, "actual", TimeSpan.Zero)
+                {
+                    StartedAt = _time.GetUtcNow().UtcDateTime,
+                });
                 continue;
             }
 
             var timeout = TimeSpan.FromSeconds(Math.Max(1, provider.TimeoutSeconds));
             var started = Stopwatch.GetTimestamp();
+            var startedAt = _time.GetUtcNow().UtcDateTime;
             CompletionResult result;
             var accepted = true;
             try
@@ -83,7 +91,7 @@ public sealed class CompletionChain(
                                 new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
                             accepted = validateResponse?.Invoke(response.Text) ?? true;
                             return response;
-                        }, ct, _ => accepted ? null : "The completion failed the node's response validation.");
+                        }, ct, _ => accepted ? null : "The completion failed the node's response validation.", request);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -98,13 +106,13 @@ public sealed class CompletionChain(
             {
                 // The caller's budget ended mid-call: keep the calls already made, paid ones included, for its spend.
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "Cancelled", asked, 0, 0, 0m, "actual",
-                    Stopwatch.GetElapsedTime(started)));
+                    Stopwatch.GetElapsedTime(started)) { StartedAt = startedAt });
                 throw new CompletionChainCanceledException(calls, ex, ct);
             }
             catch (CompletionProviderException ex)
             {
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
-                    Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic });
+                    Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
                 if (ex.Kind == DecisionFailureKind.Rejected)
                 {
                     var status = ex.StatusCode is { } code ? $" ({code})" : "";
@@ -121,7 +129,10 @@ public sealed class CompletionChain(
                 Cache.ReviewModelCacheScope.Discard(result.Text);
             var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
             calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
-                result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency));
+                result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency)
+            {
+                StartedAt = startedAt,
+            });
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);
         }

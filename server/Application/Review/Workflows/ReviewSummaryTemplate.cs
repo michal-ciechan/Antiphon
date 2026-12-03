@@ -126,7 +126,7 @@ internal sealed partial class ReviewSummaryTemplate
     private static bool IsSection(string name, ReviewPublishConfiguration? configuration) => name switch
     {
         "defaultBody" or "findings" or "verification" or "belowBar" or "blastRadius" or "categories" => true,
-        // GitHub #114: multi-line usage breakdowns; decisions.escalations is reserved for GitHub #104 and renders Unavailable.
+        // GitHub #114 and #132: multi-line usage breakdowns, and the escalated decision answers (GitHub #104 traces).
         "cost.byStage" or "cost.byModel" or "decisions.escalations" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,

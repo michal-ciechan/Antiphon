@@ -39,6 +39,7 @@ public partial class AppDbContext
             e.Property(r => r.Path).IsRequired().HasMaxLength(ByoaKeyRequest.PathMaxLength);
             e.Property(r => r.Scope).HasMaxLength(ByoaKeyRequest.ScopeMaxLength);
             e.Property(r => r.Outcome).IsRequired().HasMaxLength(ByoaKeyRequest.OutcomeMaxLength);
+            e.Property(r => r.Agent).HasMaxLength(ByoaKeyRequest.AgentMaxLength);
             e.Property(r => r.At).IsRequired();
             e.HasIndex(r => new { r.KeyId, r.At }).HasDatabaseName("IX_ByoaKeyRequests_KeyId_At");
             e.HasIndex(r => new { r.ReviewRunId, r.At })

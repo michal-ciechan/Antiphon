@@ -11,6 +11,8 @@ export const BYOA_KEY_HEADER = 'X-Antiphon-Api-Key'
 export const BYOA_KEY_ENV = 'ANTIPHON_API_KEY'
 /** The environment variable an agent keeps a gateway bearer token in (device flow). */
 export const BYOA_TOKEN_ENV = 'ANTIPHON_TOKEN'
+/** GitHub #133: the optional header an agent names itself in (a label recorded with each key request; grants nothing). */
+export const BYOA_AGENT_HEADER = 'X-Antiphon-Agent'
 
 export type ByoaKeyStatus = 'active' | 'expired' | 'revoked'
 
@@ -65,6 +67,8 @@ export interface ByoaKeyRequestDto {
   reviewRunId: string | null
   at: string
   durationMs: number
+  /** GitHub #133: the agent's own name from X-Antiphon-Agent, when it sent an acceptable one */
+  agent?: string | null
 }
 
 export interface ByoaScopeDto {
@@ -91,6 +95,11 @@ export interface ByoaAuthModeDto {
   baseUrl: string | null
   viewerLogin: string | null
   keyAuthenticated: boolean
+  /**
+   * GitHub #133: the scheme (`Bearer`, `Negotiate`, `Basic`) of a non-key `Authorization` header this page's own request
+   * carried, such as a company proxy's; null without one. Never the credential.
+   */
+  proxyAuthorizationScheme?: string | null
 }
 
 export interface ByoaGuideSummaryDto {

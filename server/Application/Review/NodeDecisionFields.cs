@@ -13,14 +13,88 @@ namespace Antiphon.Server.Application.Review;
 /// fields: a <c>changeKind</c> with the six scores and categories, or <c>candidates</c> with the
 /// checks marked selected. Anything else, including output stored before these fields existed or
 /// output that does not parse, yields null and the execution renders as before.
+/// GitHub #104 adds each answer's trace (<c>decisionAnswers</c>); GitHub #128 adds every chain call of a Decision or
+/// Completion execution (<c>decisionCalls</c>, bounded, with <c>decisionCallsOmitted</c> past the cap).
 /// </summary>
 public static class NodeDecisionFields
 {
-    internal static string Write(object? output, IReadOnlyList<DecisionAnswerTrace> answers)
+    /// <summary>GitHub #128: at most this many chain calls are stored per execution; the rest are counted in <c>decisionCallsOmitted</c>.</summary>
+    public const int MaxStoredCalls = 64;
+
+    /// <summary>GitHub #128: at most this many question names are stored per call; <c>questionCount</c> keeps the full count.</summary>
+    public const int MaxStoredQuestions = 16;
+
+    /// <summary>GitHub #128: each stored text value (chain, provider, transport, model, outcome, basis, question name) is cut to this length.</summary>
+    public const int MaxStoredText = 128;
+
+    internal const string AnswersKey = "decisionAnswers";
+    internal const string CallsKey = "decisionCalls";
+    internal const string CallsOmittedKey = "decisionCallsOmitted";
+
+    /// <summary>
+    /// What an execution of <paramref name="kind"/> stores as its output, or null to store nothing: the step's output, with the
+    /// GitHub #104 answer traces beside it when there are any, and for a Decision or Completion execution (GitHub #128) every
+    /// chain call behind <paramref name="usage"/>, as a Prompt execution keeps its attempts. A step that produced no output and
+    /// no answer traces keeps no calls either, so a row's "has output" reads stay as they were.
+    /// </summary>
+    internal static string? StoredOutput(ReviewNodeKind kind, object? output, NodeUsage? usage)
     {
-        var root = output is null ? new JsonObject() : JsonSerializer.SerializeToNode(output, ReviewWalk.Json)!.AsObject();
-        root["decisionAnswers"] = JsonSerializer.SerializeToNode(answers, ReviewWalk.Json);
+        var answers = usage?.AnswerTraces ?? [];
+        IReadOnlyList<DecisionCall> calls = kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion && (output is not null || answers.Count > 0)
+            ? usage?.Calls ?? []
+            : [];
+        if (answers.Count > 0 || calls.Count > 0)
+            return Write(output, answers, calls);
+        return output is null ? null : ReviewWalk.ToJson(output);
+    }
+
+    internal static string Write(object? output, IReadOnlyList<DecisionAnswerTrace> answers) => Write(output, answers, []);
+
+    /// <summary>
+    /// The step's output with the GitHub #104 answer traces (when any) and the GitHub #128 call list (when any, bounded)
+    /// beside its own fields. An output that is not a JSON object is stored as it is, with neither.
+    /// </summary>
+    internal static string Write(object? output, IReadOnlyList<DecisionAnswerTrace> answers, IReadOnlyList<DecisionCall> calls)
+    {
+        if ((output is null ? new JsonObject() : JsonSerializer.SerializeToNode(output, ReviewWalk.Json)) is not JsonObject root)
+            return ReviewWalk.ToJson(output!);
+
+        if (answers.Count > 0)
+            root[AnswersKey] = JsonSerializer.SerializeToNode(answers, ReviewWalk.Json);
+        if (calls.Count > 0)
+        {
+            root[CallsKey] = JsonSerializer.SerializeToNode(Bound(calls), ReviewWalk.Json);
+            if (calls.Count > MaxStoredCalls)
+                root[CallsOmittedKey] = calls.Count - MaxStoredCalls;
+        }
         return ReviewWalk.ToJson(root);
+    }
+
+    /// <summary>The first <see cref="MaxStoredCalls"/> calls, in the order made, with text truncated and question names capped.</summary>
+    internal static IReadOnlyList<DecisionCallTrace> Bound(IReadOnlyList<DecisionCall> calls) =>
+        calls.Take(MaxStoredCalls).Select(c => new DecisionCallTrace(
+            Cut(c.Chain), c.Entry, Cut(c.Provider), Cut(c.Transport), c.ResolvedModel is null ? null : Cut(c.ResolvedModel), Cut(c.Outcome),
+            c.Questions.Take(MaxStoredQuestions).Select(Cut).ToList(), c.Questions.Count, c.InputTokens, c.OutputTokens, c.CostUsd,
+            Cut(c.CostBasis), (long)Math.Max(0, c.Latency.TotalMilliseconds), c.StartedAt)).ToList();
+
+    /// <summary>
+    /// GitHub #128: the chain calls a Decision or Completion execution stored, in the order made, and how many were left out
+    /// by <see cref="MaxStoredCalls"/>. Empty for other rows, older rows and output that does not parse.
+    /// </summary>
+    public static (IReadOnlyList<DecisionCallTrace> Calls, int Omitted) ReadCalls(ReviewNodeExecution execution)
+    {
+        if (execution.Kind is not (ReviewNodeKind.Decision or ReviewNodeKind.Completion) || execution.OutputJson is not { Length: > 0 } json)
+            return ([], 0);
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object ? Calls(document.RootElement) : ([], 0);
+        }
+        catch (JsonException)
+        {
+            return ([], 0);
+        }
     }
 
     public static NodeDecisionDto? Read(ReviewNodeExecution execution)
@@ -35,24 +109,48 @@ public static class NodeDecisionFields
             if (root.ValueKind != JsonValueKind.Object)
                 return null;
 
-            var answers = root.TryGetProperty("decisionAnswers", out var stored) && stored.ValueKind == JsonValueKind.Array
+            var answers = root.TryGetProperty(AnswersKey, out var stored) && stored.ValueKind == JsonValueKind.Array
                 ? stored.Deserialize<IReadOnlyList<DecisionAnswerTrace>>(ReviewWalk.Json)
                 : null;
+            var (calls, omitted) = execution.Kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion ? Calls(root) : ([], 0);
+            var storedCalls = calls.Count > 0 ? calls : null;
             if (execution.Kind != ReviewNodeKind.Decision)
-                return answers is { Count: > 0 } ? new NodeDecisionDto(null, null, null, null, answers) : null;
+                return answers is { Count: > 0 } || storedCalls is not null
+                    ? new NodeDecisionDto(null, null, null, null, answers, storedCalls, omitted)
+                    : null;
 
             var changeKind = String(root, "changeKind");
             var scores = Scores(root);
             var categories = Strings(root, "categories");
             var selected = SelectedChecks(root);
-            return changeKind is null && scores is null && categories is null && selected is null && answers is null
+            return changeKind is null && scores is null && categories is null && selected is null && answers is null && storedCalls is null
                 ? null
-                : new NodeDecisionDto(changeKind, scores, categories, selected, answers);
+                : new NodeDecisionDto(changeKind, scores, categories, selected, answers, storedCalls, omitted);
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    private static (IReadOnlyList<DecisionCallTrace> Calls, int Omitted) Calls(JsonElement root)
+    {
+        if (!root.TryGetProperty(CallsKey, out var stored) || stored.ValueKind != JsonValueKind.Array)
+            return ([], 0);
+
+        var calls = (stored.Deserialize<IReadOnlyList<DecisionCallTrace?>>(ReviewWalk.Json) ?? [])
+            .OfType<DecisionCallTrace>().Where(c => c.Provider is not null && c.Outcome is not null)
+            .Select(c => c with { Questions = c.Questions ?? [] }).ToList();
+        return (calls, Math.Max(0, Int(root, CallsOmittedKey) ?? 0));
+    }
+
+    /// <summary><paramref name="value"/> cut to <see cref="MaxStoredText"/> characters, never between a surrogate pair.</summary>
+    private static string Cut(string value)
+    {
+        if (value is null || value.Length <= MaxStoredText)
+            return value!;
+        var length = char.IsHighSurrogate(value[MaxStoredText - 1]) ? MaxStoredText - 1 : MaxStoredText;
+        return value[..length];
     }
 
     private static DecisionScoresDto? Scores(JsonElement root) =>

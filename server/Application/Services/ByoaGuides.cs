@@ -28,12 +28,20 @@ public static class ByoaGuides
 
         - Send the key in the `X-Antiphon-Api-Key` header on every request:
           `curl -H "X-Antiphon-Api-Key: $ANTIPHON_API_KEY" {{BASE_URL}}/api/byoa/me`
+          `Authorization: Bearer $ANTIPHON_API_KEY` works the same way for tools that only send bearer tokens; send one or
+          the other, not both.
         - Read the key from the `ANTIPHON_API_KEY` environment variable. Never write it to a file, a commit, a log or your
           output. If you do not have it, ask the person to make one under their user menu, BYOA keys.
         - `GET {{BASE_URL}}/api/byoa/me` says which key you hold, its scopes and its expiry. `GET {{BASE_URL}}/api/byoa/scopes`
           lists every scope and the routes it opens.
         - Behind an authenticating gateway that does not pass the key header through, `GET {{BASE_URL}}/api/byoa/auth`
           gives the device-flow command; send the token it mints as `Authorization: Bearer $ANTIPHON_TOKEN` instead.
+        - Behind a proxy that authenticates with `Authorization` (`GET {{BASE_URL}}/api/byoa/auth` reports its scheme as
+          `proxyAuthorizationScheme`), send that same `Authorization` header as the person's browser does, kept in
+          `ANTIPHON_TOKEN` and obtained the way they obtain it (never pasted into the conversation), and send the key only
+          in `X-Antiphon-Api-Key`, never in `Authorization`.
+        - Also send `X-Antiphon-Agent: <your agent name>` (for example `codex` or `claude-code`) on every request. It
+          labels your requests in the key's history and grants nothing.
         - 401 means the key is missing, unknown, expired or revoked. 403 means the key lacks the scope (the body names it)
           or the route is never open to keys. 429 means slow down: wait `Retry-After` seconds.
 
@@ -186,6 +194,41 @@ public static class ByoaGuides
             a budget unless asked.
             """),
     ];
+
+    /// <summary>One action row of a guide that matched a search: the action, the request(s) with the address filled, the scope.</summary>
+    public sealed record SearchHit(ByoaGuide Guide, string Action, string Request, string Scope);
+
+    /// <summary>
+    /// GitHub #133: <c>GET /api/byoa?q=</c>. The action rows (<c>| Action | Request | Scope |</c>) of every area guide whose
+    /// guide title, action, request or scope contain every word of <paramref name="query"/>, ignoring case, in guide order.
+    /// An empty query finds nothing.
+    /// </summary>
+    public static IReadOnlyList<SearchHit> Search(string? query, string baseUrl)
+    {
+        var words = (query ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (words.Length == 0)
+            return [];
+        var root = baseUrl.TrimEnd('/');
+        var hits = new List<SearchHit>();
+        foreach (var guide in All.Where(g => g.Area != "index"))
+        {
+            foreach (var line in guide.Body.Split('\n'))
+            {
+                var row = line.Trim();
+                if (!row.StartsWith('|') || !row.EndsWith('|') || row.StartsWith("|---", StringComparison.Ordinal))
+                    continue;
+                var cells = row.Trim('|').Split('|').Select(c => c.Trim()).ToArray();
+                if (cells.Length != 3 || cells[0] == "Action")
+                    continue;
+                var request = cells[1].Replace("`", string.Empty, StringComparison.Ordinal).Replace(BaseUrlPlaceholder, root, StringComparison.Ordinal);
+                var text = $"{guide.Title} {cells[0]} {request} {cells[2]}";
+                if (words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                    hits.Add(new SearchHit(guide, cells[0], request, cells[2]));
+            }
+        }
+
+        return hits;
+    }
 
     public static ByoaGuide? Find(string? area) =>
         All.FirstOrDefault(g => string.Equals(g.Area, (area ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase));
