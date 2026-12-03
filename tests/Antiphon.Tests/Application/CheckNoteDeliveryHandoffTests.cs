@@ -94,7 +94,7 @@ public partial class CheckNoteDeliveryHandoffTests
         public static async Task<Handoff> CreateAsync(bool withInterpreter,
             Action<DbContextOptionsBuilder>? configureDbContext = null,
             Action<IServiceCollection>? configureServices = null,
-            Action<DelegationSettings>? configureDelegation = null)
+            bool inlineCheckNote = false)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var scratch = Directory.CreateTempSubdirectory("antiphon-c501-handoff").FullName;
@@ -116,7 +116,9 @@ public partial class CheckNoteDeliveryHandoffTests
                     CheckInterpreterWorkingDirectory = scratch,
                     CheckInterpreterWaitSeconds = 60,
                 };
-                configureDelegation?.Invoke(delegation);
+                // Inline cases carry the complete digest in the prompt through this fake adapter.
+                if (inlineCheckNote)
+                    delegation.PtySingleChunkBytes = 2_000;
                 var harness = await ClaudeDialogFixture.CreateBridgeAsync(new()
                 {
                     ConnectionString = schema.ConnectionString,
@@ -616,9 +618,7 @@ public partial class CheckNoteDeliveryHandoffTests
         var failure = new FailFirstInsert("SessionQueuedMessages");
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
             configureDbContext: o => o.AddInterceptors(failure),
-            // This fake adapter supports the wider single-write limit. Keep the full digest in
-            // the prompt so the assertion checks the wire body as well as the queue receipt.
-            configureDelegation: settings => settings.PtySingleChunkBytes = 2_000);
+            inlineCheckNote: true);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
         Guid sessionId;
@@ -690,7 +690,8 @@ public partial class CheckNoteDeliveryHandoffTests
         var queueLog = new RecordingLogger<SessionMessageQueueService>();
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
             configureServices: services =>
-                services.AddSingleton<ILogger<SessionMessageQueueService>>(queueLog));
+                services.AddSingleton<ILogger<SessionMessageQueueService>>(queueLog),
+            inlineCheckNote: true);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
 
@@ -717,7 +718,7 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery()
     {
-        await using var h = await Handoff.CreateAsync(withInterpreter: false);
+        await using var h = await Handoff.CreateAsync(withInterpreter: false, inlineCheckNote: true);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
 
@@ -741,7 +742,7 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_a_busy_recipient_as_one_whole_prompt_after_recovery()
     {
-        await using var h = await Handoff.CreateAsync(withInterpreter: false);
+        await using var h = await Handoff.CreateAsync(withInterpreter: false, inlineCheckNote: true);
         var taskId = await SeedCheckedDelegateAsync(h);
 
         await h.H.MarkWorkingAsync();
