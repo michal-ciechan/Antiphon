@@ -10,6 +10,10 @@ public sealed class SubscriptionUsageMonitoringSettings
     /// <summary>The whole feature gate. Default false.</summary>
     public bool Enabled { get; set; }
 
+    public bool StandingCodexEnabled { get; set; }
+
+    public CodexQuotaEnrollment[] CodexEnrollments { get; set; } = [];
+
     /// <summary>Hosted-service cadence in minutes. Card's stated 30.</summary>
     public int IntervalMinutes { get; set; } = 30;
 
@@ -42,4 +46,12 @@ public sealed class SubscriptionUsageMonitoringSettings
     /// Never Critical — a failed usage poll is a missing convenience, not a broken agent.
     /// </summary>
     public int ConsecutiveFailuresBeforeIncident { get; set; } = 3;
+}
+
+public sealed class CodexQuotaEnrollment
+{
+    public Guid BindingId { get; set; }
+    public long Generation { get; set; }
+    public string RunnerId { get; set; } = "";
+    public Guid RunnerStoreId { get; set; }
 }

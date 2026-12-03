@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -32,6 +33,33 @@ public sealed class SubscriptionUsageMonitorTests
 
     private static Task<BridgeQueueHarness> CreateHarnessAsync() =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions { AlwaysOn = true });
+
+    [Test]
+    public async Task Standing_Codex_collects_every_slot_with_zero_live_sessions()
+    {
+        var settings = new SubscriptionUsageMonitoringSettings
+        {
+            StandingCodexEnabled = true,
+            CodexEnrollments = [new()
+            {
+                BindingId = Guid.NewGuid(), Generation = 1,
+                RunnerId = "synthetic-quota-runner", RunnerStoreId = Guid.NewGuid(),
+            }],
+        };
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
+        var service = new SubscriptionUsageMonitorService(
+            new CountingScopeFactory(), null!, null!, Options.Create(settings), clock,
+            NullLogger<SubscriptionUsageMonitorService>.Instance);
+
+        var collected = new List<int>();
+        for (var slot = 0; slot < 3; slot++)
+        {
+            collected.Add(await service.SweepAsync(CancellationToken.None));
+            clock.Advance(TimeSpan.FromMinutes(30));
+        }
+
+        collected.ShouldBe([1, 1, 1], "the standing Codex account is due in each UTC slot without a live session");
+    }
 
     [Test]
     public void Disabled_by_default()
