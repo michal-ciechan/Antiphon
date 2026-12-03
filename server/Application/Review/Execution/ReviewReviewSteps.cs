@@ -394,7 +394,7 @@ public static class ReviewReviewSteps
                 }
             }
             (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
-                walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
+                walk.Services.GetServices<IReviewUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
         }
 
         var covered = units.Select(context => context.Selection.CandidateId).ToHashSet(StringComparer.Ordinal);

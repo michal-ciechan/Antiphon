@@ -251,10 +251,10 @@ internal static class ReviewStateTemplate
                         }
                         return async token =>
                         {
-                            var splitter = walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>();
+                            var splitters = walk.Services.GetServices<IReviewUnitSplitter>();
                             var maxTokens = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Splitters.MaxUnitTokens ?? 1500;
                             return Data(function, ReviewVerifyUnits.FileContext(argument,
-                                await walk.ReadReviewFileAsync(sha, argument, token), unitName, maxTokens, splitter, token), 2_000);
+                                await walk.ReadReviewFileAsync(sha, argument, token), unitName, maxTokens, splitters, token), 2_000);
                         };
                     }
                     if (function != "file.around")

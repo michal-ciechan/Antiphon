@@ -16,12 +16,12 @@ internal sealed record ReviewUnitContext(string Text, ReviewFindingContext Selec
 internal static partial class ReviewVerifyUnits
 {
     internal static string? FileContext(string path, string? source, string? name, int maxUnitTokens,
-        IReviewCSharpUnitSplitter csharp, CancellationToken ct)
+        IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(source) || source.Contains('\0'))
             return null;
 
-        var units = Split(path, source.ReplaceLineEndings("\n"), maxUnitTokens * 4, csharp, ct);
+        var units = Split(path, source.ReplaceLineEndings("\n"), maxUnitTokens * 4, splitters, ct);
         if (name is not null)
         {
             var matches = units.Where(unit => unit.Name == name).Take(100)
@@ -52,7 +52,7 @@ internal static partial class ReviewVerifyUnits
 
     public static async Task<(IReadOnlyList<ReviewUnitContext> Contexts, NodeUsage? Usage)> BuildAsync(
         ICodeHost host, CodeHostTarget target, CodeHostRange range, IReadOnlyList<FindingCandidate> candidates,
-        ReviewContextSelectionSettings settings, IReviewCSharpUnitSplitter csharp, DecisionChain? decisions,
+        ReviewContextSelectionSettings settings, IEnumerable<IReviewUnitSplitter> splitters, DecisionChain? decisions,
         IReadOnlyDictionary<string, IReadOnlyList<string>> relatedFiles, CancellationToken ct)
     {
         if (!host.Capabilities.CanReadFiles)
@@ -84,7 +84,7 @@ internal static partial class ReviewVerifyUnits
             }
 
             if (!string.IsNullOrWhiteSpace(source) && !source.Contains('\0'))
-                unitsByPath[path] = Split(path, source.ReplaceLineEndings("\n"), settings.Splitters.MaxUnitTokens * 4, csharp, ct).ToArray();
+                unitsByPath[path] = Split(path, source.ReplaceLineEndings("\n"), settings.Splitters.MaxUnitTokens * 4, splitters, ct).ToArray();
         }
 
         var contexts = new List<ReviewUnitContext>();
@@ -203,7 +203,7 @@ internal static partial class ReviewVerifyUnits
         return levelIndex < 0 ? null : levelIndex * 250;
     }
 
-    private static IEnumerable<Unit> Split(string path, string text, int maxChars, IReviewCSharpUnitSplitter csharp, CancellationToken ct)
+    private static IEnumerable<Unit> Split(string path, string text, int maxChars, IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct)
     {
         var lines = new List<int> { 0 };
         for (var i = 0; i < text.Length; i++)
@@ -212,14 +212,7 @@ internal static partial class ReviewVerifyUnits
                 lines.Add(i + 1);
         }
 
-        IReadOnlyList<ReviewUnitSpan> spans = Path.GetExtension(path).ToLowerInvariant() switch
-        {
-            ".cs" => csharp.Split(text, ct),
-            ".md" => MarkdownSpans(text),
-            ".yaml" or ".yml" or ".json" => ReviewStructuredUnitSpans.Split(text, maxChars, ct),
-            ".sql" => ReviewSqlUnitSpans.Split(text, ct),
-            _ => [],
-        };
+        var spans = splitters.FirstOrDefault(splitter => splitter.Supports(path))?.Split(path, text, maxChars, ct) ?? [];
 
         var lineStarts = lines.ToArray();
         var previousEnd = 0;
@@ -315,13 +308,6 @@ internal static partial class ReviewVerifyUnits
     private static HashSet<string> Words(string text) =>
         Identifier().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
 
-    private static IReadOnlyList<ReviewUnitSpan> MarkdownSpans(string text)
-    {
-        var headings = Heading().Matches(text);
-        return headings.Select((heading, i) => new ReviewUnitSpan("heading", heading.Groups[1].Value.Trim(), heading.Index,
-            i + 1 < headings.Count ? headings[i + 1].Index : text.Length)).ToList();
-    }
-
     private static IEnumerable<ReviewUnitSpan> Paragraphs(string text, int start, int end)
     {
         for (var separator = BlankLine().Match(text, start, end - start); separator.Success; separator = separator.NextMatch())
@@ -334,9 +320,6 @@ internal static partial class ReviewVerifyUnits
 
     [GeneratedRegex(@"[\p{L}_][\p{L}\p{Nd}_]*")]
     private static partial Regex Identifier();
-
-    [GeneratedRegex(@"(?m)^ {0,3}#{1,6}[ \t]+([^\n]+)")]
-    private static partial Regex Heading();
 
     [GeneratedRegex(@"\n[ \t]*\n")]
     private static partial Regex BlankLine();

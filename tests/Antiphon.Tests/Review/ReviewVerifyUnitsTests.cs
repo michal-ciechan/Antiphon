@@ -19,6 +19,24 @@ namespace Antiphon.Tests.Review;
 public class ReviewVerifyUnitsTests
 {
     [Test]
+    [Arguments(false, "paragraph", "")]
+    [Arguments(true, "function", "release")]
+    public async Task Verify_uses_the_registered_splitter_for_python(bool enabled, string kind, string name)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, extraPath: "lease.py", treeSitterEnabled: enabled);
+        world.Host.FileContents[("head", "lease.py")] = "@tracked\ndef release():\n    unlock()";
+        var candidate = new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "lease.py", 3,
+            null, true, "unlock", "Release timing", "The lease releases early.", null, [], "+ unlock()");
+
+        var (request, output) = await world.VerifyAsync(candidate);
+
+        var anchor = output.ContextSelections.ShouldNotBeNull().Single().Units[0];
+        anchor.Kind.ShouldBe(kind);
+        anchor.Name.ShouldBe(name);
+        request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldContain("@tracked");
+    }
+
+    [Test]
     public async Task Verify_pins_a_named_kubernetes_document_at_the_reviewed_head()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, extraPath: "deployment.yaml");
@@ -415,7 +433,8 @@ public class ReviewVerifyUnitsTests
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
-            ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs")
+            ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs",
+            bool treeSitterEnabled = false)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
@@ -435,7 +454,7 @@ public class ReviewVerifyUnitsTests
             decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
             decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
 
-            _services = new ServiceCollection()
+            var services = new ServiceCollection()
                 .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
                 .AddSingleton(Options.Create(decisionSettings))
                 .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
@@ -446,8 +465,11 @@ public class ReviewVerifyUnitsTests
                 .AddSingleton(Options.Create(new ReviewContextSelectionSettings
                     { Verify = new() { Mode = mode, BudgetTokens = budget, Scorers = scorers ?? [], Pool = pool } }))
                 .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))
-                .AddSingleton<IReviewCSharpUnitSplitter, ReviewCSharpUnitSplitter>()
-                .BuildServiceProvider();
+                .AddSingleton<IReviewUnitSplitter, ReviewCSharpUnitSplitter>()
+                .AddSingleton<IReviewUnitSplitter, ReviewTextUnitSplitter>();
+            if (treeSitterEnabled)
+                services.AddSingleton<IReviewUnitSplitter, Antiphon.Review.Splitters.TreeSitter.TreeSitterReviewUnitSplitter>();
+            _services = services.BuildServiceProvider();
         }
 
         public async Task<(CompletionRequest Request, VerifyOutput Output)> VerifyAsync(FindingCandidate? candidate = null)

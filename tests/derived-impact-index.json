@@ -22860,6 +22860,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewUnitSplitter.cs",
+      "classes": [
+        "TreeSitterReviewUnitSplitterTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IRunnerBranchRefs.cs",
       "classes": [
         "C0824BranchRefsDeliveryTests",
@@ -23581,6 +23587,12 @@
       "classes": [
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewTextUnitSplitter.cs",
+      "classes": [
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -36902,6 +36914,13 @@
       "path": "src/Antiphon.Review.Extensions.Scripts/ScriptReviewExtensionSettings.cs",
       "classes": [
         "ScriptReviewExtensionBackendTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Splitters.TreeSitter/TreeSitterReviewUnitSplitter.cs",
+      "classes": [
+        "ReviewVerifyUnitsTests",
+        "TreeSitterReviewUnitSplitterTests"
       ]
     },
     {

@@ -5,9 +5,11 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Antiphon.Server.Infrastructure.Review;
 
-internal sealed class ReviewCSharpUnitSplitter : IReviewCSharpUnitSplitter
+internal sealed class ReviewCSharpUnitSplitter : IReviewUnitSplitter
 {
-    public IReadOnlyList<ReviewUnitSpan> Split(string text, CancellationToken ct)
+    public bool Supports(string path) => Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase);
+
+    public IReadOnlyList<ReviewUnitSpan> Split(string path, string text, int preferredMaxChars, CancellationToken ct)
     {
         var tree = CSharpSyntaxTree.ParseText(text, cancellationToken: ct);
         if (tree.GetDiagnostics(ct).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))

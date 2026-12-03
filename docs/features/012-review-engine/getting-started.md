@@ -1377,6 +1377,15 @@ when it has no terminator. Semicolons inside comments, quoted values and identif
 and PostgreSQL dollar-quoted bodies stay inside their statement. Unterminated quotes
 and block comments fall back to paragraphs.
 
+Set `Review:ContextSelection:Splitters:TreeSitterEnabled` to `true` to enable
+the bundled Tree-sitter grammars for Python, C, and C++. The backend is off by
+default and applies to both verify units and structural template calls. It keeps
+Python decorators and C++ template prefixes with their declarations. Class and
+struct headers are separate from their members, and functions and methods retain
+their bodies. Top-level code such as macro definitions is available as statement
+units. `.h` files use the C++ grammar. Unavailable parsers, files with syntax
+errors, and files over 1,000,000 characters use paragraph units.
+
 The `ChangedAndRelated` verify pool adds `relatedFiles` from the finding's checks
 as declared at the pinned base. Literal paths are read at the pinned head.
 Case-sensitive `*` and `**` patterns expand against the pinned head's file listing,
