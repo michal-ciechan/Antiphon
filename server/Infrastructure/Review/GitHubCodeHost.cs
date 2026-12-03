@@ -208,7 +208,7 @@ public sealed class GitHubCodeHost(
     {
         var body = await GetAsync(target, $"{RepoPath(target)}/git/trees/{Uri.EscapeDataString(sha)}?recursive=1", JsonMediaType, ct);
         using var doc = Parse(body, "tree");
-        var prefix = directory.Trim('/') + "/";
+        var prefix = directory.Length == 0 ? "" : directory.Trim('/') + "/";
         return doc.RootElement.TryGetProperty("tree", out var tree) && tree.ValueKind == JsonValueKind.Array
             ? tree.EnumerateArray()
                 .Where(e => Text(e, "type") == "blob" && Text(e, "path") is { } p && p.StartsWith(prefix, StringComparison.Ordinal))

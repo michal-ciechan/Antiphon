@@ -1385,26 +1385,43 @@ Patch for the current review scope: {{ diff.scope() }}
 - PR and run metadata: `pr.title`, `pr.description`, `pr.author`, `pr.base`, `pr.head`,
   `pr.draft`, `run.round`, `run.iteration`, `run.categories`, and `run.steer`.
 - Current review scope: `files.changed()`, `diff.scope()`, `diff.summary()` (per-file counts),
-  and `diff.renames()`. Use `diff.base()` for the patch across the iteration's pinned
-  base and head, and `diff.since_last_review()` for the review delta with its fallback
-  explanation when scope falls back to the whole change. `diff.since("sha")` compares
-  the given full hexadecimal commit SHA to the pinned head using the host's three-dot
-  comparison.
+  `diff.stat()` (aggregate counts), and `diff.renames()`. `pr.size` gives aggregate counts
+  for the whole pinned change. Use `diff.base()` for the patch across the iteration's
+  pinned base and head. `diff.since_last_review()` uses patch-ID matching after a
+  rewrite when the host can still read both histories within the comparison limit.
+  Otherwise it uses the review delta and includes the whole-change fallback explanation
+  when applicable. `diff.since("sha")` compares the full hexadecimal commit SHA to the
+  pinned head using the host's three-dot comparison.
+- `pr.commits()` supplies SHA and message pairs from the pinned comparison.
+  `diff.commit("sha")` supplies the patch against the first parent of a commit in that
+  comparison. `diff.commits()` supplies patches for its first ten commits in host order.
+  A root commit has no first-parent patch.
 - Files at the recorded base revision: `repo.readme()`, `repo.agents_md()`,
-  `repo.claude_md()`, and `repo.contributing()`.
+  `repo.claude_md()`, `repo.contributing()`, and `repo.review_guide()` (`PR_REVIEW.md`).
+  `repo.codeowners()` checks `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`.
 - Files by repository-relative path: `file.base("src/Lease.cs")` and
   `file.head("src/Lease.cs")` read from the pinned revisions. Use
   `file.around("src/Lease.cs", 42, 3)` for head lines around one-based line 42.
-  Arguments use JSON literals. The context radius ranges from 0 to 100.
+  `files.matching("src/**/*.cs")` lists up to 100 matching paths at the pinned head,
+  in ordinal order with case-sensitive glob matching. Arguments use JSON literals.
+  The context radius ranges from 0 to 100.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
-  location, author and comment text returned by the code host.
+  location, author and comment text returned by the code host. `pr.threads.by("author")`
+  selects threads opened by the PR opener. Use `"antiphon"` for the host's posting
+  account, `"others"` for everyone else, or a literal login. The account-based
+  Antiphon and others filters are unavailable when the host cannot identify its posting login.
 - Review evidence: `run.findings.open()`, `run.findings.fixed()` and
   `run.findings.disputed()` list findings in the corresponding recorded status.
+  `run.findings.dropped()` reads the current iteration's recorded collate and verify drops.
   `checks.candidates()` and `checks.selected()` use the latest recorded selection
   output in the current iteration and are unavailable before that output exists.
+  `owners()` lists the recorded owner users and teams. Use `blast_radius.reach`,
+  `blast_radius.external_contract`, `blast_radius.data`, `blast_radius.rollback_at_release`,
+  `blast_radius.reversal_after_months`, and `blast_radius.exposure` for recorded scores.
 
-Referenced inputs are resolved once per render. Diffs, PR metadata, threads and bounded
-file reads also use the walk's caches. Text inputs are labeled and JSON-quoted. For these
+Referenced inputs are resolved once per render. Diffs, commit listings, head paths, PR
+metadata, threads, posting identity and bounded file reads also use the walk's caches.
+Text inputs are labeled and JSON-quoted. For these
 inputs, set `Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap.
 For literal-argument calls, use the function name without parentheses or arguments as the
 budget key, for example `file.around`. The estimate

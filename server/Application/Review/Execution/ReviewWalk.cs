@@ -130,6 +130,13 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
     private IReadOnlyList<CodeHostReviewThread>? _reviewThreads;
+    private IReadOnlyList<CodeHostCommit>? _templateCommits;
+    private bool _templateCommitsRead;
+    private IReadOnlyList<string>? _templateHeadPaths;
+    private string? _templatePostingLogin;
+    private bool _templatePostingLoginRead;
+    private IReadOnlyList<CodeHostChangedFile>? _wholeFiles;
+    private AuthorChange? _templateInterdiff;
 
     public IServiceProvider Services { get; } = services;
     public AppDbContext Db { get; } = db;
@@ -275,6 +282,11 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         _diffs.Clear();
         _reviewFiles.Clear();
         _reviewThreads = null;
+        _templateCommitsRead = false;
+        _templateHeadPaths = null;
+        _templatePostingLoginRead = false;
+        _wholeFiles = null;
+        _templateInterdiff = null;
         _pullRequestRead = false;
     }
 
@@ -371,6 +383,56 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     internal async Task<IReadOnlyList<CodeHostReviewThread>> ReviewThreadsAsync(CancellationToken ct) =>
         _reviewThreads ??= await Host.ListReviewThreadsAsync(Binding.Target, ct).WaitAsync(ct);
 
+    internal async Task<IReadOnlyList<CodeHostCommit>?> TemplateCommitsAsync(CancellationToken ct)
+    {
+        if (!_templateCommitsRead)
+        {
+            _templateCommits = await Host.ListCommitsAsync(Binding.Target, WholeRange.BaseSha, WholeRange.HeadSha, ct);
+            _templateCommitsRead = true;
+        }
+        return _templateCommits;
+    }
+
+    internal async Task<string?> TemplatePostingLoginAsync(CancellationToken ct)
+    {
+        if (!_templatePostingLoginRead)
+        {
+            _templatePostingLogin = await Host.GetPostingLoginAsync(Binding.Target, ct);
+            _templatePostingLoginRead = true;
+        }
+        return _templatePostingLogin;
+    }
+
+    internal async Task<IReadOnlyList<string>?> TemplateHeadPathsAsync(CancellationToken ct)
+    {
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(WholeRange.HeadSha))
+            return null;
+        return _templateHeadPaths ??= (await Host.ListFilesAsync(Binding.Target, WholeRange.HeadSha, "", ct))
+            .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    internal async Task<IReadOnlyList<CodeHostChangedFile>> WholeFilesAsync(CancellationToken ct) =>
+        _wholeFiles ??= await Host.ListChangedFilesAsync(Binding.Target,
+            WholeRange with { SinceSha = WholeRange.BaseSha }, ct);
+
+    internal async Task<AuthorChange?> TemplateInterdiffAsync(CancellationToken ct)
+    {
+        if (_templateInterdiff is not null)
+            return _templateInterdiff;
+        var previous = PreviousReviewedIteration();
+        if (previous?.HeadSha is not { Length: > 0 } since
+            || string.Equals(since, WholeRange.HeadSha, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        // Only use proven patch-ID matches for a rewritten history. The template's normal
+        // scope already supplies the range or whole-change fallback when matching fails.
+        return _templateInterdiff = await ReviewAuthorChange.ComputeAsync(Host, Binding.Target, WholeRange.BaseSha,
+            previous.BaseSha, since, WholeRange.HeadSha, 10, [], ct);
+    }
+
+    private ReviewIteration? PreviousReviewedIteration() =>
+        Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null).MaxBy(i => i.Iteration);
+
     /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
@@ -429,7 +491,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var binding = Binding;
         var baseSha = Iteration.BaseSha ?? Run.Subject.BaseSha;
         var headSha = Iteration.HeadSha ?? Run.Subject.HeadSha;
-        var previous = Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null).MaxBy(i => i.Iteration);
+        var previous = PreviousReviewedIteration();
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,

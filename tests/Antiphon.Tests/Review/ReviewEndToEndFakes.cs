@@ -202,7 +202,7 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
         Capabilities.CanReadFiles
             ? Task.FromResult<IReadOnlyList<string>>(FileContents.Keys
-                .Where(k => k.Sha == sha && k.Path.StartsWith(directory.TrimEnd('/') + "/", StringComparison.Ordinal))
+                .Where(k => k.Sha == sha && (directory.Length == 0 || k.Path.StartsWith(directory.TrimEnd('/') + "/", StringComparison.Ordinal)))
                 .Select(k => k.Path).ToList())
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 

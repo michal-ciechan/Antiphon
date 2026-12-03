@@ -67,6 +67,7 @@ public sealed class ReviewExtensionTests
     [Test]
     [Arguments("""{"team":"payments"}""", "ok", false)]
     [Arguments("invalid JSON", "invalid-output", true)]
+    [Arguments("""{"team":42}""", "schema-mismatch", true)]
     public async Task Registered_extension_output_reaches_prompt_evidence(string response, string status, bool usedDefault)
     {
         var workflow = ReviewWorkflowYaml.Parse("""
@@ -90,7 +91,8 @@ public sealed class ReviewExtensionTests
             .Where(diagnostic => diagnostic.Severity == WorkflowDiagnosticSeverity.Error && diagnostic.NodeIds.Contains("catalog"))
             .ShouldBeEmpty();
 
-        using var registry = Registry(response, out var client);
+        using var registry = Registry(response, out var client,
+            schema: """{"type":"object","properties":{"team":{"type":"string"}},"required":["team"]}""");
         using var services = new ServiceCollection().AddSingleton<IReviewExtensionRegistry>(registry)
             .AddSingleton(Options.Create(new ReviewPolicySettings())).BuildServiceProvider();
         var row = new ReviewNodeExecution { NodeId = "catalog", Kind = ReviewNodeKind.Extension, Iteration = 1, Sequence = 1 };
@@ -158,20 +160,93 @@ public sealed class ReviewExtensionTests
     private static ReviewExtensionRequest Request(string repositoryKey) =>
         new(new Dictionary<string, JsonElement>(), new(repositoryKey, null, null, null, 1));
 
+    [Test]
+    public async Task Registered_backend_is_resolved_and_uses_repository_and_schema_checks()
+    {
+        var workflow = ReviewWorkflowYaml.Parse("""
+            workflow: extensions
+            version: 1
+            nodes:
+              catalog:
+                kind: extension
+                run: ext.catalog
+            """);
+        var backend = new FakeBackend();
+        using var registry = Registry("{}", out var http, schema: """{"type":"string"}""",
+            kind: backend.Kind, backend: backend);
+        using var disabled = Registry("{}", out _, kind: backend.Kind);
+        registry.ResolveKind("catalog").ShouldBe("mcp");
+        disabled.ResolveKind("catalog").ShouldBeNull();
+
+        var validation = ReviewWorkflowValidator.Validate(workflow, name => ReviewWorkflowSteps.Find(name)?.Contract,
+            resolveExtensionKind: disabled.ResolveKind);
+        validation.Diagnostics.ShouldContain(diagnostic => diagnostic.Field == "run");
+        (await registry.InvokeAsync("catalog", Request("other-repo"), CancellationToken.None)).Status.ShouldBe("not-enabled");
+        backend.Calls.ShouldBe(0);
+        (await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("schema-mismatch");
+        backend.Calls.ShouldBe(1);
+        http.Calls.ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments("""{"owners":["team"]}""", "ok", 1)]
+    [Arguments("""{"owners":[42]}""", "schema-mismatch", 2)]
+    [Arguments("""{"owners":["team"],"extra":true}""", "schema-mismatch", 2)]
+    [Arguments("{}", "schema-mismatch", 2)]
+    public async Task Only_responses_matching_the_schema_are_cached(string response, string expected, int calls)
+    {
+        using var registry = Registry(response, out var client, cacheSeconds: "60", schema: """
+            {"type":"object","required":["owners"],"additionalProperties":false,
+             "properties":{"owners":{"type":"array","items":{"type":"string"}}}}
+            """);
+        var first = await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None);
+        var second = await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None);
+        first.Status.ShouldBe(expected);
+        second.Status.ShouldBe(expected);
+        second.CacheHit.ShouldBe(expected == "ok");
+        client.Calls.ShouldBe(calls);
+    }
+
+    [Test]
+    [Arguments("""{"properties":{"team":{"$ref":"https://schema.example.invalid/team"}}}""")]
+    [Arguments("""{"type":42}""")]
+    [Arguments("{")]
+    public async Task Invalid_schema_prevents_dispatch(string schema)
+    {
+        using var registry = Registry("{}", out var client, schema: schema);
+        (await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status
+            .ShouldBe("invalid-configuration");
+        client.Calls.ShouldBe(0);
+    }
+
     private static HttpReviewExtensionRegistry Registry(string response, out FakeClient client,
-        string allowedHost = "catalog.example.invalid", string method = "GET", string cacheSeconds = "0")
+        string allowedHost = "catalog.example.invalid", string method = "GET", string cacheSeconds = "0",
+        string? schema = null, string kind = "http", IReviewExtensionBackend? backend = null)
     {
         client = new FakeClient(response, method);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Review:ExtensionAllowedHosts:0"] = allowedHost,
-            ["Review:Extensions:catalog:Kind"] = "http",
+            ["Review:Extensions:catalog:Kind"] = kind,
             ["Review:Extensions:catalog:Method"] = method,
             ["Review:Extensions:catalog:CacheSeconds"] = cacheSeconds,
+            ["Review:Extensions:catalog:Schema"] = schema,
             ["Review:Extensions:catalog:Url"] = "https://catalog.example.invalid/team",
             ["Review:Extensions:catalog:Repositories:0"] = "repo-1",
         }).Build();
-        return new(configuration, client);
+        return new(configuration, client, backend is null ? [] : [backend]);
+    }
+
+    private sealed class FakeBackend : IReviewExtensionBackend
+    {
+        public string Kind => "mcp";
+        public int Calls { get; private set; }
+
+        public Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new ReviewExtensionResult("ok", JsonSerializer.SerializeToElement(42)));
+        }
     }
 
     private sealed class FakeClient(string response, string method) : HttpMessageHandler, IHttpClientFactory

@@ -274,6 +274,57 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Template_lists_pinned_files_and_renders_commit_and_thread_evidence()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """
+            {{ files.matching("src/**/*.cs") }} {{ pr.commits() }} {{ diff.commits() }}
+            {{ pr.threads.by("antiphon") }}
+            """);
+        world.Host.FileContents[("head", "src/Lease.cs")] = "";
+        world.Host.FileContents[("moved", "src/Unreviewed.cs")] = "";
+        world.Host.FileContents[("head", "src/readme.md")] = "";
+        world.PullRequest.Commits.Add(new("head", ["base"], "Pinned commit message"));
+        world.Host.PostingLogin = _ => "review-app[bot]";
+        world.Host.Threads[1] =
+        [
+            new("one", false, false, "Lease.cs", 2, [new("1", "review-app[bot]", "bot thread", DateTime.UnixEpoch, null)]),
+            new("two", false, false, "Lease.cs", 3, [new("2", "author", "author thread", DateTime.UnixEpoch, null)]),
+        ];
+
+        var (request, _) = await world.VerifyAsync();
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("src/Lease.cs");
+        context.ShouldNotContain("Unreviewed.cs");
+        context.ShouldNotContain("readme.md");
+        context.ShouldContain("Pinned commit message");
+        context.ShouldContain("Unlock();");
+        context.ShouldContain("bot thread");
+        context.ShouldNotContain("author thread");
+    }
+
+    [Test]
+    public async Task Template_since_last_review_omits_patch_id_matches_after_a_rewrite()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, "{{ diff.since_last_review() }}");
+        world.PreviousIteration = new ReviewIteration { Iteration = 0, BaseSha = "old-base", HeadSha = "old-head" };
+        world.PullRequest.Commits.AddRange([
+            new("old-head", ["old-base"], "Earlier change"),
+            new("rewritten", ["base"], "Rewritten earlier change"),
+            new("head", ["rewritten"], "New change"),
+        ]);
+        const string header = "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n";
+        world.PullRequest.Ranges[("old-base", "old-head")] = ([], header + "@@ -2 +2,2 @@\n  Release();\n+ AlreadyReviewed();\n");
+        world.PullRequest.Ranges[("base", "rewritten")] = ([], header + "@@ -3 +3,2 @@\n  Release();\n+ AlreadyReviewed();\n");
+        world.PullRequest.Ranges[("rewritten", "head")] = ([], header + "@@ -6 +6,2 @@\n  Release();\n+ NewEvidence();\n");
+
+        var (request, _) = await world.VerifyAsync();
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("matched earlier ones by patch id");
+        context.ShouldContain("NewEvidence();");
+        context.ShouldNotContain("AlreadyReviewed();");
+    }
+
+    [Test]
     [Arguments(ReviewSeverity.Major, 0.30, "kept")]
     [Arguments(ReviewSeverity.Minor, 0.42, "summary-only")]
     public async Task Verify_preserves_a_factually_supported_stale_alert(ReviewSeverity severity, double worth, string outcome)
@@ -317,6 +368,7 @@ public class ReviewVerifyUnitsTests
         public ScriptedCompletions Model { get; } = new();
         public ScriptedCodeHost Host { get; } = new();
         public ScriptedPr PullRequest { get; }
+        public ReviewIteration? PreviousIteration { get; set; }
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
@@ -375,6 +427,7 @@ public class ReviewVerifyUnitsTests
             var run = new ReviewRun
             {
                 Nodes = [collate],
+                Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };
             var walk = new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },

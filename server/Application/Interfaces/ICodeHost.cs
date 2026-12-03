@@ -46,7 +46,7 @@ public interface ICodeHost
     /// <summary>The base branch's tip, the head's merge base with it, and how many base commits the head lacks.</summary>
     Task<CodeHostBranchState> GetBranchStateAsync(CodeHostTarget target, string baseRef, string headSha, CancellationToken ct);
 
-    /// <summary>The paths of files under <paramref name="directory"/> at <paramref name="sha"/> (recursive, repo-relative).</summary>
+    /// <summary>Recursive repo-relative file paths at <paramref name="sha"/>. An empty directory lists the repository root.</summary>
     Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct);
 
     /// <summary>A file's text at <paramref name="sha"/>, or null when it does not exist there.</summary>

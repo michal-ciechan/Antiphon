@@ -77,7 +77,8 @@ public static class ReviewWorkflowValidator
         WorkflowDefinition workflow,
         Func<string?, ReviewStepContract?> findStep,
         ReviewWorkflowChainNames? chains = null,
-        Func<WorkflowNode, bool>? continuesOnFailure = null)
+        Func<WorkflowNode, bool>? continuesOnFailure = null,
+        Func<string, string?>? resolveExtensionKind = null)
     {
         var diagnostics = new DiagnosticList();
         var graph = new ValidationGraph(workflow);
@@ -111,6 +112,8 @@ public static class ReviewWorkflowValidator
                 case ReviewNodeKind.Extension:
                     if (!ReviewExtensionSteps.ValidRun(node.Run))
                         diagnostics.Add(Error(Codes.InvalidParameter, $"Extension '{node.Id}' needs run: ext.<name>.", [node.Id]) with { Field = "run" });
+                    else if (resolveExtensionKind is not null && resolveExtensionKind(node.Run![4..]) is null)
+                        diagnostics.Add(Error(Codes.InvalidParameter, $"Extension '{node.Run}' has no enabled backend.", [node.Id]) with { Field = "run" });
                     break;
                 case ReviewNodeKind.Prompt:
                     if (node.Run is not null)
