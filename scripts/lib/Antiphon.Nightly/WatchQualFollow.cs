@@ -100,9 +100,12 @@ namespace Antiphon.Nightly
             var terminal = Observe(() => inputs.ReadTerminal(schedule, heartbeat, host), "terminal qualification evidence", errors);
             var now = host.UtcNow;
             var chunks = new Dictionary<string, ChunkObservation>(StringComparer.OrdinalIgnoreCase);
+            // On re-arm, a complete TRX can already describe a transition even if it is very new.
+            // The reader verifies the document and its file stamp before it advances state.
+            var minAgeSeconds = first || terminal != null ? 0 : options.MinFileAgeSeconds;
             foreach (var chunk in schedule.Chunks.Values)
             {
-                var observed = Observe(() => inputs.ObserveChunk(chunk, now, terminal == null ? options.MinFileAgeSeconds : 0),
+                var observed = Observe(() => inputs.ObserveChunk(chunk, now, minAgeSeconds),
                     chunk.Name + ".trx or timing", errors);
                 if (observed != null) chunks.Add(chunk.Name, observed);
             }
@@ -167,9 +170,14 @@ namespace Antiphon.Nightly
                     var lowerBound = outstanding.Sum(row =>
                         Math.Max(0, costs.GetValueOrDefault(row.Name) - (row.Name == active?.Chunk.Name ? elapsedSeconds : 0)));
                     var unpriced = outstanding.Count(row => costs.GetValueOrDefault(row.Name) <= 0);
-                    Emit(FormattableString.Invariant($"HEARTBEAT done={schedule.Chunks.Count - outstanding.Length} outstanding={outstanding.Length} running={active?.Chunk.Name ?? "none"} etaLowerBoundSeconds={lowerBound:0.##} unpriced={unpriced}"));
-                    _nextHeartbeat = Elapsed + _heartbeatInterval;
+                    EmitHeartbeat(schedule.Chunks.Count, outstanding.Length, active?.Chunk.Name, lowerBound, unpriced);
                 }
+            }
+            else if (_terminalReported && Elapsed >= _nextHeartbeat)
+            {
+                // The never stop condition still owes a heartbeat after the terminal event.
+                var outstanding = schedule.Chunks.Values.Count(row => IsOutstanding(chunks, row));
+                EmitHeartbeat(schedule.Chunks.Count, outstanding, null, 0, outstanding);
             }
 
             foreach (var error in errors) Emit("POLLERR " + error);
@@ -178,6 +186,7 @@ namespace Antiphon.Nightly
                 if (terminal.AbortReason != null) Emit("ABORTED reason=" + terminal.AbortReason);
                 else Emit(FormattableString.Invariant($"COMPLETED exit={terminal.Exit} testsPassed={Bool(terminal.TestsPassed)} coverageComplete={Bool(terminal.CoverageComplete)} trx={trxDone} scheduled={schedule.Chunks.Count}"));
                 _terminalReported = true;
+                _nextHeartbeat = Elapsed + _heartbeatInterval;
             }
 
             foreach (var (chunk, observation) in changes) state.Chunks[chunk] = observation.Result;
@@ -190,6 +199,12 @@ namespace Antiphon.Nightly
 
         private static bool IsOutstanding(Dictionary<string, ChunkObservation> chunks, Chunk chunk) =>
             !chunks.TryGetValue(chunk.Name, out var result) || result.Result == ChunkResult.Pending;
+
+        private void EmitHeartbeat(int scheduled, int outstanding, string? active, double lowerBound, int unpriced)
+        {
+            Emit(FormattableString.Invariant($"HEARTBEAT done={scheduled - outstanding} outstanding={outstanding} running={active ?? "none"} etaLowerBoundSeconds={lowerBound:0.##} unpriced={unpriced}"));
+            _nextHeartbeat = Elapsed + _heartbeatInterval;
+        }
 
         private SavedState? LoadState(string path, Schedule schedule)
         {

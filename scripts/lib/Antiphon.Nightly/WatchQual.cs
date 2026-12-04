@@ -63,7 +63,7 @@ namespace Antiphon.Nightly
         /// <summary>The watch window in minutes, 1 to 29 (under the Monitor's 30-minute timeout).</summary>
         public int MaxMinutes { get; init; } = 28;
 
-        /// <summary>A TRX younger than this many seconds (0 to 300) waits for the next poll.</summary>
+        /// <summary>Live polls defer TRX files younger than this many seconds (0 to 300). Follow also checks complete TRX on admission and termination.</summary>
         public int MinFileAgeSeconds { get; init; } = 5;
 
         /// <summary>A heartbeat this many minutes old (1 to 60) is stale.</summary>

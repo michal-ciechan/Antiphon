@@ -94,9 +94,10 @@ These directions override the cited standing rules in
    code, tests and coverage verdicts, readable completed TRX count and schedule
    count. The command maps raw exit 0 to 0 and other raw exits to 1. An invariant
    gate failure or a stopped supervisor without a final run verdict emits
-   `ABORTED` and exits 3. `--until any-failure` also exits 1 after a newly
-   reported failing chunk. `--until never` keeps the window open after a terminal
-   event. `--timeout-minutes` expiry emits `TIMEOUT` and exits 124. Re-arm with
+   `ABORTED` and exits 3. A stopped supervisor can leave the qualification running.
+   `--until any-failure` also exits 1 after a newly reported failing chunk on a live
+   run. `--until never` continues sending heartbeats after a terminal event.
+   `--timeout-minutes` expiry emits `TIMEOUT` and exits 124. Re-arm with
    the same state path. `--once` exits 0 after one poll if no selected stop
    event occurs. Usage, input admission and state errors exit 2.
 
