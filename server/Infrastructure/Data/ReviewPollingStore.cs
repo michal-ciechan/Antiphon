@@ -1,0 +1,94 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Antiphon.Server.Infrastructure.Data;
+
+internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
+{
+    private AppDbContext Context => db;
+
+    public async Task<Dictionary<int, ReviewPollingRunHead>> LatestRunsAsync(ReviewHost host, string repositoryKey, CancellationToken ct)
+    {
+        var rows = await RepositoryRuns(host, repositoryKey).AsNoTracking()
+            .Where(run => run.Subject.PrNumber != null)
+            .Select(run => new ReviewPollingRunHead(run.Id, run.Subject.PrNumber!.Value, run.Status,
+                run.Subject.HeadSha, run.StartedAt, run.Iterations.Any(i => i.HeadSha != null)))
+            .ToListAsync(ct);
+        return rows.GroupBy(run => run.PrNumber).ToDictionary(group => group.Key, group => group.MaxBy(run => run.StartedAt)!);
+    }
+
+    public Task<List<Guid>> UnboundRunIdsAsync(ReviewHost host, string repo, CancellationToken ct)
+    {
+        var lower = repo.ToLowerInvariant();
+        return db.ReviewRuns.Where(run => run.Subject.Host == host && run.Subject.PrNumber != null
+                && run.Subject.ProviderRepositoryKey == null && EF.Functions.Collate(run.Subject.Repo, "C").ToLower() == lower)
+            .Select(run => run.Id).ToListAsync(ct);
+    }
+
+    public async Task<bool> HasHandledCommandAsync(ReviewHost host, string repositoryKey, string marker, CancellationToken ct)
+    {
+        var runs = RepositoryRuns(host, repositoryKey);
+        var token = $"({marker})";
+        return await runs.AnyAsync(run => run.Iterations.Any(i => i.Trigger == marker), ct)
+            || await runs.AnyAsync(run => run.Nodes.Any(n => n.Kind == ReviewNodeKind.Wait
+                && n.Summary != null && n.Summary.Contains(token)), ct);
+    }
+
+    public async Task<bool> TryClaimAsync(string repositoryKey, string commentId, int prNumber, DateTime now, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ReviewPollingCommandClaims" ("RepositoryKey", "CommentId", "PrNumber", "ClaimedAt", "AckAttempts")
+            VALUES ({repositoryKey}, {commentId}, {prNumber}, {now}, 0) ON CONFLICT DO NOTHING
+            """, ct) != 0;
+
+    public Task SetReplyAsync(string repositoryKey, string commentId, string reply, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "ReviewPollingCommandClaims" SET "Reply" = {reply}
+            WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId}
+            """, ct);
+
+    public Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts,
+        int limit, CancellationToken ct) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+        .Where(claim => claim.RepositoryKey == repositoryKey && claim.Reply != null && claim.AcknowledgedAt == null
+            && claim.PrNumber != null && claim.AckAttempts < maxAttempts)
+        .OrderBy(claim => claim.ClaimedAt).ThenBy(claim => claim.CommentId)
+        .Take(limit)
+        .ToListAsync(ct);
+
+    public async Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "ReviewPollingCommandClaims" SET "AckAttempts" = "AckAttempts" + 1
+            WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId} AND "Reply" IS NOT NULL
+              AND "AcknowledgedAt" IS NULL AND "AckAttempts" < {maxAttempts}
+            """, ct) != 0;
+
+    public Task<int> AcknowledgementAttemptsAsync(string repositoryKey, string commentId, CancellationToken ct) =>
+        db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(claim => claim.RepositoryKey == repositoryKey && claim.CommentId == commentId)
+            .Select(claim => claim.AckAttempts).SingleAsync(ct);
+
+    public Task MarkAcknowledgedAsync(string repositoryKey, string commentId, DateTime now, bool onlyPending, CancellationToken ct) =>
+        onlyPending
+            ? db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "ReviewPollingCommandClaims" SET "AcknowledgedAt" = {now}
+                WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId} AND "AcknowledgedAt" IS NULL
+                """, ct)
+            : db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "ReviewPollingCommandClaims" SET "AcknowledgedAt" = {now}
+                WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId}
+                """, ct);
+
+    public async Task JoinClaimAsync(IReviewPollingStore owner, CancellationToken ct)
+    {
+        var source = ((ReviewPollingStore)owner).Context;
+        var claim = source.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("A polling command's review write needs its open claim transaction.");
+        db.Database.SetDbConnection(source.Database.GetDbConnection(), contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(claim.GetDbTransaction(), ct);
+    }
+
+    private IQueryable<ReviewRun> RepositoryRuns(ReviewHost host, string repositoryKey) =>
+        db.ReviewRuns.Where(run => run.Subject.Host == host && run.Subject.ProviderRepositoryKey == repositoryKey);
+}

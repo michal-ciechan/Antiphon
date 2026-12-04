@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -34,7 +36,7 @@ public class CardFilePrivacyConcurrencyTests
         async Task Mutate() {
             if (mutation == "card") await cards.UpdateContentAsync(id, new(token, "private", CardFileVisibility: CardFileVisibility.Private), default);
             if (mutation == "board") await world.Service(editDb).UpdateSettingsAsync(world.BoardId, false, true, new MockEventBus(), default);
-            if (mutation == "project") await new ProjectService(editDb, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(editDb)).UpdateAsync(world.ProjectId, new("C408 project", "https://example.invalid/c408.git", null, false, false, world.Repo.Path, "master", RepositoryVisibility: RepositoryVisibility.Unknown), default);
+            if (mutation == "project") await new ProjectService(new ProjectStore(editDb), new ProjectRuntimeStore(editDb), new EfUnitOfWork(editDb), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(editDb)).UpdateAsync(world.ProjectId, new("C408 project", "https://example.invalid/c408.git", null, false, false, world.Repo.Path, "master", RepositoryVisibility: RepositoryVisibility.Unknown), default);
             if (mutation == "create") await cards.CreateAsync(world.BoardId, new(null, "New public", PrivateNotes: "C408_NEW_PRIVATE"), default);
             if (mutation == "correction") await cards.UpdateContentAsync(id, new(token, "correction", Description: "C408_CORRECTED_PUBLIC", PrivateNotes: "C408_CORRECTION_PRIVATE"), default);
         }

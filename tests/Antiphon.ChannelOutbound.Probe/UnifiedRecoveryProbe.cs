@@ -87,6 +87,8 @@ internal static class UnifiedRecoveryProbe
                 new ProbeEventBus(), new RefusingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
             return new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks) { ProbeBarrierAsync = BarrierAsync };
         });
+        services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<ChannelOutboundService>(sp =>
         {
             var service = ActivatorUtilities.CreateInstance<ChannelOutboundService>(sp);

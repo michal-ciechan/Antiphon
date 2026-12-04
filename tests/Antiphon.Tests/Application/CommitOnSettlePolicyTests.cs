@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -254,7 +255,7 @@ public sealed class CommitOnSettlePolicyTests
 
     private static ProjectService CreateProjectService(AppDbContext db) =>
         new(
-            db,
+            new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db),
             new StubHttpClientFactory(),
             Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance,

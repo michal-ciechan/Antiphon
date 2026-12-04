@@ -2439,7 +2439,7 @@ public partial class AgentTaskReplyIntegrationTests
         });
         var producer = new FakeAntiphonMessagingClient();
         var files = new ChannelOutboundFileStore(Path.Combine(workspace.Path, ".antiphon", "outbound"));
-        var outbound = new ChannelOutboundService(db, files, producer, settings, TimeProvider.System);
+        var outbound = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), files, producer, settings, TimeProvider.System);
         var source = new ChannelOutboundSource(parent, 2, 3, 4, "machine", [correlationId], task.Id);
         var result = await outbound.SendAsync(reply, ChannelOutboundOrigin.AgentReply,
             source, CancellationToken.None);
@@ -2584,6 +2584,9 @@ public partial class AgentTaskReplyIntegrationTests
             {
                 services.AddSingleton<IOptions<ChannelOutboundSettings>>(settings);
                 services.AddSingleton<IChannelOutboundFileStore>(files);
+                services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<ChannelOutboundService>();
             },
         });

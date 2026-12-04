@@ -359,7 +359,7 @@ public sealed class ChannelOutboundMaterializationTests
             var channel = await db.ChatChannels.SingleAsync(c => c.Id == _channel);
             channel.OutboundAgentProfile = profile ? _profileName : null;
             await db.SaveChangesAsync();
-            var service = new ChannelOutboundService(db, Files, Producer, Options.Create(Settings), Clock);
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), Files, Producer, Options.Create(Settings), Clock);
             var prompt = _prompt += 10;
             var members = new List<Guid>();
             if (createdAt is DateTime created)

@@ -191,10 +191,14 @@ public partial class AgentTaskReplyIntegrationTests
                 {
                     services.AddSingleton<IOptions<ChannelOutboundSettings>>(settings);
                     services.AddSingleton<IChannelOutboundFileStore>(files);
+                    services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                    services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddScoped<ChannelOutboundService>(sp =>
                     {
                         var service = new ChannelOutboundService(
-                            sp.GetRequiredService<AppDbContext>(), files, h!.Messaging,
+                            sp.GetRequiredService<IChannelOutboundStore>(), sp.GetRequiredService<IChatChannelStore>(),
+                            sp.GetRequiredService<IUnitOfWork>(), files, h!.Messaging,
                             settings, TimeProvider.System);
                         service.ProbeBarrierAsync = async (boundary, id, ct) =>
                         {

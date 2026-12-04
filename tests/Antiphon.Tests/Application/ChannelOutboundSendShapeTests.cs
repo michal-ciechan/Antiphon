@@ -68,6 +68,9 @@ public sealed partial class ChannelOutboundDeliveryTests
             {
                 services.AddSingleton<IChannelOutboundFileStore>(store);
                 services.AddSingleton<IOptions<ChannelOutboundSettings>>(settings);
+                services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<ChannelOutboundService>();
             },
         });

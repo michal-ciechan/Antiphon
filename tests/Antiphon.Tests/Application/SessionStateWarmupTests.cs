@@ -340,7 +340,7 @@ public class SessionStateWarmupTests
             new MockEventBus(), TimeProvider.System);
 
     private static ProjectService Projects(AppDbContext db, SessionStateTestFixture f) =>
-        new(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, states: f.Store);
+        new(new ProjectStore(db), new ProjectRuntimeStore(db, f.Store), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance);
 
     private static async Task AssertDeletedSessionStaysMissingAsync(SessionStateTestFixture f, AdvancingClock clock)
     {

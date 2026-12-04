@@ -174,8 +174,12 @@ public partial class ProjectCascadeForeignKeyTests
             builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             builder.Services.AddScoped(sp => new BoardService(sp.GetRequiredService<IBoardStore>(), sp.GetRequiredService<IBoardRuntimeStore>(), sp.GetRequiredService<IUnitOfWork>(),
                 new MockEventBus(), TimeProvider.System));
-            builder.Services.AddScoped(sp => new ProjectService(sp.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>(),
-                new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance));
+            builder.Services.AddScoped(sp =>
+            {
+                var db = sp.GetRequiredService<AppDbContext>();
+                return new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db),
+                    new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance);
+            });
             builder.Services.AddScoped<CardService>(_ => throw new InvalidOperationException("Unused route"));
             builder.Services.AddScoped<WorkflowDefinitionLoader>(_ => throw new InvalidOperationException("Unused route"));
             builder.Services.AddScoped<ProjectSetupService>(_ => throw new InvalidOperationException("Unused route"));

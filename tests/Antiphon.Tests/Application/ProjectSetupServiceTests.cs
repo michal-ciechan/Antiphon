@@ -291,7 +291,7 @@ public class ProjectSetupServiceTests
             NullLogger<ProjectSetupService>.Instance,
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             new OrchestratorWorkspaceFactGatherer(),
-            new ProjectService(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: cardFiles),
+            new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: cardFiles),
             new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), eventBus, TimeProvider.System, cardFiles: cardFiles),
             agentService,
             directoryWriter: new NoOpDirectoryWriter(), cardFiles: cardFiles);

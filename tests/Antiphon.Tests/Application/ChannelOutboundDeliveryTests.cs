@@ -260,7 +260,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 ConversationKey = "slack:" + channelId.ToString("N"), CreatedAt = now,
             });
             await db.SaveChangesAsync();
-            var service = new ChannelOutboundService(db, files, producer, settings, TimeProvider.System);
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), files, producer, settings, TimeProvider.System);
             var reply = new ChannelReply
             {
                 Channel = "slack", ConversationId = channelId.ToString("N"), Text = "original answer",
@@ -450,7 +450,7 @@ public sealed partial class ChannelOutboundDeliveryTests
         Task<ChannelOutboundSendOutcome>? pendingSend = null;
         try
         {
-            var service = new ChannelOutboundService(db,
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db),
                 new ChannelOutboundFileStore(Path.Combine(root, "outbound")), producer,
                 settings, TimeProvider.System);
             service.ProbeBarrierAsync = async (boundary, id, ct) =>
@@ -590,7 +590,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             async Task SendOneAsync(int sequence, Guid target, string kind = "main")
             {
                 await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-                var service = new ChannelOutboundService(db, new ChannelOutboundFileStore(
+                var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), new ChannelOutboundFileStore(
                     Path.Combine(root, "outbound")), new FakeAntiphonMessagingClient(), options,
                     TimeProvider.System);
                 var reply = new ChannelReply { Channel = "slack",
@@ -731,7 +731,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             var t1 = inbound.Current;
             t1.Conversation.Id.ShouldBe(channelId.ToString("N"));
             t1.ReplyHandle.ShouldBe(channelId.ToString("N") + "|1700000000.000100");
-            var outbound = new ChannelOutboundService(db, files, producer, options, TimeProvider.System);
+            var outbound = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), files, producer, options, TimeProvider.System);
             using var routeMetadata = JsonDocument.Parse("""{"parse_mode":"MarkdownV2","thread_marker":"T1"}""");
             var sourceBytes = "# Original source"u8.ToArray();
             var reply = new ChannelReply
@@ -955,7 +955,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             var uncertain = await verify.ChannelOutboundDeliveries.SingleAsync(d => d.Id == later.Id);
             uncertain.State = ChannelOutboundDeliveryState.PublishUncertain;
             await verify.SaveChangesAsync();
-            var retry = new ChannelOutboundService(verify, files, producer, options, TimeProvider.System);
+            var retry = new ChannelOutboundService(new ChannelOutboundStore(verify), new ChatChannelStore(verify), new EfUnitOfWork(verify), files, producer, options, TimeProvider.System);
             await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ValidationException>(() =>
                 retry.RetryUncertainAsync(later.Id, false, CancellationToken.None));
             await retry.RetryUncertainAsync(later.Id, true, CancellationToken.None);

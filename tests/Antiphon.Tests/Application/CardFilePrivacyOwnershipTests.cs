@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -71,7 +73,7 @@ public class CardFilePrivacyOwnershipTests
         await world.InitializeAsync(); await world.AddCardAsync(); await world.SyncAsync();
         using var next = new ScratchGitRepo("c408-next"); await next.CommitFileAsync("seed", "seed\n");
         await using var db = world.Db();
-        var projects = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+        var projects = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
         var current = await db.Projects.SingleAsync(p => p.Id == world.ProjectId);
         var request = new UpdateProjectRequest(current.Name, current.GitRepositoryUrl, null, false, false, next.Path, "master");
         (await Should.ThrowAsync<ConflictException>(() => projects.UpdateAsync(world.ProjectId, request, default))).Code.ShouldBe("card_file_cleanup_required");
@@ -91,7 +93,7 @@ public class CardFilePrivacyOwnershipTests
         await using var world = new CardFilePrivacyWorld();
         await world.InitializeAsync();
         await using var db = world.Db();
-        var projects = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+        var projects = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
         var request = new UpdateProjectRequest("synthetic", "https://example.invalid/changed.git", null, false, false, world.Repo.Path, "master");
         (await projects.UpdateAsync(world.ProjectId, request, default)).RepositoryVisibility.ShouldBe(RepositoryVisibility.Unknown);
         (await projects.UpdateAsync(world.ProjectId, request with { RepositoryVisibility = RepositoryVisibility.Private }, default)).RepositoryVisibility.ShouldBe(RepositoryVisibility.Private);

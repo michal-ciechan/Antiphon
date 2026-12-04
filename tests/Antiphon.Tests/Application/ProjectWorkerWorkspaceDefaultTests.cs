@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -120,7 +121,7 @@ public sealed class ProjectWorkerWorkspaceDefaultTests
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
     private static ProjectService Service(AppDbContext db, WorkspaceMode global = WorkspaceMode.Worktree) =>
-        new(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()),
+        new(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), new StubHttpClientFactory(), Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance,
             delegation: Options.Create(new DelegationSettings { DefaultWorkerWorkspace = global }));
 

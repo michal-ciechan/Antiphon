@@ -16,7 +16,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed class AgentTaskLandSourceResolver(
     AppDbContext db, ILandingGit git, IRepositoryMutationLease leases, TimeProvider clock,
     IOptions<GitSettings>? gitSettings = null, ILandWorkspace? landWorkspace = null,
-    LandDeliveryBoundary? boundary = null)
+    LandDeliveryBoundary? boundary = null, IAgentTaskLandRequestStore? requestStore = null,
+    IUnitOfWork? work = null, IRowLocks? locks = null)
 {
     public sealed record Result(AgentTaskLanding? Operation, string? Reason, bool CreatedOperation,
         bool StaleRequest = false, LandInspectionDiagnostic? Diagnostic = null, string? Detail = null)
@@ -26,7 +27,10 @@ public sealed class AgentTaskLandSourceResolver(
             => new(null, reason, false, Diagnostic: diagnostic, Detail: detail);
     }
 
-    private readonly AgentTaskLandRequestWriter _writer = new(db, clock);
+    // Manual callers and DI both use the resolver's scoped context for the checkpoint.
+    private readonly AgentTaskLandRequestWriter _writer = new(
+        requestStore ?? new AgentTaskLandRequestStore(db), work ?? new EfUnitOfWork(db),
+        locks ?? new EfRowLocks(db), clock);
     private readonly LandDeliveryBoundary _boundary = boundary ?? new LandDeliveryBoundary();
 
     public async Task<Result> ResolveAsync(AgentTask task, AgentTaskLandRequest request, RepositoryLease lease,

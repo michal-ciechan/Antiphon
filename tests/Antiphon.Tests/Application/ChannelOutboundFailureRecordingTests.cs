@@ -212,7 +212,7 @@ public sealed class ChannelOutboundFailureRecordingTests
         public bool SendNotices;
         public RefusingReader Reader { get; } = new();
         public AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        public ChannelOutboundService Service(AppDbContext db) => new(db, Files, Producer, Options.Create(Settings), Clock);
+        public ChannelOutboundService Service(AppDbContext db) => new(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), Files, Producer, Options.Create(Settings), Clock);
         public static async Task<World> CreateAsync()
         {
             var w = new World(await TestDbFixture.CreateIsolatedSchemaAsync(), Directory.CreateTempSubdirectory("c519-loss-").FullName);

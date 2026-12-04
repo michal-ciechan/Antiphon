@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -1038,7 +1039,7 @@ public sealed class LaunchEnvLayersIntegrationTests
         await using var db = NewDb(schema);
         var project = await AddProjectAsync(db, new Dictionary<string, string> { ["KEEP"] = "yes" });
         var service = new ProjectService(
-            db,
+            new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db),
             new DummyHttpClientFactory(),
             Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance);

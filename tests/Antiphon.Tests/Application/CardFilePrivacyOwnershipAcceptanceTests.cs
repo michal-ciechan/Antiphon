@@ -98,7 +98,7 @@ public class CardFilePrivacyOwnershipAcceptanceTests
         if (residue == "unreachable") await db.Projects.Where(p => p.Id == world.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.LocalRepositoryPath, Path.Combine(world.Repo.Path, "missing")));
         var service = world.Service(db);
         Task Delete() => project
-            ? new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: service).DeleteAsync(world.ProjectId, true, default)
+            ? new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: service).DeleteAsync(world.ProjectId, true, default)
             : new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System, cardFiles: service).DeleteAsync(world.BoardId, default);
         (await Should.ThrowAsync<ConflictException>(Delete)).Code.ShouldBe("card_file_cleanup_required");
         (await db.Boards.AnyAsync(b => b.Id == world.BoardId)).ShouldBeTrue(); (await db.Projects.AnyAsync(p => p.Id == world.ProjectId)).ShouldBeTrue();
@@ -122,7 +122,7 @@ public class CardFilePrivacyOwnershipAcceptanceTests
         await using var first = new CardFilePrivacyWorld(); await first.InitializeAsync(false);
         await using var second = new CardFilePrivacyWorld(); await second.InitializeAsync(false);
         await using var db = first.Db();
-        var service = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: first.Service(db));
+        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: first.Service(db));
         var request = new UpdateProjectRequest("synthetic", "", null, false, false, second.Repo.Path, "master");
         (await Should.ThrowAsync<ConflictException>(() => service.UpdateAsync(first.ProjectId, request, default))).Code.ShouldBe("card_file_directory_conflict");
         (await db.Projects.AsNoTracking().SingleAsync(p => p.Id == first.ProjectId)).LocalRepositoryPath.ShouldBe(first.Repo.Path);

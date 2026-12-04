@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -24,7 +22,9 @@ public sealed record ChannelOutboundSource(
 /// <summary>Server-only facade immediately above the existing messaging producer.</summary>
 public sealed class ChannelOutboundService
 {
-    private readonly AppDbContext _db;
+    private readonly IChannelOutboundStore _store;
+    private readonly IChatChannelStore _channels;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IChannelOutboundFileStore _files;
     private readonly IAntiphonMessagingProducer _producer;
     private readonly ChannelOutboundSettings _settings;
@@ -33,11 +33,14 @@ public sealed class ChannelOutboundService
     internal Func<string, Guid, CancellationToken, Task>? ProbeBarrierAsync { get; set; }
     public bool UnifiedRecoveryEnabled => _settings.UnifiedRecoveryEnabled;
 
-    public ChannelOutboundService(AppDbContext db, IChannelOutboundFileStore files,
+    public ChannelOutboundService(IChannelOutboundStore store, IChatChannelStore channels,
+        IUnitOfWork unitOfWork, IChannelOutboundFileStore files,
         IAntiphonMessagingProducer producer, IOptions<ChannelOutboundSettings> settings,
         TimeProvider clock)
     {
-        _db = db;
+        _store = store;
+        _channels = channels;
+        _unitOfWork = unitOfWork;
         _files = files;
         _producer = producer;
         _settings = settings.Value;
@@ -63,29 +66,24 @@ public sealed class ChannelOutboundService
             || (rootDeliveryId is null ? source.SendKind is not ("main" or "machine") : source.SendKind != "trailing")
             || bridge.PendingReplyTtlMinutes <= 0 || bridge.MaxAttachmentBytes <= 0)
             throw new ArgumentException("Capture requires a valid source window and a route without attachment bytes.");
-        var channel = await _db.ChatChannels.AsNoTracking().SingleOrDefaultAsync(c =>
-            c.Provider == route.Channel && c.ExternalId == route.ConversationId, ct)
+        var channel = await _store.FindCaptureChannelAsync(route.Channel, route.ConversationId, ct)
             ?? throw new InvalidOperationException("Capture requires the original channel catalog row.");
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         var committedCapture = false;
         try
         {
-            var lockBytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-                "channel-outbound:" + channel.Id.ToString("N")));
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({BitConverter.ToInt64(lockBytes, 0)})", ct);
+            await _store.LockChannelAsync(channel.Id, ct);
             ChannelOutboundDelivery? root = null;
             if (rootDeliveryId is Guid rootId)
             {
-                root = await _db.ChannelOutboundDeliveries.AsNoTracking().SingleAsync(d => d.Id == rootId, ct);
+                root = await _store.ReadDeliveryAsync(rootId, ct);
                 if (root.RootDeliveryId is not null || root.CaptureJson is null
                     || root.ChannelId != channel.Id || root.SourceSessionId != source.SessionId
                     || root.PromptSequence != source.PromptSequence || root.TailClosedAt is not null
                     || root.ReservedThroughSequence is null)
                     throw new ConflictException("The trailing window requires its open original root.", "channel_outbound_root_mismatch");
-                var priorTail = await _db.ChannelOutboundDeliveries.AsNoTracking().SingleOrDefaultAsync(d =>
-                    d.RootDeliveryId == rootId && d.FirstTextSequence == source.FirstTextSequence, ct);
+                var priorTail = await _store.FindTailAsync(rootId, source.FirstTextSequence, ct);
                 if (priorTail is not null)
                 {
                     await transaction.CommitAsync(ct);
@@ -106,11 +104,8 @@ public sealed class ChannelOutboundService
             if (owners.Length > 1)
                 throw new ConflictException("The batch already has multiple outbound owners.", "channel_outbound_members_owned");
             var existing = owners.Length == 1
-                ? await _db.ChannelOutboundDeliveries.AsNoTracking().SingleAsync(d => d.Id == owners[0], ct)
-                : root is null ? await _db.ChannelOutboundDeliveries.AsNoTracking().SingleOrDefaultAsync(d =>
-                    d.SourceSessionId == source.SessionId && d.PromptSequence == source.PromptSequence
-                    && d.ChannelId == channel.Id && d.RootDeliveryId == null && d.CaptureJson != null
-                    && (d.SendKind == "main" || d.SendKind == "machine"), ct) : null;
+                ? await _store.ReadDeliveryAsync(owners[0], ct)
+                : root is null ? await _store.FindRootAsync(source.SessionId, source.PromptSequence, channel.Id, ct) : null;
             if (existing is not null)
             {
                 await transaction.CommitAsync(ct);
@@ -127,22 +122,19 @@ public sealed class ChannelOutboundService
                 .Distinct().Order().ToArray();
             var taskDescriptors = new List<ChannelReplyTaskDescriptor>();
             foreach (var id in tasks)
-                taskDescriptors.Add(new(id, await _db.AgentTasks.AsNoTracking().Where(t => t.Id == id)
-                    .Select(t => t.DeliverableBundleDir).SingleOrDefaultAsync(ct)));
-            var projectId = await _db.Agents.Where(a => a.Id == channel.AgentId)
-                .Join(_db.Boards, a => a.BoardId, b => b.Id, (a, b) => b.ProjectId).FirstOrDefaultAsync(ct);
+                taskDescriptors.Add(new(id, await _store.FindCaptureBundleAsync(id, ct)));
+            var projectId = await _store.FindProjectAsync(channel.AgentId, ct);
             ChannelReplyProfileDescriptor? profile = null;
             if (channel.OutboundAgentProfile is string name && _settings.Profiles.TryGetValue(name, out var policy))
             {
-                var converter = await _db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == policy.AgentId, ct);
+                var converter = await _store.FindAgentAsync(policy.AgentId, ct);
                 profile = new(name, policy.ProjectId, policy.AgentId, converter?.WorkingDirectory, policy.PromptFile, policy.Trigger.ToString(),
                     policy.TimeoutSeconds, policy.MaxPending);
             }
             var capture = root is null
                 ? new ChannelReplyCapture(1, route with { Text = null }, body, memberIds, taskDescriptors, profile, bridge.MaxAttachmentBytes)
                 {
-                    AttachmentRoots = new[] { await _db.AgentSessions.Where(s => s.Id == source.SessionId)
-                        .Select(s => s.Cwd).SingleAsync(ct) }.Concat(taskDescriptors.Select(t => t.BundleDirectory)
+                    AttachmentRoots = new[] { await _store.ReadSessionCwdAsync(source.SessionId, ct) }.Concat(taskDescriptors.Select(t => t.BundleDirectory)
                         .OfType<string>()).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToArray(),
                 }
                 : ChannelReplyPreparation.Deserialize(root.CaptureJson!) with { Route = route, Body = body, MemberIds = [] };
@@ -164,20 +156,15 @@ public sealed class ChannelOutboundService
                 PreparationDeadlineAt = root?.PreparationDeadlineAt ?? obligationAt.AddMinutes(bridge.PendingReplyTtlMinutes),
                 FailureEpisode = 1,
             };
-            _db.ChannelOutboundDeliveries.Add(delivery);
-            await _db.SaveChangesAsync(ct);
+            _store.Add(delivery);
+            await _unitOfWork.SaveAsync(ct);
             if (!await ClaimSourceMembersAsync(memberIds, delivery.Id, null, ct))
                 throw new ConflictException("A capture source was claimed concurrently.", "channel_outbound_members_owned");
             if (suppress)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.ChannelOutboundDeliveryId == delivery.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplySettledAt, now), ct);
+                await _store.MarkSuppressedAsync(memberIds, delivery.Id, now, ct);
             if (root is not null)
             {
-                var advanced = await _db.ChannelOutboundDeliveries.Where(d => d.Id == root.Id
-                    && d.Version == root.Version && d.ReservedThroughSequence == root.ReservedThroughSequence)
-                    .ExecuteUpdateAsync(s => s.SetProperty(d => d.ReservedThroughSequence, source.LastTextSequence)
-                        .SetProperty(d => d.Version, d => d.Version + 1), ct);
+                var advanced = await _store.AdvanceRootAsync(root, source.LastTextSequence, ct);
                 if (advanced != 1)
                     throw new ConflictException("The root reservation changed concurrently.", "channel_outbound_root_changed");
             }
@@ -193,7 +180,7 @@ public sealed class ChannelOutboundService
         {
             if (!committedCapture)
                 await transaction.RollbackAsync(CancellationToken.None);
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
             throw;
         }
     }
@@ -202,19 +189,10 @@ public sealed class ChannelOutboundService
     internal async Task CloseTailAsync(ChannelOutboundDelivery root, CancellationToken ct,
         DateTime? terminalGeneration = null)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        var lockBytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            "channel-outbound:" + root.ChannelId.ToString("N")));
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock({BitConverter.ToInt64(lockBytes, 0)})", ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
+        await _store.LockChannelAsync(root.ChannelId, ct);
         var closedAt = _clock.GetUtcNow().UtcDateTime;
-        await _db.ChannelOutboundDeliveries.Where(d => d.Id == root.Id && d.Version == root.Version
-            && d.ReservedThroughSequence == root.ReservedThroughSequence && d.TailClosedAt == null
-            && (terminalGeneration == null || _db.AgentSessions.Any(s => s.Id == d.SourceSessionId
-                && s.StartedAt == terminalGeneration
-                && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed))))
-            .ExecuteUpdateAsync(s => s.SetProperty(d => d.TailClosedAt, closedAt)
-                .SetProperty(d => d.Version, d => d.Version + 1), ct);
+        await _store.CloseTailAsync(root, terminalGeneration, closedAt, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -224,7 +202,7 @@ public sealed class ChannelOutboundService
         if (!acknowledgePossibleDuplicate)
             throw new ValidationException(nameof(acknowledgePossibleDuplicate),
                 "A possible duplicate must be acknowledged before retrying publication.");
-        var delivery = await _db.ChannelOutboundDeliveries.SingleOrDefaultAsync(d => d.Id == id, ct)
+        var delivery = await _store.FindTrackedDeliveryAsync(id, ct)
             ?? throw new NotFoundException(nameof(ChannelOutboundDelivery), id);
         if (delivery.State != ChannelOutboundDeliveryState.PublishUncertain)
             throw new ConflictException("Only an uncertain outbound publication can be retried.",
@@ -240,22 +218,19 @@ public sealed class ChannelOutboundService
         }
         delivery.FailureReason = "Explicit retry requested after possible broker acceptance.";
         delivery.Version++;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     /// <summary>Explicitly requeue a held reply after the channel binding has been repaired.</summary>
     public async Task ResumeHeldAsync(Guid id, CancellationToken ct)
     {
-        var delivery = await _db.ChannelOutboundDeliveries.SingleOrDefaultAsync(d => d.Id == id, ct)
+        var delivery = await _store.FindTrackedDeliveryAsync(id, ct)
             ?? throw new NotFoundException(nameof(ChannelOutboundDelivery), id);
         if (delivery.State != ChannelOutboundDeliveryState.Held)
             throw new ConflictException("Only a held outbound delivery can be resumed.",
                 "channel_outbound_not_held");
-        var channel = await _db.ChatChannels.AsNoTracking()
-            .SingleOrDefaultAsync(c => c.Id == delivery.ChannelId, ct);
-        var projectId = channel is null ? null : await _db.Agents.Where(a => a.Id == channel.AgentId)
-            .Join(_db.Boards, a => a.BoardId, b => b.Id, (a, b) => (Guid?)b.ProjectId)
-            .FirstOrDefaultAsync(ct);
+        var channel = await _store.FindChannelAsync(delivery.ChannelId, ct);
+        var projectId = channel is null ? null : await _store.FindOptionalProjectAsync(channel.AgentId, ct);
         if (channel is null || !channel.Enabled || channel.AgentId != delivery.InboundAgentId
             || projectId != delivery.ProjectId)
             throw new ConflictException("Repair the original channel binding before resuming delivery.",
@@ -270,7 +245,7 @@ public sealed class ChannelOutboundService
         delivery.LeaseUntil = null;
         delivery.FailureReason = null;
         delivery.Version++;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     public async Task<ChannelOutboundSendOutcome> SendAsync(
@@ -287,14 +262,13 @@ public sealed class ChannelOutboundService
 
         if (source.DirectTail) return await PublishDirectAsync(reply, source, ct);
 
-        var channel = await _db.ChatChannels
-            .SingleOrDefaultAsync(c => c.Provider == reply.Channel && c.ExternalId == reply.ConversationId, ct);
+        var channel = await _store.FindSendChannelAsync(reply.Channel, reply.ConversationId, ct);
         var profileName = channel?.OutboundAgentProfile;
         ChannelOutboundProfile? profile = null;
         string? unavailable = null;
         if (profileName is not null && _settings.Profiles.TryGetValue(profileName, out profile))
         {
-            try { await ChatChannelService.ValidateOutboundBindingAsync(new ChatChannelStore(_db), _settings, channel!, ct); }
+            try { await ChatChannelService.ValidateOutboundBindingAsync(_channels, _settings, channel!, ct); }
             catch (ValidationException ex) { unavailable = ex.Message; }
         }
 
@@ -302,10 +276,7 @@ public sealed class ChannelOutboundService
             ? await ReadSourceManifestAsync(source.SourceTaskId, ct) : null;
         var qualifies = profile is not null && (profile.Trigger == ChannelOutboundTrigger.EveryAgentReply
             || MatchesMarkdownSources(reply, sourceManifest));
-        var hasOlderIntent = channel is not null && await _db.ChannelOutboundDeliveries.AnyAsync(d =>
-            d.ChannelId == channel.Id && d.State != ChannelOutboundDeliveryState.Published
-            && d.State != ChannelOutboundDeliveryState.Suppressed
-            && d.State != ChannelOutboundDeliveryState.Failed, ct);
+        var hasOlderIntent = channel is not null && await _store.HasOlderIntentAsync(channel.Id, ct);
 
         // Catalog-less conversation-id replies have no durable channel owner. Preserve
         // their direct route for either switch value, including trailing fragments.
@@ -313,8 +284,7 @@ public sealed class ChannelOutboundService
             return await PublishDirectAsync(reply, source, ct);
 
         var key = SourceKey(source, reply);
-        var prior = await _db.ChannelOutboundDeliveries.AsNoTracking()
-            .SingleOrDefaultAsync(d => d.SourceKey == key, ct);
+        var prior = await _store.FindBySourceKeyAsync(key, ct);
         if (prior is not null)
         {
             VerifySamePayload(prior, reply);
@@ -327,7 +297,7 @@ public sealed class ChannelOutboundService
         sourceManifest ??= await ReadSourceManifestAsync(source.SourceTaskId, ct);
         var snapshot = await _files.StageAsync(id, reply, ct, sourceManifest);
         var converter = profile is null || unavailable is not null ? null
-            : await _db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == profile.AgentId, ct);
+            : await _store.FindAgentAsync(profile.AgentId, ct);
         var promptPath = profile is null || converter is null || unavailable is not null ? null
             : ChatChannelService.TryGetPromptPath(converter, profile.PromptFile, out var path) ? path : null;
         string promptText;
@@ -336,9 +306,7 @@ public sealed class ChannelOutboundService
         { unavailable = ex.Message; promptText = ""; }
         var promptRevision = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(promptText)))
             .ToLowerInvariant();
-        var projectId = profile?.ProjectId ?? await _db.Agents.Where(a => a.Id == channel.AgentId)
-            .Join(_db.Boards, a => a.BoardId, b => b.Id, (a, b) => b.ProjectId)
-            .FirstOrDefaultAsync(ct);
+        var projectId = profile?.ProjectId ?? await _store.FindProjectAsync(channel.AgentId, ct);
         var delivery = new ChannelOutboundDelivery
         {
             Id = id, SourceKey = key, ChannelId = channel.Id, ProjectId = projectId,
@@ -359,18 +327,13 @@ public sealed class ChannelOutboundService
             CreatedAt = now, DeadlineAt = now.AddSeconds(profile?.TimeoutSeconds ?? 120),
         };
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         try
         {
             // Serialize admission per destination so MaxPending remains a hard bound when
             // independent dispatchers accept replies at the same time.
-            var lockBytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-                "channel-outbound:" + channel.Id.ToString("N")));
-            var lockKey = BitConverter.ToInt64(lockBytes, 0);
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({lockKey})", ct);
-            var winner = await _db.ChannelOutboundDeliveries.AsNoTracking()
-                .SingleOrDefaultAsync(d => d.SourceKey == key, ct);
+            await _store.LockChannelAsync(channel.Id, ct);
+            var winner = await _store.FindBySourceKeyAsync(key, ct);
             if (winner is not null)
             {
                 VerifySamePayload(winner, reply);
@@ -383,8 +346,7 @@ public sealed class ChannelOutboundService
             if (members.Any(m => m.ChannelOutboundDeliveryId != null || m.ChannelReplySettledAt != null
                 || m.ChannelReplyDiscoveryClosedAt != null))
                 return ChannelOutboundSendOutcome.OwnedElsewhere;
-            var pending = profile is null ? 0 : await _db.ChannelOutboundDeliveries.CountAsync(d =>
-                d.ChannelId == channel.Id && d.State == ChannelOutboundDeliveryState.Pending, ct);
+            var pending = profile is null ? 0 : await _store.CountPendingAsync(channel.Id, ct);
             var overflow = qualifies && profile is not null && pending >= profile.MaxPending;
             delivery.State = qualifies && !overflow && unavailable is null
                 ? ChannelOutboundDeliveryState.Pending : ChannelOutboundDeliveryState.Ready;
@@ -393,8 +355,8 @@ public sealed class ChannelOutboundService
                 delivery.ConversionOutcome = "QueueOverflow";
                 delivery.FailureReason = "Conversion queue full; original files retained.";
             }
-            _db.ChannelOutboundDeliveries.Add(delivery);
-            await _db.SaveChangesAsync(ct);
+            _store.Add(delivery);
+            await _unitOfWork.SaveAsync(ct);
             if (!await ClaimSourceMembersAsync(memberIds, id, null, ct))
                 throw new ConflictException("An outbound source was claimed concurrently.", "channel_outbound_members_owned");
             if (ProbeBarrierAsync is { } beforeCommit)
@@ -403,13 +365,11 @@ public sealed class ChannelOutboundService
             if (ProbeBarrierAsync is { } admissionBarrier)
                 await admissionBarrier("admission-committed", id, ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
-                { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        catch (Exception ex) when (_store.IsDuplicateKey(ex))
         {
             await transaction.RollbackAsync(ct);
-            _db.ChangeTracker.Clear();
-            var winner = await _db.ChannelOutboundDeliveries.AsNoTracking()
-                .SingleOrDefaultAsync(d => d.SourceKey == key, ct);
+            _unitOfWork.Discard();
+            var winner = await _store.FindBySourceKeyAsync(key, ct);
             if (winner is null)
                 throw;
             VerifySamePayload(winner, reply);
@@ -445,8 +405,7 @@ public sealed class ChannelOutboundService
     {
         if (taskId is not Guid id)
             return null;
-        var dir = await _db.AgentTasks.AsNoTracking().Where(t => t.Id == id)
-            .Select(t => t.DeliverableBundleDir).FirstOrDefaultAsync(ct);
+        var dir = await _store.FindSourceBundleAsync(id, ct);
         if (dir is null)
             return null;
         var path = Path.Combine(dir, DeliverableBundleService.SourceManifestName);
@@ -469,7 +428,7 @@ public sealed class ChannelOutboundService
         var memberIds = source.CorrelationIds.Distinct().Order().ToArray();
         if (memberIds.Length > 0)
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
             // Reuse capture's durable source identity and claim, including its lock ordering.
             // A stale dispatcher must not overwrite another direct publisher, capture or loss.
             var members = await LockSourceMembersAsync(source.SessionId, memberIds, ct);
@@ -485,12 +444,7 @@ public sealed class ChannelOutboundService
                     || m.ChannelReplyDiscoveryClosedAt != null)
                 || !await ClaimSourceMembersAsync(memberIds, null, now, ct))
                 return ChannelOutboundSendOutcome.OwnedElsewhere;
-            await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)).ExecuteUpdateAsync(s =>
-                s.SetProperty(m => m.DirectReplyPromptSequence, source.PromptSequence)
-                    .SetProperty(m => m.DirectReplyPendingThroughSequence, source.LastTextSequence)
-                    .SetProperty(m => m.DirectReplyProvider, reply.Channel)
-                    .SetProperty(m => m.DirectReplyConversationId, reply.ConversationId)
-                    .SetProperty(m => m.DirectReplyHandle, reply.ReplyHandle), ct);
+            await _store.SetDirectClaimAsync(memberIds, source.PromptSequence, source.LastTextSequence, reply.Channel, reply.ConversationId, reply.ReplyHandle, ct);
             await transaction.CommitAsync(ct);
         }
         var accepted = false;
@@ -504,11 +458,7 @@ public sealed class ChannelOutboundService
             if (!suppress) await _producer.SendAsync(reply, CancellationToken.None);
             accepted = true;
             if (memberIds.Length > 0)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.DirectReplyPromptSequence == source.PromptSequence
-                    && m.DirectReplyPendingThroughSequence == source.LastTextSequence)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.DirectReplyThroughSequence, source.LastTextSequence)
-                        .SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null), CancellationToken.None);
+                await _store.CompleteDirectClaimAsync(memberIds, source.PromptSequence, source.LastTextSequence, CancellationToken.None);
             return ChannelOutboundSendOutcome.Published;
         }
         catch
@@ -518,20 +468,9 @@ public sealed class ChannelOutboundService
             // A failed acknowledgement after acceptance is uncertain. Retain its claim;
             // only a completed producer failure permits retry of this exact text range.
             if (!accepted && memberIds.Length > 0 && source.DirectTail)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.DirectReplyPendingThroughSequence == source.LastTextSequence
-                    && m.DirectReplyThroughSequence == source.FirstTextSequence - 1)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null), CancellationToken.None);
+                await _store.ReleaseDirectTailAsync(memberIds, source.LastTextSequence, source.FirstTextSequence, CancellationToken.None);
             else if (!accepted && memberIds.Length > 0)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.ChannelReplySettledAt == now && m.ChannelOutboundDeliveryId == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplySettledAt, (DateTime?)null)
-                        .SetProperty(m => m.DirectReplyPromptSequence, (long?)null)
-                        .SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null)
-                        .SetProperty(m => m.DirectReplyProvider, (string?)null)
-                        .SetProperty(m => m.DirectReplyConversationId, (string?)null)
-                        .SetProperty(m => m.DirectReplyHandle, (string?)null),
-                        CancellationToken.None);
+                await _store.ReleaseDirectRootAsync(memberIds, now, CancellationToken.None);
             throw;
         }
     }
@@ -544,9 +483,7 @@ public sealed class ChannelOutboundService
         {
             // All callers hold a transaction and supply distinct, sorted ids. Reload independently
             // of tracked state; capture, direct publication and loss recording share these locks.
-            var member = await _db.SessionQueuedMessages.FromSqlInterpolated(
-                $"SELECT * FROM \"SessionQueuedMessages\" WHERE \"Id\" = {id} FOR UPDATE")
-                .AsNoTracking().SingleAsync(ct);
+            var member = await _store.LockSourceMemberAsync(id, ct);
             if (member.AgentSessionId != sessionId)
                 throw new ArgumentException("An outbound member belongs to another source session.");
             members.Add(member);
@@ -556,11 +493,7 @@ public sealed class ChannelOutboundService
 
     private async Task<bool> ClaimSourceMembersAsync(Guid[] memberIds, Guid? deliveryId,
         DateTime? settledAt, CancellationToken ct) =>
-        await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-            && m.ChannelOutboundDeliveryId == null && m.ChannelReplySettledAt == null
-            && m.ChannelReplyDiscoveryClosedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelOutboundDeliveryId, deliveryId)
-                .SetProperty(m => m.ChannelReplySettledAt, settledAt), ct) == memberIds.Length;
+        await _store.ClaimSourceMembersAsync(memberIds, deliveryId, settledAt, ct) == memberIds.Length;
 
     private static string SourceKey(ChannelOutboundSource source, ChannelReply reply)
     {

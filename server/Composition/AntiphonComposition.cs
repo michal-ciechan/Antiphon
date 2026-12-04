@@ -782,6 +782,10 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ILaunchDrain>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         builder.Services.AddSingleton<OperatorShutdownCoordinator>();
         builder.Services.AddScoped<LlmProviderService>();
+        builder.Services.AddScoped<IProjectStore, ProjectStore>();
+        builder.Services.AddScoped<IAgentTaskLandRequestStore, AgentTaskLandRequestStore>();
+        builder.Services.AddScoped<IReviewPollingStore, ReviewPollingStore>();
+        builder.Services.AddScoped<IProjectRuntimeStore, ProjectRuntimeStore>();
         builder.Services.AddScoped<ProjectService>();
         builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();
         builder.Services.AddScoped<PipelineDefinitionService>();
@@ -1120,6 +1124,7 @@ internal static class AntiphonComposition
         builder.Services.AddAntiphonMessaging(builder.Configuration);
         builder.Services.AddScoped<IChatChannelStore, ChatChannelStore>();
         builder.Services.AddScoped<ChatChannelService>();
+        builder.Services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
         builder.Services.AddScoped<ChannelOutboundService>();
         if (builder.Configuration.GetValue<bool>("ChannelOutbound:UnifiedRecoveryEnabled"))
         {
