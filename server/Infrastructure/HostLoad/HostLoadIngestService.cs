@@ -5,9 +5,8 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.HostLoad;
@@ -16,7 +15,7 @@ public sealed record HostLoadIngestBatch(string RunnerId, string? After, HostLoa
 public sealed record HostLoadIngestReceipt(int Inserted, int Duplicates, string? CommittedCursor);
 
 /// <summary>One bounded transaction commits K, loss ranges and the cursor. Derived progress is separate.</summary>
-public sealed class HostLoadIngestService(AppDbContext db, IOptions<HostLoadHistorySettings> options,
+public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWork unitOfWork, IAdvisoryLocks locks, IOptions<HostLoadHistorySettings> options,
     HostLoadCounterCache counters, TimeProvider time, HostLoadRunnerKeys? keys = null)
 {
     private readonly HostLoadRunnerKeys _keys = keys ?? new HostLoadRunnerKeys(
@@ -37,11 +36,11 @@ public sealed class HostLoadIngestService(AppDbContext db, IOptions<HostLoadHist
             if (unique.TryGetValue(key, out var seen) && seen.Hash != hash) throw Conflict();
             unique[key] = (sample, payload, hash);
         }
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({"host-load:" + runnerId}))", token);
-        var cursor = await db.HostLoadIngestCursors.SingleOrDefaultAsync(c => c.RunnerId == runnerId, token);
+        await using var transaction = await unitOfWork.BeginAsync(token, joinExisting: false);
+        await locks.AcquireAsync("host-load:" + runnerId, token);
+        var cursor = await store.FindCursorAsync(runnerId, token);
         if (cursor is not null && cursor.RunnerStoreId != batch.Page.Source.RunnerStoreId) throw Conflict();
-        var existing = await MatchingIdentities(db.HostLoadSampleIdentities, unique.Keys).ToListAsync(token);
+        var existing = await store.FindIdentitiesAsync(unique.Keys, token);
         var byKey = existing.ToDictionary(i => (i.RunnerStoreId, i.BootId, i.Sequence));
         var inserted = 0; var duplicates = 0;
         foreach (var (key, value) in unique)
@@ -51,9 +50,9 @@ public sealed class HostLoadIngestService(AppDbContext db, IOptions<HostLoadHist
             // A stale optimistic page cannot advance a recipient that has committed another frontier.
             if (cursor?.Cursor != batch.After) throw new ConflictException("History page is no longer at the committed frontier.", "host_load_frontier_changed");
             var binding = Binding(runnerId, value.Sample);
-            db.HostLoadSampleIdentities.Add(new() { RunnerStoreId = key.Store, BootId = key.Boot, Sequence = key.Seq,
+            store.AddIdentity(new() { RunnerStoreId = key.Store, BootId = key.Boot, Sequence = key.Seq,
                 PayloadHash = value.Hash, IngestedAt = time.GetUtcNow() });
-            db.HostLoadSamples.Add(new() { RunnerStoreId = key.Store, BootId = key.Boot, Sequence = key.Seq,
+            store.AddSample(new() { RunnerStoreId = key.Store, BootId = key.Boot, Sequence = key.Seq,
                 RunnerId = runnerId, SampledAt = value.Sample.SampledAt, IngestedAt = time.GetUtcNow(),
                 PhysicalHostKey = binding?.PhysicalHostKey, SourceEpoch = binding?.SourceEpoch,
                 IsPrimary = binding is { Primary: true } && IsSolePrimary(binding, value.Sample.SampledAt),
@@ -63,7 +62,7 @@ public sealed class HostLoadIngestService(AppDbContext db, IOptions<HostLoadHist
         if (cursor is null)
         {
             cursor = new() { RunnerId = runnerId, RunnerStoreId = batch.Page.Source.RunnerStoreId };
-            db.HostLoadIngestCursors.Add(cursor);
+            store.AddCursor(cursor);
         }
         if (cursor.Cursor == batch.After)
         {
@@ -71,7 +70,7 @@ public sealed class HostLoadIngestService(AppDbContext db, IOptions<HostLoadHist
             cursor.GapsJson = JsonSerializer.Serialize(batch.Page.Gaps, PhoneHomeFraming.Json);
             cursor.Complete = batch.Page.Complete; cursor.CommittedAt = time.GetUtcNow();
         }
-        await db.SaveChangesAsync(token);
+        await unitOfWork.SaveAsync(token);
         await transaction.CommitAsync(token);
         return new(inserted, duplicates, cursor.Cursor);
     }
@@ -106,33 +105,6 @@ public sealed class HostLoadIngestService(AppDbContext db, IOptions<HostLoadHist
         }
         if (page.Gaps.Any(g => g.RunnerStoreId != page.Source.RunnerStoreId || g.FromSequence <= 0 || g.ToSequence < g.FromSequence))
             throw new ValidationException("history", "Invalid loss range.");
-    }
-    /// <summary>
-    /// One SQL shape for every key set. <c>unnest</c> parameters absorb length and values;
-    /// <c>EXISTS</c> returns each stored identity once.
-    /// </summary>
-    internal static IQueryable<HostLoadSampleIdentity> MatchingIdentities(
-        DbSet<HostLoadSampleIdentity> identities,
-        IEnumerable<(Guid Store, Guid Boot, long Seq)> keys)
-    {
-        var rows = keys.ToArray();
-        var stores = new Guid[rows.Length];
-        var boots = new Guid[rows.Length];
-        var seqs = new long[rows.Length];
-        for (var i = 0; i < rows.Length; i++)
-        {
-            stores[i] = rows[i].Store;
-            boots[i] = rows[i].Boot;
-            seqs[i] = rows[i].Seq;
-        }
-
-        return identities.FromSqlInterpolated($"""
-            SELECT i."RunnerStoreId", i."BootId", i."Sequence", i."PayloadHash", i."IngestedAt"
-            FROM "HostLoadSampleIdentities" AS i
-            WHERE EXISTS (
-              SELECT 1 FROM unnest({stores}, {boots}, {seqs}) AS k(store, boot, seq)
-              WHERE i."RunnerStoreId" = k.store AND i."BootId" = k.boot AND i."Sequence" = k.seq)
-            """);
     }
     private static ConflictException Conflict() => new("Host load identity has conflicting content.", "host_load_identity_conflict");
     private static string CanonicalPayload(HostLoadSample sample)

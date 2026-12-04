@@ -491,6 +491,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TaskWorkspaceContextResolver>();
         builder.Services.AddScoped<ITaskWorkspaceContextReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
+        builder.Services.AddScoped<ICardWorktreeExecutorStore, CardWorktreeExecutorStore>();
+        builder.Services.AddScoped<IHostLoadIngestStore, HostLoadIngestStore>();
         builder.Services.AddScoped<CardWorktreeCleanupService>();
         builder.Services.AddScoped<IRefOnlyPreparationStore, RefOnlyPreparationStore>();
         builder.Services.AddScoped<RefOnlyDesktopProvisioner>();

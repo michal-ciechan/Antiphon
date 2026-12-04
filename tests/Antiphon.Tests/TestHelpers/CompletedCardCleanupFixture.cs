@@ -58,6 +58,9 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
                     services.Configure<DelegationSettings>(s => s.ReportStorageRoot = reportRoot);
                 services.AddSingleton<CardDoneArtifactPreservation>();
                 services.AddScoped<CardWorktreeCleanupExecutor>();
+                services.AddScoped<ICardWorktreeExecutorStore, CardWorktreeExecutorStore>();
+                services.AddScoped<ICardWorktreeMirrorCleanupStore, CardWorktreeMirrorCleanupStore>();
+                services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
