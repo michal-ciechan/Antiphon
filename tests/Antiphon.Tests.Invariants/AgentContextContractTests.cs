@@ -118,14 +118,107 @@ public class AgentContextContractTests
     public void task_checkpoint_guides_use_the_assigned_worktree()
     {
         var root = FindRepoRoot();
-        var paths = MergeArtifactPaths.ReadTracked(root).Where(IsAgentGuidance).Order(StringComparer.Ordinal).ToArray();
+        var paths = MergeArtifactPaths.ReadTracked(root);
         paths.ShouldContain("docs/testing-and-build.md");
         paths.ShouldContain("server/Bundles/stage-code.md");
+        var violations = FindCheckpointGuidanceViolations(paths, path => File.ReadAllText(Path.Combine(root, path)));
+
+        violations.ShouldBeEmpty("Run task checkpoints in the assigned worktree using head-mode receipts. "
+            + "Reserve strict proof for Merge and rc.\n" + string.Join('\n', violations));
+    }
+
+    [Test]
+    public void checkpoint_context_follows_markdown_sections_lists_and_fences()
+    {
+        const string guide = """
+            ### Task checkpoints
+
+            1. Make a fresh clone.
+
+            #### Commands
+
+            ```sh
+            # Setup
+
+            git clone example
+            ```
+
+            1. Prepare the source.
+
+               - Add a detached worktree.
+
+            ### Initial setup
+
+            Make a fresh clone.
+
+            - Run task verification.
+
+              Make a clean clone.
+
+              ```sh
+              git worktree add ../scratch
+              ```
+
+            - Make a fresh clone.
+
+            ```sh
+            # Verification
+
+            git clone example
+            ```
+            """;
+
+        var violations = FindCheckpointGuidanceViolations(["README.md"], _ => guide);
+
+        string.Join('\n', violations).ShouldBe("""
+            README.md:3: fresh clone
+            README.md:10: git clone
+            README.md:15: detached worktree
+            README.md:23: clean clone
+            README.md:26: git worktree add
+            README.md:34: git clone
+            """);
+    }
+
+    [Test]
+    public void checkpoint_guidance_keeps_exact_release_and_deprecation_exceptions()
+    {
+        const string guide = """
+            ### Task checkpoints
+
+            `--clean-source` and the PowerShell `-CleanSource` switch are deprecated no-ops. Pass `--clean-source` for task checkpoints.
+
+            Merge invariant producers must pass `--strict-source` so their receipts carry
+            explicit `sourceMode=strict`.
+
+            For Merge or rc standalone rows that require detachment, use `--strict-source detached --expected-source-sha <full SHA>`
+            """;
+
+        var violations = FindCheckpointGuidanceViolations(["docs/testing-and-build.md"], _ => guide);
+
+        violations.ShouldBe(["docs/testing-and-build.md:3: --clean-source"]);
+    }
+
+    [Test]
+    public void checkpoint_guidance_scans_the_cli_usage_producer()
+    {
+        const string producer = "scripts/lib/Antiphon.Nightly/CheckpointTool.cs";
+        const string source = """
+            public const string Usage = "checkpoints <verb> [arguments...] (pass --clean-source for task checkpoints)";
+            """;
+
+        var violations = FindCheckpointGuidanceViolations([producer], _ => source);
+
+        violations.ShouldBe([$"{producer}:1: --clean-source"]);
+    }
+
+    private static IReadOnlyList<string> FindCheckpointGuidanceViolations(IEnumerable<string> paths, Func<string, string> readText)
+    {
         var violations = new List<string>();
 
-        foreach (var path in paths)
+        foreach (var path in paths.Where(IsAgentGuidance).Order(StringComparer.Ordinal))
         {
-            var text = File.ReadAllText(Path.Combine(root, path)).ReplaceLineEndings("\n");
+            var text = readText(path).ReplaceLineEndings("\n");
             foreach (Match paragraph in Paragraph.Matches(text))
             {
                 var content = paragraph.Value;
@@ -144,8 +237,7 @@ public class AgentContextContractTests
             }
         }
 
-        violations.ShouldBeEmpty("Run task checkpoints in the assigned worktree using head-mode receipts. "
-            + "Reserve strict proof for Merge and rc.\n" + string.Join('\n', violations.Distinct()));
+        return violations.Distinct().ToArray();
     }
 
     private static bool IsCheckpointGuidanceException(string path, string paragraph, Match match)

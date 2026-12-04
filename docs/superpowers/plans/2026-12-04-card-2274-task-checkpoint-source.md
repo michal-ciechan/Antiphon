@@ -54,6 +54,23 @@ S2 run took 26 minutes 31 seconds and caught an oversized bundle. Keep the
 same row budgets for the repaired bundle. S2 adds no native production branch
 or positive-control pack.
 
+### S2 round 2 repair
+
+- V-9 reproduces the two scanner gaps from Review 95346074 with in-memory
+  inputs at the reviewed tip, then proves Markdown section and container
+  context, usage-producer selection and the existing exact exceptions.
+- R-3 verifies each named repair class and the full-base matched impact rows,
+  checks the live-lane inputs and Git evidence, and records fresh TRX counts
+  and provenance.
+
+The repair guard keeps task guidance in the assigned worktree. Every selection
+is class- or method-bounded. The provisional serial estimate is 20 minutes
+across the pre-fix witness build and three final project builds. The witnesses
+need no fixture process, and the tracked guidance test uses its existing Git
+reader. The bundle-size assertion stays in the prior round's evidence because
+this repair changes no embedded text. No OS-specific branch or positive-control
+pack is added.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
@@ -65,3 +82,7 @@ or positive-control pack.
 | CP-5 | S2 | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-bound-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(StableBuildOutputDocumentationTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-6, V-7 | all listed, 0 failed | 3 | 3 | true |
 | CP-6 | S2 | tests/Antiphon.Tests -> bin-c2274-s2-bound-server/ | instruction, launcher and lane contracts | `/*/*/(CheckpointLauncherTests*)\|(CheckpointManifestDocumentationTests*)\|(HostCleanupCheckpointReceiptTests*)\|(InstructionBundleTests*)\|(InstructionFileStampInvariantTests*)\|(TaskPlatformGuidanceTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(TestLaneCategoryGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-6, V-7, V-8 | all listed, 0 failed | 12 | 9 | true |
 | CP-7 | S2 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-s2-bound-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-8 | all listed, 0 failed | 2 | 5 | true |
+| CP-8 | S2-R2-red | tests/Antiphon.Tests.Invariants -> bin-c2274-r2-red/ | scanner witnesses | `/*/*/AgentContextContractTests/(checkpoint_context_follows_markdown_sections_lists_and_fences)\|(checkpoint_guidance_scans_the_cli_usage_producer)\|(checkpoint_guidance_keeps_exact_release_and_deprecation_exceptions)` | V-9 | context and usage-producer witnesses fail, exceptions pass | 3 | 3 | true |
+| CP-9 | S2-R2 | tests/Antiphon.Tests.Invariants -> bin-c2274-r2-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests)\|(TestFixtureCleanupGuardTests)/*` | V-6, V-7, V-9, R-3 | all listed, 0 failed | 7 | 3 | true |
+| CP-10 | S2-R2 | tests/Antiphon.Tests -> bin-c2274-r2-server/ | lane and checkpoint contracts | `/*/*/(PlanCheckpointClassSelectionGuardTests)\|(TestLaneCategoryGuardTests)\|(LiveLaneGateScanInvariantTests)\|(LiveLaneInventoryInvariantTests)\|(HostCleanupCheckpointReceiptTests)\|(LiveLaneRunnerTests)\|(NightlyCoreGoldenTests)/*` | V-7, V-8, R-3 | all listed, 0 failed | 7 | 9 | true |
+| CP-11 | S2-R2 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-r2-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests)\|(CheckpointTerminalReceiptTests)/*` | V-8, R-3 | all listed, 0 failed | 2 | 5 | true |
