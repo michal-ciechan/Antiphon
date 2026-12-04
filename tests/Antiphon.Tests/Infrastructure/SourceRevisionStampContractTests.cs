@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Antiphon.Checkpoints;
 using Antiphon.Nightly;
+using Antiphon.Server.Application.Services;
+using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -142,25 +145,53 @@ public sealed class SourceRevisionStampContractTests
     }
 
     [Test]
-    public void Checkpoint_nightly_and_land_builds_are_unstamped()
+    public async Task Checkpoint_nightly_and_land_builds_are_unstamped()
     {
-        var builders = new (string Path, string Token)[]
+        const string launcher = "scripts/lib/antiphon-cli.ps1";
+        var launcherSource = DockerStackDocuments.Read(launcher);
+        launcherSource.ShouldContain("@('build', $project", customMessage: launcher);
+        launcherSource.ShouldNotContain("SourceRevisionId", customMessage: launcher);
+
+        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        // Stop at the recorded build so the fixture needs no compiled suite hosts.
+        nightly.Behaviour = launch => NightlyTestsWorld.Result(IsDotnetBuild(launch) ? 1 : 0);
+        nightly.Run(options =>
         {
-            // Unit 62: the CLI's PowerShell entry builds the launcher unstamped (scripts/lib/nightly-core.ps1, the builder until then, is deleted).
-            ("scripts/lib/antiphon-cli.ps1", "@('build', $project"),
-            // W2-nightly S17: the nightly tests run (nightly-tests-impl.ps1 is deleted) builds Antiphon.sln unstamped.
-            ("scripts/lib/Antiphon.Nightly/NightlyTests.cs", "\"build\", \"Antiphon.sln\""),
-            // Unit 11 of 2026-11-22-remaining-ps1-to-csharp.md: the land-graph tool's rebuild (scripts/lib/land-audit-tool.ps1 is deleted).
-            ("scripts/lib/Antiphon.Nightly/LandAuditTool.cs", "\"build\", project"),
-            ("server/Application/Services/AgentTaskLandService.cs", "\"build\", \"--artifacts-path\""),
-            ("tools/Antiphon.Checkpoints/Execution/BuildStep.cs", "\"build\", project"),
-        };
-        foreach (var builder in builders)
-        {
-            var text = DockerStackDocuments.Read(builder.Path);
-            text.ShouldContain(builder.Token, customMessage: builder.Path);
-            text.ShouldNotContain("SourceRevisionId", customMessage: builder.Path);
-        }
+            options.RcBuildMode = "clean";
+            options.Suites = ["antiphon"];
+        });
+        var nightlyBuild = nightly.Launcher.Launches.Where(IsDotnetBuild)
+            .ShouldHaveSingleItem(nightly.Fixture.Error.ToString());
+        AssertUnstampedBuild(nightlyBuild.Arguments, "nightly prerequisite");
+        nightlyBuild.Environment?.Keys.ShouldNotContain(name => name.Equals("SourceRevisionId", StringComparison.OrdinalIgnoreCase));
+
+        var landLaunches = new List<(string FileName, string[] Arguments)>();
+        var verification = await AgentTaskLandService.VerifyWithObserverAsync(nightly.Clone, filter: null,
+            observer: null, ct: CancellationToken.None,
+            runProcess: (_, _, _, file, args) =>
+            {
+                landLaunches.Add((file, args));
+                return Task.FromResult(new AgentTaskLandService.ProcessResult(true, "", ""));
+            },
+            artifactsPath: nightly.Fixture.PathOf("land-artifacts"));
+        verification.Ok.ShouldBeTrue(verification.Tail);
+        var landBuild = landLaunches.ShouldHaveSingleItem();
+        landBuild.FileName.ShouldBe("dotnet");
+        AssertUnstampedBuild(landBuild.Arguments, "land verification");
+
+        AssertUnstampedBuild(LandAuditTool.BuildArguments("probe.csproj", "out", "artifacts"), "land graph audit");
+        var properties = BuildStep.PropertyArguments([], OperatingSystem.IsWindows());
+        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", "out", properties, maxCpuCount: 1), "checkpoint");
+    }
+
+    private static bool IsDotnetBuild(NightlyLaunch launch) =>
+        string.Equals(Path.GetFileNameWithoutExtension(launch.FileName), "dotnet", StringComparison.OrdinalIgnoreCase)
+        && launch.Arguments.FirstOrDefault() == "build";
+
+    private static void AssertUnstampedBuild(IReadOnlyList<string> arguments, string owner)
+    {
+        arguments.FirstOrDefault().ShouldBe("build", customMessage: owner);
+        arguments.ShouldNotContain(argument => argument.Contains("SourceRevisionId", StringComparison.OrdinalIgnoreCase), owner);
     }
 
     [Test]
