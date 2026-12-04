@@ -1,0 +1,21 @@
+# CARD-2275 S2 qualification follow verification
+
+The watcher emits only run-bound results and retains the last delivered chunk result across Monitor windows. The named affected classes are bounded to the legacy and follow watcher, the named repository guards, and the impacted nightly live-lane row. No full assembly is selected. Fixture work is synchronous and uses a fake clock and portable path helpers. The provisional cost is 12 minutes for each cold server build and its row, 2 minutes for the invariant build and row, plus slot admission. No OS-selected production branch is introduced.
+
+The full task base is `9187b163ad460880cb72ba5b93b95f4c77e39376`. The landed delegate-watch verification plan covers S1.
+
+- V-1. Strict CLI admission and matching schedule, heartbeat, timing and state bindings. The red witness exercises the public parser and watcher with a mismatched heartbeat.
+- V-2. Re-arm transitions, complete per-test lines, flushed output and retry after bad input.
+- V-3. Stale, running over budget, progress heartbeat and bounded exit including saved state.
+- V-4. Bound terminal records, completion verdict and abort evidence. Verify the legacy watchdog view through the same class.
+- R-1. Exercise the named guards and directly matched impacted nightly classes.
+- R-2. Inspect the documented Monitor command and exit map, then verify evidence-diff and the merge tree.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | red | `tests/Antiphon.Tests -> bin-c2275-qual-red/` | follow-red | `/*/*/WatchQualTests/FollowRefusesAHeartbeatFromAnotherRun` | V-1 | Named witness fails at the missing follow behavior | 1 | 12 |
+| CP-2 | follow | `tests/Antiphon.Tests -> bin-c2275-qual-green/` | follow | `/*/*/WatchQualTests/*` | V-1, V-2, V-3, V-4 | All watcher methods | 17 | 12 |
+| CP-3 | follow | CP-2 | guards | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-1 | Every named class | 9 | 2 |
+| CP-4 | follow | `tests/Antiphon.Tests.Invariants -> bin-c2275-qual-inv/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | All fixture cleanup guard methods | 1 | 2 |
