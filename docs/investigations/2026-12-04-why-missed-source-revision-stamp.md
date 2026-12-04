@@ -14,10 +14,12 @@ build mode and replaced the inline solution name in the full-build branch. The
 [plan](../superpowers/plans/2026-12-03-card-0000-rc-invariant-incremental-build-plan.md)
 records that the dispatch had no board card.
 
-## Approving review
+## Review and merge
 
-The plan records Final Review `f260ee1d` with four passes at the introducing
+Final Review `f260ee1d` requested changes after 4/4 passes at the introducing
 commit for CP-1, `/*/Antiphon.Tests.Scripts/NightlyPrerequisiteTests/*`.
+Round 2 Review `1b358431` also requested changes after 7/7 passes. Merge
+`dfca42aa` landed the opt-in change with the open findings recorded on CARD-2271.
 
 ## Outside the selection
 

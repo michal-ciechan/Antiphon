@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.Checkpoints;
 using Antiphon.Nightly;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -170,7 +171,41 @@ public sealed class SourceRevisionStampContractTests
     public void Selected_nightly_build_is_unstamped()
     {
         using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
-        var build = CaptureCleanNightlyBuild(nightly);
+        File.Copy(Path.Combine(DockerStackDocuments.RepoRoot, "Antiphon.sln"),
+            Path.Combine(nightly.Clone, "Antiphon.sln"));
+        var selection = NightlyTestsRunTests.SelectionFixture(nightly.Fixture, mode: "Impact");
+        var impactPath = nightly.Fixture.PathOf("impact.json");
+        File.WriteAllText(impactPath, """
+            { "ok": true, "complete": true, "classes": ["Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests"] }
+            """);
+        // Stop at the build invocation so the fixture needs no compiled suite hosts.
+        nightly.Behaviour = launch => launch.FileName == "git"
+            ? new NightlyLaunchResult
+            {
+                ExitCode = 0,
+                StandardOutputText = launch.Arguments.Contains("rev-parse") ? NightlyTestsWorld.Sha : "",
+            }
+            : NightlyTestsWorld.Result(IsDotnetBuild(launch) ? 1 : 0);
+        var result = nightly.Run(options =>
+        {
+            options.Suites = ["antiphon"];
+            options.RcBuildMode = "selected";
+            options.ReleaseRoot = selection.ReleaseRoot!;
+            options.CandidateId = selection.CandidateId!;
+            options.RunId = selection.RunId!;
+            options.Profile = selection.Profile!;
+            options.ExpectedSha = selection.CandidateSha!;
+            options.GitRef = selection.CandidateRef!;
+            options.TimingRoot = selection.TimingRoot!;
+            options.SelectionMode = selection.SelectionMode!;
+            options.SelectionAttemptPath = selection.SelectionAttemptPath!;
+            options.SelectionAttemptDigest = selection.SelectionAttemptDigest!;
+            options.SelectionPath = selection.SelectionPath!;
+            options.SelectionDigest = selection.SelectionDigest!;
+            options.ImpactSelectionPath = impactPath;
+        });
+        var build = nightly.Launcher.Launches.Where(IsDotnetBuild)
+            .ShouldHaveSingleItem($"{result.Refusal} {result.Error} {nightly.Fixture.Error}");
         build.Arguments[1].ShouldBe(Path.Combine(nightly.Logs, "rc-preparation.slnf"));
         File.Exists(build.Arguments[1]).ShouldBeTrue();
         build.Arguments.ShouldContain("-nodeReuse:false");
@@ -181,7 +216,7 @@ public sealed class SourceRevisionStampContractTests
     public async Task Cpu_capped_land_build_is_unstamped()
     {
         using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
-        var build = await CaptureLandBuild(nightly);
+        var build = await CaptureLandBuild(nightly, new CappedBuildSlotGate());
         build.ShouldContain("-maxcpucount:2");
         AssertUnstampedBuild(build, "CPU-capped land verification");
     }
@@ -205,11 +240,11 @@ public sealed class SourceRevisionStampContractTests
         nightlyBuild.Environment?.Keys.ShouldNotContain(name => name.Equals("SourceRevisionId", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static async Task<string[]> CaptureLandBuild(NightlyTestsWorld nightly)
+    private static async Task<string[]> CaptureLandBuild(NightlyTestsWorld nightly, IBuildSlotGate? buildSlots = null)
     {
         var landLaunches = new List<(string FileName, string[] Arguments)>();
         var verification = await AgentTaskLandService.VerifyWithObserverAsync(nightly.Clone, filter: null,
-            observer: null, ct: CancellationToken.None,
+            observer: null, ct: CancellationToken.None, buildSlots: buildSlots,
             runProcess: (_, _, _, file, args) =>
             {
                 landLaunches.Add((file, args));
@@ -220,6 +255,14 @@ public sealed class SourceRevisionStampContractTests
         var landBuild = landLaunches.ShouldHaveSingleItem();
         landBuild.FileName.ShouldBe("dotnet");
         return landBuild.Arguments;
+    }
+
+    private sealed class CappedBuildSlotGate : IBuildSlotGate
+    {
+        public Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, CancellationToken ct) =>
+            Task.FromResult(new BuildSlotHold(BuildSlotHoldOutcome.Granted, Guid.NewGuid(), 2, TimeSpan.Zero));
+
+        public Task ReleaseAsync(BuildSlotHold hold, Action<string> report, CancellationToken ct) => Task.CompletedTask;
     }
 
     private static bool IsDotnetBuild(NightlyLaunch launch) =>
