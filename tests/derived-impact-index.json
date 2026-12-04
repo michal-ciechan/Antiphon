@@ -4814,8 +4814,8 @@
         "LandRestartReplayTests",
         "RepositoryLeaseWaitersWiringTests",
         "RunnerTaskSettlementTests",
-        "WorktreeResiduePublicationLaneTests",
-        "SourceRevisionStampContractTests"
+        "SourceRevisionStampContractTests",
+        "WorktreeResiduePublicationLaneTests"
       ],
       "owedClasses": [
         "C0824RefOnlyProducerLifecycleTests",
@@ -20405,8 +20405,7 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/LandAuditTool.cs",
       "classes": [
-        "LandGraphCommandTests",
-        "SourceRevisionStampContractTests"
+        "LandGraphCommandTests"
       ]
     },
     {
@@ -20489,8 +20488,7 @@
       "path": "scripts/lib/Antiphon.Nightly/NightlyTests.cs",
       "classes": [
         "RcDirtyLaunchOrderTests",
-        "RcRunEvidenceTests",
-        "SourceRevisionStampContractTests"
+        "RcRunEvidenceTests"
       ]
     },
     {
@@ -23069,7 +23067,8 @@
         "AgentTaskLandSourceFreshnessTests",
         "AgentTaskLandStageOutcomeTests",
         "LandGeneratedArtifactTests",
-        "LandVerificationBuildSlotTests"
+        "LandVerificationBuildSlotTests",
+        "SourceRevisionStampContractTests"
       ]
     },
     {
@@ -46674,7 +46673,8 @@
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyTestsRunTests.cs",
       "classes": [
         "NightlyPrerequisiteTests",
-        "NightlyTestsParityTests"
+        "NightlyTestsParityTests",
+        "SourceRevisionStampContractTests"
       ]
     },
     {
@@ -46685,6 +46685,7 @@
         "NightlyTestsRunTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
+        "SourceRevisionStampContractTests",
         "ToolchainFloorWarningTests"
       ]
     },
@@ -50583,12 +50584,6 @@
         "CheckpointToolCommandTests",
         "CheckpointToolProjectContractTests",
         "HostCleanupCheckpointExtractionTests"
-      ]
-    },
-    {
-      "path": "tools/Antiphon.Checkpoints/Execution/BuildStep.cs",
-      "classes": [
-        "SourceRevisionStampContractTests"
       ]
     },
     {
