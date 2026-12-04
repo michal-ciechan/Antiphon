@@ -20911,6 +20911,7 @@
       "path": "server/Application/Core/AgentKindIntegrations.cs",
       "classes": [
         "AgentProtocolAdapterFactoryTests",
+        "C1729LayeringGuardTests",
         "CodexAgentKindIntegrationTests",
         "CodexBoundaryGuardTests"
       ]
@@ -21071,46 +21072,6 @@
         "TierReasoningEffortAgreementTests",
         "VerificationRoundDeliveryTests",
         "WorktreeDefaultContinuationTests"
-      ]
-    },
-    {
-      "path": "server/Application/Core/CodexAgentKindIntegration.cs",
-      "classes": [
-        "C1729LayeringGuardTests",
-        "CodexAgentKindIntegrationTests"
-      ]
-    },
-    {
-      "path": "server/Application/Core/CodexCliObservation.cs",
-      "classes": [
-        "CodexAgentKindIntegrationTests"
-      ]
-    },
-    {
-      "path": "server/Application/Core/CodexLaunchArgs.cs",
-      "classes": [
-        "AgentTuiLaunchResolverTests",
-        "CardSpawnModelArgumentTests",
-        "CodexAgentKindIntegrationTests",
-        "CodexBootPointerCanaryTests",
-        "CodexBootWedgeProbeTests",
-        "CodexDelegateDispatchTests",
-        "CodexLaunchArgsTests",
-        "CodexPhoneHomeProjectionTests",
-        "DelegateLaunchArgvIntegrityTests",
-        "ProviderEndpointProjectionTests",
-        "TierReasoningEffortAgreementTests"
-      ]
-    },
-    {
-      "path": "server/Application/Core/CodexModelLadder.cs",
-      "classes": [
-        "CodexCliObservationTests",
-        "CodexDelegateDispatchTests",
-        "CodexGpt62LadderTests",
-        "ModelAliasTests",
-        "ModelLevelAliasDisplayTests",
-        "PhoneHomeTaskDispatchProjectionTests"
       ]
     },
     {
@@ -33510,6 +33471,7 @@
         "AgentProtocolAdapterFactoryTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
+        "C1729LayeringGuardTests",
         "CodexRealCliStubProxyCanaryTests",
         "GrokAdapterTests",
         "GrokDelegateEndToEndTests",
@@ -33544,14 +33506,8 @@
       "classes": [
         "C1729LayeringGuardTests",
         "CodexAdapterLocalShellTests",
-        "CodexAdapterRawResponseTests"
-      ]
-    },
-    {
-      "path": "server/Infrastructure/Agents/Pty/CodexRunnerAgentKindIntegration.cs",
-      "classes": [
-        "C1729LayeringGuardTests",
-        "CodexAgentKindIntegrationTests"
+        "CodexAdapterRawResponseTests",
+        "CodexBoundaryGuardTests"
       ]
     },
     {
@@ -33570,18 +33526,6 @@
       "path": "server/Infrastructure/Agents/SessionReconciliationHostedService.cs",
       "classes": [
         "ReviewPackDispatchApiTests"
-      ]
-    },
-    {
-      "path": "server/Infrastructure/Agents/SessionRunner/CodexStartupCaptureStore.cs",
-      "classes": [
-        "CodexAccountBootstrapFailureTests"
-      ]
-    },
-    {
-      "path": "server/Infrastructure/Agents/SessionRunner/CodexSubmitConfirmation.cs",
-      "classes": [
-        "RunnerCodexAdapterSubmitConfirmTests"
       ]
     },
     {
@@ -33760,23 +33704,6 @@
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerStartupStaleObservationTests"
-      ]
-    },
-    {
-      "path": "server/Infrastructure/Agents/SessionRunner/RunnerCodexAdapter.cs",
-      "classes": [
-        "AgentProtocolAdapterFactoryTests",
-        "Card1761RunnerReadPollTests",
-        "CodexAccountBootstrapFailureTests",
-        "CodexAdapterIntegrationTests",
-        "CodexBootPointerCanaryTests",
-        "CodexBoundaryGuardTests",
-        "CodexCommandLengthSessionTests",
-        "CodexResponseAnalyzerTests",
-        "CodexStartupDeliveryTests",
-        "RunnerCodexAdapterReadyTests",
-        "RunnerCodexAdapterSubmitConfirmTests",
-        "RunnerCodexAdapterTurnCompleteTests"
       ]
     },
     {
@@ -38026,6 +37953,91 @@
       ]
     },
     {
+      "path": "src/Antiphon.Server.Codex/CodexAgentKindIntegration.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexAgentKindRegistration.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexCliObservation.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexLaunchArgs.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests",
+        "CardSpawnModelArgumentTests",
+        "CodexAgentKindIntegrationTests",
+        "CodexBootPointerCanaryTests",
+        "CodexBootWedgeProbeTests",
+        "CodexDelegateDispatchTests",
+        "CodexLaunchArgsTests",
+        "CodexPhoneHomeProjectionTests",
+        "DelegateLaunchArgvIntegrityTests",
+        "ProviderEndpointProjectionTests",
+        "TierReasoningEffortAgreementTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexModelLadder.cs",
+      "classes": [
+        "CodexCliObservationTests",
+        "CodexDelegateDispatchTests",
+        "CodexGpt62LadderTests",
+        "ModelAliasTests",
+        "ModelLevelAliasDisplayTests",
+        "PhoneHomeTaskDispatchProjectionTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexRunnerAgentKindIntegration.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexStartupCaptureStore.cs",
+      "classes": [
+        "CodexAccountBootstrapFailureTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/CodexSubmitConfirmation.cs",
+      "classes": [
+        "RunnerCodexAdapterSubmitConfirmTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Codex/RunnerCodexAdapter.cs",
+      "classes": [
+        "AgentProtocolAdapterFactoryTests",
+        "Card1761RunnerReadPollTests",
+        "CodexAccountBootstrapFailureTests",
+        "CodexAdapterIntegrationTests",
+        "CodexBootPointerCanaryTests",
+        "CodexCommandLengthSessionTests",
+        "CodexResponseAnalyzerTests",
+        "CodexStartupDeliveryTests",
+        "RunnerCodexAdapterReadyTests",
+        "RunnerCodexAdapterSubmitConfirmTests",
+        "RunnerCodexAdapterTurnCompleteTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj",
+      "classes": [
+        "CodexBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Server.Git/GitIndexLock.cs",
       "classes": [
         "AgentTaskLandCleanupSafetyTests",
@@ -38067,6 +38079,12 @@
       "path": "src/Antiphon.Server.Git/WindowsOwnedGitLaunch.cs",
       "classes": [
         "OwnedGitProcessContractTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj",
+      "classes": [
+        "CodexBoundaryGuardTests"
       ]
     },
     {
