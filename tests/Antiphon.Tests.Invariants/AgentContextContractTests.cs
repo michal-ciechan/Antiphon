@@ -242,6 +242,34 @@ public class AgentContextContractTests
     }
 
     [Test]
+    public void checkpoint_guidance_reports_a_verbatim_provisioning_paragraph_outside_its_section()
+    {
+        const string path = "docs/docker-stack.md";
+        var guide = $"""
+            # Self-contained Docker stack (CARD-0590)
+
+            ## Shared server2 runner caches (CARD-0849)
+
+            ### Runner checkout: lazy clone and deploy verification (CARD-0631)
+
+            {RunnerProvisioningParagraph}
+
+            ### Task checkpoints
+
+            {RunnerProvisioningParagraph}
+
+            ## Another verification section
+
+            ### Runner checkout: lazy clone and deploy verification (CARD-0631)
+
+            {RunnerProvisioningParagraph}
+            """;
+
+        FindCheckpointGuidanceViolations([path], _ => guide)
+            .ShouldBe([$"{path}:11: git clone", $"{path}:17: git clone"]);
+    }
+
+    [Test]
     public void checkpoint_guidance_keeps_exact_release_and_deprecation_exceptions()
     {
         const string guide = """
