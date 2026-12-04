@@ -3038,11 +3038,12 @@ public sealed partial class SessionMessageQueueService
                     await landBoundary.ReachedAsync("queue-before-typing", landRow.SourceTaskId!.Value, landRow.Id, ct);
             if (await CancelJustClaimedExpiredBriefsAsync(db, run, ct)) return FlushResult.Nothing;
             using var observation = new RuntimePhase(_logger, _timeProvider, sessionId, "queue.delivery-confirm");
-            capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
+            var target = await CaptureDeliveryTargetAsync(sessionId, head.ExecutionTaskId, ct);
+            capturedGeneration = target.Generation;
             outcome = await DeliverAsync(sessionId, body, ct, baseline, ceilings, FirstInputDeadline(run),
                 pointerAttempt: PointerFor(rulesSession.AgentKind, head, sessionGeneration),
                 resumeNote: StandingResumeNote.IsNote(head),
-                taskLaunch: await TaskLaunchForAsync(db, head, ct));
+                taskLaunch: target.TaskLaunch);
         }
         catch (OptionalBriefExpiredException)
         {
@@ -5457,6 +5458,32 @@ public sealed partial class SessionMessageQueueService
             .Select(s => (DateTime?)s.StartedAt)
             .FirstOrDefaultAsync(ct);
         return generation is { } value ? SessionGeneration.Normalize(value) : null;
+    }
+
+    private async Task<(DateTime? Generation, RunnerTaskLaunch? TaskLaunch)> CaptureDeliveryTargetAsync(
+        Guid sessionId, Guid? executionTaskId, CancellationToken ct)
+    {
+        if (executionTaskId is not Guid taskId)
+            return (await CaptureSessionGenerationAsync(sessionId, ct), null);
+
+        // Read the current task binding with the generation immediately before delivery.
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var target = await db.AgentSessions.AsNoTracking()
+            .Where(session => session.Id == sessionId)
+            .Select(session => new
+            {
+                session.StartedAt,
+                Attempt = db.AgentTasks.Where(task => task.Id == taskId && task.AgentSessionId == session.Id)
+                    .Select(task => (int?)task.Attempt)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (target is null)
+            return (null, null);
+
+        return (SessionGeneration.Normalize(target.StartedAt),
+            target.Attempt is int attempt ? new RunnerTaskLaunch(taskId, attempt) : null);
     }
 
     // Internal for controlled failure-handoff coverage: a missing captured token must never
