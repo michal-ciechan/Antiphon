@@ -70,12 +70,8 @@ builder.Services.PostConfigure<PhoneHomeSettings>(settings =>
 });
 builder.Services.AddHttpClient(nameof(PhoneHomeConnectionService));
 builder.Services.AddSingleton<PhoneHomeProcessIdentity>();
-builder.Services.AddOptions<CodexCliVersionSettings>()
-    .Bind(builder.Configuration.GetSection(CodexCliVersionSettings.SectionName))
-    .PostConfigure(settings => settings.Validate()).ValidateOnStart();
-builder.Services.AddSingleton<CodexCliVersionProbe>();
-builder.Services.AddHostedService<CodexCliVersionRefreshService>();
-builder.Services.AddSingleton<CodexSubscriptionUsageProbe>();
+// Codex CLI-version settings, probe and refresh service, and the quota probe (slice 14: CodexRunnerComposition).
+builder.Services.AddCodexRunner(builder.Configuration);
 builder.Services.AddSingleton(sp => new RunnerCapacityState(sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value));
 builder.Services.AddSingleton<RunnerRepositoryActivity>();
 builder.Services.AddSingleton<IPhoneHomeAdoptionGate, PhoneHomeAdoptionGate>();
@@ -236,8 +232,7 @@ ValueTask<object?> HerdrUnreachableFilter(EndpointFilterInvocationContext contex
     var adopted = await runtime.AdoptOrphanedHostsAsync(probe, CancellationToken.None);
     if (adopted > 0)
         app.Logger.LogInformation("Adopted {Count} surviving pty-host session(s) from a previous runner", adopted);
-    await CodexCliVersionRoutes.PrepareAdvertisementAsync(app.Services.GetRequiredService<CodexCliVersionProbe>(),
-        app.Services.GetRequiredService<IPhoneHomeAdoptionGate>(), app.Lifetime.ApplicationStopping);
+    await app.PrepareCodexCliAdvertisementAsync();
     adoptionTiming.Complete();
 }
 

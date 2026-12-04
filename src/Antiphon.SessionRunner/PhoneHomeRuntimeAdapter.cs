@@ -20,7 +20,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         RunnerCapabilityFeatures.WorkspaceRepositoryV1,
         RunnerCapabilityFeatures.WorkspacePublishV1,
         RunnerCapabilityFeatures.WorkspaceCardBranchV1,
-        CodexCliVersionProbe.Capability,
+        ICodexRunnerBackend.CliVersionCapability,
         RunnerCapabilityFeatures.PtyConditionalReadV1,
         RunnerCapabilityFeatures.TranscriptSinceV1,
     ];
@@ -76,7 +76,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
 
     public int OwnedSessionCount => _runtime.LiveSessionCount;
     public async Task<RunnerCodexCliVersionDto?> GetCodexCliVersionAsync(RunnerCodexCliProbeRequest request, CancellationToken ct) =>
-        _runtime.CodexCliProbe is { } probe ? await probe.ProbeAsync(request, false, ct) : null;
+        await _runtime.Codex.ProbeCliVersionAsync(request, ct);
     public async Task<int> KillAllAsync(TimeSpan timeout, CancellationToken ct) =>
         (await _runtime.KillAllAsync(timeout, ct)).Count;
 
@@ -112,7 +112,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         // CARD-1153 D-3: advertised only while the evidence service is ready (adoption done, no latch).
         if (_runtime.AbsenceEvidenceReady)
             features = [.. features, RunnerAbsenceEvidence.Feature];
-        var cli = _runtime.CodexCliProbe?.Snapshot;
+        var cli = _runtime.Codex.CliSnapshot;
         return new RunnerCapabilitiesDto(
             decision.Backend.ToString(), decision.Requested, decision.Reason, decision.FellBack,
             SessionRunnerRuntime.SupportedTranscriptFormats, _build, backends,

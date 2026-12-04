@@ -188,9 +188,9 @@ public static class SessionReadLaunchRoutes
             {
                 return GrokRulesProblemMapper.Map(ex);
             }
-            catch (CodexLaunchException ex)
+            catch (Exception ex) when (ICodexRunnerBackend.IsLaunchRefusal(ex))
             {
-                return CodexLaunchProblemMapper.Map(ex);
+                return ICodexRunnerBackend.MapLaunchRefusal(ex);
             }
             catch (GrokRulesTransportException ex)
             {
@@ -240,9 +240,9 @@ public static class SessionReadLaunchRoutes
             {
                 return GrokRulesProblemMapper.Map(ex);
             }
-            catch (CodexLaunchException ex)
+            catch (Exception ex) when (ICodexRunnerBackend.IsLaunchRefusal(ex))
             {
-                return CodexLaunchProblemMapper.Map(ex);
+                return ICodexRunnerBackend.MapLaunchRefusal(ex);
             }
             catch (GrokRulesTransportException ex)
             {

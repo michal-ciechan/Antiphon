@@ -674,14 +674,14 @@ public sealed partial class SessionRunnerRuntime
                     How = null,
                     Format = TranscriptFormats.Codex,
                 });
-                Tailer = new CodexTranscriptTailer(
+                Tailer = ICodexRunnerBackend.CreateTranscriptTailer(
                     _sessionId, cwd, _events, _logger,
                     claims: _transcriptClaims,
                     inputLog: _inputLog,
                     firstInputUtc: null,
                     childStartUtc: childStartUtc,
                     resumeLaunch: true,
-                    sessionsRoot: CodexTranscriptTailer.ResolveSessionsRoot(null),
+                    sessionsRoot: ICodexRunnerBackend.ResolveSessionsRoot(null),
                     apiErrorTimeZoneId: null,
                     onBound: RecordTranscriptBinding,
                     onUnbound: RecordTranscriptUnbinding);
@@ -796,22 +796,22 @@ public sealed partial class SessionRunnerRuntime
                     SessionId = _sessionId,
                     Cwd = request.Cwd,
                     ChildStartUtc = childStartUtc,
-                    ResumeLaunch = IsCodexResumeLaunch(request.Args),
+                    ResumeLaunch = ICodexRunnerBackend.IsResumeLaunch(request.Args),
                     TranscriptPath = null,
                     How = null,
                     Format = TranscriptFormats.Codex,
-                    ApiErrorTimeZoneId = CodexTranscriptTailer.ResolveApiErrorTimeZoneId(request.Env),
+                    ApiErrorTimeZoneId = ICodexRunnerBackend.ResolveApiErrorTimeZoneId(request.Env),
                 }, request);
 
-                Tailer = new CodexTranscriptTailer(
+                Tailer = ICodexRunnerBackend.CreateTranscriptTailer(
                     _sessionId, request.Cwd, _events, _logger,
                     claims: _transcriptClaims,
                     inputLog: _inputLog,
                     firstInputUtc: null,
                     childStartUtc: childStartUtc,
-                    resumeLaunch: IsCodexResumeLaunch(request.Args),
-                    sessionsRoot: CodexTranscriptTailer.ResolveSessionsRoot(request.Env),
-                    apiErrorTimeZoneId: CodexTranscriptTailer.ResolveApiErrorTimeZoneId(request.Env),
+                    resumeLaunch: ICodexRunnerBackend.IsResumeLaunch(request.Args),
+                    sessionsRoot: ICodexRunnerBackend.ResolveSessionsRoot(request.Env),
+                    apiErrorTimeZoneId: ICodexRunnerBackend.ResolveApiErrorTimeZoneId(request.Env),
                     onBound: RecordTranscriptBinding,
                     onUnbound: RecordTranscriptUnbinding);
                 _tailer.Start();
@@ -1267,16 +1267,8 @@ public sealed partial class SessionRunnerRuntime
         }
 
         // --resume/--continue replay a conversation whose records legitimately predate this launch,
-        // which is exactly what rule C3 would otherwise reject.
-        /// <summary>
-        /// Codex's own resume vocabulary: <c>codex resume</c> / <c>codex fork</c> (subcommands, not
-        /// flags — <c>codex --help</c>, 0.147.0). Deliberately separate from
-        /// <see cref="IsResumeLaunch"/>: Codex's <c>-c</c> is <c>--config</c>, not <c>--continue</c>,
-        /// so reusing the Claude predicate would waive C3 on every configured launch.
-        /// </summary>
-        private static bool IsCodexResumeLaunch(IReadOnlyList<string> args) =>
-            args.Any(a => a is "resume" or "fork");
-
+        // which is exactly what rule C3 would otherwise reject. Codex's own resume vocabulary is
+        // ICodexRunnerBackend.IsResumeLaunch (slice 14), deliberately separate from this predicate.
         private static bool IsResumeLaunch(IReadOnlyList<string> args) =>
             args.Any(a =>
                 a is "--resume" or "-r" or "--continue" or "-c"
@@ -1585,7 +1577,7 @@ public sealed partial class SessionRunnerRuntime
             if (string.Equals(sidecar?.Format, TranscriptFormats.Codex, StringComparison.OrdinalIgnoreCase))
             {
                 _sidecar = sidecar;
-                Tailer = new CodexTranscriptTailer(
+                Tailer = ICodexRunnerBackend.CreateTranscriptTailer(
                     _sessionId, cwd, _events, _logger,
                     claims: _transcriptClaims,
                     inputLog: _inputLog,

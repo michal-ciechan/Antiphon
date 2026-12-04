@@ -643,9 +643,10 @@ public sealed class PhoneHomeCommandDispatcher
         {
             return Error(request, "grok_rules", ex.Message, 409);
         }
-        catch (CodexLaunchException ex) when (ex.Code == CodexLaunchProblemTypes.CliModelUnsupported)
+        catch (Exception ex) when (ICodexRunnerBackend.IsCliModelUnsupported(ex))
         {
-            return Error(request, ex.Code, ex.Message, 409);
+            // The filter matched Code == CliModelUnsupported (ordinal string equality), so this is that code.
+            return Error(request, CodexLaunchProblemTypes.CliModelUnsupported, ex.Message, 409);
         }
         catch (Exception ex) when (IHerdrRunnerBackend.IsLaunchRefusal(ex))
         {
@@ -877,7 +878,7 @@ public sealed class PhoneHomeCommandDispatcher
             throw new PhoneHomeAdmissionException(
                 PhoneHomeProblemTypes.UnsupportedTarget,
                 $"Provider '{body?.Provider}' has no auth probe on this runner; only "
-                + $"'{ClaudeAuthProbe.ProviderName}', '{GrokAuthProbe.ProviderName}' and '{CodexAuthProbe.ProviderName}' are measured.",
+                + $"'{ClaudeAuthProbe.ProviderName}', '{GrokAuthProbe.ProviderName}' and '{ICodexRunnerBackend.AuthProviderName}' are measured.",
                 400);
         if (_authProbe is null)
             return new RunnerProviderAuthDto(provider, null, null, null, DateTimeOffset.UtcNow, "probe_unavailable");
@@ -890,8 +891,8 @@ public sealed class PhoneHomeCommandDispatcher
             return ClaudeAuthProbe.ProviderName;
         if (string.Equals(provider, GrokAuthProbe.ProviderName, StringComparison.OrdinalIgnoreCase))
             return GrokAuthProbe.ProviderName;
-        if (string.Equals(provider, CodexAuthProbe.ProviderName, StringComparison.OrdinalIgnoreCase))
-            return CodexAuthProbe.ProviderName;
+        if (string.Equals(provider, ICodexRunnerBackend.AuthProviderName, StringComparison.OrdinalIgnoreCase))
+            return ICodexRunnerBackend.AuthProviderName;
         return null;
     }
 
@@ -943,7 +944,7 @@ public sealed class PhoneHomeCommandDispatcher
     {
         if (!_settings.CodexAuthProbeEnabled || _authProbe is null || !IsCodexExe(launch.Exe))
             return;
-        var answer = await _authProbe.ProbeAsync(CodexAuthProbe.ProviderName, ct);
+        var answer = await _authProbe.ProbeAsync(ICodexRunnerBackend.AuthProviderName, ct);
         if (answer.LoggedIn != false)
             return;
         throw new PhoneHomeAdmissionException(
