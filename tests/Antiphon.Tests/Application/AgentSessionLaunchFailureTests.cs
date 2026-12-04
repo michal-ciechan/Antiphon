@@ -1853,6 +1853,105 @@ public class AgentSessionLaunchFailureTests
         }
     }
 
+    [Test]
+    [Timeout(10_000)]
+    public async Task Standing_start_preserves_the_retry_prompt_while_failed_launch_cleanup_owns_the_session(CancellationToken ct)
+    {
+        const string prompt = "Retry the standing launch.\nKeep the complete second line.";
+        var release = new PauseBarrier();
+        var failed = new FakeAgentProtocolAdapter { ReadyResult = false };
+        var retry = new FakeAgentProtocolAdapter();
+        await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed, retry]), services =>
+        {
+            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+            services.AddScoped<WorkspaceUseAdmission>();
+            services.AddSingleton(Options.Create(new SessionRunnerSettings { VerifyExecutablesOnServer = false }));
+            services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
+                new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new()
+                {
+                    DefaultDefinition = "fake",
+                    Definitions = { ["fake"] = new AgentDefinition { Kind = "ClaudeCode", Exe = "fake" } },
+                }));
+        }, db => db.AddInterceptors(new SessionWorkspaceReleasePause(release)));
+        fixture.WireDelivery(retry);
+
+        await using var db = fixture.CreateObserverContext();
+        var sessions = db.AgentSessions.AsNoTracking().Where(s => s.Id == fixture.SessionId);
+        await db.AgentSessions.Where(s => s.Id == fixture.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.StandingAgentId, fixture.AgentId), ct);
+        await db.Agents.Where(a => a.Id == fixture.AgentId).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.WorkingDirectory, fixture.Workspace)
+            .SetProperty(a => a.Kind, AgentKind.ClaudeCode)
+            .SetProperty(a => a.AlwaysOn, true), ct);
+
+        var generation = await sessions.Select(s => s.StartedAt).SingleAsync(ct);
+        var queue = fixture.Services.GetRequiredService<AgentSessionLaunchQueue>();
+        var control = fixture.Services.GetRequiredService<AgentControlService>();
+        var request = new StartAgentRequest(Prompt: prompt);
+        var reservations = db.WorkspaceUseReservations.AsNoTracking().Where(r => r.SessionId == fixture.SessionId);
+        var prompts = db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == fixture.SessionId
+            && t.Kind == TranscriptKinds.UserPrompt);
+        queue.EnqueueInteractiveSession(fixture.SessionId, fixture.AgentId, generation,
+            new AgentLaunchSpec("fake", AgentKind.ClaudeCode, "fake", [], new Dictionary<string, string>(),
+                fixture.Workspace, 120, 30), remoteControlName: null, initialPrompt: prompt);
+        try
+        {
+            await release.Paused.Task.WaitAsync(ct);
+            var ended = await sessions.SingleAsync(ct);
+            ended.Status.ShouldBe(SessionStatus.Failed);
+            ended.FailureReason.ShouldBe(AgentSessionService.NotReadyBase);
+            queue.OwnsGeneration(fixture.SessionId, generation).ShouldBeTrue();
+            failed.KillGenerationCalls.ShouldBe([generation]);
+            failed.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
+            var original = await reservations.SingleAsync(ct);
+            original.Active.ShouldBeTrue();
+
+            var conflict = await Should.ThrowAsync<ConflictException>(() => control.StartAsync(fixture.AgentId, request, ct));
+            conflict.StatusCode.ShouldBe(409);
+            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            retry.Started.ShouldBeFalse();
+            (await sessions.SingleAsync(ct)).StartedAt.ShouldBe(generation);
+            (await prompts.AnyAsync(ct)).ShouldBeFalse();
+            (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == fixture.SessionId, ct)).ShouldBeFalse();
+
+            release.SignalRelease();
+            await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), ct);
+            queue.Owns(fixture.SessionId).ShouldBeFalse();
+            (await reservations.SingleAsync(r => r.Id == original.Id, ct)).Active.ShouldBeFalse();
+
+            var accepted = await control.StartAsync(fixture.AgentId, request, ct);
+            accepted.PersistentSessionId.ShouldBe(fixture.SessionId.ToString("D"));
+            await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), ct);
+            var running = await sessions.SingleAsync(ct);
+            running.Status.ShouldBe(SessionStatus.Running);
+            running.StartedAt.ShouldBeGreaterThan(generation);
+            retry.StartedAcceptedGeneration.ShouldBe(running.StartedAt);
+            var submitted = (await prompts.ToListAsync(ct)).ShouldHaveSingleItem();
+            submitted.CreatedAt.ShouldBeGreaterThanOrEqualTo(running.StartedAt);
+            submitted.Text.ShouldBe(prompt);
+        }
+        finally
+        {
+            release.SignalRelease();
+            await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+            await reservations.ExecuteDeleteAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class SessionWorkspaceReleasePause(PauseBarrier release) : DbCommandInterceptor
+    {
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            if (command.CommandText.StartsWith("UPDATE \"WorkspaceUseReservations\"", StringComparison.Ordinal))
+            {
+                release.SignalPaused();
+                await release.Release.Task.WaitAsync(ct);
+            }
+            return result;
+        }
+    }
+
     private sealed class ReadinessQueueLog : ILogger<AgentSessionLaunchQueue>
     {
         public TaskCompletionSource<Exception> Failure { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
