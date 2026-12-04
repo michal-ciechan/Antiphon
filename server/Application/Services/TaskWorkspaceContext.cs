@@ -26,7 +26,12 @@ public interface ITaskWorkspaceContextReader
     Task<TaskWorkspaceContext> RequireRemoteExecutionAsync(AgentTask task, CancellationToken ct);
 }
 
-public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspaceContextReader
+public interface ICurrentTaskWorkspaceReader
+{
+    Task<TaskWorkspaceContext> ResolveCurrentAsync(AgentTask task, CancellationToken ct);
+}
+
+public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspaceContextReader, ICurrentTaskWorkspaceReader
 {
     internal Task<bool> MatchesParkAsync(AgentTask task, AgentTaskPark park, bool resumed, CancellationToken ct) =>
         SettlementSyncWorkspaceSnapshot.MatchesParkAsync(this, task, park, resumed, ct);

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -60,6 +61,8 @@ public partial class CapacityAdmissionLifecycleTests
                     services.AddSingleton<ISessionRunnerDirectory, ReadyDirectory>();
                     services.AddSingleton<RemoteWorkspaceService>();
                     services.AddSingleton<RemoteWorkspacePreparer>();
+                    services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+                    services.TryAddScoped<RemoteWorkspaceReadiness>();
                     services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
                     services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 }

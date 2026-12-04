@@ -611,6 +611,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TerminalRunnerSeatReleaseService>();
         builder.Services.Configure<BlockedTaskParkingOptions>(
             builder.Configuration.GetSection(BlockedTaskParkingOptions.SectionName));
+        builder.Services.AddScoped<IBlockedTaskParkingStore, BlockedTaskParkingStore>();
+        builder.Services.AddScoped<ICurrentTaskWorkspaceReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<BlockedTaskParkingService>();
         builder.Services.AddScoped<LocalTaskParkPublisher>();
         builder.Services.AddScoped<ITaskParkPublicationStore, TaskParkPublicationPersistence>();
@@ -905,6 +907,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<QueuedAdmissionAlertCursor>();
         // CARD-0633 D-4: runner-bound remote preparation runs here, off the serial dispatch tick.
         builder.Services.AddSingleton<RemoteWorkspacePreparer>();
+        builder.Services.AddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        builder.Services.AddScoped<RemoteWorkspaceReadiness>();
         builder.Services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         // CARD-0824 S1: the workspace slot release reconciler (inert unless Delegation:WorkspaceSlotsEnabled).
         builder.Services.AddScoped<WorkspaceSlotReleaseService>();

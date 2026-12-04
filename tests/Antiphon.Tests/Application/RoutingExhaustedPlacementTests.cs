@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
@@ -644,6 +645,8 @@ public sealed class RoutingExhaustedPlacementTests
             services.AddSingleton<PhoneHomeLaunchPolicy>();
             services.AddSingleton<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+            services.TryAddScoped<RemoteWorkspaceReadiness>();
             services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);

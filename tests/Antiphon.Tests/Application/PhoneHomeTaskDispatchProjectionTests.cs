@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -594,6 +595,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddSingleton<ILandingGit>(git ?? new PushGit());
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        services.TryAddScoped<RemoteWorkspaceReadiness>();
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);

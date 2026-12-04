@@ -146,6 +146,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
                     services.AddScoped<RemoteWorkspaceService>();
                     services.AddSingleton<RemoteWorkspacePreparer>();
+                    services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+                    services.TryAddScoped<RemoteWorkspaceReadiness>();
                     services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
                     services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.RemoveAll<IWorktreeManager>();

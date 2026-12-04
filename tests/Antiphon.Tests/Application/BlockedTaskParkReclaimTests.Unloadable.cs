@@ -910,7 +910,8 @@ public sealed partial class BlockedTaskParkReclaimTests
     {
         await using (db)
         {
-            return await new BlockedTaskParkingService(db, clock, Options.Create(new BlockedTaskParkingOptions
+            return await new BlockedTaskParkingService(new BlockedTaskParkingStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+                new TaskWorkspaceContextResolver(db), clock, Options.Create(new BlockedTaskParkingOptions
             {
                 Enabled = true, ReclaimHeldBackoffSeconds = backoff
             })).StampUnloadedHeldAttemptAsync(parkId, revision, observedDue, default);
