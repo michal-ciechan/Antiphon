@@ -221,8 +221,9 @@ public sealed class CompletionNoteWorkHostedService(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var runner = new SpecialistTaskRunner(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
-                    clock, logger, scope.ServiceProvider.GetService<IAlertService>());
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db),
+                    new EfSetBasedWriter(db), clock, logger, scope.ServiceProvider.GetService<IAlertService>());
                 await runner.RaiseUnavailableAsync(failure.Spec, null, failure.Reason, budget.Token);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)

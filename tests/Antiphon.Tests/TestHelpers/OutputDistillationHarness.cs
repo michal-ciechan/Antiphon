@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -85,8 +86,10 @@ internal sealed class OutputDistillationHarness : IDisposable
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         services.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+        services.TryAddScoped<ISpecialistTaskStore, SpecialistTaskStore>();
         services.AddScoped(sp => new SpecialistTaskRunner(
-            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ISpecialistTaskStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            sp.GetRequiredService<ISetBasedWriter>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
             sp.GetService<IModelAvailability>()));
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();

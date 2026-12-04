@@ -108,7 +108,7 @@ public sealed class AgentTaskCheckService
         _logger = logger;
         _ptyProfile = ptyProfile;
         _interpreter = interpreter;
-        _runner = runner ?? new SpecialistTaskRunner(db, timeProvider, logger, alerts);
+        _runner = runner ?? new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), timeProvider, logger, alerts);
         _requests = requests;
         _specialistHealth = specialistHealth;
         _legacyNotes = legacyNotes;

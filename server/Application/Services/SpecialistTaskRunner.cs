@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -50,20 +48,26 @@ public sealed class SpecialistTaskRunner
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan UnavailableDedupWindow = TimeSpan.FromMinutes(1);
 
-    private readonly AppDbContext _db;
+    private readonly ISpecialistTaskStore _store;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ISetBasedWriter _writer;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
     private readonly IAlertService? _alerts;
     private readonly IModelAvailability? _availability;
 
     public SpecialistTaskRunner(
-        AppDbContext db,
+        ISpecialistTaskStore store,
+        IUnitOfWork unitOfWork,
+        ISetBasedWriter writer,
         TimeProvider timeProvider,
         ILogger logger,
         IAlertService? alerts = null,
         IModelAvailability? modelAvailability = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
+        _writer = writer;
         _timeProvider = timeProvider;
         _logger = logger;
         _alerts = alerts;
@@ -116,7 +120,7 @@ public sealed class SpecialistTaskRunner
         try
         {
             token.ThrowIfCancellationRequested();
-            var seat = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == spec.Slug, token);
+            var seat = await _store.FindAgentBySlugAsync(spec.Slug, token);
             var held = await CheckHold(seat);
             if (held is not null) return held;
             seat = await ensure(token);
@@ -125,9 +129,7 @@ public sealed class SpecialistTaskRunner
             if (seat is null) return Result(SpecialistRunOutcome.Disabled, "disabled");
             held = await CheckHold(seat);
             if (held is not null) return held;
-            var backlog = await _db.AgentTasks.CountAsync(t => t.AgentId == seat.Id && t.Role == spec.Role
-                && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working), token);
+            var backlog = await _store.CountPendingAsync(seat.Id, spec.Role, token);
             token.ThrowIfCancellationRequested();
             if (backlog >= Math.Max(1, maxBacklog)) return Result(SpecialistRunOutcome.Busy, "run-backlog");
             run = await CreateRunTaskAsync(spec, seat, title, goal, null, token, policy.DeadlineAt.UtcDateTime);
@@ -135,7 +137,7 @@ public sealed class SpecialistTaskRunner
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                var row = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == run.Id, token);
+                var row = await _store.FindTaskAsync(run.Id, token);
                 if (row is null) return Result(SpecialistRunOutcome.Failed, "run-missing");
                 began |= row.DispatchedAt is not null || row.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working;
                 phase = began ? "await-settlement" : "dispatch-queue";
@@ -154,14 +156,14 @@ public sealed class SpecialistTaskRunner
                 }
                 if (row.Status == AgentTaskStatus.Queued)
                 {
-                    seat = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == row.AgentId, token);
+                    seat = await _store.FindAgentAsync(row.AgentId, token);
                     held = await CheckHold(seat, row.AgentKind);
                     if (held is not null)
                     {
                         // Dispatch may have won during the availability read. Never cancel active work.
                         var canceled = await CancelQueuedAsync(row.Id, held.Reason!, token);
                         if (canceled) return held;
-                        var current = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == row.Id, token);
+                        var current = await _store.FindTaskAsync(row.Id, token);
                         began |= current?.DispatchedAt is not null;
                         if (began) phase = "await-settlement";
                     }
@@ -189,11 +191,14 @@ public sealed class SpecialistTaskRunner
     {
         var completedAt = _timeProvider.GetUtcNow().UtcDateTime;
         var token = Guid.NewGuid();
-        return await _db.AgentTasks.Where(t => t.Id == runId && t.Status == AgentTaskStatus.Queued)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
-                .SetProperty(t => t.CompletedAt, completedAt)
-                .SetProperty(t => t.FailureReason, reason)
-                .SetProperty(t => t.ConcurrencyToken, token), ct) > 0;
+        return await _writer.UpdateAsync<AgentTask>(
+            t => t.Id == runId && t.Status == AgentTaskStatus.Queued,
+            [
+                ColumnValue<AgentTask>.Of(t => t.Status, AgentTaskStatus.Canceled),
+                ColumnValue<AgentTask>.Of(t => t.CompletedAt, (DateTime?)completedAt),
+                ColumnValue<AgentTask>.Of(t => t.FailureReason, reason),
+                ColumnValue<AgentTask>.Of(t => t.ConcurrencyToken, token),
+            ], ct) > 0;
     }
 
     public static string UnavailableDedupKey(AgentIncidentKind kind, Guid agentId) =>
@@ -231,19 +236,13 @@ public sealed class SpecialistTaskRunner
             return Finish(SpecialistRunOutcome.Disabled, started);
 
         if (spec.Role == StandingSpecialistSeatPolicy.Role
-            && await CheckCompactionAdmission.ClosesSeatAsync(_db, specialist.Id, ct))
+            && await _store.ClosesSeatAsync(specialist.Id, ct))
         {
             return new SpecialistRun(
                 SpecialistRunOutcome.Held, null, 0m, WaitMs(started), null, "compaction-continuation-stalled");
         }
 
-        var backlog = await _db.AgentTasks.CountAsync(
-            t => t.AgentId == specialist.Id
-                && t.Role == spec.Role
-                && (t.Status == AgentTaskStatus.Queued
-                    || t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working),
-            ct);
+        var backlog = await _store.CountPendingAsync(specialist.Id, spec.Role, ct);
         if (backlog >= Math.Max(1, maxBacklog))
         {
             _logger.LogInformation(
@@ -321,7 +320,7 @@ public sealed class SpecialistTaskRunner
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var id = Guid.NewGuid();
         var selectedSession = Guid.TryParse(specialist.PersistentSessionId, out var sessionId)
-            ? await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
+            ? await _store.FindSessionAsync(sessionId, ct)
             : null;
         var row = new AgentTask
         {
@@ -364,11 +363,10 @@ public sealed class SpecialistTaskRunner
                 + $" Session: {row.SpecialistSessionId:D} at {row.SpecialistSessionStartedAt:O}.",
             At = now,
         };
-        _db.AgentTasks.Add(row);
-        _db.AgentTaskEvents.Add(created);
+        _store.AddRun(row, created);
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
         }
         catch
         {
@@ -382,8 +380,7 @@ public sealed class SpecialistTaskRunner
             // seat occupancy rule blocks the NEXT real run behind it, and the result is billed and
             // read by nobody. Abandoned work must not stay dispatchable, so it is detached here,
             // at the only point that knows the write is being given up on.
-            _db.Entry(row).State = EntityState.Detached;
-            _db.Entry(created).State = EntityState.Detached;
+            _store.DetachRun(row, created);
             throw;
         }
         return row;
@@ -398,8 +395,7 @@ public sealed class SpecialistTaskRunner
 
         while (true)
         {
-            var row = await _db.AgentTasks.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == runId, ct);
+            var row = await _store.FindTaskAsync(runId, ct);
             if (row is null)
                 return null;
             if (AgentTaskService.IsSettled(row.Status) || row.Status == AgentTaskStatus.Blocked)
@@ -417,16 +413,7 @@ public sealed class SpecialistTaskRunner
     {
         try
         {
-            var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var rows = await _db.AgentTasks
-                .Where(t => t.Id == runId && t.Status == AgentTaskStatus.Queued)
-                .ExecuteUpdateAsync(
-                    s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
-                          .SetProperty(t => t.CompletedAt, now)
-                          .SetProperty(t => t.FailureReason, "The caller that asked for it stopped waiting.")
-                          .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()),
-                    ct);
-            if (rows > 0)
+            if (await CancelQueuedAsync(runId, "The caller that asked for it stopped waiting.", ct))
             {
                 _logger.LogDebug(
                     "Specialist run {ShortId} cancelled — it never left the queue",
@@ -449,8 +436,7 @@ public sealed class SpecialistTaskRunner
             var agent = specialist;
             if (agent is null)
             {
-                agent = await _db.Agents.AsNoTracking()
-                    .FirstOrDefaultAsync(a => a.Slug == spec.Slug, ct);
+                agent = await _store.FindAgentBySlugAsync(spec.Slug, ct);
             }
 
             if (agent is null)
@@ -459,11 +445,7 @@ public sealed class SpecialistTaskRunner
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             var windowStart = now - UnavailableDedupWindow;
             var kind = spec.UnavailableIncidentKind;
-            var already = await _db.AgentIncidents.AnyAsync(
-                i => i.AgentId == agent.Id
-                    && i.Kind == kind
-                    && i.CreatedAt >= windowStart,
-                ct);
+            var already = await _store.HasIncidentSinceAsync(agent.Id, kind, windowStart, ct);
             if (already)
                 return;
 
@@ -473,7 +455,7 @@ public sealed class SpecialistTaskRunner
             var message =
                 $"{spec.DisplayName} '{agent.Slug}' could not complete a run ({reason}).";
 
-            _db.AgentIncidents.Add(new AgentIncident
+            _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agent.Id,
@@ -483,7 +465,7 @@ public sealed class SpecialistTaskRunner
                 Message = message,
                 CreatedAt = now,
             });
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
 
             if (_alerts is null)
                 return;

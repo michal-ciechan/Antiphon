@@ -707,6 +707,8 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection("CheckpointReceipts"));
         builder.Services.AddScoped<ICheckpointReceiptValidator, Antiphon.Server.Infrastructure.Verification.CheckpointReceiptValidator>();
         builder.Services.AddScoped<ReviewEvidenceCorrectionService>();
+        builder.Services.AddScoped<IPipelineHandoffActionStore, PipelineHandoffActionStore>();
+        builder.Services.AddScoped<ISpecialistTaskStore, SpecialistTaskStore>();
         builder.Services.AddScoped<PipelineHandoffActionService>();
         // Scheduled check-ins on a running delegate (CARD-0047). The probe is read-only by
         // construction — see its constructor; the queue is the hand-off that keeps the dispatcher's
@@ -736,7 +738,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<SpecialistFailureQueue>();
         builder.Services.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
         builder.Services.AddScoped(sp => new SpecialistTaskRunner(
-            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ISpecialistTaskStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            sp.GetRequiredService<ISetBasedWriter>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
             sp.GetService<IModelAvailability>()));
         builder.Services.AddScoped<OutputDistillationService>();

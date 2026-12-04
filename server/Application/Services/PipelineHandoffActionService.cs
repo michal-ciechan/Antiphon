@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Globalization;
 using System.Security.Cryptography;
 using Antiphon.Server.Application.Dtos;
@@ -5,9 +6,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -15,7 +14,9 @@ namespace Antiphon.Server.Application.Services;
 /// Explicit caller accounting only. No scanner, timer, delivery receipt or read creates a
 /// consumption record. Child admission is a separate operation owned by the admission boundary.
 /// </summary>
-public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider clock, IServiceScopeFactory? scopes = null)
+public sealed class PipelineHandoffActionService(
+    IPipelineHandoffActionStore store, IUnitOfWork unitOfWork, IRowLocks locks,
+    TimeProvider clock, IServiceScopeFactory? scopes = null)
 {
     public async Task<PipelineHandoffActionDto> RecordAsync(Guid predecessorId,
         PipelineHandoffActionRequest request, string actor, CancellationToken ct)
@@ -25,41 +26,33 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
         if (request.NextObservationAt is { } nextObservation)
             request = request with { NextObservationAt = new DateTime(nextObservation.Ticks - nextObservation.Ticks % 10, nextObservation.Kind) };
         Validate(request, actor, now);
-        var predecessor = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == predecessorId, ct)
+        var predecessor = await store.FindTaskAsync(predecessorId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), predecessorId);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
         // The shared admission/close order starts at the card. Locking the predecessor also
         // serializes the first insert before an action row exists.
         if (predecessor.CardId is Guid cardId)
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Cards\" WHERE \"Id\" = {cardId} FOR UPDATE", ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {predecessorId} FOR UPDATE", ct);
-        var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == predecessorId, ct);
+            await locks.LockAsync<Card>(cardId, ct);
+        await locks.LockAsync<AgentTask>(predecessorId, ct);
+        var current = await store.ReadTaskAsync(predecessorId, ct);
         if (current.CardId != predecessor.CardId || current.ProjectId != predecessor.ProjectId
             || current.Attempt != request.Attempt || current.Status != AgentTaskStatus.Succeeded
             || current.NextStage is not { } next || !PipelineHandoff.TryToStageRole(next, out var role)
             || role != request.NextStage)
             throw Refuse("predecessor_changed");
-        var settlement = await db.AgentTaskEvents.AsNoTracking().SingleOrDefaultAsync(e =>
-            e.Id == request.SettlementEventId && e.AgentTaskId == predecessorId
-            && e.Type == AgentTaskEventType.Completed && e.At == current.CompletedAt, ct)
+        var settlement = await store.FindSettlementAsync(predecessorId, request.SettlementEventId, current.CompletedAt, ct)
             ?? throw Refuse("settlement_changed");
-        if (await TaskSuccessorFence.ReasonAsync(db, current, ct) is not null)
+        if (await store.SuccessorFenceReasonAsync(current, ct) is not null)
             throw Refuse("successor_held");
         await RequireWorkflowAsync(current, request, ct);
 
-        var action = await db.PipelineHandoffActions.SingleOrDefaultAsync(a =>
-            a.PredecessorTaskId == predecessorId && a.Attempt == request.Attempt
-            && a.SettlementEventId == request.SettlementEventId && a.NextStage == request.NextStage
-            && a.WorkflowRunId == request.WorkflowRunId
-            && a.PipelineDefinitionRevisionId == request.PipelineDefinitionRevisionId
-            && a.CurrentStageId == request.CurrentStageId && a.WorkflowUpdatedAt == request.WorkflowUpdatedAt, ct);
+        var action = await store.FindTrackedActionAsync(predecessorId, request, ct);
         if (action is not null)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"PipelineHandoffActions\" WHERE \"Id\" = {action.Id} FOR UPDATE", ct);
-            await db.Entry(action).ReloadAsync(ct);
+            await locks.LockAsync<PipelineHandoffAction>(action.Id, ct);
+            await store.ReloadAsync(action, ct);
         }
-        var last = action is null ? null : await db.PipelineHandoffObservations.AsNoTracking()
-            .Where(o => o.ActionId == action.Id).OrderByDescending(o => o.Sequence).FirstOrDefaultAsync(ct);
+        var last = action is null ? null : await store.FindLatestObservationAsync(action.Id, ct);
         if (last is not null && request.ExpectedObservationSequence == last.Sequence - 1
             && last.ReasonCode == request.ReasonCode && last.Detail == request.Detail
             && last.NextObservationAt == request.NextObservationAt && last.Actor == actor
@@ -82,7 +75,7 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
             CurrentStageId = request.CurrentStageId, WorkflowUpdatedAt = request.WorkflowUpdatedAt,
             SettledAt = settlement.At, CreatedAt = now, Actor = actor, RecipientSessionId = current.ParentSessionId,
         };
-        if (db.Entry(action).State == EntityState.Detached) db.PipelineHandoffActions.Add(action);
+        store.TrackNewAction(action);
         if (request.Receipt is { } receipt)
         {
             if (action.NotificationId is not null && !SameReceipt(action, receipt)) throw Refuse("receipt_changed");
@@ -96,23 +89,22 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
             action.EligibleAt = now;
         action.ReasonCode = request.ReasonCode;
         action.NextObservationAt = request.NextObservationAt;
-        db.PipelineHandoffObservations.Add(new PipelineHandoffObservation
+        store.AddObservation(new PipelineHandoffObservation
         {
             Id = Guid.NewGuid(), ActionId = action.Id, Sequence = (last?.Sequence ?? 0) + 1,
             ReasonCode = request.ReasonCode, Detail = request.Detail, Actor = actor,
             ObservedAt = now, NextObservationAt = request.NextObservationAt,
         });
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return await ReadAsync(action, ct);
     }
 
     public async Task<IReadOnlyList<PipelineHandoffActionDto>> GetAsync(Guid predecessorId, CancellationToken ct)
     {
-        if (!await db.AgentTasks.AnyAsync(t => t.Id == predecessorId, ct))
+        if (!await store.TaskExistsAsync(predecessorId, ct))
             throw new NotFoundException(nameof(AgentTask), predecessorId);
-        var actions = await db.PipelineHandoffActions.AsNoTracking().Where(a => a.PredecessorTaskId == predecessorId)
-            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync(ct);
+        var actions = await store.ListActionsAsync(predecessorId, ct);
         var results = new List<PipelineHandoffActionDto>();
         foreach (var action in actions) results.Add(await ReadAsync(action, ct, tolerateChildMismatch: true));
         return results;
@@ -122,8 +114,7 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
         PipelineHandoffChildRequest request, AgentTaskService.Caller caller, string actor, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
-        var action = await db.PipelineHandoffActions.AsNoTracking().SingleOrDefaultAsync(a =>
-            a.Id == actionId && a.PredecessorTaskId == predecessorId, ct)
+        var action = await store.FindActionAsync(predecessorId, actionId, ct)
             ?? throw new NotFoundException("PipelineHandoffAction", actionId);
         if (!caller.IsOperator && (action.RecipientSessionId is null || action.RecipientSessionId != caller.SessionId))
             throw new ForbiddenException("Only the completion recipient may request its child.", "handoff_recipient_denied");
@@ -137,7 +128,7 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
             if (action.ChildTaskId is Guid childId)
             {
                 if (action.RequestDigest != AgentTaskService.HandoffRequestDigest(request.Task)) throw Refuse("request_changed");
-                var child = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == childId, ct);
+                var child = await store.FindTaskAsync(childId, ct);
                 if (child is null || child.CardId != action.CardId || child.ProjectId != action.ProjectId
                     || child.Role != action.NextStage) throw Refuse("child_mismatch");
                 // Recovery of a committed request must not spend again or re-run launch gates.
@@ -161,12 +152,12 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
 
     private async Task RecordRefusalAsync(PipelineHandoffAction observed, HttpException error, string actor, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         if (observed.CardId is Guid cardId)
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Cards\" WHERE \"Id\" = {cardId} FOR UPDATE", ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"PipelineHandoffActions\" WHERE \"Id\" = {observed.Id} FOR UPDATE", ct);
-        var action = await db.PipelineHandoffActions.SingleAsync(a => a.Id == observed.Id, ct);
-        await db.Entry(action).ReloadAsync(ct);
+            await locks.LockAsync<Card>(cardId, ct);
+        await locks.LockAsync<PipelineHandoffAction>(observed.Id, ct);
+        var action = await store.ReadTrackedActionAsync(observed.Id, ct);
+        await store.ReloadAsync(action, ct);
         if (action.ChildTaskId is not null) { await tx.CommitAsync(ct); return; }
         var code = error.Code ?? "validation_failed";
         var reason = code switch
@@ -180,18 +171,17 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
                 k.Equals("RunnerId", StringComparison.OrdinalIgnoreCase) || k.Equals("RequiredPlatform", StringComparison.OrdinalIgnoreCase)) => "placement",
             _ => "evidence",
         };
-        var sequence = await db.PipelineHandoffObservations.Where(o => o.ActionId == action.Id)
-            .Select(o => (long?)o.Sequence).MaxAsync(ct) ?? 0;
+        var sequence = await store.MaxSequenceAsync(action.Id, ct) ?? 0;
         var now = clock.GetUtcNow().UtcDateTime;
         action.ReasonCode = reason;
         action.NextObservationAt = now.AddMinutes(5);
-        db.PipelineHandoffObservations.Add(new PipelineHandoffObservation
+        store.AddObservation(new PipelineHandoffObservation
         {
             Id = Guid.NewGuid(), ActionId = action.Id, Sequence = sequence + 1, Actor = actor,
             ReasonCode = reason, Detail = "Child request refused: " + code,
             ObservedAt = now, NextObservationAt = action.NextObservationAt,
         });
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
     }
 
@@ -199,9 +189,9 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
         bool tolerateChildMismatch = false)
     {
         // Always fetch a detached snapshot: projection must not write cached task clocks back.
-        var snapshot = await db.PipelineHandoffActions.AsNoTracking().SingleAsync(a => a.Id == action.Id, ct);
+        var snapshot = await store.ReadActionAsync(action.Id, ct);
         var child = snapshot.ChildTaskId is { } childId
-            ? await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == childId, ct) : null;
+            ? await store.FindTaskAsync(childId, ct) : null;
         var mismatch = snapshot.ChildTaskId is not null && (child is null || child.CardId != snapshot.CardId
             || child.ProjectId != snapshot.ProjectId || child.Role != snapshot.NextStage);
         if (mismatch)
@@ -212,8 +202,7 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
         }
         snapshot.ChildCreatedAt = child?.CreatedAt;
         snapshot.ChildDispatchedAt = child?.DispatchedAt;
-        var history = await db.PipelineHandoffObservations.AsNoTracking().Where(o => o.ActionId == action.Id)
-            .OrderBy(o => o.Sequence).ToListAsync(ct);
+        var history = await store.ListObservationsAsync(action.Id, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         bool? timely = snapshot.EligibleAt is { } eligible && child is not null
             ? child.CreatedAt >= eligible && child.CreatedAt - eligible <= TimeSpan.FromMinutes(5) : null;
@@ -256,11 +245,11 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
     private async Task RequireWorkflowAsync(AgentTask predecessor, PipelineHandoffActionRequest request, CancellationToken ct)
     {
         var card = predecessor.CardId is { } id
-            ? await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct) : null;
+            ? await store.FindCardAsync(id, ct) : null;
         if (card?.ActiveWorkflowRunId != request.WorkflowRunId) throw Refuse("workflow_changed");
         if (request.WorkflowRunId is { } runId)
         {
-            var run = await db.CardWorkflowRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, ct);
+            var run = await store.FindWorkflowAsync(runId, ct);
             if (run is null || run.CardId != predecessor.CardId
                 || run.PipelineDefinitionRevisionId != request.PipelineDefinitionRevisionId
                 || run.CurrentStageId != request.CurrentStageId || run.UpdatedAt != request.WorkflowUpdatedAt)
@@ -273,10 +262,9 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
     private async Task BindReceiptAsync(PipelineHandoffAction action, AgentTask predecessor,
         PipelineHandoffReceiptReference receipt, CancellationToken ct)
     {
-        var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleOrDefaultAsync(n => n.Id == receipt.NotificationId, ct);
-        var queue = await db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(q => q.Id == receipt.QueueId, ct);
-        var generation = await db.AgentSessions.AsNoTracking().Where(s => s.Id == receipt.RecipientSessionId)
-            .Select(s => s.StartedAt).SingleOrDefaultAsync(ct);
+        var note = await store.FindNotificationAsync(receipt.NotificationId, ct);
+        var queue = await store.FindQueueAsync(receipt.QueueId, ct);
+        var generation = await store.ReadGenerationAsync(receipt.RecipientSessionId, ct);
         var rendering = TaskCompletionNotification.TryReadDelivery(note?.CompletionDeliveryJson);
         if (note is null || queue is null || rendering is null || note.TaskId != predecessor.Id
             || note.SourceEventId != action.SettlementEventId || note.Kind != LandNotificationKind.TaskCompletion
@@ -289,10 +277,8 @@ public sealed class PipelineHandoffActionService(AppDbContext db, TimeProvider c
             || !rendering.MemberQueueIds.Contains(queue.Id)
             || !string.Equals(rendering.WireSha256, receipt.WireDigest, StringComparison.OrdinalIgnoreCase))
             throw Refuse("foreign_receipt");
-        var prompts = LandNoteReceipt.Prompts(db.TranscriptEntries.AsNoTracking(), receipt.RecipientSessionId,
-            note.IsLegacy, note.Kind, queue.LastDeliveryBaselineSequence, queue.LastDeliveryStartedAt, 0);
-        var prompt = prompts is null ? null : await prompts.SingleOrDefaultAsync(p => p.Sequence == receipt.ReceiptSequence, ct);
-        if (prompt?.Text is null || !LandNoteReceipt.IsReceipt(rendering.WireText, prompt.Text))
+        var prompt = await store.FindReceiptPromptAsync(receipt.RecipientSessionId, note, queue, receipt.ReceiptSequence, ct);
+        if (prompt?.Text is null || !LandNoteReceiptMatch.IsReceipt(rendering.WireText, prompt.Text))
             throw Refuse("foreign_receipt");
         if (rendering.SpillPath is { } path)
         {

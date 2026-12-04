@@ -412,7 +412,7 @@ public class SpecialistExecutionIdentityTests
             await db.SaveChangesAsync();
             await db.Entry(session).ReloadAsync();
             var stop = new CancellationTokenSource(TimeSpan.FromMinutes(6));
-            var runner = new SpecialistTaskRunner(db, TimeProvider.System, NullLogger.Instance,
+            var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), TimeProvider.System, NullLogger.Instance,
                 modelAvailability: new RecordingAvailability());
             var spec = CheckInterpreterProvisioner.Spec(settings);
             var pending = deadlinePolicy
@@ -640,7 +640,7 @@ public class SpecialistExecutionIdentityTests
         // Use the database's timestamp precision as the selection evidence.
         await db.Entry(session).ReloadAsync();
         var availability = new RecordingAvailability();
-        var runner = new SpecialistTaskRunner(db, TimeProvider.System, NullLogger.Instance,
+        var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), TimeProvider.System, NullLogger.Instance,
             modelAvailability: availability);
         var spec = CheckInterpreterProvisioner.Spec(new DelegationSettings()) with { Slug = seat.Slug };
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -759,7 +759,7 @@ public class SpecialistExecutionIdentityTests
         db.AgentSessions.Add(session);
         db.Agents.Add(seat);
         await db.SaveChangesAsync();
-        var runner = new SpecialistTaskRunner(db, TimeProvider.System, NullLogger.Instance);
+        var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), TimeProvider.System, NullLogger.Instance);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var spec = CheckInterpreterProvisioner.Spec(new DelegationSettings());
         var pending = runner.RunAsync(spec, "identity reproduction", "synthetic facts",

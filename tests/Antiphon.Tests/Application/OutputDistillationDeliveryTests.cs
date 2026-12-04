@@ -607,8 +607,10 @@ public class OutputDistillationDeliveryTests
                         Options.Create(f.Settings), TimeProvider.System, NullLogger<OutputDistillerProvisioner>.Instance,
                         claudeConfigJsonPath: Path.Combine(f.Workspace.Root, "test-claude.json")));
                     s.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+                    s.TryAddScoped<ISpecialistTaskStore, SpecialistTaskStore>();
                     s.AddScoped(sp => new SpecialistTaskRunner(
-                        sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+                        sp.GetRequiredService<ISpecialistTaskStore>(), sp.GetRequiredService<IUnitOfWork>(),
+                        sp.GetRequiredService<ISetBasedWriter>(), sp.GetRequiredService<TimeProvider>(),
                         sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
                         sp.GetService<IModelAvailability>()));
                     s.AddScoped<IUnitOfWork, EfUnitOfWork>();

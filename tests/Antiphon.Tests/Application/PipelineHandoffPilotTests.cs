@@ -1,3 +1,6 @@
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Antiphon.Server.Application.Interfaces;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -163,14 +166,14 @@ public sealed class PipelineHandoffPilotTests
                 receipt with { WireDigest = new string('0', 64) } })
             {
                 await using var db = rig.World.CreateContext();
-                var service = new PipelineHandoffActionService(db, rig.World.Clock);
+                var service = new PipelineHandoffActionService(new PipelineHandoffActionStore(db), new EfUnitOfWork(db), new EfRowLocks(db), rig.World.Clock);
                 var error = await Should.ThrowAsync<ConflictException>(() => service.RecordAsync(taskId,
                     request with { Receipt = wrong }, "operator", CancellationToken.None), "foreign-receipt-refused");
                 error.Code.ShouldBe("handoff_foreign_receipt");
             }
             await using (var db = rig.World.CreateContext())
             {
-                var service = new PipelineHandoffActionService(db, rig.World.Clock);
+                var service = new PipelineHandoffActionService(new PipelineHandoffActionStore(db), new EfUnitOfWork(db), new EfRowLocks(db), rig.World.Clock);
                 var result = await service.RecordAsync(taskId, request, "operator", CancellationToken.None);
                 result.Action.ReceivedAt.ShouldBe(note.ConfirmedAt);
                 result.Action.ConsumedAt.ShouldNotBeNull();
@@ -178,7 +181,7 @@ public sealed class PipelineHandoffPilotTests
             }
             await rig.RestartAsync();
             await using var restarted = rig.World.CreateContext();
-            var records = await new PipelineHandoffActionService(restarted, rig.World.Clock).GetAsync(taskId, CancellationToken.None);
+            var records = await new PipelineHandoffActionService(new PipelineHandoffActionStore(restarted), new EfUnitOfWork(restarted), new EfRowLocks(restarted), rig.World.Clock).GetAsync(taskId, CancellationToken.None);
             records.ShouldHaveSingleItem().Action.ReceiptSequence.ShouldBe(note.ConfirmingPromptSequence);
         }
     }
@@ -197,61 +200,16 @@ public sealed class PipelineHandoffPilotTests
         new CompletionWarningDeliveryTests().C788_ProgressWarningRecovery(cut);
 
     [Test]
-    public async Task C1281_UnexplainedWaitSurvivesLaterConsumedRecord()
-    {
-        await using var host = await PilotHost.CreateAsync();
-        using (var eligible = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "ready")))
-            eligible.StatusCode.ShouldBe(HttpStatusCode.OK, await eligible.Content.ReadAsStringAsync());
-        host.Clock.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromMilliseconds(1));
-        (await host.ReadAsync()).UnexplainedWaitRequiresInvestigation.ShouldBeTrue("unexplained-over-15m");
-        using var consumed = await host.Client.PostAsJsonAsync(host.Url, host.Request("consumed", "later record", 1));
-        consumed.StatusCode.ShouldBe(HttpStatusCode.OK, await consumed.Content.ReadAsStringAsync());
-        (await host.ReadAsync()).UnexplainedWaitRequiresInvestigation.ShouldBeTrue("later-consumed-record-keeps-investigation");
-    }
+    public Task C1281_UnexplainedWaitSurvivesLaterConsumedRecord() =>
+        PipelineHandoffObservationTests.UnexplainedWaitSurvivesLaterConsumedRecordCase();
 
     [Test]
-    public async Task C1281_OverdueNextObservationIsFlagged()
-    {
-        await using var host = await PilotHost.CreateAsync();
-        using var held = await host.Client.PostAsJsonAsync(host.Url, host.Request("dependency", "waiting on a blocker"));
-        held.StatusCode.ShouldBe(HttpStatusCode.OK, await held.Content.ReadAsStringAsync());
-        (await host.ReadAsync()).UnexplainedWaitRequiresInvestigation.ShouldBeFalse("future-observation");
-        host.Clock.Advance(TimeSpan.FromMinutes(5));
-        (await host.ReadAsync()).UnexplainedWaitRequiresInvestigation.ShouldBeFalse("exact-due-is-not-overdue");
-        host.Clock.Advance(TimeSpan.FromMilliseconds(1));
-        (await host.ReadAsync()).UnexplainedWaitRequiresInvestigation.ShouldBeTrue("overdue-next-observation");
-    }
+    public Task C1281_OverdueNextObservationIsFlagged() =>
+        PipelineHandoffObservationTests.OverdueNextObservationIsFlaggedCase();
 
     [Test]
-    public async Task C1281_ReeligibilityUsesLatestEligibility()
-    {
-        await using var host = await PilotHost.CreateAsync();
-        using (var first = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "first window")))
-            first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
-        DateTime firstEligible;
-        await using (var db = host.World.CreateContext())
-            firstEligible = (await db.PipelineHandoffActions.SingleAsync()).EligibleAt!.Value;
-        host.Clock.Advance(TimeSpan.FromMinutes(10));
-        using (var held = await host.Client.PostAsJsonAsync(host.Url, host.Request("dependency", "held", 1)))
-            held.StatusCode.ShouldBe(HttpStatusCode.OK, await held.Content.ReadAsStringAsync());
-        host.Clock.Advance(TimeSpan.FromMinutes(10));
-        using var again = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "second window", 2));
-        again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
-        await using var write = host.World.CreateContext();
-        var action = await write.PipelineHandoffActions.SingleAsync();
-        var latest = action.EligibleAt.ShouldNotBeNull();
-        latest.ShouldBeGreaterThan(firstEligible, "held-then-eligible-starts-a-new-window");
-        var child = new AgentTask
-        {
-            Id = Guid.NewGuid(), RootTaskId = Guid.NewGuid(), Title = "reeligible child", Goal = "reeligible child",
-            CardId = action.CardId, ProjectId = action.ProjectId, Role = action.NextStage,
-            WorkingDirectory = host.World.RepositoryPath, CreatedAt = latest.AddMinutes(1),
-        };
-        write.Add(child);
-        action.ChildTaskId = child.Id;
-        await write.SaveChangesAsync();
-        (await host.ReadAsync()).RequestedWithinFiveMinutes.ShouldBe(true, "reeligibility-five-minute-window");
-    }
+    public Task C1281_ReeligibilityUsesLatestEligibility() =>
+        PipelineHandoffObservationTests.ReeligibilityUsesLatestEligibilityCase();
 
     [Test]
     public async Task C1281_SessionTokenAuthorization()
@@ -402,6 +360,9 @@ public sealed class PipelineHandoffPilotTests
             builder.WebHost.UseTestServer();
             foreach (var descriptor in graph) builder.Services.Add(descriptor);
             builder.Services.AddSingleton(Options.Create(new PhoneHomeRunnerSettings { OperatorTokenPath = host._tokenPath }));
+            builder.Services.TryAddScoped<IPipelineHandoffActionStore, PipelineHandoffActionStore>();
+            builder.Services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            builder.Services.TryAddScoped<IRowLocks, EfRowLocks>();
             builder.Services.AddScoped<PipelineHandoffActionService>();
             host.App = builder.Build();
             host.App.UseMiddleware<ExceptionMiddleware>();
@@ -463,6 +424,9 @@ public sealed class PipelineHandoffPilotTests
             foreach (var descriptor in Graph) builder.Services.Add(descriptor);
             builder.Services.AddSingleton<TimeProvider>(Clock);
             builder.Services.AddSingleton(Options.Create(new PhoneHomeRunnerSettings { OperatorTokenPath = TokenPath }));
+            builder.Services.TryAddScoped<IPipelineHandoffActionStore, PipelineHandoffActionStore>();
+            builder.Services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            builder.Services.TryAddScoped<IRowLocks, EfRowLocks>();
             builder.Services.AddScoped<PipelineHandoffActionService>();
             App = builder.Build();
             App.UseMiddleware<ExceptionMiddleware>();

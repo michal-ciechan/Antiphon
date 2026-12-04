@@ -126,7 +126,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await new OutputDistillationService(new OutputDistillationStore(db), new EfUnitOfWork(db),
             new EfSetBasedWriter(db), null!, Options.Create(new DelegationSettings()), TimeProvider.System,
             NullLogger<OutputDistillationService>.Instance,
-            new SpecialistTaskRunner(db, TimeProvider.System, NullLogger<OutputDistillationService>.Instance))
+            new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), TimeProvider.System, NullLogger<OutputDistillationService>.Instance))
             .ReleaseHoldAsync(row.Id, CancellationToken.None);
         await db.Entry(row).ReloadAsync(); await db.Entry(note).ReloadAsync();
         row.Body.ShouldBe(body); row.ContentDigest.ShouldBe(digest); row.HoldUntil.ShouldBe(hold); note.ConfirmedAt.ShouldBeNull();

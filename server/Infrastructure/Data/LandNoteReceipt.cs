@@ -1,9 +1,10 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
 /// CARD-0641's transcript receipt contract for one land/completion note, shared by the reconciler
@@ -73,8 +74,7 @@ internal static class LandNoteReceipt
 
     /// <summary>Identity (head window) and completeness (whole expected text), CARD-0055/CARD-0024.</summary>
     public static bool IsReceipt(string expected, string promptText) =>
-        PromptSubmissionMatch.IsConfirmedBy(expected, promptText)
-        && PromptSubmissionMatch.IsCompleteIn(expected, promptText);
+        LandNoteReceiptMatch.IsReceipt(expected, promptText);
 }
 
 /// <summary>CARD-1073. Sequence and text of one candidate prompt. Not a tracked entity.</summary>

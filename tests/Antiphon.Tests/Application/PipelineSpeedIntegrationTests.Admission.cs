@@ -483,7 +483,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         await using (var scope = w.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var writer = new PipelineHandoffActionService(db, w.Clock);
+            var writer = new PipelineHandoffActionService(new PipelineHandoffActionStore(db), new EfUnitOfWork(db), new EfRowLocks(db), w.Clock);
             await writer.RecordAsync(w.Owner.Id, new PipelineHandoffActionRequest(action.Attempt,
                 action.SettlementEventId, AgentTaskRole.Code, 0, "eligible", "lock order"), "fixture", CancellationToken.None);
         }
@@ -492,7 +492,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         await using (var scope = w.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var writer = new PipelineHandoffActionService(db, w.Clock);
+            var writer = new PipelineHandoffActionService(new PipelineHandoffActionStore(db), new EfUnitOfWork(db), new EfRowLocks(db), w.Clock);
             await Should.ThrowAsync<ConflictException>(() => writer.RequestChildAsync(w.Owner.Id, action.Id,
                 new PipelineHandoffChildRequest(ChildRequest(w)), w.Caller(), "fixture", CancellationToken.None));
         }
@@ -658,7 +658,19 @@ public sealed partial class PipelineSpeedIntegrationTests
         public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData data,
             int result, CancellationToken ct = default)
         {
-            var sql = command.CommandText;
+            Record(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData data,
+            DbDataReader result, CancellationToken ct = default)
+        {
+            Record(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(string sql)
+        {
             if (sql.Contains("FOR UPDATE") || sql.Contains("FOR NO KEY UPDATE"))
             {
                 if (sql.Contains("\"Cards\"")) { Order.Add("card"); _locked = Stopwatch.GetTimestamp(); }
@@ -667,7 +679,6 @@ public sealed partial class PipelineSpeedIntegrationTests
             }
             if (sql.Contains("antiphon-host-budget")) Order.Add("host");
             if (sql.Contains(DelegationOpenGate.AdvisoryLockKey)) Order.Add("concurrency");
-            return ValueTask.FromResult(result);
         }
         public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default)
         {

@@ -44,7 +44,7 @@ public sealed class DiagnoseService
         _timeProvider = timeProvider;
         _logger = logger;
         _availability = availability;
-        _runner = runner ?? new SpecialistTaskRunner(db, timeProvider, logger, alerts);
+        _runner = runner ?? new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), timeProvider, logger, alerts);
     }
 
     public Task RunAsync(DiagnoseRequest request, CancellationToken ct) =>

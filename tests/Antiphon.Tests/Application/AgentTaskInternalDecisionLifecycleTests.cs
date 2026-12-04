@@ -266,7 +266,7 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
 
         // Nothing settles the run, so it times out on the one-second floor and hands back the row
         // it created. The timeout is the cheapest way to observe that row through the real API.
-        var run = await new SpecialistTaskRunner(db, TimeProvider.System, NullLogger.Instance)
+        var run = await new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), TimeProvider.System, NullLogger.Instance)
             .RunAsync(
                 spec,
                 $"Check #1 on {DelegationReportFormatter.Short(grantRow.Id)}",

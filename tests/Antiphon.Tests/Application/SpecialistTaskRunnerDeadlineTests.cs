@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Interfaces;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -34,7 +35,7 @@ public class SpecialistTaskRunnerDeadlineTests
             if (availability.Calls == 3) availability.Held = true;
         };
         var db = h.Services.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>();
-        var runner = new SpecialistTaskRunner(db, h.Clock, NullLogger.Instance, modelAvailability: availability);
+        var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), h.Clock, NullLogger.Instance, modelAvailability: availability);
         var result = await runner.RunWithPolicyAsync(OutputDistillerProvisioner.Spec(h.Settings), "snapshot", "goal", 3,
             _ => Task.FromResult<Agent?>(seat), new(h.Clock.GetUtcNow().AddSeconds(45)), CancellationToken.None);
         result.Outcome.ShouldBe(SpecialistRunOutcome.Held);
@@ -51,7 +52,7 @@ public class SpecialistTaskRunnerDeadlineTests
         using var h = new OutputDistillationHarness(configureDb: o => o.AddInterceptors(probe));
         var seat = await h.EnsureSpecialistAsync();
         var db = h.Services.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>();
-        var runner = new SpecialistTaskRunner(db, clock, NullLogger.Instance, modelAvailability: new SwitchingAvailability());
+        var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), clock, NullLogger.Instance, modelAvailability: new SwitchingAvailability());
         using var stop = new CancellationTokenSource();
         var pending = runner.RunWithPolicyAsync(OutputDistillerProvisioner.Spec(h.Settings), "late read", "goal", 3,
             _ => Task.FromResult<Agent?>(seat), new(clock.GetUtcNow().AddSeconds(30)), stop.Token);
@@ -94,19 +95,8 @@ public class SpecialistTaskRunnerDeadlineTests
     }
 
     [Test]
-    public async Task Hold_appearing_after_ensure_is_rechecked()
-    {
-        using var h = new OutputDistillationHarness();
-        var availability = new SwitchingAvailability();
-        var db = h.Services.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>();
-        var runner = new SpecialistTaskRunner(db, h.Clock, NullLogger.Instance, modelAvailability: availability);
-        var result = await runner.RunWithPolicyAsync(OutputDistillerProvisioner.Spec(h.Settings), "title", "goal", 3,
-            async ct => { var seat = await h.EnsureSpecialistAsync(); availability.Held = true; return seat; },
-            new(h.Clock.GetUtcNow().AddSeconds(45)), CancellationToken.None);
-        result.Outcome.ShouldBe(SpecialistRunOutcome.Held);
-        result.RunTaskId.ShouldBeNull();
-        availability.Calls.ShouldBe(2);
-    }
+    public Task Hold_appearing_after_ensure_is_rechecked() =>
+        SpecialistTaskRunnerDecisionTests.Hold_appearing_after_ensure_is_recheckedCase();
 
     [Test]
     [Arguments(false)]
@@ -133,7 +123,7 @@ public class SpecialistTaskRunnerDeadlineTests
             availability.Held = true;
         };
         var poll = new PollLogger();
-        var runner = new SpecialistTaskRunner(db, h.Clock, poll, modelAvailability: availability);
+        var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), h.Clock, poll, modelAvailability: availability);
         var pending = runner.RunWithPolicyAsync(OutputDistillerProvisioner.Spec(h.Settings), "title", "goal", 3,
             _ => Task.FromResult<Agent?>(seat), new(h.Clock.GetUtcNow().AddSeconds(45)), CancellationToken.None);
         var row = await h.WaitForDistillAsync(seat.Id);
@@ -150,19 +140,8 @@ public class SpecialistTaskRunnerDeadlineTests
     }
 
     [Test]
-    public async Task Expired_ensure_return_does_not_create_work()
-    {
-        using var h = new OutputDistillationHarness();
-        var seat = await h.EnsureSpecialistAsync();
-        var db = h.Services.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>();
-        var runner = new SpecialistTaskRunner(db, h.Clock, NullLogger.Instance, modelAvailability: new SwitchingAvailability());
-        var result = await runner.RunWithPolicyAsync(OutputDistillerProvisioner.Spec(h.Settings), "title", "goal", 3,
-            _ => { h.Clock.Advance(TimeSpan.FromSeconds(45)); return Task.FromResult<Agent?>(seat); },
-            new(h.Clock.GetUtcNow().AddSeconds(45)), CancellationToken.None);
-        result.Outcome.ShouldBe(SpecialistRunOutcome.Expired);
-        result.RunTaskId.ShouldBeNull();
-        result.ExpiryPhase.ShouldBe("provision");
-    }
+    public Task Expired_ensure_return_does_not_create_work() =>
+        SpecialistTaskRunnerDecisionTests.Expired_ensure_return_does_not_create_workCase();
 
     [Test]
     public async Task Host_shutdown_is_not_reported_as_timeout()
@@ -180,7 +159,7 @@ public class SpecialistTaskRunnerDeadlineTests
         while (!await condition()) await Task.Delay(10, deadline.Token);
     }
 
-    private sealed class SwitchingAvailability : IModelAvailability
+    internal sealed class SwitchingAvailability : IModelAvailability
     {
         public bool Held;
         public int Calls;

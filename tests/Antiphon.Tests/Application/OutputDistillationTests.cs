@@ -196,7 +196,7 @@ public class OutputDistillationTests
         using var h = new OutputDistillationHarness();
         var specialist = await h.EnsureSpecialistAsync();
         using var db = OutputDistillationHarness.CreateContext();
-        var runner = new SpecialistTaskRunner(db, h.Clock, NullLogger.Instance);
+        var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), h.Clock, NullLogger.Instance);
         var spec = OutputDistillerProvisioner.Spec(h.Settings);
         await runner.RaiseUnavailableAsync(spec, specialist, "synthetic unavailable", CancellationToken.None);
         await runner.RaiseUnavailableAsync(spec, specialist, "synthetic unavailable", CancellationToken.None);

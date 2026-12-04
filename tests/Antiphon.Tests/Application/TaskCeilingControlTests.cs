@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Net;
 using System.Net.Http.Json;
 using Antiphon.Server.Application.Dtos;
@@ -408,7 +409,7 @@ public sealed class TaskCeilingControlTests
         await SeedSuccessorAsync(h);
         await using (var db = h.Context())
         {
-            var service = new PipelineHandoffActionService(db, h.Clock);
+            var service = new PipelineHandoffActionService(new PipelineHandoffActionStore(db), new EfUnitOfWork(db), new EfRowLocks(db), h.Clock);
             var error = await Should.ThrowAsync<ConflictException>(() => service.RecordAsync(h.TaskId,
                 new PipelineHandoffActionRequest(settled.Attempt, settlement, AgentTaskRole.Review, 0,
                     "eligible", "Attempt automatic successor reservation"), "operator", CancellationToken.None));

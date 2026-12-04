@@ -142,7 +142,7 @@ public sealed class WorktreeDefaultCallerTests
         await using (var db = new AppDbContext(options))
         {
             var seat = await db.Agents.SingleAsync(a => a.Id == seatId);
-            var runner = new SpecialistTaskRunner(db, TimeProvider.System, NullLogger.Instance);
+            var runner = new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), TimeProvider.System, NullLogger.Instance);
             var spec = CheckInterpreterProvisioner.Spec(new DelegationSettings()) with { Slug = seat.Slug };
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var pending = runner.RunAsync(

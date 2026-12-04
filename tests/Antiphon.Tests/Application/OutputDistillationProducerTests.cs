@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.Logging;
 using Antiphon.Server.Application.Interfaces;
@@ -37,8 +38,10 @@ public class OutputDistillationProducerTests
             s.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             s.AddScoped<OutputDistillerProvisioner>();
             s.AddScoped<IOutputDistillationStore, OutputDistillationStore>();
+            s.TryAddScoped<ISpecialistTaskStore, SpecialistTaskStore>();
             s.AddScoped(sp => new SpecialistTaskRunner(
-                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ISpecialistTaskStore>(), sp.GetRequiredService<IUnitOfWork>(),
+                sp.GetRequiredService<ISetBasedWriter>(), sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
                 sp.GetService<IModelAvailability>()));
             s.AddScoped<IUnitOfWork, EfUnitOfWork>();
