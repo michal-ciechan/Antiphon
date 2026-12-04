@@ -28,19 +28,23 @@ public sealed class HerdrLane : IHerdrLane
     // resolver. Production composition does not register it, so production attaches send "none"
     // (since CARD-0213). Whether to change that is an owner decision; keep it optional.
     private readonly HerdrLaunchContextResolver? _attachContext;
+    // A kind's own transcript format on attach (Codex; docs/agent-kinds.md "Codex boundary").
+    private readonly IAgentKindIntegrations _kindIntegrations = AgentKindIntegrations.Default;
 
     public HerdrLane(
         AppDbContext db,
         HerdrSupervisionStateService supervision,
         HerdrPendingAlertState pendingAlerts,
         IHerdrStatusCorroboration? corroboration = null,
-        HerdrLaunchContextResolver? attachContext = null)
+        HerdrLaunchContextResolver? attachContext = null,
+        IAgentKindIntegrations? kindIntegrations = null)
     {
         _db = db;
         _supervision = supervision;
         _pendingAlerts = pendingAlerts;
         _corroboration = corroboration;
         _attachContext = attachContext;
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
     }
 
     private HerdrLane(AppDbContext db, HerdrPendingAlertState pendingAlerts)
@@ -251,10 +255,10 @@ public sealed class HerdrLane : IHerdrLane
         ISessionRunnerClient runner, Guid sessionId, AdoptablePane pane, AgentKind kind, string workspaceKey,
         CancellationToken cancellationToken)
     {
-        var transcriptFormat = kind switch
+        // A kind whose integration names its transcript format (Codex) supplies it.
+        var transcriptFormat = _kindIntegrations.For(kind).TranscriptFormat ?? kind switch
         {
             AgentKind.Grok => TranscriptFormats.Grok,
-            AgentKind.Codex => TranscriptFormats.Codex,
             _ => TranscriptFormats.Claude,
         };
         return runner.AttachHerdrAsync(

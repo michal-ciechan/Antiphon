@@ -42,9 +42,10 @@ public sealed class CodexBoundaryGuardTests
     internal const string BranchName = "AgentKind.Codex";
 
     /// <summary>
-    /// Allow-list groups: A/B/C/D/F/H/I/L are covered by the interface (C model ladder, D
-    /// admission/capability policy, L specialist seats and routing); the rest are later slices. E
-    /// sign-in preflight, G transcript/liveness/heartbeat, J Codex settings, K workspace.
+    /// Allow-list groups: A/B/C/D/E/F/G/H/I/L are covered by the interface (C model ladder, D
+    /// admission/capability policy, E runner sign-in preflight and credential custody, G Herdr
+    /// transcript format, L specialist seats and routing); the rest are later slices. J Codex
+    /// settings, K workspace.
     /// </summary>
     internal static readonly string[] Groups = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
 
@@ -78,7 +79,6 @@ public sealed class CodexBoundaryGuardTests
         ("server/Application/Services/AgentTuiMetrics.cs", "display: the metric label for a kind"),
         ("server/Application/Services/ProviderCapacityNotice.cs", "display: the provider name in a capacity notice"),
         ("server/Application/Review/ReviewTraceProviders.cs", "catalog data: the kind-to-model-vendor map for trace display"),
-        ("server/Application/Review/ReviewTraceSessions.cs", "catalog data: the kind-to-vendor fallback for a session's trace provider"),
     ];
 
     [Test]

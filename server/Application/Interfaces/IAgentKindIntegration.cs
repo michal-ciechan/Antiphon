@@ -20,11 +20,16 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <see cref="RequiresProviderKeyName"/>) and the provider-endpoint projection
 /// (<see cref="ProjectProviderEndpoint"/>); F, delivery evidence (<see cref="DeliveryEvidence"/>);
 /// H, subscription-usage parsing (<see cref="CleanUsageScreen"/>, <see cref="ReadUsagePanel"/>);
-/// I, CLI-version display (<see cref="CliVersionDisplayError"/>, <see cref="CliVersionDisplayStale"/>);
+/// I, CLI-version display (<see cref="CliVersionDisplayError"/>, <see cref="CliVersionDisplayStale"/>)
+/// and the runner CLI-version line (<see cref="RunnerVersionLine"/>);
 /// C, the model ladder (<see cref="LevelModel"/>, <see cref="MinimumCliVersionForModel"/>,
 /// <see cref="PinsWarmModel"/>); D, admission and capability (<see cref="RunnerAdmission"/>,
 /// <see cref="SupportsPinnedInstructions"/>, <see cref="TuiRunnerProfile"/>); L, specialist seats
-/// and routing (<see cref="Specialist"/>).
+/// and routing (<see cref="Specialist"/>); E, sign-in preflight and credential custody on a runner
+/// (<see cref="RunnerAuthProvider"/>, <see cref="RunnerAuthProbeEnabled"/>,
+/// <see cref="RunnerSignInRequired"/>, <see cref="RunnerRefusedCredentialEnvNames"/>,
+/// <see cref="RunnerHome"/>); G, the transcript format of an attached Herdr pane
+/// (<see cref="TranscriptFormat"/>).
 /// <c>CodexBoundaryGuardTests</c> rejects new direct references to Codex types and new branches on
 /// <c>AgentKind.Codex</c>. Owner: docs/agent-kinds.md "Codex boundary".</para>
 /// </summary>
@@ -139,7 +144,63 @@ public interface IAgentKindIntegration
 
     /// <summary>Where this kind stands as a standing-specialist candidate.</summary>
     AgentKindSpecialistSupport Specialist { get; }
+
+    // E: sign-in preflight and credential custody on a runner.
+
+    /// <summary>
+    /// The provider a runner-bound create/retry of this kind asks the selected runner about
+    /// (<c>GetProviderAuthAsync</c>) before admitting it, or null when this kind has no runner
+    /// sign-in preflight here.
+    /// </summary>
+    string? RunnerAuthProvider { get; }
+
+    /// <summary>Whether <paramref name="entry"/> enables this kind's runner sign-in probe.</summary>
+    bool RunnerAuthProbeEnabled(PhoneHomeRunnerEntry entry);
+
+    /// <summary>
+    /// The 409 <c>provider_sign_in_required</c> refusal when runner <paramref name="runnerId"/>
+    /// reports this kind's provider signed out, or null when this kind has no runner preflight.
+    /// </summary>
+    Antiphon.Server.Application.Exceptions.ProviderSignInRequiredException? RunnerSignInRequired(
+        PhoneHomeRunnerEntry entry, string runnerId);
+
+    /// <summary>
+    /// Credential environment names a runner-bound launch of this kind refuses by name, whatever
+    /// the value (<c>PhoneHomeLaunchPolicy.Project</c>); empty when none.
+    /// </summary>
+    IReadOnlyList<string> RunnerRefusedCredentialEnvNames { get; }
+
+    /// <summary>
+    /// The kind's own home variable a runner-bound launch sets to the runner's store (every other
+    /// spelling of the name is removed first), or null when the kind has none.
+    /// </summary>
+    AgentKindRunnerHome? RunnerHome(PhoneHomeRunnerEntry entry);
+
+    // G: transcript.
+
+    /// <summary>
+    /// The transcript format (<c>TranscriptFormats</c>) an attached Herdr pane of this kind
+    /// reports, or null when the caller's own arm for the kind applies.
+    /// </summary>
+    string? TranscriptFormat { get; }
+
+    // I: runner CLI-version line.
+
+    /// <summary>
+    /// The display name and version-line pattern a runner's version output is parsed with for the
+    /// TUI profile, or null when the caller's own arm for the kind applies.
+    /// </summary>
+    AgentKindRunnerVersionLine? RunnerVersionLine { get; }
 }
+
+/// <summary>A kind's home variable on a runner and the runner-side path it is set to.</summary>
+public sealed record AgentKindRunnerHome(string Variable, string Path);
+
+/// <summary>
+/// A kind's runner CLI-version line: <see cref="Pattern"/> matches the whole line and captures
+/// <c>version</c> (or <c>suffixVersion</c>); the profile shows <c>"{DisplayName} {version}"</c>.
+/// </summary>
+public sealed record AgentKindRunnerVersionLine(string DisplayName, System.Text.RegularExpressions.Regex Pattern);
 
 /// <summary>
 /// A kind's runner admission beyond the generic runner kinds (<c>PhoneHomeLaunchPolicy.IsAdmittedKind</c>):

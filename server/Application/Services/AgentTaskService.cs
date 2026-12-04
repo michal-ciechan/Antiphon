@@ -1697,7 +1697,7 @@ public sealed class AgentTaskService
             await RefuseUnauthenticatedGrokAsync(
                 agentKind, task.AgentId, request.LaunchEnvOverride, request.InheritedLlmEnv,
                 request.AllowUnauthenticatedProvider, remoteRunnerId, ct);
-            await RefuseUnauthenticatedRunnerCodexAsync(
+            await RefuseUnauthenticatedRunnerSignInAsync(
                 agentKind, request.AllowUnauthenticatedProvider, remoteRunnerId, ct);
         }
 
@@ -3341,7 +3341,7 @@ public sealed class AgentTaskService
                 await RefuseUnauthenticatedGrokAsync(task.AgentKind, task.AgentId,
                     AgentLaunchEnv.Parse(task.LaunchEnvOverrideJson), AgentLaunchEnv.Parse(task.InheritedLaunchEnvJson),
                     false, task.RunnerId, ct);
-                await RefuseUnauthenticatedRunnerCodexAsync(task.AgentKind, false, task.RunnerId, ct);
+                await RefuseUnauthenticatedRunnerSignInAsync(task.AgentKind, false, task.RunnerId, ct);
                 await ContinueReleasedSeatAnswerAsync(task, ct, admissionWait);
                 return await SummaryOfAsync(task, ct);
             }
@@ -3376,7 +3376,7 @@ public sealed class AgentTaskService
             AgentLaunchEnv.Parse(task.LaunchEnvOverrideJson),
             AgentLaunchEnv.Parse(task.InheritedLaunchEnvJson),
             allowUnauthenticated: false, task.RunnerId, ct);
-        await RefuseUnauthenticatedRunnerCodexAsync(
+        await RefuseUnauthenticatedRunnerSignInAsync(
             task.AgentKind, allowUnauthenticated: false, task.RunnerId, ct);
         await RequeueAsync(
             task, AgentTaskEventType.Retried, task.ModelLevel,
@@ -3912,7 +3912,7 @@ public sealed class AgentTaskService
         await RefuseUnauthenticatedGrokAsync(task.AgentKind, task.AgentId,
             AgentLaunchEnv.Parse(task.LaunchEnvOverrideJson), AgentLaunchEnv.Parse(task.InheritedLaunchEnvJson),
             allowUnauthenticated: false, task.RunnerId, ct);
-        await RefuseUnauthenticatedRunnerCodexAsync(task.AgentKind, false, task.RunnerId, ct);
+        await RefuseUnauthenticatedRunnerSignInAsync(task.AgentKind, false, task.RunnerId, ct);
         var revision = task.ConcurrencyToken;
         var attempt = task.Attempt;
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
@@ -5370,52 +5370,57 @@ public sealed class AgentTaskService
     /// CARD-0660 D-9: the bound on the create/retry question to a runner, the same five seconds the
     /// dispatcher allows before its claim. A runner that does not answer in time is "unknown".
     /// </summary>
-    private static readonly TimeSpan RunnerCodexProbeBudget = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan RunnerSignInProbeBudget = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// CARD-0660 D-9: 409 <c>provider_sign_in_required</c> for a runner-bound Codex create/retry
-    /// whose runner reports no Codex login. Only the selected runner is asked, only a definite
-    /// Codex-attributed "no" refuses, and a desktop Codex task is never probed: no desktop store
+    /// CARD-0660 D-9: 409 <c>provider_sign_in_required</c> for a runner-bound create/retry of a kind
+    /// with a runner sign-in preflight (<see cref="IAgentKindIntegration.RunnerAuthProvider"/>; Codex)
+    /// whose runner reports no login. Only the selected runner is asked, only a definite
+    /// provider-attributed "no" refuses, and a desktop task is never probed: no desktop store
     /// stands in for the runner's. Unknown, unavailable and timed-out answers admit (the
     /// runner launch backstop remains); the caller's own cancellation propagates.
     /// </summary>
-    private async Task RefuseUnauthenticatedRunnerCodexAsync(
+    private async Task RefuseUnauthenticatedRunnerSignInAsync(
         AgentKind agentKind,
         bool allowUnauthenticated,
         string? runnerId,
         CancellationToken ct)
     {
+        var integration = _kindIntegrations.For(agentKind);
         if (allowUnauthenticated
-            || agentKind != AgentKind.Codex
+            || integration.RunnerAuthProvider is not { } provider
             || string.IsNullOrWhiteSpace(runnerId)
-            || _phoneHome is not { CodexAuthProbeEnabled: true })
+            || _phoneHome is null
+            || !integration.RunnerAuthProbeEnabled(_phoneHome.DefaultRunnerEntry))
             return;
 
         if (_runners is null)
         {
             _logger.LogWarning(
-                "Codex credential probe skipped for runner {RunnerId}: no session-runner directory", runnerId);
+                "{AgentKind} credential probe skipped for runner {RunnerId}: no session-runner directory",
+                agentKind, runnerId);
             return;
         }
 
         RunnerProviderAuthDto? answer;
         using (var budget = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            budget.CancelAfter(RunnerCodexProbeBudget);
+            budget.CancelAfter(RunnerSignInProbeBudget);
             try
             {
-                answer = await _runners.Resolve(runnerId).GetProviderAuthAsync("codex", budget.Token);
+                answer = await _runners.Resolve(runnerId).GetProviderAuthAsync(provider, budget.Token);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Codex credential probe unavailable for runner {RunnerId}", runnerId);
+                _logger.LogWarning(ex, "{AgentKind} credential probe unavailable for runner {RunnerId}", agentKind, runnerId);
                 return;
             }
         }
 
         if (answer is { LoggedIn: false }
-            && string.Equals(answer.Provider, "codex", StringComparison.OrdinalIgnoreCase))
-            throw ProviderSignInRequiredException.ForCodex(_phoneHome.ChildCodexHome, runnerId);
+            && string.Equals(answer.Provider, provider, StringComparison.OrdinalIgnoreCase)
+            && integration.RunnerSignInRequired(_phoneHome.DefaultRunnerEntry, runnerId) is { } refusal)
+            throw refusal;
     }
 
     private async Task<AgentTask?> FindLaunchFailureRepeatAsync(

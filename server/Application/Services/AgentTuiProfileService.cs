@@ -1776,9 +1776,12 @@ public sealed partial class AgentTuiProfileService
         var (displayName, match) = kind switch
         {
             AgentKind.ClaudeCode => ("Claude Code", ClaudeRunnerVersionRegex().Match(line)),
-            AgentKind.Codex => ("Codex", CodexRunnerVersionRegex().Match(line)),
             AgentKind.OpenCode => ("OpenCode", OpenCodeRunnerVersionRegex().Match(line)),
             AgentKind.Grok => ("Grok", GrokRunnerVersionRegex().Match(line)),
+            // A kind whose integration owns its version line (Codex) supplies it. Static: the
+            // Default registry (docs/agent-kinds.md "Codex boundary").
+            _ when AgentKindIntegrations.Default.For(kind).RunnerVersionLine is { } owned =>
+                (owned.DisplayName, owned.Pattern.Match(line)),
             _ => (string.Empty, Match.Empty)
         };
         if (!match.Success)
@@ -1900,11 +1903,6 @@ public sealed partial class AgentTuiProfileService
         @"^(?:claude(?:[\s-]+code)?(?:\s+version)?\s+v?(?<version>[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?)|v?(?<suffixVersion>[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?)\s+\(claude code\))$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ClaudeRunnerVersionRegex();
-
-    [GeneratedRegex(
-        @"^codex(?:-cli)?(?:\s+version)?\s+v?(?<version>[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?)$",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex CodexRunnerVersionRegex();
 
     [GeneratedRegex(
         @"^(?:opencode(?:\s+version)?\s+v?)?(?<version>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$",

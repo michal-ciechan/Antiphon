@@ -3,8 +3,8 @@
 **Owner decision (2026-12-01):** Herdr and Codex each live in their own project(s), with their own tests that run only
 when someone is testing that integration. The rest of the app reaches them only through an interface.
 
-**Status:** parked after slice 11 so GitHub issue work can resume. Herdr is done apart from two leftovers. Codex is
-about two-thirds through its interface stage and has not yet moved into its own projects.
+**Status:** parked after slice 12 so GitHub issue work can resume. Herdr is done apart from two leftovers. Codex has
+finished its server interface stage (one SQL-filter row stays) and has not yet moved into its own projects.
 
 **Why it started:** the trace of rc chunk `antiphon-ordinary-all-group-73` (7.6 min) showed 424 of its 434 s were tests
 that run one at a time. Herdr and Codex classes were part of that (`HerdrAlwaysOnChannelParityTests`,
@@ -17,7 +17,7 @@ that run one at a time. Herdr and Codex classes were part of that (`HerdrAlwaysO
 | Tests | Opt-in manual suites `herdr` (`tests/Antiphon.Herdr.Tests`, 704 tests) and `codex` (`tests/Antiphon.Agents.Codex.Tests`, about 290 tests). Neither is in `defaultSuites` or the nightly or rc `requiredSuites`. Their live/headed gates stay catalogued in `tests/live-lanes.json`. |
 | Herdr, server | Reached only through `IHerdrLane` (`server/Application/Interfaces/IHerdrLane.cs`). The code builds as `src/Antiphon.Server.Herdr`. Guard: `tests/Antiphon.Tests.Invariants/HerdrBoundaryGuardTests.cs`, with 9 `lane-fallback` rows. |
 | Herdr, session runner | Reached only through `IHerdrRunnerBackend`. The code builds as `src/Antiphon.SessionRunner.Herdr`; shared types are in `src/Antiphon.SessionRunner.Abstractions`. The runner implements `IHerdrRunnerHost` and `IHerdrRunnerSession`. Guard: `HerdrRunnerBoundaryGuardTests.cs`, with 10 rows (per-session state). Builds and passes on Linux. |
-| Codex, server | `IAgentKindIntegration` / `IAgentKindIntegrations` (one integration per agent kind; `NeutralAgentKindIntegration` for kinds with no special behaviour) covers adapter creation, launch composition, endpoint projection, delivery evidence, usage parsing, CLI-version display, the model ladder (`CodexModelLadder`), runner admission, pinned-instruction support, the TUI catalogue row and specialist support. Guard: `CodexBoundaryGuardTests.cs`, which counts Codex types and `AgentKind.Codex` branches; 5 rows left. |
+| Codex, server | `IAgentKindIntegration` / `IAgentKindIntegrations` (one integration per agent kind; `NeutralAgentKindIntegration` for kinds with no special behaviour) covers adapter creation, launch composition, endpoint projection, delivery evidence, usage parsing, CLI-version display, the model ladder (`CodexModelLadder`), runner admission, pinned-instruction support, the TUI catalogue row, specialist support, the runner sign-in preflight and credential custody, the Herdr transcript format and the runner version-line parse. Guard: `CodexBoundaryGuardTests.cs`, which counts Codex types and `AgentKind.Codex` branches; 1 row left (the EF composerless-recovery filter). |
 
 Owner docs: [Herdr boundary](../../herdr-sessions.md) (the "Herdr boundary" sections) and [Codex boundary](../../agent-kinds.md)
 (§6). The interface exception for provider/backend boundaries is recorded in [project-context.md](../../project-context.md) rule 2.
@@ -39,6 +39,7 @@ Owner docs: [Herdr boundary](../../herdr-sessions.md) (the "Herdr boundary" sect
 | 9 | `214042bc2b`, `f69de15da7` | `IAgentKindIntegration`: adapter creation and launch composition (the duplicated Codex launch block now lives once). Kind-neutral `StartupFailureReason.Merge`. |
 | 10 | `d1358ce512` | Endpoint projection, delivery evidence, usage parsing, CLI-version display. The guard counts `AgentKind.Codex` branches. |
 | 11 | see `git log --grep "slice 11"` | Model ladder (`CodexModelLadder`), runner admission, pinned-instruction support, TUI catalogue row, specialist support. Allow-list 26 → 5. |
+| 12 | see `git log --grep "slice 12"` | Runner sign-in preflight (`RunnerAuthProvider`, `RunnerAuthProbeEnabled`, `RunnerSignInRequired`; the method is now `RefuseUnauthenticatedRunnerSignInAsync`) and credential custody (`RunnerRefusedCredentialEnvNames`, `RunnerHome`), Herdr transcript format (`TranscriptFormat`), runner version-line parse (`RunnerVersionLine`). Allow-list 5 → 1 (the F row stays: it is an EF query, and moving it would change the SQL). |
 
 Each slice was built and focused-tested before its push. The safety-critical ones (7, 9, 10, 11) also had an
 independent read-only review against the parent commit, and none of those reviews found a behaviour change. Land-graph
@@ -48,7 +49,6 @@ refresh and `chore(impact)` commits follow each slice that needed them.
 
 | # | Slice | Scope | Risks and checks |
 |---|---|---|---|
-| 12 | Last Codex server branches | E sign-in preflight (`RefuseUnauthenticatedRunnerCodexAsync`, runner credential env/home), G (Herdr transcript format), I (runner version-line parsing). The F row (`ComposerlessUnknownAttempts`) stays: it is an EF query, and moving it would change the SQL. | Sign-in refusals: same 409 codes and remedy text. Run `CodexBoundaryGuardTests`, the sign-in and phone-home tests, and `RefOnlyProductionCompositionTests`. |
 | 13 | Codex server project | Move the Codex server code (`CodexAgentKindIntegration`, `CodexModelLadder`, `CodexDeliveryEvidence`, `CodexUsagePanel`, `CodexLaunchArgs`, `RunnerCodexAdapter`, …) and the Codex screen detectors in `Antiphon.Agents.Pty` (`CodexDetectors`, `CodexStartupReadiness`, `CodexAccountBootstrap`, `CodexPointerComposerEvidence`) into Codex projects. Follow the pattern of slice 6 (`7106184af8`). | Watch for project cycles: `TuiResponseAnalyzer` and `StartupFailureReason` stay in Agents.Pty. Add a layer row; land-graph refresh. |
 | 14 | Codex runner interface | `CodexWindowsLaunchPolicy`, `CodexTranscriptTailer`/`RolloutProbe`/`Normalizer`, the auth and CLI-version probes, and resume detection behind a runner interface plus a guard. Follow the pattern of slice 7 (`2f16fae88d`). | Launch argv byte-identical (Windows command-line budget). Get an independent review. Run `SessionRunner.Tests` Codex users and the full `codex` suite. |
 | 15 | Codex runner project | `src/Antiphon.SessionRunner.Codex`, including the A2A `codex exec` endpoint (the whole `A2A/` folder is Codex-only). Follow the pattern of slice 8 (`25fa74b28b`). | Linux build in the test container. No `<Using>` items in csproj files. |

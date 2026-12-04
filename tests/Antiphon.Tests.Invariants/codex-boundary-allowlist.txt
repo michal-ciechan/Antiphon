@@ -5,22 +5,13 @@
 # IAgentKindIntegration instead.
 #
 # Groups A (adapter creation), B (launch composition, provider-endpoint projection), C (model
-# ladder), D (admission and capability), F (delivery evidence), H (usage parsing), I (CLI-version
-# display) and L (specialist seats and routing) are covered by the interface; their remaining rows
-# below say why they stay. E, G, J and K are later slices: E sign-in preflight and credential
-# custody, G transcript/liveness, J Codex settings, K workspace.
-
-# E: sign-in preflight and credential custody on the runner.
-E runner-auth-preflight | server/Application/Services/AgentTaskService.cs | AgentKind.Codex@RefuseUnauthenticatedRunnerCodexAsync
-E runner-credential-env-and-home | server/Application/Services/PhoneHomeLaunchPolicy.cs | AgentKind.Codex@Project
+# ladder), D (admission and capability), E (runner sign-in preflight and credential custody),
+# F (delivery evidence), G (Herdr transcript format), H (usage parsing), I (CLI-version display and
+# runner version-line parsing) and L (specialist seats and routing) are covered by the interface;
+# their remaining rows below say why they stay. J and K are later slices: J Codex settings,
+# K workspace.
 
 # F: delivery. The composerless-recovery filter is an EF Core query translated to SQL: the kinds
 # with their own composer reader (Claude, Codex) must stay constants in the expression tree, so
 # moving the Codex term behind the integration would change the generated SQL.
 F delivery-composerless-recovery | server/Application/Services/SessionMessageQueueService.cs | AgentKind.Codex@ComposerlessUnknownAttempts
-
-# G: transcript format of a Herdr pane.
-G herdr-transcript-format | server/Application/Services/HerdrLane.cs | AgentKind.Codex@AttachPaneAsync
-
-# I: runner CLI-version line parsing for the TUI profile (display name and version regex per kind).
-I runner-version-parse | server/Application/Services/AgentTuiProfileService.cs | AgentKind.Codex@NormalizeRunnerVersion

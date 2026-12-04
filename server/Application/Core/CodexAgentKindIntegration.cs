@@ -1,5 +1,8 @@
+using System.Text.RegularExpressions;
 using Antiphon.Agents.Pty;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -13,7 +16,7 @@ namespace Antiphon.Server.Application.Services;
 /// the form production composition registers. The launch-only form backs
 /// <see cref="AgentKindIntegrations.Default"/>, the fallback of hand-built services and statics.
 /// </summary>
-public class CodexAgentKindIntegration : IAgentKindIntegration
+public partial class CodexAgentKindIntegration : IAgentKindIntegration
 {
     public AgentKind Kind => AgentKind.Codex;
 
@@ -139,4 +142,38 @@ public class CodexAgentKindIntegration : IAgentKindIntegration
         IsCandidate: true,
         PendingDependencyReason: "Pending CARD-0167 agent-path injection and CARD-0415 capability certification.",
         CheckLaunchRefusal: "Codex Check execution is pending CARD-0167 agent-path configuration injection and CARD-0415 no-tools certification.");
+
+    /// <summary>
+    /// CARD-0660 D-9: a runner-bound Codex create/retry asks the selected runner whether Codex is
+    /// signed in in the runner's own home.
+    /// </summary>
+    public string RunnerAuthProvider => "codex";
+
+    public bool RunnerAuthProbeEnabled(PhoneHomeRunnerEntry entry) => entry.CodexAuthProbeEnabled;
+
+    /// <summary>The Codex refusal names the runner's Codex home and the device-login remedy.</summary>
+    public ProviderSignInRequiredException RunnerSignInRequired(PhoneHomeRunnerEntry entry, string runnerId) =>
+        ProviderSignInRequiredException.ForCodex(entry.ChildCodexHome, runnerId);
+
+    /// <summary>
+    /// CARD-0660 D-8: the runner's Codex authenticates only through the subscription login in its
+    /// own home. Refused by name whatever the value, including empty: an empty OPENAI_API_KEY still
+    /// changes which auth path Codex considers.
+    /// </summary>
+    public IReadOnlyList<string> RunnerRefusedCredentialEnvNames { get; } =
+        ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"];
+
+    /// <summary>CARD-0660 D-3: the runner's own Codex home, never a desktop one in any spelling.</summary>
+    public AgentKindRunnerHome RunnerHome(PhoneHomeRunnerEntry entry) => new("CODEX_HOME", entry.ChildCodexHome);
+
+    /// <summary>Codex's rollout JSONL.</summary>
+    public string TranscriptFormat => TranscriptFormats.Codex;
+
+    /// <summary><c>codex</c> or <c>codex-cli</c>, an optional <c>version</c>, then the version.</summary>
+    public AgentKindRunnerVersionLine RunnerVersionLine { get; } = new("Codex", CodexRunnerVersionRegex());
+
+    [GeneratedRegex(
+        @"^codex(?:-cli)?(?:\s+version)?\s+v?(?<version>[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?)$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex CodexRunnerVersionRegex();
 }

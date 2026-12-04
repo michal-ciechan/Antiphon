@@ -117,6 +117,14 @@ public class AgentProtocolAdapterFactoryTests
         public bool SupportsPinnedInstructions => false;
         public AgentTuiRunnerProfile? TuiRunnerProfile(IReadOnlyList<string>? profileArguments) => null;
         public AgentKindSpecialistSupport Specialist => AgentKindSpecialistSupport.None;
+        public string? RunnerAuthProvider => null;
+        public bool RunnerAuthProbeEnabled(Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry entry) => false;
+        public Antiphon.Server.Application.Exceptions.ProviderSignInRequiredException? RunnerSignInRequired(
+            Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry entry, string runnerId) => null;
+        public IReadOnlyList<string> RunnerRefusedCredentialEnvNames => [];
+        public AgentKindRunnerHome? RunnerHome(Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry entry) => null;
+        public string? TranscriptFormat => null;
+        public AgentKindRunnerVersionLine? RunnerVersionLine => null;
     }
 
     private sealed class ThrowingSessionRunnerClient : ISessionRunnerClient

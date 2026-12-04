@@ -85,6 +85,23 @@ public sealed class NeutralAgentKindIntegration(AgentKind kind) : IAgentKindInte
     public AgentTuiRunnerProfile? TuiRunnerProfile(IReadOnlyList<string>? profileArguments) => null;
 
     public AgentKindSpecialistSupport Specialist => AgentKindSpecialistSupport.None;
+
+    /// <summary>No runner sign-in preflight for a neutral kind.</summary>
+    public string? RunnerAuthProvider => null;
+
+    public bool RunnerAuthProbeEnabled(Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry entry) => false;
+
+    public Antiphon.Server.Application.Exceptions.ProviderSignInRequiredException? RunnerSignInRequired(
+        Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry entry, string runnerId) => null;
+
+    public IReadOnlyList<string> RunnerRefusedCredentialEnvNames => [];
+
+    public AgentKindRunnerHome? RunnerHome(Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry entry) => null;
+
+    /// <summary>The caller's own arm for the kind applies.</summary>
+    public string? TranscriptFormat => null;
+
+    public AgentKindRunnerVersionLine? RunnerVersionLine => null;
 }
 
 /// <summary>

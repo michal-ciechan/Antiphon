@@ -68,6 +68,14 @@ public sealed class PhoneHomeLaunchPolicy
     public string ChildGrokHome => ChildGrokHomeFor(null);
     public string ChildCodexHome => ChildCodexHomeFor(null);
     public bool CodexAuthProbeEnabled => EntryFor(null).CodexAuthProbeEnabled;
+
+    /// <summary>
+    /// The entry the runnerless accessors above read (<c>EntryFor(null)</c>): the single resolved
+    /// runner, else the legacy flat settings. A kind's runner sign-in preflight reads it
+    /// (<see cref="IAgentKindIntegration.RunnerAuthProbeEnabled"/>).
+    /// </summary>
+    public PhoneHomeRunnerEntry DefaultRunnerEntry => EntryFor(null);
+
     public string ChildGrokHomeFor(string? runnerId) => EntryFor(runnerId).ChildGrokHome;
     public string ChildClaudeHomeFor(string? runnerId) => EntryFor(runnerId).ChildClaudeHome;
     public string ChildCodexHomeFor(string? runnerId) => EntryFor(runnerId).ChildCodexHome;
@@ -111,13 +119,6 @@ public sealed class PhoneHomeLaunchPolicy
     /// agents, orchestrators and SourceLanding keep their own gates.
     /// </summary>
     public static bool IsExplicitRunnerTaskKind(AgentKind kind) => IsWorkerAdmittedKind(kind);
-
-    /// <summary>
-    /// CARD-0660 D-8: the credential environment names a runner-bound Codex launch refuses. The
-    /// runner's Codex authenticates only through the subscription login in its own home.
-    /// </summary>
-    public static readonly IReadOnlyList<string> CodexCredentialEnvNames =
-        ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"];
 
     public void RefuseUnsupportedStart(
         Agent agent,
@@ -238,15 +239,13 @@ public sealed class PhoneHomeLaunchPolicy
             }
         }
 
-        if (spec.Kind == AgentKind.Codex)
+        // A kind's own credential names (Codex, CARD-0660 D-8: IAgentKindIntegration) are refused
+        // by name whatever the value, including empty. The value never enters the message.
+        var integration = _kindIntegrations.For(spec.Kind);
+        foreach (var name in integration.RunnerRefusedCredentialEnvNames)
         {
-            // Refused by name whatever the value, including empty: an empty OPENAI_API_KEY still
-            // changes which auth path Codex considers. The value never enters the message.
-            foreach (var name in CodexCredentialEnvNames)
-            {
-                if (spec.Env.Keys.Any(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase)))
-                    throw new ConflictException($"Credential environment name {name} is refused for runner-bound Codex.", "phone_home_env_refused");
-            }
+            if (spec.Env.Keys.Any(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase)))
+                throw new ConflictException($"Credential environment name {name} is refused for runner-bound {spec.Kind}.", "phone_home_env_refused");
         }
 
         var entry = EntryFor(agent.RunnerId ?? BoundRunnerId(agent));
@@ -256,12 +255,12 @@ public sealed class PhoneHomeLaunchPolicy
             ["CLAUDE_CONFIG_DIR"] = entry.ChildClaudeHome,
             ["ANTIPHON_API"] = entry.CallbackOrigin,
         };
-        if (spec.Kind == AgentKind.Codex)
+        if (integration.RunnerHome(entry) is { } home)
         {
             // CARD-0660 D-3: the runner's own home, never a desktop one in any spelling.
-            foreach (var key in env.Keys.Where(key => string.Equals(key, "CODEX_HOME", StringComparison.OrdinalIgnoreCase)).ToArray())
+            foreach (var key in env.Keys.Where(key => string.Equals(key, home.Variable, StringComparison.OrdinalIgnoreCase)).ToArray())
                 env.Remove(key);
-            env["CODEX_HOME"] = entry.ChildCodexHome;
+            env[home.Variable] = home.Path;
         }
 
         var exe = ProjectExe(spec.Exe, agent, pinned, entry);

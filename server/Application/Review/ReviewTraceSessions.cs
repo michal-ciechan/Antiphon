@@ -160,7 +160,7 @@ public static partial class ReviewTraceMapper
         }
 
         var spans = new List<(long Sequence, int Order, ReviewTraceSpan Span, bool Chat)>();
-        var alias = node.Provider ?? KindProvider(session.AgentKind);
+        var alias = node.Provider ?? ReviewTraceProviders.ForAgentKind(session.AgentKind);
         foreach (var call in ordered)
             spans.Add((call.FirstSequence, 0, ChatSpan(runId, node, session, call, parent, alias, providers, keys), true));
 
@@ -427,15 +427,6 @@ public static partial class ReviewTraceMapper
                 return candidate;
         }
     }
-
-    /// <summary>The vendor a session's agent kind runs when the execution names no provider.</summary>
-    private static string? KindProvider(AgentKind kind) => kind switch
-    {
-        AgentKind.ClaudeCode => "anthropic",
-        AgentKind.Codex => "openai",
-        AgentKind.Grok => "x_ai",
-        _ => null,
-    };
 
     private static string Cut(string text, int limit)
     {

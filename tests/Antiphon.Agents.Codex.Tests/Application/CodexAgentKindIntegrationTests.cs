@@ -148,6 +148,65 @@ public class CodexAgentKindIntegrationTests
     }
 
     [Test]
+    public void Runner_sign_in_credential_custody_transcript_and_version_line_are_codex_facts()
+    {
+        var codex = AgentKindIntegrations.Default.For(AgentKind.Codex);
+        var entry = new Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry { ChildCodexHome = "/state/codex-x" };
+
+        // E: the probe asks the runner about "codex", follows the entry's switch, and refuses with
+        // the CARD-0660 D-9 409 that names the runner's Codex home and the device-login remedy.
+        codex.RunnerAuthProvider.ShouldBe("codex");
+        codex.RunnerAuthProbeEnabled(entry).ShouldBeTrue();
+        codex.RunnerAuthProbeEnabled(new() { CodexAuthProbeEnabled = false }).ShouldBeFalse();
+        var refusal = codex.RunnerSignInRequired(entry, "server2").ShouldNotBeNull();
+        refusal.StatusCode.ShouldBe(409);
+        refusal.Code.ShouldBe("provider_sign_in_required");
+        refusal.Message.ShouldBe(ProviderSignInRequiredExceptionMessage("/state/codex-x", "server2"));
+        refusal.Extensions.ShouldNotBeNull()["remedy"].ShouldBe("codex login --device-auth");
+        refusal.CodexHome.ShouldBe("/state/codex-x");
+
+        // E: the same three refused names and the runner's own CODEX_HOME.
+        codex.RunnerRefusedCredentialEnvNames.ShouldBe(["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]);
+        codex.RunnerHome(entry).ShouldBe(new AgentKindRunnerHome("CODEX_HOME", "/state/codex-x"));
+
+        // G and I.
+        codex.TranscriptFormat.ShouldBe(Antiphon.SessionRunner.Contracts.TranscriptFormats.Codex);
+        var line = codex.RunnerVersionLine.ShouldNotBeNull();
+        line.DisplayName.ShouldBe("Codex");
+        line.Pattern.ToString().ShouldBe(
+            @"^codex(?:-cli)?(?:\s+version)?\s+v?(?<version>[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?)$");
+        line.Pattern.Options.ShouldBe(
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        line.Pattern.Match("codex-cli 0.147.0").Groups["version"].Value.ShouldBe("0.147.0");
+        line.Pattern.Match("Codex version v1.2.3-beta.1").Groups["version"].Value.ShouldBe("1.2.3-beta.1");
+        line.Pattern.IsMatch("claude 1.2.3").ShouldBeFalse();
+    }
+
+    private static string ProviderSignInRequiredExceptionMessage(string codexHome, string runnerId) =>
+        "Codex is not signed in on runner '" + runnerId + "' (CODEX_HOME=" + codexHome
+        + "). An operator must run `codex login --device-auth` inside that runner as its session user, "
+        + "pick another agentKind, or re-send with allowUnauthenticatedProvider=true to queue anyway.";
+
+    [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Grok)]
+    [Arguments(AgentKind.OpenCode)]
+    [Arguments(AgentKind.Raw)]
+    public void Other_kinds_have_no_runner_sign_in_custody_transcript_or_version_line(AgentKind kind)
+    {
+        var neutral = AgentKindIntegrations.Default.For(kind);
+        var entry = new Antiphon.Server.Application.Settings.PhoneHomeRunnerEntry();
+
+        neutral.RunnerAuthProvider.ShouldBeNull();
+        neutral.RunnerAuthProbeEnabled(entry).ShouldBeFalse();
+        neutral.RunnerSignInRequired(entry, "server2").ShouldBeNull();
+        neutral.RunnerRefusedCredentialEnvNames.ShouldBeEmpty();
+        neutral.RunnerHome(entry).ShouldBeNull();
+        neutral.TranscriptFormat.ShouldBeNull();
+        neutral.RunnerVersionLine.ShouldBeNull();
+    }
+
+    [Test]
     public void The_launch_only_default_creates_no_adapter_and_the_runner_form_is_what_the_factory_falls_back_to()
     {
         AgentKindIntegrations.Default.For(AgentKind.Codex).ShouldBeOfType<CodexAgentKindIntegration>();
