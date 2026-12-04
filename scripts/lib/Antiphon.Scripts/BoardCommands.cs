@@ -84,9 +84,17 @@ namespace Antiphon.Scripts
         // (ceiling_invalid, workspace_switch_conflict, the runner, start-ref and base-override shapes, operator_token_unavailable).
         internal static int RunDelegate(string[] args)
         {
+            if (args is [_, "--help"] or [_, "watch", "--help"])
+            {
+                if (args.Length == 2) Console.WriteLine(DelegateCliOptions.Usage);
+                Console.WriteLine(DelegateCliOptions.WatchUsage);
+                return 0;
+            }
             var options = DelegateCliOptions.Parse(args.Skip(1).ToArray(), DelegateEnvironment());
+            var watchHttp = options.Verb == "watch" ? NightlyReport.CancellableHttpTransport() : null;
             return DelegateCli.Run(options, Host(), new FileSystem(), NightlyReport.HttpTransport(timeout: DelegateCli.Deadline),
-                NightlyReport.HttpTransport(timeout: options.ProbeTimeout), OperatingSystem.IsWindows() ? new Func<byte[], byte[]>(CapabilityCli.UnprotectCurrentUser) : null);
+                NightlyReport.HttpTransport(timeout: options.ProbeTimeout),
+                OperatingSystem.IsWindows() ? new Func<byte[], byte[]>(CapabilityCli.UnprotectCurrentUser) : null, watchHttp);
         }
 
         // What delegate reads from the environment: the API, the task token, the capability name and store, the operator token

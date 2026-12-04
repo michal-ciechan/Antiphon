@@ -16,6 +16,8 @@
 //            [--ignore-subscription-quota] [--allow-unauthenticated-provider] [--ignore-model-disabled]
 //            [--ignore-concurrency-limit]
 //   status   <task>
+//   watch    <task> [<task> ...] [--ids-file p] [--state-file p] [--until all-terminal|any-terminal|never]
+//            [--timeout-minutes N] [--heartbeat-minutes N] [--json]
 //   land     <task> [--expected-source-sha sha] [--review-evidence-id guid] [--verify filter]
 //            [--from-task id | --recover-reviewed-source] [--ignore-known-broken-target]
 //   reply    <task> <answer> | --message-file p
@@ -111,13 +113,16 @@ namespace Antiphon.Nightly
     public sealed class DelegateCliOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "delegate <create|status|land|reply|continue|refine|finding|flag|reroute|list-areas|worktree-health|cleanup-verification>"
+        public const string Usage = "delegate <create|status|watch|land|reply|continue|refine|finding|flag|reroute|list-areas|worktree-health|cleanup-verification>"
             + " [<task>] [<message>] [flags: scripts/lib/Antiphon.Nightly/DelegateCli.cs lists them per verb]";
+
+        public const string WatchUsage = "delegate watch [<id> ...] [--ids-file <path>] [--state-file <path>]"
+            + " [--until all-terminal|any-terminal|never] [--timeout-minutes N] [--heartbeat-minutes N] [--json] [--capability <name>]";
 
         /// <summary>The verbs, in their listed spelling.</summary>
         public static readonly IReadOnlyList<string> Verbs = new[]
         {
-            "create", "status", "land", "reply", "continue", "refine", "finding", "flag", "reroute", "list-areas", "worktree-health", "cleanup-verification",
+            "create", "status", "watch", "land", "reply", "continue", "refine", "finding", "flag", "reroute", "list-areas", "worktree-health", "cleanup-verification",
         };
 
         /// <summary>The roles --role takes (the server's AgentRole names a delegate may send).</summary>
@@ -161,6 +166,7 @@ namespace Antiphon.Nightly
             "--ceiling-minutes", "--ceiling-reason", "--complexity", "--env-override", "--authority", "--authority-file", "--stage", "--message",
             "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--verify", "--expected-source-sha", "--review-evidence-id",
             "--from-task", "--reviewed-source-sha", "--reviewed-source-clean", "--found", "--verdict", "--note", "--areas-dir",
+            "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes",
         };
 
         private static readonly string[] Switches =
@@ -168,7 +174,7 @@ namespace Antiphon.Nightly
             "--orchestrator", "--fresh-worktree", "--cold-workspace", "--worktree", "--shared", "--read-only", "--allow-direct-edits",
             "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
             "--pin", "--ignore-routing-pin", "--refuse-if-exhausted", "--no-inherit-env", "--interrupt", "--operator-extend", "--recover-reviewed-source",
-            "--ignore-known-broken-target", "--clean",
+            "--ignore-known-broken-target", "--clean", "--json",
         };
 
         // The flags each verb reads (--capability is every verb's).
@@ -185,6 +191,7 @@ namespace Antiphon.Nightly
                 "--authority-file", "--stage",
             },
             ["status"] = Array.Empty<string>(),
+            ["watch"] = new[] { "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--json" },
             ["land"] = new[] { "--verify", "--expected-source-sha", "--review-evidence-id", "--from-task", "--recover-reviewed-source", "--ignore-known-broken-target" },
             ["reply"] = new[] { "--message", "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--operator-extend", "--ceiling-reason" },
             ["continue"] = Array.Empty<string>(),
@@ -210,6 +217,7 @@ namespace Antiphon.Nightly
             ["--ceiling-action"] = CeilingActions,
             ["--stage"] = Stages,
             ["--verdict"] = Verdicts,
+            ["--until"] = new[] { "all-terminal", "any-terminal", "never" },
         };
 
         // The verbs that take the task after the verb, and those that also take a message after it.
@@ -224,6 +232,8 @@ namespace Antiphon.Nightly
 
         /// <summary>The task the verb acts on (a guid or a short id), as given; empty for create, list-areas and worktree-health.</summary>
         public string Task { get; init; } = "";
+
+        internal IReadOnlyList<string> WatchArguments { get; init; } = Array.Empty<string>();
 
         /// <summary>reply/refine: the inline message (the positional after the task, or --message); null when neither was given.</summary>
         public string Message { get; init; }
@@ -273,7 +283,12 @@ namespace Antiphon.Nightly
                 if (argument.StartsWith("--", StringComparison.Ordinal))
                 {
                     flagArguments.Add(argument);
-                    if (valued.Contains(argument) && i + 1 < rest.Count) flagArguments.Add(rest[++i]);
+                    if (valued.Contains(argument) && i + 1 < rest.Count)
+                    {
+                        if (verb == "watch" && rest[i + 1].StartsWith("--", StringComparison.Ordinal))
+                            throw new NightlyUsageException(argument + " requires a value before " + rest[i + 1]);
+                        flagArguments.Add(rest[++i]);
+                    }
                     continue;
                 }
                 positionals.Add(argument);
@@ -284,7 +299,7 @@ namespace Antiphon.Nightly
             var task = "";
             string message = null;
             var expected = TaskVerbs.Contains(verb) ? (MessageVerbs.Contains(verb) ? 2 : 1) : 0;
-            if (positionals.Count > expected)
+            if (verb != "watch" && positionals.Count > expected)
                 throw new NightlyUsageException(expected == 0
                     ? verb + " takes no positional argument, not '" + positionals[0] + "'"
                     : "unexpected argument '" + positionals[expected] + "' (quote a message that has spaces)");
@@ -320,7 +335,11 @@ namespace Antiphon.Nightly
             if (verb == "finding" && !flags.Has("--stage")) throw new NightlyUsageException("finding requires --stage (" + string.Join(", ", Stages) + ")");
             if (verb == "flag" && !flags.Has("--verdict")) throw new NightlyUsageException("flag requires --verdict (" + string.Join(", ", Verdicts) + ")");
 
-            var options = new DelegateCliOptions { Verb = verb, Task = task, Message = message, Environment = environment ?? new DelegateCliEnvironment() };
+            var options = new DelegateCliOptions
+            {
+                Verb = verb, Task = task, Message = message, Environment = environment ?? new DelegateCliEnvironment(),
+                WatchArguments = verb == "watch" ? positionals.ToArray() : Array.Empty<string>(),
+            };
             foreach (var flag in Valued)
             {
                 if (!flags.Has(flag)) continue;
@@ -370,7 +389,7 @@ namespace Antiphon.Nightly
         /// (CapabilityCli.UnprotectCurrentUser on Windows; null elsewhere, where a capability cannot be read).
         /// </summary>
         public static int Run(DelegateCliOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http, NightlyReportHttp probe,
-            Func<byte[], byte[]> unprotect)
+            Func<byte[], byte[]> unprotect, CancellableNightlyReportHttp watchHttp = null)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (host == null) throw new ArgumentNullException(nameof(host));
@@ -379,7 +398,7 @@ namespace Antiphon.Nightly
             if (probe == null) throw new ArgumentNullException(nameof(probe));
             try
             {
-                return new DelegateRun(options, host, files, http, probe, unprotect).Execute();
+                return new DelegateRun(options, host, files, http, probe, unprotect, watchHttp).Execute();
             }
             catch (DelegateRefusal refusal)
             {
@@ -417,11 +436,12 @@ namespace Antiphon.Nightly
             private readonly NightlyReportHttp _http;
             private readonly NightlyReportHttp _probe;
             private readonly Func<byte[], byte[]> _unprotect;
+            private readonly CancellableNightlyReportHttp _watchHttp;
             private readonly Dictionary<string, string> _headers = new Dictionary<string, string>(StringComparer.Ordinal);
             private string _checkout;
 
             public DelegateRun(DelegateCliOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http, NightlyReportHttp probe,
-                Func<byte[], byte[]> unprotect)
+                Func<byte[], byte[]> unprotect, CancellableNightlyReportHttp watchHttp)
             {
                 _o = options;
                 _host = host;
@@ -429,6 +449,7 @@ namespace Antiphon.Nightly
                 _http = http;
                 _probe = probe;
                 _unprotect = unprotect;
+                _watchHttp = watchHttp ?? ((method, uri, headers, body, _) => http(method, uri, headers, body));
             }
 
             private TextWriter Out => _host.Out;
@@ -448,6 +469,8 @@ namespace Antiphon.Nightly
                         return 0;
                     case "status":
                         return Status();
+                    case "watch":
+                        return new DelegateWatch(_o, _host, _files, _watchHttp, _headers).Run();
                     case "land":
                         return Land();
                     case "reroute":

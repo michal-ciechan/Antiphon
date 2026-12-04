@@ -81,6 +81,11 @@ Every stage report ends with a `--- next stage ---` block naming `next:` and `ha
 exactly that stage next. Write the new goal file referencing the prior task's branch/commit and
 the handoff text — don't re-derive it by reading the report prose.
 
+To watch multiple delegates in Monitor, use
+`scripts/antiphon delegate watch <id> <id> --state-file <scratch-path> --heartbeat-minutes 2`.
+Reuse the state file when restarting Monitor to surface transitions that occurred between watches.
+Use the terminal event's `next=` for stage routing and `delegate status <id>` for the full report.
+
 Goal text always goes through a file (`Write` a scratchpad `.md`, then pass it as
 `--goal-file <path>`), never inline through a shell — long text with quotes/backticks/newlines gets mangled
 otherwise.

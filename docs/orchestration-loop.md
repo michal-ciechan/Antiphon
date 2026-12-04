@@ -2027,12 +2027,30 @@ against double-submission — see the CLAUDE.md gotcha for the mechanism. The sc
 manual probes below still earn their keep as a safety net and for a faster look, but they are no
 longer standing in for this specific defect.
 
-Cheapest first:
+To track delegate completions in Monitor, pass each task ID to the watch command. Reuse the same
+state file when the Monitor window expires so `CHANGED-SINCE-LAST-WATCH` reports transitions
+that happened between runs. Each ID is verified before the first state event.
+
+```sh
+scripts/antiphon delegate watch 7f3a2b91 a1b2c3d4 --state-file "$scratch/delegate-watch.json" --heartbeat-minutes 2
+```
+
+Pass IDs as separate arguments, a comma-separated list, or via `--ids-file <path>`. The default
+`--until all-terminal` stops when every watched task is Succeeded, Failed, Blocked, or Canceled.
+Use `--until any-terminal` to stop on the first terminal sighting, or
+`--until never --timeout-minutes 29` for a bounded watch across retries and replies. A normal stop
+exits 0 even when a watched task failed. Exit 2 means invalid input or unresolved IDs, 3 means a
+status read failed, 4 means the watch deadline expired, and 5 means the state file could not be
+used. Watch events are flushed one line at a time. `--json` emits one JSON object per event.
+
+State defaults to a per-API file under `$XDG_STATE_HOME/Antiphon` when set, otherwise the user's
+local application-data directory under `Antiphon/state`. Give parallel watches distinct paths.
+Terminal events include the available `next=`, `report=`, and `pushed-sha=` facts from the task
+detail. Read the full report when the handoff needs more context.
+
+For a one-off probe:
 
 ```bash
-# has it settled?  (one request, no model; CARD-0515 envelope is { scope, items, excluded })
-curl -s localhost:17202/api/agent-tasks | python -c "import json,sys; d=json.load(sys.stdin); items=d['items'] if isinstance(d, dict) else d; ..."   # filter .items by short id
-
 # the stored report — available BEFORE the notification
 scripts/antiphon delegate status <id>
 

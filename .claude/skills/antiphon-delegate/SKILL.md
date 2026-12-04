@@ -363,7 +363,11 @@ automatically — see "What the delegate is told" below; don't type them into `-
   `scripts/antiphon delegate status <taskId>` or the drawer Report section —
   never the distilled bullets alone. Flag a bad summary with
   `scripts/antiphon delegate flag <id> --verdict Lost|Noisy|Good [--note]`.
-- **Need a task's full text later?** `scripts/antiphon delegate status <taskId>`
+- **Watch delegate states in Monitor.** Run
+  `scripts/antiphon delegate watch <id> <id> --state-file <scratch-path> --heartbeat-minutes 2`.
+  It verifies all IDs and prints terminal handoff facts as they become available. Reuse the state
+  file on restart to catch transitions between watches. For the full text use
+  `scripts/antiphon delegate status <taskId>`.
 - **A stage run self-reports a finding line.** Review/Test/Merge/Deploy/`--on-agent` get a stage by default; pass `--stage` for a Debug/Docs/Custom dispatch that is actually a verify, cleanup, etc. The brief asks for `[antiphon-finding:<id> found\|clean]` on the line before the report token. If you judged differently from the delegate:
   ```sh
   scripts/antiphon delegate finding <taskId> --stage Review --found "hole in X; dispatched a fix"

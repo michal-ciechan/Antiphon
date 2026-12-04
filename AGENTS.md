@@ -43,6 +43,7 @@ AGENTS.md is the universal index and mandatory safety core for this repository. 
 - Under Aspire, 17203 serves the built bundle. Wait for its watcher to rebuild (scripts/antiphon client-mode --status) before treating a browser observation as current; use scripts/antiphon client-mode --mode dev only when HMR is required.
 - For a new local stack, follow [docs/bootstrap.md](docs/bootstrap.md). Use only docker compose -f docker-compose.dev.yml up -d; do not delete antiphon_pgdata unless the database is deliberately being recreated.
 - Use scripts/antiphon card for board work (scripts\antiphon.cmd card on Windows); see [Working cards from a shell](#working-cards-from-a-shell). A move starts no agent unless --spawn is supplied.
+- Follow delegate state changes with `scripts/antiphon delegate watch <id> <id> --heartbeat-minutes 2`. Reuse the same `--state-file` across Monitor runs to catch transitions between them. Read a full report with `scripts/antiphon delegate status <id>`.
 - To list or inspect agents, boards and live sessions, read [docs/ops-http.md](docs/ops-http.md) instead of grepping MapGet. The server is 17202 /api/...; the runner is 17204 /sessions/... with no /api. There is no GET /api/sessions and no /api/board, and GET /api/cards needs one of boardId, status, or updatedSince.
 
 ### Working cards from a shell

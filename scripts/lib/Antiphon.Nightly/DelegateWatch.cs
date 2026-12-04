@@ -1,0 +1,416 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Abstractions;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Antiphon.Nightly
+{
+    internal sealed class DelegateWatch
+    {
+        private const int InvalidId = 2;
+        private const int PollFailed = 3;
+        private const int TimedOut = 4;
+        private const int StateFailed = 5;
+        private const int MaxAttempts = 3;
+        private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+        private static readonly Regex IdSeparators = new(@"[,\s]+", RegexOptions.CultureInvariant);
+        private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        };
+        private static readonly HashSet<string> Active = new(StringComparer.Ordinal) { "Queued", "Dispatched", "Working" };
+        private static readonly HashSet<string> Terminal = new(StringComparer.Ordinal) { "Blocked", "Succeeded", "Failed", "Canceled" };
+
+        private readonly DelegateCliOptions _options;
+        private readonly NightlyHost _host;
+        private readonly IFileSystem _files;
+        private readonly CancellableNightlyReportHttp _http;
+        private readonly IReadOnlyDictionary<string, string> _headers;
+        private readonly Dictionary<Guid, string> _current = new();
+        private Dictionary<Guid, string> _saved = new();
+        private readonly string _apiKey;
+        private readonly string _until;
+        private readonly TimeSpan? _timeout;
+        private readonly TimeSpan? _heartbeat;
+        private TimeSpan? _nextHeartbeat;
+        private string _statePath;
+        private long _started;
+        private int _pollErrors;
+
+        public DelegateWatch(DelegateCliOptions options, NightlyHost host, IFileSystem files, CancellableNightlyReportHttp http,
+            IReadOnlyDictionary<string, string> headers)
+        {
+            _options = options;
+            _host = host;
+            _files = files;
+            _http = http;
+            _headers = headers;
+            _apiKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(options.Api))).ToLowerInvariant();
+            _until = options.Value("--until") ?? "all-terminal";
+            _timeout = Minutes("--timeout-minutes");
+            _heartbeat = Minutes("--heartbeat-minutes");
+            _nextHeartbeat = _heartbeat;
+        }
+
+        public int Run()
+        {
+            var ids = ReadIds();
+            if (!Uri.TryCreate(_options.Api, UriKind.Absolute, out var api) || api.Scheme is not ("http" or "https"))
+                throw new NightlyUsageException("ANTIPHON_API must be an absolute HTTP or HTTPS URL");
+            var stateOption = _options.Value("--state-file");
+            if (stateOption != null && string.IsNullOrWhiteSpace(stateOption))
+                throw new NightlyUsageException("--state-file requires a path");
+
+            try
+            {
+                _statePath = stateOption == null ? DefaultStatePath() : ResolvePath(stateOption);
+                _files.Directory.CreateDirectory(_files.Path.GetDirectoryName(_statePath));
+
+                // Keep a stable lock file so two watches cannot load the same checkpoint and race its replacement.
+                using var lease = _files.FileStream.New(_statePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                if (_files.File.Exists(_statePath))
+                {
+                    var state = JsonSerializer.Deserialize<SavedState>(_files.File.ReadAllText(_statePath), Json);
+                    if (state?.ApiKey != _apiKey || state.Tasks == null || state.Tasks.Values.Any(value => !KnownState(value)))
+                        return Error(StateFailed, "invalid state file or state belongs to another API");
+                    _saved = state.Tasks;
+                }
+                else
+                {
+                    Save();
+                }
+
+                _started = _host.Clock.GetTimestamp();
+                var snapshots = new Dictionary<Guid, Snapshot>();
+                var exit = 0;
+                foreach (var id in ids)
+                {
+                    var (snapshot, failure) = Read(id, resolving: true);
+                    if (failure == TimedOut) return Timeout();
+                    exit = Math.Max(exit, failure);
+                    if (snapshot != null) snapshots[snapshot.Id] = snapshot;
+                }
+                if (exit != 0) return exit;
+
+                foreach (var snapshot in snapshots.Values) Observe(snapshot, first: true);
+
+                while (!ReachedTerminal())
+                {
+                    Pause(PollInterval);
+                    if (Expired) return Timeout();
+
+                    foreach (var id in snapshots.Keys)
+                    {
+                        Heartbeat();
+                        var (snapshot, failure) = Read(id.ToString("D"), resolving: false);
+                        if (failure == TimedOut) return Timeout();
+                        exit = Math.Max(exit, failure);
+                        if (snapshot != null) Observe(snapshot, first: false);
+                    }
+                    if (exit != 0) return exit;
+                }
+                return 0;
+            }
+            catch (JsonException)
+            {
+                return Error(StateFailed, "invalid state file");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return Error(StateFailed, "cannot open, lock or write state file " + _statePath);
+            }
+        }
+
+        private string[] ReadIds()
+        {
+            var ids = new List<string>();
+            foreach (var arg in _options.WatchArguments)
+                AddIds(ids, arg, "a positional argument");
+            if (_options.Has("--ids-file"))
+            {
+                var input = _options.Value("--ids-file");
+                if (string.IsNullOrWhiteSpace(input)) throw new NightlyUsageException("--ids-file requires a path");
+                string content;
+                try
+                {
+                    content = _files.File.ReadAllText(ResolvePath(input));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    throw new NightlyUsageException("cannot read --ids-file " + OneLine(input));
+                }
+                AddIds(ids, content, "--ids-file");
+            }
+            if (ids.Count == 0) throw new NightlyUsageException("pass one or more task IDs or --ids-file");
+            var invalid = ids.Where(id => !Guid.TryParse(id, out _) && !(id.Length == 8 && id.All(Uri.IsHexDigit))).ToArray();
+            if (invalid.Length > 0)
+                throw new NightlyUsageException("malformed task ID(s): " + string.Join(", ", invalid.Select(OneLine)) + " (expected 8 hex digits or a GUID)");
+            return ids.Select(id => Guid.TryParse(id, out var full) ? full.ToString("D") : id.ToLowerInvariant()).Distinct().ToArray();
+        }
+
+        private static void AddIds(List<string> ids, string input, string source)
+        {
+            if (Guid.TryParse(input, out var full))
+            {
+                ids.Add(full.ToString("D"));
+                return;
+            }
+            var parts = IdSeparators.Split(input).Where(id => id.Length != 0).ToArray();
+            if (parts.Length == 0) throw new NightlyUsageException(source + " contains no task IDs");
+            ids.AddRange(parts);
+        }
+
+        private (Snapshot Snapshot, int Exit) Read(string id, bool resolving)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                if (Expired) return (null, TimedOut);
+
+                var (answer, problem) = Request(id);
+                if (Expired) return (null, TimedOut);
+                var status = answer?.Status ?? 0;
+                if (resolving && status is 404 or 409)
+                {
+                    var reason = status == 404 ? "unknown task ID" : "ambiguous task ID; use the full GUID";
+                    return (null, Error(InvalidId, reason, id));
+                }
+
+                var retryable = status is 0 or 408 or 429 or >= 500;
+                if (OperatorApi.Succeeded(answer))
+                {
+                    var snapshot = ParseSnapshot(answer.Body, id);
+                    if (snapshot != null) return (snapshot, 0);
+                    retryable = true;
+                    problem = string.IsNullOrWhiteSpace(answer.Body) ? "empty status response" : "unparsable or mismatched task status";
+                }
+
+                _pollErrors++;
+                problem ??= "HTTP " + status.ToString(CultureInfo.InvariantCulture);
+                var retry = retryable && attempt < MaxAttempts;
+                Emit(new WatchEvent("POLLERR", Id: id, Reason: problem, Attempt: attempt, PollErrors: _pollErrors, Retrying: retry),
+                    $"POLLERR {id} {problem} attempt={attempt}/{MaxAttempts} pollErrors={_pollErrors}" + (retry ? " retrying" : ""));
+                if (!retry) return (null, PollFailed);
+                Pause(TimeSpan.FromSeconds(1 << attempt));
+            }
+        }
+
+        private (NightlyReportHttpResponse Answer, string Problem) Request(string id)
+        {
+            var remaining = _timeout - Elapsed;
+            using var deadline = new CancellationTokenSource(remaining < RequestTimeout
+                ? TimeSpan.FromTicks(Math.Max(0, remaining.Value.Ticks))
+                : RequestTimeout);
+            try
+            {
+                return (_http("GET", _options.Api + "/api/agent-tasks/" + id, _headers, null, deadline.Token), null);
+            }
+            catch (OperationCanceledException)
+            {
+                return (null, "HTTP request timed out");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException)
+            {
+                return (null, "HTTP request failed");
+            }
+        }
+
+        private static Snapshot ParseSnapshot(string body, string id)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return null;
+
+            JsonDocument document;
+            try { document = JsonDocument.Parse(body); }
+            catch (JsonException) { return null; }
+            using (document)
+            {
+                var task = document.RootElement;
+                var summary = Property(task, "summary");
+                var state = String(summary, "status");
+                var role = String(summary, "role");
+                var title = String(summary, "title");
+                if (!Guid.TryParseExact(String(summary, "id"), "D", out var resolved)
+                    || !resolved.ToString("D").StartsWith(id, StringComparison.Ordinal)
+                    || !KnownState(state) || string.IsNullOrEmpty(role) || !role.All(char.IsAsciiLetter) || title == null)
+                    return null;
+
+                if (!Terminal.Contains(state)) return new Snapshot(resolved, state, role, OneLine(title, 100), null, null, null);
+
+                // The task detail carries the server's parsed handoff, report classification and
+                // settlement progress used by the caller header. Result is the delegate's report body.
+                var parsedStage = String(task, "nextStage");
+                var next = parsedStage switch
+                {
+                    "TestDesign" => "test-design",
+                    "Investigate" or "Plan" or "Code" or "Mutation" or "Review" or "Land" or "Decide" or "None" =>
+                        parsedStage.ToLowerInvariant(),
+                    _ => null,
+                };
+                var report = String(summary, "reportEvidence") switch
+                {
+                    "Marked" => "marked",
+                    "UnmarkedAfterNudge" or "QuestionHeuristic" or "FinalMessageMissing" or "UnmarkedWaiting" => "unmarked",
+                    "Exempt" => "exempt",
+                    _ => null,
+                };
+                var sha = PushedSha(task, summary);
+                return new Snapshot(resolved, state, role, OneLine(title, 100), next, report, sha);
+            }
+        }
+
+        private static string PushedSha(JsonElement task, JsonElement summary)
+        {
+            var evidence = Property(task, "progressEvidence");
+            var sync = Property(evidence, "remoteSync");
+            // A task may be retried. A previous attempt's sync receipt cannot endorse this one.
+            var attempt = Property(summary, "attempt");
+            if (attempt.ValueKind == JsonValueKind.Number && attempt.TryGetInt32(out var attemptNumber)
+                && Property(sync, "attempt") is { ValueKind: JsonValueKind.Number } syncAttempt
+                && syncAttempt.TryGetInt32(out var syncNumber) && attemptNumber == syncNumber)
+            {
+                var sha = String(sync, "state") switch
+                {
+                    "Synchronized" => String(sync, "confirmedSha"),
+                    "Pending" => String(sync, "observedSha"),
+                    _ => null,
+                };
+                if (FullSha(sha)) return sha.ToLowerInvariant();
+            }
+            return null;
+        }
+
+        private void Observe(Snapshot snapshot, bool first)
+        {
+            var saved = _saved.GetValueOrDefault(snapshot.Id);
+            _current[snapshot.Id] = snapshot.State;
+            if (!first && saved == snapshot.State) return;
+
+            var previous = saved == snapshot.State ? null : saved;
+            var kind = !first ? "CHANGED" : previous != null ? "CHANGED-SINCE-LAST-WATCH" : "FIRST";
+            var transition = previous == null ? snapshot.State : previous + " -> " + snapshot.State;
+            var id = snapshot.Id.ToString("D");
+            var text = $"{kind} {id} {transition} {snapshot.Role} title={JsonSerializer.Serialize(snapshot.Title)}";
+            if (snapshot.Next != null) text += " next=" + snapshot.Next;
+            if (snapshot.Report != null) text += " report=" + snapshot.Report;
+            if (snapshot.PushedSha != null) text += " pushed-sha=" + snapshot.PushedSha;
+            Emit(new WatchEvent(kind, id, snapshot.State, previous, snapshot.Role,
+                snapshot.Title, snapshot.Next, snapshot.Report, snapshot.PushedSha), text);
+
+            // Output first. If killed between the flush and the replace, a restart can repeat
+            // the transition instead of silently advancing past a line the caller never saw.
+            if (saved == snapshot.State) return;
+            _saved[snapshot.Id] = snapshot.State;
+            Save();
+        }
+
+        private void Save()
+        {
+            var temp = _statePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var stream = _files.FileStream.New(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            try
+            {
+                using (stream) JsonSerializer.Serialize(stream, new SavedState(_apiKey, _saved), Json);
+                _files.File.Move(temp, _statePath, overwrite: true);
+            }
+            finally
+            {
+                _files.File.Delete(temp);
+            }
+        }
+
+        private void Heartbeat()
+        {
+            if (_nextHeartbeat == null || Elapsed < _nextHeartbeat) return;
+            _nextHeartbeat = Elapsed + _heartbeat;
+            var states = _current.ToDictionary(task => task.Key.ToString("D"), task => task.Value);
+            Emit(new WatchEvent("HEARTBEAT", PollErrors: _pollErrors, States: states),
+                "HEARTBEAT " + string.Join(" ", states.Select(task => task.Key + "=" + task.Value)) + " pollErrors=" + _pollErrors);
+        }
+
+        private TimeSpan Elapsed => _host.Clock.GetElapsedTime(_started);
+        private bool Expired => Elapsed >= _timeout;
+
+        private void Pause(TimeSpan delay)
+        {
+            var remaining = _timeout - Elapsed;
+            if (remaining <= TimeSpan.Zero) return;
+            _host.Sleep(remaining < delay ? remaining.Value : delay);
+            if (_current.Count > 0 && !Expired) Heartbeat();
+        }
+
+        private bool ReachedTerminal() => _until switch
+        {
+            "any-terminal" => _current.Values.Any(Terminal.Contains),
+            "all-terminal" => _current.Values.All(Terminal.Contains),
+            _ => false,
+        };
+
+        private int Timeout() => Error(TimedOut, "watch timeout expired");
+
+        private int Error(int code, string reason, string id = null)
+        {
+            var safe = OneLine(reason);
+            Emit(new WatchEvent("ERROR", Id: id, Reason: safe, PollErrors: _pollErrors, ExitCode: code),
+                "ERROR " + (id == null ? "" : id + " ") + safe + " pollErrors=" + _pollErrors);
+            return code;
+        }
+
+        private void Emit(WatchEvent entry, string text)
+        {
+            _host.Out.WriteLine(_options.Switch("--json") ? JsonSerializer.Serialize(entry, Json) : text);
+            _host.Out.Flush();
+        }
+
+        private TimeSpan? Minutes(string flag)
+        {
+            var value = _options.Value(flag);
+            if (value == null) return null;
+            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) || minutes <= 0)
+                throw new NightlyUsageException(flag + " must be a positive whole number of minutes");
+            return TimeSpan.FromMinutes(minutes);
+        }
+
+        private string DefaultStatePath()
+        {
+            var xdgState = _host.Variables("XDG_STATE_HOME");
+            if (!string.IsNullOrEmpty(xdgState) && _files.Path.IsPathFullyQualified(xdgState))
+                return _files.Path.Combine(xdgState, "Antiphon", "delegate-watch-" + _apiKey + ".json");
+            var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var root = string.IsNullOrEmpty(localData) ? ResolvePath(".antiphon") : _files.Path.Combine(localData, "Antiphon");
+            return _files.Path.Combine(root, "state", "delegate-watch-" + _apiKey + ".json");
+        }
+
+        private string ResolvePath(string path) => _files.Path.GetFullPath(path, _options.Environment.WorkingDirectory);
+
+        private static bool KnownState(string value) => Active.Contains(value) || Terminal.Contains(value);
+        private static bool FullSha(string value) => value?.Length is 40 or 64 && value.All(Uri.IsHexDigit);
+        private static JsonElement Property(JsonElement value, string name) =>
+            value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) ? field : default;
+        private static string String(JsonElement value, string name) =>
+            Property(value, name) is { ValueKind: JsonValueKind.String } field ? field.GetString() : null;
+
+        private static string OneLine(string text, int max = 300)
+        {
+            var clean = string.Concat(text.Select(c => char.IsWhiteSpace(c) || char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format ? ' ' : c)).Trim();
+            if (clean.Length <= max) return clean;
+            var length = char.IsHighSurrogate(clean[max - 1]) ? max - 1 : max;
+            return clean[..length] + "...";
+        }
+
+        private sealed record SavedState(string ApiKey, Dictionary<Guid, string> Tasks);
+        private sealed record Snapshot(Guid Id, string State, string Role, string Title, string Next, string Report, string PushedSha);
+        private sealed record WatchEvent(string Event, string Id = null, string State = null, string PreviousState = null,
+            string Role = null, string Title = null, string Next = null, string Report = null, string PushedSha = null,
+            string Reason = null, int? Attempt = null, int? PollErrors = null, bool? Retrying = null,
+            Dictionary<string, string> States = null, int? ExitCode = null);
+    }
+}

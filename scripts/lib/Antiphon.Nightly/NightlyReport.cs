@@ -40,6 +40,9 @@ namespace Antiphon.Nightly
     /// </summary>
     public delegate NightlyReportHttpResponse NightlyReportHttp(string method, string uri, IReadOnlyDictionary<string, string> headers, string body);
 
+    public delegate NightlyReportHttpResponse CancellableNightlyReportHttp(
+        string method, string uri, IReadOnlyDictionary<string, string> headers, string body, CancellationToken cancellationToken);
+
     /// <summary>The report's parameters (nightly-report.ps1 -Summary -PreviousSummary -DryRun -Board -Api).</summary>
     public sealed class NightlyReportOptions
     {
@@ -186,9 +189,15 @@ namespace Antiphon.Nightly
         /// </summary>
         public static NightlyReportHttp HttpTransport(HttpMessageHandler handler = null, TimeSpan? timeout = null)
         {
+            var send = CancellableHttpTransport(handler, timeout);
+            return (method, uri, headers, body) => send(method, uri, headers, body, CancellationToken.None);
+        }
+
+        public static CancellableNightlyReportHttp CancellableHttpTransport(HttpMessageHandler handler = null, TimeSpan? timeout = null)
+        {
             var client = handler == null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
             client.Timeout = timeout ?? RequestTimeout;
-            return (method, uri, headers, body) =>
+            return (method, uri, headers, body, cancellationToken) =>
             {
                 using var request = new HttpRequestMessage(new HttpMethod(method), uri);
                 foreach (var header in headers ?? new Dictionary<string, string>()) request.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -197,8 +206,8 @@ namespace Antiphon.Nightly
                     request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
                     request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json; charset=utf-8");
                 }
-                using var response = client.SendAsync(request).GetAwaiter().GetResult();
-                var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var response = client.SendAsync(request, cancellationToken).GetAwaiter().GetResult();
+                var text = response.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
                 return new NightlyReportHttpResponse((int)response.StatusCode, text ?? "");
             };
         }
