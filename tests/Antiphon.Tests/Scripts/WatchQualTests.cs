@@ -238,7 +238,7 @@ public sealed class WatchQualTests
         var failed = Trx().Replace("outcome=\"Failed\" />", "outcome=\"Failed\">" + details + "</UnitTestResult>", StringComparison.Ordinal)
             .Replace("duration=\"00:00:00.1000000\" outcome=\"Passed\"", "duration=\"00:00:00.1000000\" outcome=\"Error\"", StringComparison.Ordinal);
         world.WriteTrx("server-one.trx", failed);
-        world.WriteTrx("server-two.trx", Trx("Passed"));
+        world.WriteTrx("server-two.trx", Trx("Passed"), ageSeconds: 0);
         var (exit, lines) = world.Follow(timing, "--until", "any-failure");
         exit.ShouldBe(1);
         var flushed = ((FlushedLines)world.Out).Lines;
@@ -302,13 +302,13 @@ public sealed class WatchQualTests
         world.Files.File.SetLastWriteTimeUtc(active, Start.UtcDateTime.AddSeconds(-180));
         world.Files.File.WriteAllText(world.Files.Path.Combine(timing, "groups-planned-server.json"),
             """{"runId":"fixture","attempt":"1","suite":"server","groups":[{"chunk":"one","plannedSeconds":100},{"chunk":"two","plannedSeconds":50}]}""");
-        var (exit, lines) = world.Follow(timing, "--poll-seconds", "300", "--hang-factor", "2.1",
+        var (exit, lines) = world.Follow(timing, "--poll-seconds", "300", "--hang-factor", "2.5",
             "--heartbeat-minutes", "1", "--timeout-minutes", "3");
         exit.ShouldBe(124);
         lines.Count(line => line.StartsWith("STALE ", StringComparison.Ordinal)).ShouldBe(1);
         lines.ShouldContain("STALE heartbeat ageMinutes=6");
         lines.Count(line => line.StartsWith("HANG ", StringComparison.Ordinal)).ShouldBe(1);
-        lines.ShouldContain("HANG chunk=server-one runningSeconds=240");
+        lines.ShouldContain("HANG chunk=server-one runningSeconds=300");
         lines.Count(line => line == "HEARTBEAT done=0 outstanding=3 running=server-one etaLowerBoundSeconds=50 unpriced=1").ShouldBe(3);
         lines.Last().ShouldStartWith("TIMEOUT ");
         world.Sleeps.ToArray().ShouldBe(Enumerable.Repeat(TimeSpan.FromMinutes(1), 3).ToArray());
@@ -413,9 +413,10 @@ public sealed class WatchQualTests
         foreign.Lines.Single(line => line.StartsWith("POLLERR ", StringComparison.Ordinal)).ShouldContain("got foreign");
         world.WriteOwnerState(
             """{"runId":"fixture","completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true}""");
-        var (exit, lines) = world.Follow(timing, "--until", "never", "--timeout-minutes", "3");
+        var (exit, lines) = world.Follow(timing, "--until", "never", "--heartbeat-minutes", "1", "--timeout-minutes", "3");
         exit.ShouldBe(124);
         lines.Count(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal)).ShouldBe(1);
+        lines.Count(line => line == "HEARTBEAT done=0 outstanding=1 running=none etaLowerBoundSeconds=0 unpriced=1").ShouldBe(2);
         world.Sleeps.Count.ShouldBe(3);
         world.Files.File.Exists(world.State).ShouldBeTrue();
     }
