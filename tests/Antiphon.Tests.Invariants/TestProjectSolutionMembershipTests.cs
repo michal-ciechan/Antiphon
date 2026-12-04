@@ -26,6 +26,15 @@ public sealed class TestProjectSolutionMembershipTests
         RegexOptions.CultureInvariant);
 
     [Test]
+    public void Every_test_project_matches_the_execution_policy()
+    {
+        var policy = NightlyPolicy.Read(RepoRoot, NightlyPolicy.PolicyPath(RepoRoot));
+        var census = NightlyPolicy.TestProjectUniverse(RepoRoot, policy.Object);
+        census.Disk.ShouldNotBeEmpty("the test-project census found no project");
+        census.Ok.ShouldBeTrue(census.Message);
+    }
+
+    [Test]
     public void Every_test_project_is_in_the_solution_or_excluded()
     {
         var census = NightlyPolicy.TestProjectPaths(RepoRoot);
