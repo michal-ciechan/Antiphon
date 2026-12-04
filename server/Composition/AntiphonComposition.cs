@@ -658,6 +658,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<KeepSixShortfall>();
         builder.Services.AddScoped<ICallerWakeStore, CallerWakeStore>();
         builder.Services.AddScoped<CallerWakeService>();
+        builder.Services.AddScoped<IKeepSixStore, KeepSixStore>();
         builder.Services.AddScoped<KeepSixService>();
         builder.Services.AddScoped<OrchestratorInstructionsSnapshotBuilder>();
         builder.Services.AddSingleton<AgentTaskLandQueue>();
@@ -1008,6 +1009,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentSessionRuntime>();
         builder.Services.AddSingleton<ProviderDialogObservationService>();
         builder.Services.AddSingleton<TaskProviderWaitReader>();
+        builder.Services.AddScoped<IProviderWaitWarningStore, ProviderWaitWarningStore>();
         builder.Services.AddSingleton<ProviderWaitWarningWriter>();
         builder.Services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         builder.Services.AddSingleton<SessionRuntimeActionCoordinator>();

@@ -90,6 +90,8 @@ public partial class CallerWakeTests
         builder.Services.AddScoped<ICallerWakeStore, CallerWakeStore>();
         builder.Services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         builder.Services.AddScoped<CallerWakeService>();
+        builder.Services.AddScoped<IKeepSixStore, KeepSixStore>();
+        builder.Services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         builder.Services.AddScoped<KeepSixService>();
         builder.Services.AddMemoryCache();
         await using var app = builder.Build();

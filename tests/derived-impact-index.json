@@ -2784,9 +2784,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 195,
+      "classes": 196,
       "reason": "cap",
-      "owed": 170,
+      "owed": 171,
       "first": [
         "WorktreeManagerGitIntegrationTests",
         "AgentAttachHerdrTests",
@@ -2896,6 +2896,7 @@
         "MutationAdmissionTests",
         "NativeWindowsRunnerProjectionTests",
         "PermissionWaitTests",
+        "Phase9KeepSixStoreTests",
         "PhoneHomeDirectoryTests",
         "PhoneHomeImmediateSendTests",
         "PhoneHomeOutageMentionTests",
@@ -8709,9 +8710,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 219,
+      "classes": 221,
       "reason": "cap",
-      "owed": 194,
+      "owed": 196,
       "first": [
         "CodexPhoneHomeProjectionTests",
         "PhoneHomeTaskRoutingTests",
@@ -8838,6 +8839,7 @@
         "KeepSixReminderTests",
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
+        "KeepSixValidationTests",
         "MatrixDefaultComplexityCreateTests",
         "ModelAvailabilityCreateTests",
         "ModelAvailabilityDispatcherTests",
@@ -8857,6 +8859,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -8958,9 +8961,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 300,
+      "classes": 301,
       "reason": "cap",
-      "owed": 275,
+      "owed": 276,
       "first": [
         "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -9142,6 +9145,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DataRetentionStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9SessionReconciliationStoreTests",
         "Phase9SessionRuntimeActionStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -9251,9 +9255,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 469,
+      "classes": 470,
       "reason": "cap",
-      "owed": 444,
+      "owed": 445,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AttentionServiceTests",
@@ -9558,6 +9562,7 @@
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
         "Phase9ReviewEvidenceCorrectionStoreTests",
@@ -10928,9 +10933,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 683,
+      "classes": 685,
       "reason": "cap",
-      "owed": 658,
+      "owed": 660,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -11355,12 +11360,14 @@
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9ProjectStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -11604,9 +11611,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 682,
+      "classes": 684,
       "reason": "cap",
-      "owed": 657,
+      "owed": 659,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -12030,12 +12037,14 @@
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9ProjectStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -12279,9 +12288,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 265,
+      "classes": 267,
       "reason": "cap",
-      "owed": 240,
+      "owed": 242,
       "first": [
         "AgentTuiProfileServiceTests",
         "ExpectationEscalationTests",
@@ -12451,12 +12460,14 @@
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9ProjectStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -12537,9 +12548,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 682,
+      "classes": 684,
       "reason": "cap",
-      "owed": 657,
+      "owed": 659,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -12963,12 +12974,14 @@
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9ProjectStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -13257,9 +13270,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 683,
+      "classes": 685,
       "reason": "cap",
-      "owed": 658,
+      "owed": 660,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -13684,12 +13697,14 @@
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9ProjectStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -15737,18 +15752,18 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
+        "Phase9RecoveryAndSupervisionStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
         "ReviewStoreTests",
         "TransactionPortsTests",
         "AgentTaskSnapshotReaderTests",
         "ApiErrorRecoveryStoreTests",
         "ApiKeyEnvironmentReaderTests",
-        "BoardWorkflowStoreTests",
-        "Phase9AlertRoutingAndRefOnlyStoreTests"
+        "BoardWorkflowStoreTests"
       ],
       "owedClasses": [
         "AgentTaskSnapshotReaderTests",
@@ -15757,6 +15772,7 @@
         "BoardWorkflowStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
+        "Phase9RecoveryAndSupervisionStoreTests",
         "Phase9RoutingAndAcceptanceStoreTests",
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
         "Phase9SettlementAndMirrorStoreTests",
@@ -18173,9 +18189,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "SettlementSyncRecoveryUnitTests",
         "SpecialistTaskRunnerDecisionTests",
@@ -18205,6 +18221,7 @@
         "ExpectationWatchdogSchedulingUnitTests",
         "HerdrSupervisionStateUnitTests",
         "HostBudgetServiceTests",
+        "KeepSixValidationTests",
         "LandNotificationDestinationUnitTests",
         "LegacyCheckNotePublicationUnitTests",
         "OrchestratorDispatchBudgetTests",
@@ -18443,9 +18460,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 587,
+      "classes": 589,
       "reason": "cap",
-      "owed": 562,
+      "owed": 564,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -18807,12 +18824,14 @@
         "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9HerdrLabelFollowStoreTests",
+        "Phase9KeepSixStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PipelineStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9ProjectStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -22507,6 +22526,12 @@
       ]
     },
     {
+      "path": "server/Application/Dtos/KeepSixDtos.cs",
+      "classes": [
+        "KeepSixValidationTests"
+      ]
+    },
+    {
       "path": "server/Application/Dtos/LandRequestStatusDto.cs",
       "classes": [
         "LandFailureDiagnosticTests",
@@ -23073,6 +23098,12 @@
       "classes": [
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchFailureTests"
+      ]
+    },
+    {
+      "path": "server/Application/Exceptions/BadRequestException.cs",
+      "classes": [
+        "KeepSixValidationTests"
       ]
     },
     {
@@ -28374,6 +28405,7 @@
       "path": "server/Application/Services/KeepSixService.cs",
       "classes": [
         "CallerWakeTests",
+        "KeepSixValidationTests",
         "OrchestratorInstructionsRefreshTests"
       ]
     },
@@ -33410,7 +33442,9 @@
         "CallerWakePolicyTests",
         "CallerWakeTests",
         "KeepSixReminderTests",
+        "KeepSixValidationTests",
         "Phase9CallerWakeStoreTests",
+        "Phase9KeepSixStoreTests",
         "ScheduleCardActionTests",
         "WholeMigrationHistoryTests"
       ]
@@ -35403,6 +35437,14 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/KeepSixStore.cs",
+      "classes": [
+        "CallerWakeTests",
+        "OrchestratorInstructionsRefreshTests",
+        "Phase9KeepSixStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/LandNoteReceipt.cs",
       "classes": [
         "AgentTaskLandReceiptTests",
@@ -35622,6 +35664,12 @@
       "path": "server/Infrastructure/Data/ProviderSignInIncidentStore.cs",
       "classes": [
         "ProviderSignInIncidentStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ProviderWaitWarningStore.cs",
+      "classes": [
+        "Phase9ProviderWaitWarningStoreTests"
       ]
     },
     {
@@ -43154,9 +43202,9 @@
         "Phase9OrchestratorStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
+        "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9ReadinessAndParkingStoreTests",
-        "Phase9RecoveryAndSupervisionStoreTests",
         "Phase9RepairStoreTests",
         "Phase9ResponseAndCardFileStoreTests",
         "Phase9ReviewEvidenceCorrectionStoreTests",
