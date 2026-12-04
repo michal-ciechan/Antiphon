@@ -29,6 +29,121 @@ namespace Antiphon.Tests.Application;
 public class TrackerBidirectionalSyncTests
 {
     [Test]
+    public async Task Scheduled_stale_close_preserves_a_link_refreshed_by_an_earlier_started_explicit_import()
+    {
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        try
+        {
+            const string openPayload = """{"number":1,"title":"Linked","body":"Body","state":"open","labels":[{"name":"status:in-progress"}]}""";
+            const string closed = """{"number":1,"title":"Linked","body":"Body","state":"closed"}""";
+            var initial = clock.GetUtcNow().UtcDateTime;
+            await using var seed = CreateContext();
+            var linked = await SeedLinkedBoardAsync(seed, tempRoot, clock, importColumn: "active");
+            // The scheduled pass reads boards in ID order. The linked board must be read first.
+            var sibling = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false,
+                boardId: Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+            sibling.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false, repository: "acme/sibling");
+            var agent = new Agent
+            {
+                Id = Guid.NewGuid(), BoardId = linked.Board.Id, Name = "Assigned",
+                Slug = $"assigned-{Guid.NewGuid():N}", CreatedAt = initial, UpdatedAt = initial
+            };
+            seed.Agents.Add(agent);
+            var card = linked.Card;
+            card.BoardColumn = linked.ActiveColumn;
+            card.Status = CardStatus.InProgress;
+            card.AssignedAgentId = agent.Id;
+            card.AgentQueuePosition = 1;
+            card.Title = "Linked";
+            card.Description = "Body";
+            card.ExternalIssueRef!.RawPayloadJson = openPayload;
+            card.ExternalIssueRef.Url = "";
+            var taskId = Guid.NewGuid();
+            seed.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, CardId = card.Id, Title = "Queued", Goal = "Queued",
+                Role = AgentTaskRole.Code, AgentKind = AgentKind.ClaudeCode, Status = AgentTaskStatus.Queued,
+                WorkingDirectory = tempRoot, CreatedAt = initial
+            });
+            await seed.SaveChangesAsync(ct);
+
+            // Match the stored jsonb representation so the explicit import only refreshes the link.
+            var open = await seed.ExternalIssueRefs.Where(r => r.CardId == card.Id)
+                .Select(r => r.RawPayloadJson).SingleAsync(ct);
+            using var explicitHandler = new PausedIssueHandler("[" + open + "]",
+                path => path == "/repos/acme/app/issues");
+            using var scheduledHandler = new PausedIssueHandler("[]",
+                path => path == "/repos/acme/sibling/issues",
+                path => path == "/repos/acme/app/issues/1" ? closed : "[]");
+            using var explicitClient = new HttpClient(explicitHandler);
+            using var scheduledClient = new HttpClient(scheduledHandler);
+            await using var explicitDb = CreateContext();
+            await using var scheduledDb = CreateContext();
+            var events = new MockEventBus();
+            var tasks = new AgentTaskService(scheduledDb,
+                new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+                Options.Create(new DelegationSettings()), events, new RecordingSessionStopper(), clock,
+                NullLogger<AgentTaskService>.Instance);
+            var settlement = new CardTaskSettlement(
+                scheduledDb, tasks, events, clock, NullLogger<CardTaskSettlement>.Instance);
+            var importer = new ExternalTrackerSyncService(scheduledDb, [new GitHubIssuesTracker(scheduledClient)],
+                events, NullLogger<ExternalTrackerSyncService>.Instance, taskSettlement: settlement);
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var explicitStart = clock.GetUtcNow().UtcDateTime;
+            var explicitRun = NewSut(explicitDb, new GitHubIssuesTracker(explicitClient), clock)
+                .RunAsync(linked.Board.Id, ct);
+            Task<int>? scheduledRun = null;
+            try
+            {
+                await explicitHandler.Entered.Task.WaitAsync(ct);
+                clock.Advance(TimeSpan.FromMinutes(1));
+                scheduledRun = importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+                // By the sibling request, the older CLOSED response has already been read.
+                await scheduledHandler.Entered.Task.WaitAsync(ct);
+                explicitHandler.Release.TrySetResult();
+                var result = (await explicitRun).Boards.Single();
+                result.Error.ShouldBeNull();
+                result.IssuesPulled.ShouldBe(1);
+                await using var verifyRefresh = CreateContext();
+                var refreshed = await verifyRefresh.ExternalIssueRefs.AsNoTracking()
+                    .Include(r => r.Card)
+                    .SingleAsync(r => r.CardId == card.Id, ct);
+                refreshed.LastSyncedAt.ShouldBe(explicitStart);
+                refreshed.LastKnownExternalState.ShouldBe("open");
+                refreshed.Card.ConcurrencyToken.ShouldBe(card.ConcurrencyToken);
+            }
+            finally
+            {
+                explicitHandler.Release.TrySetResult();
+                scheduledHandler.Release.TrySetResult();
+                await Task.WhenAll(explicitRun, scheduledRun ?? Task.CompletedTask);
+            }
+
+            await using var verify = CreateContext();
+            var afterRace = await verify.Cards.AsNoTracking().SingleAsync(c => c.Id == card.Id, ct);
+            var afterTask = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
+            (afterRace.Status, afterRace.BoardColumnId, afterRace.AssignedAgentId, afterRace.AgentQueuePosition, afterTask.Status)
+                .ShouldBe((CardStatus.InProgress, linked.ActiveColumn.Id, (Guid?)agent.Id, (int?)1, AgentTaskStatus.Queued));
+
+            // A fresh pass observes the same CLOSED response with no intervening link change.
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+            var afterClose = await verify.Cards.AsNoTracking().SingleAsync(c => c.Id == card.Id, ct);
+            var closedTask = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
+            (afterClose.Status, afterClose.BoardColumnId, afterClose.AssignedAgentId, afterClose.AgentQueuePosition, closedTask.Status)
+                .ShouldBe((CardStatus.Done, linked.DoneColumn.Id, (Guid?)null, (int?)null, AgentTaskStatus.Canceled));
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
     public async Task Scheduled_import_commits_while_an_explicit_tracker_read_is_paused()
     {
         await using var seed = CreateContext();
@@ -132,7 +247,9 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
-    private sealed class PausedIssueHandler : HttpMessageHandler
+    private sealed class PausedIssueHandler(
+        string response = "[]", Func<string, bool>? shouldPause = null, Func<string, string>? otherResponse = null)
+        : HttpMessageHandler
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -140,9 +257,15 @@ public class TrackerBidirectionalSyncTests
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Entered.TrySetResult();
-            await Release.Task.WaitAsync(cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") };
+            var path = request.RequestUri!.AbsolutePath;
+            if (shouldPause is null || shouldPause(path))
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response) };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(otherResponse?.Invoke(path) ?? "[]") };
         }
     }
 
@@ -2461,7 +2584,8 @@ public class TrackerBidirectionalSyncTests
         FakeTimeProvider clock,
         bool syncOutCreate,
         DateTime? trackerActivatedAt = null,
-        string? importColumn = null)
+        string? importColumn = null,
+        Guid? boardId = null)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var project = new Project
@@ -2478,7 +2602,7 @@ public class TrackerBidirectionalSyncTests
 
         var board = new Board
         {
-            Id = Guid.NewGuid(),
+            Id = boardId ?? Guid.NewGuid(),
             ProjectId = project.Id,
             Name = $"BiSync Board {Guid.NewGuid():N}",
             TrackerKind = TrackerKind.GitHubIssues,
