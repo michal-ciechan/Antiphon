@@ -8,10 +8,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -25,9 +21,10 @@ public sealed partial class AgentTuiProfileService
     private const int MaximumPersistedSummaryLength = 4000;
     private const int MaximumRunnerVersionLength = 200;
 
-    private readonly AppDbContext _db;
+    private readonly IAgentTuiProfileStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IAgentTuiSecretProtector _secretProtector;
-    private readonly AuditService _auditService;
+    private readonly IAuditService _auditService;
     private readonly AgentTuiRunnerCatalog _runnerCatalog;
     private readonly TimeProvider _timeProvider;
     private readonly ICurrentUser _currentUser;
@@ -37,14 +34,16 @@ public sealed partial class AgentTuiProfileService
     private readonly ApiKeyEnvResolver? _apiKeyEnvResolver;
 
     public AgentTuiProfileService(
-        AppDbContext db,
+        IAgentTuiProfileStore store,
+        IUnitOfWork unitOfWork,
         IAgentTuiSecretProtector secretProtector,
-        AuditService auditService,
+        IAuditService auditService,
         AgentTuiRunnerCatalog runnerCatalog,
         TimeProvider timeProvider,
         ICurrentUser currentUser)
         : this(
-            db,
+            store,
+            unitOfWork,
             secretProtector,
             auditService,
             runnerCatalog,
@@ -58,9 +57,10 @@ public sealed partial class AgentTuiProfileService
     }
 
     public AgentTuiProfileService(
-        AppDbContext db,
+        IAgentTuiProfileStore store,
+        IUnitOfWork unitOfWork,
         IAgentTuiSecretProtector secretProtector,
-        AuditService auditService,
+        IAuditService auditService,
         AgentTuiRunnerCatalog runnerCatalog,
         TimeProvider timeProvider,
         ICurrentUser currentUser,
@@ -68,7 +68,8 @@ public sealed partial class AgentTuiProfileService
         IRunnerProcessProbe processProbe,
         ApiKeyEnvResolver? apiKeyEnvResolver = null)
         : this(
-            db,
+            store,
+            unitOfWork,
             secretProtector,
             auditService,
             runnerCatalog,
@@ -82,15 +83,17 @@ public sealed partial class AgentTuiProfileService
     }
 
     internal AgentTuiProfileService(
-        AppDbContext db,
+        IAgentTuiProfileStore store,
+        IUnitOfWork unitOfWork,
         IAgentTuiSecretProtector secretProtector,
-        AuditService auditService,
+        IAuditService auditService,
         AgentTuiRunnerCatalog runnerCatalog,
         TimeProvider timeProvider,
         ICurrentUser currentUser,
         IEqualityComparer<string> environmentNameComparer)
         : this(
-            db,
+            store,
+            unitOfWork,
             secretProtector,
             auditService,
             runnerCatalog,
@@ -104,9 +107,10 @@ public sealed partial class AgentTuiProfileService
     }
 
     internal AgentTuiProfileService(
-        AppDbContext db,
+        IAgentTuiProfileStore store,
+        IUnitOfWork unitOfWork,
         IAgentTuiSecretProtector secretProtector,
-        AuditService auditService,
+        IAuditService auditService,
         AgentTuiRunnerCatalog runnerCatalog,
         TimeProvider timeProvider,
         ICurrentUser currentUser,
@@ -115,7 +119,8 @@ public sealed partial class AgentTuiProfileService
         IRunnerProcessProbe? processProbe,
         ApiKeyEnvResolver? apiKeyEnvResolver = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _secretProtector = secretProtector;
         _auditService = auditService;
         _runnerCatalog = runnerCatalog;
@@ -129,9 +134,7 @@ public sealed partial class AgentTuiProfileService
 
     public async Task<IReadOnlyList<AgentTuiProfileDto>> ListAsync(CancellationToken cancellationToken)
     {
-        var profiles = await ProfileReadQuery()
-            .OrderBy(profile => profile.DisplayName)
-            .ToListAsync(cancellationToken);
+        var profiles = await _store.ListProfilesAsync(cancellationToken);
         var summaries = await LoadValidationSummariesAsync(
             profiles.Select(profile => profile.Id).ToArray(),
             cancellationToken);
@@ -144,8 +147,7 @@ public sealed partial class AgentTuiProfileService
 
     public async Task<AgentTuiProfileDto> GetAsync(Guid profileId, CancellationToken cancellationToken)
     {
-        var profile = await ProfileReadQuery()
-            .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+        var profile = await _store.ReadProfileAsync(profileId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
         var summaries = await LoadValidationSummariesAsync([profileId], cancellationToken);
         return MapProfile(profile, summaries.GetValueOrDefault(profileId));
@@ -155,10 +157,7 @@ public sealed partial class AgentTuiProfileService
         Guid profileId,
         CancellationToken cancellationToken)
     {
-        var profile = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Include(candidate => candidate.Models)
-            .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+        var profile = await _store.ReadProfileModelsAsync(profileId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
         return MergeModels(profile.Kind, profile.Models);
     }
@@ -173,19 +172,9 @@ public sealed partial class AgentTuiProfileService
         CancellationToken cancellationToken)
     {
         var models = await RefreshModelsAsync(profileId, cancellationToken);
-        var activeRevisionId = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Where(profile => profile.Id == profileId)
-            .Select(profile => profile.ActiveRevisionId)
-            .SingleOrDefaultAsync(cancellationToken)
+        var activeRevisionId = await _store.ReadActiveRevisionIdAsync(profileId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
-        var run = await _db.AgentTuiValidationRuns
-            .AsNoTracking()
-            .Where(candidate => candidate.ProfileId == profileId
-                                && candidate.ProfileRevisionId == activeRevisionId
-                                && candidate.Operation == "discovery")
-            .OrderByDescending(candidate => candidate.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken)
+        var run = await _store.ReadLatestDiscoveryAsync(profileId, activeRevisionId, cancellationToken)
             ?? throw new ConflictException(
                 "The discovery outcome is not available.",
                 "discovery_run_unavailable");
@@ -221,28 +210,10 @@ public sealed partial class AgentTuiProfileService
         Guid profileId,
         CancellationToken cancellationToken)
     {
-        var profile = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Include(candidate => candidate.ActiveRevision)
-            .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+        var profile = await _store.ReadProfileRevisionAsync(profileId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
         var revision = RequireActiveRevision(profile);
-        var cached = await _db.AgentTuiValidationRuns
-            .AsNoTracking()
-            .Where(run => run.ProfileId == profileId
-                          && run.ProfileRevisionId == revision.Id
-                          && run.Operation == "validation"
-                          && run.Status != AgentTuiValidationStatus.Running)
-            .OrderByDescending(run => run.CreatedAt)
-            .Select(run => new
-            {
-                run.CapabilitiesJson,
-                run.RunnerVersion,
-                run.CompletedAt,
-                run.StartedAt,
-                run.CreatedAt
-            })
-            .FirstOrDefaultAsync(cancellationToken);
+        var cached = await _store.ReadCachedCapabilitiesAsync(profileId, revision.Id, cancellationToken);
         var staticCapabilities = _runnerCatalog
             .Get(profile.Kind, DeserializeArray(revision.ArgumentsJson))
             .Capabilities;
@@ -258,8 +229,7 @@ public sealed partial class AgentTuiProfileService
         Guid runId,
         CancellationToken cancellationToken)
     {
-        var run = await _db.AgentTuiValidationRuns
-            .SingleOrDefaultAsync(candidate => candidate.Id == runId, cancellationToken)
+        var run = await _store.LoadValidationRunAsync(runId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiValidationRun), runId);
         if (run.Status == AgentTuiValidationStatus.Running
             && !IsOperationRunActive(run))
@@ -279,20 +249,16 @@ public sealed partial class AgentTuiProfileService
     {
         ValidateProfileRequest(request, requireExpectedRevision: false);
         var now = UtcNow();
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
 
         try
         {
-            if (await _db.AgentTuiProfiles.AnyAsync(
-                    profile => profile.DisplayName == request.DisplayName,
-                    cancellationToken))
+            if (await _store.ProfileNameExistsAsync(request.DisplayName, cancellationToken))
             {
                 throw new ConflictException($"An agent TUI profile named '{request.DisplayName}' already exists.");
             }
 
-            var hasDefault = await _db.AgentTuiProfiles.AnyAsync(
-                profile => profile.IsDefault,
-                cancellationToken);
+            var hasDefault = await _store.HasDefaultAsync(cancellationToken);
             var makeDefault = request.IsDefault || !hasDefault;
             if (makeDefault)
                 await ClearOtherDefaultsAsync(exceptProfileId: null, cancellationToken);
@@ -308,26 +274,21 @@ public sealed partial class AgentTuiProfileService
                 CreatedAt = now,
                 UpdatedAt = now
             };
-            _db.AgentTuiProfiles.Add(profile);
-            await _db.SaveChangesAsync(cancellationToken);
+            _store.AddProfile(profile);
+            await _unitOfWork.SaveAsync(cancellationToken);
 
             var revision = NewRevision(profile.Id, 1, request, now);
-            _db.AgentTuiProfileRevisions.Add(revision);
+            _store.AddRevision(revision);
             AddOperatorModels(profile, request.Models, now);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
 
             profile.ActiveRevisionId = revision.Id;
             profile.ActiveRevision = revision;
-            await _db.SaveChangesAsync(cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return await GetAsync(profile.Id, cancellationToken);
         }
-        catch (DbUpdateException exception)
-        {
-            await RollbackAsync(transaction, cancellationToken);
-            throw new ConflictException("The agent TUI profile could not be created because its state changed.", exception);
-        }
-        catch (Exception exception) when (IsTransactionConcurrencyFailure(exception))
+        catch (Exception exception) when (_store.IsWriteConflict(exception))
         {
             await RollbackAsync(transaction, cancellationToken);
             throw new ConflictException("The agent TUI profile could not be created because its state changed.", exception);
@@ -346,23 +307,17 @@ public sealed partial class AgentTuiProfileService
     {
         ValidateProfileRequest(request, requireExpectedRevision: true);
         var now = UtcNow();
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
 
         try
         {
-            var profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.ActiveRevision)
-                .Include(candidate => candidate.Models)
-                .Include(candidate => candidate.Secrets)
-                .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+            var profile = await _store.LoadProfileForUpdateAsync(profileId, cancellationToken)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
             var activeRevision = RequireActiveRevision(profile);
             EnsureExpectedRevision(activeRevision, request.ExpectedRevision!.Value);
             EnsureConfiguredSecretsRetained(profile.Secrets, request);
 
-            if (await _db.AgentTuiProfiles.AnyAsync(
-                    candidate => candidate.Id != profileId && candidate.DisplayName == request.DisplayName,
-                    cancellationToken))
+            if (await _store.OtherProfileNameExistsAsync(profileId, request.DisplayName, cancellationToken))
             {
                 throw new ConflictException($"An agent TUI profile named '{request.DisplayName}' already exists.");
             }
@@ -375,7 +330,7 @@ public sealed partial class AgentTuiProfileService
                 activeRevision.RevisionNumber + 1,
                 request,
                 now);
-            _db.AgentTuiProfileRevisions.Add(revision);
+            _store.AddRevision(revision);
 
             foreach (var model in profile.Models.Where(IsRevisionBoundModel))
             {
@@ -389,16 +344,7 @@ public sealed partial class AgentTuiProfileService
             profile.Kind = request.Kind;
             if (previousKind != request.Kind)
             {
-                await _db.Agents
-                    .Where(agent => agent.TuiProfileId == profile.Id)
-                    .ExecuteUpdateAsync(
-                        updates => updates.SetProperty(agent => agent.Kind, request.Kind),
-                        cancellationToken);
-                foreach (var entry in _db.ChangeTracker.Entries<Agent>())
-                {
-                    if (entry.Entity.TuiProfileId == profile.Id)
-                        entry.Entity.Kind = request.Kind;
-                }
+                await _store.ResyncAssignedAgentKindsAsync(profile.Id, request.Kind, cancellationToken);
             }
             profile.IsDefault = request.IsDefault || profile.IsDefault;
             profile.IsEnabled = request.IsEnabled || profile.IsDefault;
@@ -406,19 +352,11 @@ public sealed partial class AgentTuiProfileService
             profile.ActiveRevision = revision;
             profile.UpdatedAt = now;
 
-            await _db.SaveChangesAsync(cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return await GetAsync(profile.Id, cancellationToken);
         }
-        catch (DbUpdateException exception)
-        {
-            await RollbackAsync(transaction, cancellationToken);
-            throw new ConflictException(
-                "The profile revision conflicts with another update.",
-                exception,
-                "profile_revision_conflict");
-        }
-        catch (Exception exception) when (IsTransactionConcurrencyFailure(exception))
+        catch (Exception exception) when (_store.IsWriteConflict(exception))
         {
             await RollbackAsync(transaction, cancellationToken);
             throw new ConflictException(
@@ -440,19 +378,14 @@ public sealed partial class AgentTuiProfileService
     {
         ValidateDisplayName(request.DisplayName);
         var now = UtcNow();
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
 
         try
         {
-            var source = await _db.AgentTuiProfiles
-                .Include(profile => profile.ActiveRevision)
-                .Include(profile => profile.Models)
-                .SingleOrDefaultAsync(profile => profile.Id == profileId, cancellationToken)
+            var source = await _store.LoadProfileForDuplicateAsync(profileId, cancellationToken)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
             var sourceRevision = RequireActiveRevision(source);
-            if (await _db.AgentTuiProfiles.AnyAsync(
-                    profile => profile.DisplayName == request.DisplayName,
-                    cancellationToken))
+            if (await _store.ProfileNameExistsAsync(request.DisplayName, cancellationToken))
             {
                 throw new ConflictException($"An agent TUI profile named '{request.DisplayName}' already exists.");
             }
@@ -468,14 +401,14 @@ public sealed partial class AgentTuiProfileService
                 CreatedAt = now,
                 UpdatedAt = now
             };
-            _db.AgentTuiProfiles.Add(duplicate);
-            await _db.SaveChangesAsync(cancellationToken);
+            _store.AddProfile(duplicate);
+            await _unitOfWork.SaveAsync(cancellationToken);
 
             var revision = CopyRevision(sourceRevision, duplicate.Id, revisionNumber: 1, now);
-            _db.AgentTuiProfileRevisions.Add(revision);
+            _store.AddRevision(revision);
             foreach (var model in source.Models.Where(model => model.Source == AgentTuiModelSource.Operator))
             {
-                _db.AgentTuiModels.Add(new AgentTuiModel
+                _store.AddModel(new AgentTuiModel
                 {
                     Id = Guid.NewGuid(),
                     ProfileId = duplicate.Id,
@@ -491,19 +424,14 @@ public sealed partial class AgentTuiProfileService
                 });
             }
 
-            await _db.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
             duplicate.ActiveRevisionId = revision.Id;
             duplicate.ActiveRevision = revision;
-            await _db.SaveChangesAsync(cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return await GetAsync(duplicate.Id, cancellationToken);
         }
-        catch (DbUpdateException exception)
-        {
-            await RollbackAsync(transaction, cancellationToken);
-            throw new ConflictException("The profile could not be duplicated because its state changed.", exception);
-        }
-        catch (Exception exception) when (IsTransactionConcurrencyFailure(exception))
+        catch (Exception exception) when (_store.IsWriteConflict(exception))
         {
             await RollbackAsync(transaction, cancellationToken);
             throw new ConflictException("The profile could not be duplicated because its state changed.", exception);
@@ -517,29 +445,23 @@ public sealed partial class AgentTuiProfileService
 
     public async Task DeleteAsync(Guid profileId, CancellationToken cancellationToken)
     {
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
         try
         {
-            var profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.Revisions)
-                .Include(candidate => candidate.ValidationRuns)
-                .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+            var profile = await _store.LoadProfileForDeleteAsync(profileId, cancellationToken)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
 
             if (profile.IsDefault)
                 throw new ConflictException(
                     "The installation default profile cannot be deleted.",
                     "profile_in_use");
-            if (await _db.Agents.AnyAsync(agent => agent.TuiProfileId == profileId, cancellationToken))
+            if (await _store.HasAssignedAgentsAsync(profileId, cancellationToken))
                 throw new ConflictException(
                     "The profile is assigned to one or more agents.",
                     "profile_in_use");
 
             var revisionIds = profile.Revisions.Select(revision => revision.Id).ToArray();
-            if (await _db.AgentSessions.AnyAsync(
-                    session => session.TuiProfileRevisionId != null
-                               && revisionIds.Contains(session.TuiProfileRevisionId.Value),
-                    cancellationToken))
+            if (await _store.HasHistoricalSessionsAsync(revisionIds, cancellationToken))
             {
                 throw new ConflictException(
                     "The profile has revisions referenced by agent sessions.",
@@ -547,21 +469,13 @@ public sealed partial class AgentTuiProfileService
             }
 
             profile.ActiveRevisionId = null;
-            _db.AgentTuiValidationRuns.RemoveRange(profile.ValidationRuns);
-            await _db.SaveChangesAsync(cancellationToken);
-            _db.AgentTuiProfiles.Remove(profile);
-            await _db.SaveChangesAsync(cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            _store.RemoveValidationRuns(profile.ValidationRuns);
+            await _unitOfWork.SaveAsync(cancellationToken);
+            _store.RemoveProfile(profile);
+            await _unitOfWork.SaveAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateException exception)
-        {
-            await RollbackAsync(transaction, cancellationToken);
-            throw new ConflictException(
-                "The profile is still in use and cannot be deleted.",
-                exception,
-                "profile_in_use");
-        }
-        catch (Exception exception) when (IsTransactionConcurrencyFailure(exception))
+        catch (Exception exception) when (_store.IsWriteConflict(exception))
         {
             await RollbackAsync(transaction, cancellationToken);
             throw new ConflictException(
@@ -586,10 +500,7 @@ public sealed partial class AgentTuiProfileService
         if (string.IsNullOrEmpty(request.Value))
             throw new ValidationException(nameof(request.Value), "A non-empty secret value is required.");
 
-        var preflightProfile = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Include(candidate => candidate.ActiveRevision)
-            .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+        var preflightProfile = await _store.ReadProfileRevisionAsync(profileId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
         var preflightRevision = RequireActiveRevision(preflightProfile);
         EnsureExpectedRevision(preflightRevision, request.ExpectedRevision);
@@ -611,15 +522,12 @@ public sealed partial class AgentTuiProfileService
         }
 
         var now = UtcNow();
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
-        _db.ChangeTracker.Clear();
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
+        _unitOfWork.Discard();
 
         try
         {
-            var profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.ActiveRevision)
-                .Include(candidate => candidate.Secrets)
-                .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+            var profile = await _store.LoadProfileSecretsAsync(profileId, cancellationToken)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
             var revision = RequireActiveRevision(profile);
             EnsureExpectedRevision(revision, request.ExpectedRevision);
@@ -646,7 +554,7 @@ public sealed partial class AgentTuiProfileService
                     Name = declaredName,
                     CreatedAt = now
                 };
-                _db.AgentTuiSecrets.Add(secret);
+                _store.AddSecret(secret);
             }
 
             secret.Name = declaredName;
@@ -662,22 +570,14 @@ public sealed partial class AgentTuiProfileService
                 request.CorrelationId,
                 now,
                 cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return new AgentTuiSecretMutationDto(
                 declaredName,
                 true,
                 now,
                 revision.RevisionNumber);
         }
-        catch (DbUpdateException exception)
-        {
-            await RollbackAsync(transaction, cancellationToken);
-            throw new ConflictException(
-                "The secret could not be saved because the profile state changed.",
-                exception,
-                "secret_write_failed");
-        }
-        catch (Exception exception) when (IsTransactionConcurrencyFailure(exception))
+        catch (Exception exception) when (_store.IsWriteConflict(exception))
         {
             await RollbackAsync(transaction, cancellationToken);
             throw new ConflictException(
@@ -700,14 +600,11 @@ public sealed partial class AgentTuiProfileService
     {
         ValidateSecretMutation(environmentName, request.ExpectedRevision, request.CorrelationId);
         var now = UtcNow();
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
 
         try
         {
-            var profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.ActiveRevision)
-                .Include(candidate => candidate.Secrets)
-                .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+            var profile = await _store.LoadProfileSecretsAsync(profileId, cancellationToken)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
             var revision = RequireActiveRevision(profile);
             EnsureExpectedRevision(revision, request.ExpectedRevision);
@@ -724,7 +621,7 @@ public sealed partial class AgentTuiProfileService
                     nameof(environmentName),
                     "The profile does not declare or store this managed secret.");
             if (secret is not null)
-                _db.AgentTuiSecrets.Remove(secret);
+                _store.RemoveSecret(secret);
             profile.UpdatedAt = now;
 
             await RecordSecretAuditAsync(
@@ -734,22 +631,14 @@ public sealed partial class AgentTuiProfileService
                 request.CorrelationId,
                 now,
                 cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return new AgentTuiSecretMutationDto(
                 canonicalName,
                 false,
                 now,
                 revision.RevisionNumber);
         }
-        catch (DbUpdateException exception)
-        {
-            await RollbackAsync(transaction, cancellationToken);
-            throw new ConflictException(
-                "The secret could not be cleared because the profile state changed.",
-                exception,
-                "secret_write_failed");
-        }
-        catch (Exception exception) when (IsTransactionConcurrencyFailure(exception))
+        catch (Exception exception) when (_store.IsWriteConflict(exception))
         {
             await RollbackAsync(transaction, cancellationToken);
             throw new ConflictException(
@@ -1066,10 +955,7 @@ public sealed partial class AgentTuiProfileService
         string summary,
         CancellationToken cancellationToken)
     {
-        var run = await _db.AgentTuiValidationRuns
-            .SingleOrDefaultAsync(candidate => candidate.Id == runId
-                                               && candidate.Status == AgentTuiValidationStatus.Running,
-                cancellationToken);
+        var run = await _store.LoadRunningValidationRunAsync(runId, cancellationToken);
         if (run is null)
             return null;
         if (run.Operation == "discovery")
@@ -1101,14 +987,7 @@ public sealed partial class AgentTuiProfileService
         string operation,
         CancellationToken cancellationToken)
     {
-        var runIds = await _db.AgentTuiValidationRuns
-            .AsNoTracking()
-            .Where(run => run.ProfileId == profileId
-                          && run.Operation == operation
-                          && run.Status == AgentTuiValidationStatus.Running)
-            .OrderBy(run => run.CreatedAt)
-            .Select(run => run.Id)
-            .ToListAsync(cancellationToken);
+        var runIds = await _store.ListRunningIdsAsync(profileId, operation, cancellationToken);
         foreach (var runId in runIds)
         {
             if (_operationCoordinator?.IsRunActive(profileId, operation, runId) == true)
@@ -1125,13 +1004,7 @@ public sealed partial class AgentTuiProfileService
         Guid profileId,
         CancellationToken cancellationToken)
     {
-        var profile = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Include(candidate => candidate.ActiveRevision)
-            .Include(candidate => candidate.Models)
-            .Include(candidate => candidate.Secrets)
-            .AsSplitQuery()
-            .SingleOrDefaultAsync(candidate => candidate.Id == profileId, cancellationToken)
+        var profile = await _store.ReadOperationProfileAsync(profileId, cancellationToken)
             ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
         var revision = RequireActiveRevision(profile);
         return new AgentTuiOperationSnapshot(
@@ -1410,17 +1283,13 @@ public sealed partial class AgentTuiProfileService
         string? runnerVersion,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
         try
         {
-            var activeRevisionId = await _db.AgentTuiProfiles
-                .AsNoTracking()
-                .Where(profile => profile.Id == snapshot.ProfileId)
-                .Select(profile => profile.ActiveRevisionId)
-                .SingleOrDefaultAsync(cancellationToken);
+            var activeRevisionId = await _store.ReadActiveRevisionIdAsync(snapshot.ProfileId, cancellationToken);
             if (activeRevisionId != snapshot.RevisionId)
             {
-                await CommitAsync(transaction, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return;
             }
 
@@ -1429,7 +1298,7 @@ public sealed partial class AgentTuiProfileService
                 identifiers,
                 runnerVersion,
                 cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch
         {
@@ -1445,13 +1314,11 @@ public sealed partial class AgentTuiProfileService
         CancellationToken cancellationToken)
     {
         var now = UtcNow();
-        var persisted = await _db.AgentTuiModels
-            .Where(model => model.ProfileId == snapshot.ProfileId)
-            .ToListAsync(cancellationToken);
+        var persisted = await _store.LoadModelsAsync(snapshot.ProfileId, cancellationToken);
         var accepted = identifiers.ToHashSet(StringComparer.Ordinal);
         var curated = _runnerCatalog.Get(snapshot.Kind).CuratedModels
             .ToDictionary(model => model.Identifier, StringComparer.Ordinal);
-        _db.AgentTuiModels.RemoveRange(persisted.Where(model =>
+        _store.RemoveModels(persisted.Where(model =>
             !accepted.Contains(model.Identifier)
             && model.Source is AgentTuiModelSource.Discovered or AgentTuiModelSource.Curated));
 
@@ -1479,7 +1346,7 @@ public sealed partial class AgentTuiProfileService
 
             var isCurated = curated.TryGetValue(identifier, out var suggestion);
 
-            _db.AgentTuiModels.Add(new AgentTuiModel
+            _store.AddModel(new AgentTuiModel
             {
                 Id = Guid.NewGuid(),
                 ProfileId = snapshot.ProfileId,
@@ -1508,7 +1375,7 @@ public sealed partial class AgentTuiProfileService
             operatorModel.UpdatedAt = now.AddTicks(identifiers.Count);
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
     }
 
     private async Task MarkDiscoveredModelsStaleAsync(
@@ -1524,22 +1391,18 @@ public sealed partial class AgentTuiProfileService
         Guid expectedRevisionId,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
         try
         {
-            var activeRevisionId = await _db.AgentTuiProfiles
-                .AsNoTracking()
-                .Where(profile => profile.Id == profileId)
-                .Select(profile => profile.ActiveRevisionId)
-                .SingleOrDefaultAsync(cancellationToken);
+            var activeRevisionId = await _store.ReadActiveRevisionIdAsync(profileId, cancellationToken);
             if (activeRevisionId != expectedRevisionId)
             {
-                await CommitAsync(transaction, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return;
             }
 
             await MarkDiscoveredModelsStaleForActiveRevisionAsync(profileId, cancellationToken);
-            await CommitAsync(transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch
         {
@@ -1552,32 +1415,20 @@ public sealed partial class AgentTuiProfileService
         Guid profileId,
         CancellationToken cancellationToken)
     {
-        var models = await _db.AgentTuiModels
-            .Where(model => model.ProfileId == profileId
-                            && (model.Source == AgentTuiModelSource.Discovered
-                                || model.Availability == AgentTuiModelAvailability.Verified))
-            .ToListAsync(cancellationToken);
+        var models = await _store.LoadModelsToMarkStaleAsync(profileId, cancellationToken);
         foreach (var model in models)
         {
             model.Availability = AgentTuiModelAvailability.Stale;
             model.UpdatedAt = UtcNow();
         }
         if (models.Count > 0)
-            await _db.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
     }
 
     private async Task<string?> LatestRunnerVersionAsync(
         AgentTuiOperationSnapshot snapshot,
         CancellationToken cancellationToken) =>
-        await _db.AgentTuiValidationRuns
-            .AsNoTracking()
-            .Where(run => run.ProfileId == snapshot.ProfileId
-                          && run.ProfileRevisionId == snapshot.RevisionId
-                          && run.Operation == "validation"
-                          && run.RunnerVersion != null)
-            .OrderByDescending(run => run.CreatedAt)
-            .Select(run => run.RunnerVersion)
-            .FirstOrDefaultAsync(cancellationToken);
+        await _store.ReadLatestRunnerVersionAsync(snapshot.ProfileId, snapshot.RevisionId, cancellationToken);
 
     private async Task<AgentTuiValidationRun> CreateOperationRunAsync(
         AgentTuiOperationSnapshot snapshot,
@@ -1602,8 +1453,8 @@ public sealed partial class AgentTuiProfileService
             snapshot.ProfileId,
             operation,
             run.Id);
-        _db.AgentTuiValidationRuns.Add(run);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.AddValidationRun(run);
+        await _unitOfWork.SaveAsync(cancellationToken);
         return run;
     }
 
@@ -1623,7 +1474,7 @@ public sealed partial class AgentTuiProfileService
         run.RunnerVersion = BoundText(runnerVersion, MaximumRunnerVersionLength);
         run.Summary = BoundText(summary, MaximumPersistedSummaryLength);
         run.CompletedAt = UtcNow();
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
     }
 
     private static AgentTuiValidationRunDto MapValidationRun(AgentTuiValidationRun run)
@@ -1914,13 +1765,6 @@ public sealed partial class AgentTuiProfileService
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex GrokRunnerVersionRegex();
 
-    private IQueryable<AgentTuiProfile> ProfileReadQuery() => _db.AgentTuiProfiles
-        .AsNoTracking()
-        .Include(profile => profile.ActiveRevision)
-        .Include(profile => profile.Secrets)
-        .Include(profile => profile.Models)
-        .AsSplitQuery();
-
     private async Task<IReadOnlyDictionary<Guid, AgentTuiValidationSummaryDto>> LoadValidationSummariesAsync(
         IReadOnlyCollection<Guid> profileIds,
         CancellationToken cancellationToken)
@@ -1928,29 +1772,9 @@ public sealed partial class AgentTuiProfileService
         if (profileIds.Count == 0)
             return new Dictionary<Guid, AgentTuiValidationSummaryDto>();
 
-        var runs = await _db.AgentTuiValidationRuns
-            .AsNoTracking()
-            .Where(run => profileIds.Contains(run.ProfileId)
-                          && run.Operation == "validation"
-                          && run.Status != AgentTuiValidationStatus.Running)
-            .OrderByDescending(run => run.CreatedAt)
-            .Select(run => new
-            {
-                run.ProfileId,
-                run.ProfileRevisionId,
-                run.Status,
-                run.RunnerVersion,
-                run.CompletedAt,
-                run.StartedAt,
-                run.CreatedAt
-            })
-            .ToListAsync(cancellationToken);
+        var runs = await _store.ReadCompletedValidationRunsAsync(profileIds, cancellationToken);
 
-        var activeRevisions = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Where(profile => profileIds.Contains(profile.Id))
-            .Select(profile => new { profile.Id, profile.ActiveRevisionId })
-            .ToDictionaryAsync(profile => profile.Id, profile => profile.ActiveRevisionId, cancellationToken);
+        var activeRevisions = await _store.ReadActiveRevisionIdsAsync(profileIds, cancellationToken);
 
         var summaries = new Dictionary<Guid, AgentTuiValidationSummaryDto>();
         foreach (var run in runs)
@@ -2147,7 +1971,7 @@ public sealed partial class AgentTuiProfileService
                 UpdatedAt = now,
                 Profile = profile
             };
-            _db.AgentTuiModels.Add(entity);
+            _store.AddModel(entity);
             added.Add(entity);
         }
         return added;
@@ -2165,7 +1989,7 @@ public sealed partial class AgentTuiProfileService
         var requestedIdentifiers = requested
             .Select(model => model.Identifier)
             .ToHashSet(StringComparer.Ordinal);
-        _db.AgentTuiModels.RemoveRange(profile.Models.Where(model =>
+        _store.RemoveModels(profile.Models.Where(model =>
             model.Source == AgentTuiModelSource.Operator
             && !requestedIdentifiers.Contains(model.Identifier)));
 
@@ -2203,9 +2027,7 @@ public sealed partial class AgentTuiProfileService
         Guid? exceptProfileId,
         CancellationToken cancellationToken)
     {
-        var defaults = await _db.AgentTuiProfiles
-            .Where(profile => profile.IsDefault && profile.Id != exceptProfileId)
-            .ToListAsync(cancellationToken);
+        var defaults = await _store.LoadOtherDefaultsAsync(exceptProfileId, cancellationToken);
         foreach (var profile in defaults)
         {
             profile.IsDefault = false;
@@ -2394,27 +2216,10 @@ public sealed partial class AgentTuiProfileService
         }
     }
 
-    private async Task<IDbContextTransaction?> BeginTransactionAsync(CancellationToken cancellationToken)
-    {
-        if (_db.Database.CurrentTransaction is not null)
-            return null;
-        return await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-    }
-
-    private static async Task CommitAsync(
-        IDbContextTransaction? transaction,
-        CancellationToken cancellationToken)
-    {
-        if (transaction is not null)
-            await transaction.CommitAsync(cancellationToken);
-    }
-
     private static async Task RollbackAsync(
-        IDbContextTransaction? transaction,
+        ITransactionScope transaction,
         CancellationToken cancellationToken)
     {
-        if (transaction is null)
-            return;
         try
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -2424,23 +2229,6 @@ public sealed partial class AgentTuiProfileService
             // PostgreSQL completes an aborted serializable transaction before surfacing 40001/40P01.
             // Preserve that authoritative failure instead of masking it with a second rollback error.
         }
-    }
-
-    private static bool IsTransactionConcurrencyFailure(Exception exception)
-    {
-        var current = exception;
-        while (current is not null)
-        {
-            if (current is PostgresException postgres)
-            {
-                return postgres.SqlState is PostgresErrorCodes.SerializationFailure
-                    or PostgresErrorCodes.DeadlockDetected;
-            }
-
-            current = current.InnerException;
-        }
-
-        return false;
     }
 
     private DateTime UtcNow()

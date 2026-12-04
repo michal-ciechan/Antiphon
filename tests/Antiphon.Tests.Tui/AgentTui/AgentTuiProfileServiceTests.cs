@@ -622,15 +622,6 @@ public class AgentTuiProfileServiceTests
     }
 
     [Test]
-    public void Secret_write_contract_cannot_supply_an_audit_actor()
-    {
-        typeof(AgentTuiSecretWriteRequest).GetProperties()
-            .ShouldNotContain(property => property.Name == "ActorId");
-        typeof(AgentTuiSecretClearRequest).GetProperties()
-            .ShouldNotContain(property => property.Name == "ActorId");
-    }
-
-    [Test]
     public async Task Wrapper_managed_profiles_reject_secret_declarations_and_puts()
     {
         var service = CreateService(new FailOnAccessSecretProtector());
@@ -738,63 +729,6 @@ public class AgentTuiProfileServiceTests
     }
 
     [Test]
-    public async Task Profile_validation_rejects_undefined_enums_and_all_bounded_fields()
-    {
-        var service = CreateService();
-        var valid = NewRequest(UniqueName("Validation"));
-        AgentTuiProfileWriteRequest[] invalidRequests =
-        [
-            valid with { Kind = (AgentKind)999 },
-            valid with { AuthenticationMode = (AgentTuiAuthenticationMode)999 },
-            valid with { WorkingDirectory = new string('w', 1001) },
-            valid with { ModelArgumentName = new string('m', 101) },
-            valid with { Arguments = [new string('a', 2001)] },
-            valid with { DiscoveryArguments = [new string('d', 2001)] },
-            valid with { VersionArguments = [new string('v', 2001)] },
-            valid with
-            {
-                NonSecretEnvironment = new Dictionary<string, string>
-                {
-                    ["NORMAL_SETTING"] = new string('e', 4001)
-                }
-            },
-            valid with { Guidance = new string('g', 4001) },
-            valid with
-            {
-                Models = [new AgentTuiModelWriteDto("model", "Model", new string('f', 201))]
-            }
-        ];
-
-        foreach (var request in invalidRequests)
-        {
-            await Should.ThrowAsync<ValidationException>(() =>
-                service.CreateAsync(request, CancellationToken.None));
-        }
-    }
-
-    [Test]
-    public async Task Profile_environment_validation_uses_host_platform_name_equivalence()
-    {
-        var service = CreateService();
-        var request = NewRequest(UniqueName("Environment comparer")) with
-        {
-            AuthenticationMode = AgentTuiAuthenticationMode.ManagedEnvironment,
-            NonSecretEnvironment = new Dictionary<string, string> { ["SERVICE_TOKEN"] = "ordinary" },
-            SecretEnvironmentNames = ["service_token"]
-        };
-
-        if (OperatingSystem.IsWindows())
-        {
-            await Should.ThrowAsync<ValidationException>(() =>
-                service.CreateAsync(request, CancellationToken.None));
-        }
-        else
-        {
-            (await service.CreateAsync(request, CancellationToken.None)).Revision.ShouldBe(1);
-        }
-    }
-
-    [Test]
     public async Task Cached_profile_and_model_reads_require_no_secret_or_process_io()
     {
         var service = CreateService(new FailOnAccessSecretProtector());
@@ -810,94 +744,6 @@ public class AgentTuiProfileServiceTests
         models.ShouldContain(model => model.Identifier == "opus");
         models.ShouldContain(model => model.Identifier == "sonnet");
         models.ShouldContain(model => model.Identifier == "haiku");
-    }
-
-    [Test]
-    public void Runner_catalogue_is_curated_and_truthful_without_probing()
-    {
-        var catalog = new AgentTuiRunnerCatalog();
-
-        catalog.Get(AgentKind.ClaudeCode).CuratedModels.Select(model => model.Identifier)
-            .ShouldBe(["fable", "opus", "sonnet", "haiku"]);
-        catalog.Get(AgentKind.Codex).CuratedModels.Select(model => model.Identifier)
-            .ShouldBe(["gpt-6.2-sol", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
-
-        var grok = catalog.Get(AgentKind.Grok, ["--always-approve", "--no-alt-screen"]);
-        grok.CuratedModels.Select(model => model.Identifier).ShouldBe(["grok-4.7", "grok-4.6", "grok-4.5"]);
-        Capability(grok, "modelArgument").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(grok, "modelDiscovery").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(grok, "structuredActivity").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(grok, "sessionResume").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(grok, "remoteControl").State.ShouldBe(AgentTuiCapabilityState.Unsupported);
-        catalog.SupportsRemoteControl(AgentKind.Grok).ShouldBeFalse();
-        Capability(grok, "systemPromptAppend").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(grok, "permissionBypass").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(catalog.Get(AgentKind.Grok, ["--no-alt-screen"]), "permissionBypass").State
-            .ShouldBe(AgentTuiCapabilityState.Unsupported);
-
-        var openCode = catalog.Get(AgentKind.OpenCode, ["--auto", "--mini"]);
-        openCode.CuratedModels.Select(model => model.Identifier).ShouldBe(["llmgateway/grok-4-5"]);
-        Capability(openCode, "modelArgument").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(openCode, "modelDiscovery").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(openCode, "structuredActivity").State.ShouldBe(AgentTuiCapabilityState.Degraded);
-        Capability(openCode, "structuredActivity").Reason.ShouldBe(
-            ProviderContractCatalog.For(AgentKind.OpenCode).TurnCompletion.Reason);
-        Capability(openCode, "sessionResume").State.ShouldBe(AgentTuiCapabilityState.Unknown);
-        Capability(openCode, "remoteControl").State.ShouldBe(AgentTuiCapabilityState.Unsupported);
-        catalog.SupportsRemoteControl(AgentKind.OpenCode).ShouldBeFalse();
-        Capability(openCode, "systemPromptAppend").State.ShouldBe(AgentTuiCapabilityState.Unsupported);
-        Capability(openCode, "permissionBypass").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(catalog.Get(AgentKind.OpenCode, ["--mini"]), "permissionBypass").State
-            .ShouldBe(AgentTuiCapabilityState.Unsupported);
-
-        var claude = catalog.Get(AgentKind.ClaudeCode);
-        Capability(claude, "structuredActivity").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(claude, "sessionResume").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(claude, "remoteControl").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        catalog.SupportsRemoteControl(AgentKind.ClaudeCode).ShouldBeTrue();
-        Capability(catalog.Get(AgentKind.Codex), "remoteControl").State
-            .ShouldBe(AgentTuiCapabilityState.Unsupported);
-        catalog.SupportsRemoteControl(AgentKind.Codex).ShouldBeFalse();
-        Capability(catalog.Get(AgentKind.Raw), "remoteControl").State
-            .ShouldBe(AgentTuiCapabilityState.Unsupported);
-        catalog.SupportsRemoteControl(AgentKind.Raw).ShouldBeFalse();
-        Capability(claude, "systemPromptAppend").State.ShouldBe(AgentTuiCapabilityState.Supported);
-        // CARD-0099 S1: Codex's rollout tailer makes task_complete a real structured turn end, so
-        // this row is now Supported — derived from TurnCompletion, like every other kind's.
-        Capability(catalog.Get(AgentKind.Codex), "structuredActivity").State
-            .ShouldBe(AgentTuiCapabilityState.Supported);
-        Capability(catalog.Get(AgentKind.Codex), "structuredActivity").Reason.ShouldBe(
-            ProviderContractCatalog.For(AgentKind.Codex).TurnCompletion.Reason);
-    }
-
-    [Test]
-    public async Task T10_blank_model_argument_name_reports_modelArgument_unsupported()
-    {
-        var service = CreateService();
-        var blank = await service.CreateAsync(
-            NewRequest(UniqueName("Blank arg")) with
-            {
-                Kind = AgentKind.Grok,
-                ModelArgumentName = null
-            },
-            CancellationToken.None);
-        var blankCaps = await service.GetCapabilitiesAsync(blank.Id, CancellationToken.None);
-        var blankRow = blankCaps.Capabilities.Single(c => c.Name == "modelArgument");
-        blankRow.State.ShouldBe(AgentTuiCapabilityState.Unsupported);
-        blankRow.Reason.ShouldBe("The active revision declares no model argument.");
-        blank.Capabilities.Single(c => c.Name == "modelArgument").State
-            .ShouldBe(AgentTuiCapabilityState.Unsupported);
-
-        var declared = await service.CreateAsync(
-            NewRequest(UniqueName("Declared arg")) with
-            {
-                Kind = AgentKind.Grok,
-                ModelArgumentName = "--model"
-            },
-            CancellationToken.None);
-        var declaredCaps = await service.GetCapabilitiesAsync(declared.Id, CancellationToken.None);
-        declaredCaps.Capabilities.Single(c => c.Name == "modelArgument").State
-            .ShouldBe(AgentTuiCapabilityState.Supported);
     }
 
     [Test]
@@ -1240,7 +1086,8 @@ public class AgentTuiProfileServiceTests
             db,
             Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
         return new AgentTuiProfileService(
-            db,
+            new AgentTuiProfileStore(db),
+            new EfUnitOfWork(db),
             protector,
             auditService,
             new AgentTuiRunnerCatalog(),
@@ -1261,7 +1108,8 @@ public class AgentTuiProfileServiceTests
             db,
             Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
         return new AgentTuiProfileService(
-            db,
+            new AgentTuiProfileStore(db),
+            new EfUnitOfWork(db),
             protector,
             auditService,
             new AgentTuiRunnerCatalog(),
@@ -1337,9 +1185,6 @@ public class AgentTuiProfileServiceTests
         CreatedAt = FixedNow.UtcDateTime,
         UpdatedAt = FixedNow.UtcDateTime
     };
-
-    private static AgentTuiCapabilityDto Capability(AgentTuiRunnerTypeDto runner, string name) =>
-        runner.Capabilities.Single(capability => capability.Name == name);
 
     private static string UniqueName(string prefix) => $"{prefix} {Guid.NewGuid():N}";
 

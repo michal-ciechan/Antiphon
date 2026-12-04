@@ -1175,6 +1175,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService(provider => provider.GetRequiredService<RunnerProcessReaper>());
         builder.Services.AddSingleton<IRunnerProcessProbe, RunnerProcessProbe>();
         builder.Services.AddSingleton<AgentTuiOperationCoordinator>();
+        builder.Services.AddScoped<IAgentTuiProfileStore, AgentTuiProfileStore>();
         builder.Services.AddScoped<AgentTuiProfileService>();
         builder.Services.AddScoped<AgentTuiProfileImporter>();
         builder.Services.AddScoped<IAgentTuiSecretMigrationStore, AgentTuiSecretMigrationStore>();
