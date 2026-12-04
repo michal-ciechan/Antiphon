@@ -56,7 +56,8 @@ internal static class ProbeModel
         var mvids = new StringBuilder();
         foreach (var name in new[]
                  {
-                     "Antiphon.ChannelOutbound.Probe.dll", "Antiphon.Server.dll", "Microsoft.EntityFrameworkCore.dll",
+                     "Antiphon.ChannelOutbound.Probe.dll", "Antiphon.Server.dll", "Antiphon.Server.Core.dll",
+                     "Antiphon.Server.Persistence.dll", "Microsoft.EntityFrameworkCore.dll",
                      "Microsoft.EntityFrameworkCore.Relational.dll", "Npgsql.EntityFrameworkCore.PostgreSQL.dll",
                      "Npgsql.dll",
                  })

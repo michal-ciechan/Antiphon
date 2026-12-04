@@ -72,6 +72,7 @@ public static class ProbeModelGenerator
             warningHandler: m => Console.Error.WriteLine("model warning: " + m)));
         var server = typeof(AppDbContext).Assembly;
         using var services = new DesignTimeServicesBuilder(server, server, reporter, []).CreateServiceCollection(db)
+            .AddSingleton<ICSharpHelper, ProbeCSharpHelper>()
             .AddSingleton<ICSharpRuntimeAnnotationCodeGenerator, PrimitiveCollectionCodeGenerator>()
             .BuildServiceProvider();
         var files = services.GetRequiredService<ICompiledModelScaffolder>().ScaffoldModel(
@@ -118,6 +119,17 @@ public static class ProbeModelGenerator
         Console.WriteLine($"probe model generated files={trees.Count} scaffoldMs={scaffoldMs} compileMs={compileMs} "
             + $"totalMs={total.ElapsedMilliseconds}");
         return 0;
+    }
+
+    private sealed class ProbeCSharpHelper(ITypeMappingSource typeMappingSource) : CSharpHelper(typeMappingSource)
+    {
+        public override string Literal(Type value, bool? useFullName = null)
+        {
+            // The generated model is a separate assembly. Resolve internal CLR types by their full identity.
+            if (!value.IsVisible && value.AssemblyQualifiedName is { } name)
+                return $"global::System.Type.GetType({Literal(name)}, throwOnError: true)!";
+            return base.Literal(value, useFullName);
+        }
     }
 
     // EF 9 scaffolds the property without its primitive collection element metadata. Supply that metadata
