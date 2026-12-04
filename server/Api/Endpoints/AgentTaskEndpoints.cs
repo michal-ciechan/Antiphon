@@ -293,6 +293,19 @@ public static class AgentTaskEndpoints
             return Results.Ok(await service.GetAsync(taskId, ct, caller?.SessionId));
         }).WithMetadata(new RepositoryReviewEndpoint());
 
+        tasks.MapGet("/{id}/watch", async (
+            string id, HttpContext http, AgentTaskService service, ReviewReadScope reads,
+            ReviewViewer viewer, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (http.User.Identity?.IsAuthenticated != true)
+                await service.AuthenticateAsync(http.Request.Headers[TokenHeader].FirstOrDefault(), ct);
+            var taskId = reads.HasInstanceScope(viewer)
+                ? await service.ResolveTaskIdAsync(id, ct)
+                : await reads.ResolveReviewerTaskIdAsync(id, viewer, ct);
+            return Results.Ok(await service.GetWatchStatusAsync(taskId, ct));
+        }).WithMetadata(new RepositoryReviewEndpoint());
+
         tasks.MapPost("/{id}/read", async (
             string id,
             AgentTaskService service,

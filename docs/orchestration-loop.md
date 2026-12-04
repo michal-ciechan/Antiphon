@@ -2029,7 +2029,8 @@ longer standing in for this specific defect.
 
 To track delegate completions in Monitor, pass each task ID to the watch command. Reuse the same
 state file when the Monitor window expires so `CHANGED-SINCE-LAST-WATCH` reports transitions
-that happened between runs. Each ID is verified before the first state event.
+that happened between runs. Each ID is verified before the first state event. The watch uses the
+authenticated status route and leaves full-report delivery pending.
 
 ```sh
 scripts/antiphon delegate watch 7f3a2b91 a1b2c3d4 --state-file .antiphon/delegate-watch.json --heartbeat-minutes 2
@@ -2041,12 +2042,14 @@ Use `--until any-terminal` to stop on the first terminal sighting, or
 `--until never --timeout-minutes 29` for a bounded watch across retries and replies. A normal stop
 exits 0 even when a watched task failed. Exit 2 means invalid input or unresolved IDs, 3 means a
 status read failed, 4 means the watch deadline expired, and 5 means the state file could not be
-used. Watch events are flushed one line at a time. `--json` emits one JSON object per event.
+used. The deadline begins before loading IDs and state. Use regular files for both. Watch events
+are flushed one line at a time. `--json` emits one JSON object per event.
 
 State defaults to a per-API file under `$XDG_STATE_HOME/Antiphon` when that path is absolute, otherwise the user's
 local application-data directory under `Antiphon/state`. Give parallel watches distinct paths.
-Terminal events include the available `next=`, `report=`, and `pushed-sha=` facts from the task
-detail. Read the full report when the handoff needs more context.
+Terminal reports include the available `next=` and `report=` facts from the current settlement,
+and `pushed-sha=` from the current attempt's remote-sync evidence. A failed retry with no current
+report has `next=unknown`. Read the full report when the handoff needs more context.
 
 For a one-off probe:
 

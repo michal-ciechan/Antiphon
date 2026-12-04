@@ -417,6 +417,15 @@ GET    /api/agent-tasks/{id}                 {id} accepts the 8-char short id.
                                              `landRequestedAt`, `landStartedAt`,
                                              `landAttempt` (a pending land without
                                              reading events).
+GET    /api/agent-tasks/{id}/watch           receipt-free watch status. Accepts a GUID or
+                                             8-character task ID. Requires an authenticated
+                                             viewer or a valid delegation token, under the
+                                             normal instance sign-in gate. Returns summary,
+                                             nextStage, nextHandoff, verdictAttempt and
+                                             progressEvidence. Handoff and classification
+                                             come from the current report settlement when
+                                             it can be identified. Polls leave report and
+                                             distillation read receipts untouched.
 GET    /api/agent-tasks/summary              counters (active, blocked, runs, totalCostUsd,
                                              byStatus) with the same projectId/boardId/unscoped
                                              predicate as the list. Omitted scope is fleet-wide

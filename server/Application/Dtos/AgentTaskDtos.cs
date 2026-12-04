@@ -428,6 +428,13 @@ public sealed record FailedTaskSessionFactsDto(
     string? FailureSource,
     string? NoticeState);
 
+public sealed record AgentTaskWatchStatusDto(
+    AgentTaskSummaryDto Summary,
+    PipelineHandoffKind? NextStage,
+    string? NextHandoff,
+    int? VerdictAttempt,
+    ProgressEvidenceDto? ProgressEvidence);
+
 public sealed partial record AgentTaskDetailDto(
     AgentTaskSummaryDto Summary,
     string Goal,

@@ -456,6 +456,7 @@ namespace Antiphon.Nightly
 
             public int Execute()
             {
+                var watchStarted = _o.Verb == "watch" ? _host.Clock.GetTimestamp() : 0;
                 Credentials();
                 _headers[AntiphonCaller.Header] = AntiphonCaller.Label(CallerLabel);
                 switch (_o.Verb)
@@ -470,7 +471,7 @@ namespace Antiphon.Nightly
                     case "status":
                         return Status();
                     case "watch":
-                        return new DelegateWatch(_o, _host, _files, _watchHttp, _headers).Run();
+                        return new DelegateWatch(_o, _host, _files, _watchHttp, _headers).Run(watchStarted);
                     case "land":
                         return Land();
                     case "reroute":

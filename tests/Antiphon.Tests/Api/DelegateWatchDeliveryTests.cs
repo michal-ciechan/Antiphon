@@ -81,6 +81,58 @@ public sealed class DelegateWatchDeliveryTests
         prompt.Text.ShouldBe(snapshot.RawBody, "the confirmed UserPrompt must contain the entire producer note");
     }
 
+    [Test]
+    public async Task Watch_prints_the_reported_handoff_then_refuses_to_reuse_it_after_a_failed_retry()
+    {
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: true, postEvidenceSettleMs: 0);
+        var (taskId, _) = await rig.SettleReviewAsync();
+        var (token, hash) = AgentTaskService.NewToken();
+        var parent = rig.World.CallerSessionId;
+        await using var db = rig.World.CreateContext();
+        await db.AgentSessions.Where(s => s.Id == parent).ExecuteUpdateAsync(set => set.SetProperty(s => s.DelegationTokenHash, hash));
+        await using var app = await StartApiAsync(rig);
+
+        using var http = app.GetTestClient();
+        using var denied = await http.GetAsync($"/api/agent-tasks/{taskId:D}/watch");
+        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var first = RunWatch(app, rig, token, taskId);
+        first.Exit.ShouldBe(0, first.Output + first.Error);
+        first.Output.ShouldContain("next=land report=marked");
+
+        rig.World.Clock.Advance(TimeSpan.FromSeconds(1));
+        await using (var scope = rig.World.Services.CreateAsyncScope())
+        {
+            var retry = await scope.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(taskId, default);
+            retry.Attempt.ShouldBe(2);
+            retry.Status.ShouldBe(AgentTaskStatus.Queued);
+        }
+
+        // The dispatcher attempts a worktree from this plain directory and fails before launch.
+        var plain = Directory.CreateDirectory(Path.Combine(rig.World.CallerDirectory, "plain")).FullName;
+        await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
+            .SetProperty(t => t.Workspace, WorkspaceMode.Worktree)
+            .SetProperty(t => t.WorkingDirectory, plain)
+            .SetProperty(t => t.RepoPath, plain));
+        await using (var scope = rig.World.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+
+        var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        failed.Status.ShouldBe(AgentTaskStatus.Failed);
+        failed.DispatchedAt.ShouldBeNull();
+        failed.NextStage.ShouldBe(PipelineHandoffKind.Land);
+        failed.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
+        var failure = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == taskId
+            && n.Kind == LandNotificationKind.DeliveryFailure);
+        failure.Body.ShouldNotContain("next=land");
+        failure.Body.ShouldNotContain("report=marked");
+
+        var second = RunWatch(app, rig, token, taskId);
+        second.Exit.ShouldBe(0, second.Output + second.Error);
+        second.Output.ShouldContain("Succeeded -> Failed");
+        second.Output.ShouldContain("next=unknown");
+        second.Output.ShouldNotContain("report=");
+    }
+
     private static (int Exit, string Output, string Error) RunWatch(WebApplication app, C544DeliveryRig rig,
         string token, params Guid[] taskIds)
     {

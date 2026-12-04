@@ -2940,6 +2940,48 @@ public sealed class AgentTaskService
         return await query.OrderBy(t => t.CreatedAt).ToListAsync(ct);
     }
 
+    public async Task<AgentTaskWatchStatusDto> GetWatchStatusAsync(Guid id, CancellationToken ct)
+    {
+        var task = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct)
+            ?? throw new NotFoundException(nameof(AgentTask), id);
+        var report = await ReadWatchSettlementAsync(task, ct);
+        var summary = await SummaryOfAsync(task, ct);
+        return new AgentTaskWatchStatusDto(summary with { ReportEvidence = report?.ReportEvidence ?? AgentTaskReportEvidence.Legacy },
+            report?.NextStage, report?.NextHandoff, report?.Attempt,
+            TaskProgressJson.ToDto(TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)));
+    }
+
+    private async Task<ReportSettlementEvidence?> ReadWatchSettlementAsync(AgentTask task, CancellationToken ct)
+    {
+        var eventType = task.Status switch
+        {
+            AgentTaskStatus.Succeeded => AgentTaskEventType.Completed,
+            AgentTaskStatus.Blocked => AgentTaskEventType.Blocked,
+            AgentTaskStatus.Failed => AgentTaskEventType.Failed,
+            _ => (AgentTaskEventType?)null,
+        };
+        if (eventType is null || task.CompletedAt is null) return null;
+
+        var events = _db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == task.Id && e.Type == eventType && e.At == task.CompletedAt);
+        var report = TaskProgressJson.TryReadReportSettlement(task.CompletionProgressEvidenceJson);
+        if (report is not null)
+            return report.Attempt == task.Attempt && await events.AnyAsync(e => e.Id == report.EventId, ct) ? report : null;
+
+        // Older first attempts may already have a durable caller snapshot for this exact
+        // settlement. Older retries have no attempt stamp, so the retained row cannot vouch for them.
+        if (task.Attempt != 1) return null;
+        var legacy = await _db.AgentTaskLandNotifications.AsNoTracking()
+            .Where(n => n.TaskId == task.Id && n.Kind == LandNotificationKind.TaskCompletion
+                && n.CompletionSnapshotJson != null && events.Any(e => e.Id == n.SourceEventId))
+            .Select(n => n.CompletionSnapshotJson).Take(2).ToListAsync(ct);
+        if (legacy.Count != 1 || TaskCompletionNotification.TryReadSnapshot(legacy[0]) is not { } snapshot
+            || snapshot.Status != task.Status || snapshot.RawResult != task.Result)
+            return null;
+        return new(task.Attempt, snapshot.SourceEventId,
+            PipelineHandoff.TryParseKind(snapshot.NextStage, out var next) ? next : null, snapshot.Handoff, task.ReportEvidence);
+    }
+
     public async Task<AgentTaskDetailDto> GetAsync(Guid id, CancellationToken ct, Guid? pollingSessionId = null)
     {
         var task = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct)

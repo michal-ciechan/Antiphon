@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -62,9 +63,11 @@ namespace Antiphon.Nightly
             _nextHeartbeat = _heartbeat;
         }
 
-        public int Run()
+        public int Run(long started)
         {
+            _started = started;
             var ids = ReadIds();
+            if (Expired) return Timeout();
             if (!Uri.TryCreate(_options.Api, UriKind.Absolute, out var api) || api.Scheme is not ("http" or "https"))
                 throw new NightlyUsageException("ANTIPHON_API must be an absolute HTTP or HTTPS URL");
             var stateOption = _options.Value("--state-file");
@@ -75,6 +78,9 @@ namespace Antiphon.Nightly
             {
                 _statePath = stateOption == null ? DefaultStatePath() : ResolvePath(stateOption);
                 _files.Directory.CreateDirectory(_files.Path.GetDirectoryName(_statePath));
+                if (IsSpecialFile(_statePath) || IsSpecialFile(_statePath + ".lock"))
+                    return Error(StateFailed, "state file and lock must be regular files: " + _statePath);
+                if (Expired) return Timeout();
 
                 // Keep a stable lock file so two watches cannot load the same checkpoint and race its replacement.
                 using var lease = _files.FileStream.New(_statePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -90,7 +96,7 @@ namespace Antiphon.Nightly
                     Save();
                 }
 
-                _started = _host.Clock.GetTimestamp();
+                if (Expired) return Timeout();
                 var snapshots = new Dictionary<Guid, Snapshot>();
                 var exit = 0;
                 foreach (var id in ids)
@@ -145,7 +151,10 @@ namespace Antiphon.Nightly
                 string content;
                 try
                 {
-                    content = _files.File.ReadAllText(ResolvePath(input));
+                    var path = ResolvePath(input);
+                    if (IsSpecialFile(path))
+                        throw new NightlyUsageException("--ids-file must be a regular file: " + OneLine(input));
+                    content = _files.File.ReadAllText(path);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
@@ -159,6 +168,43 @@ namespace Antiphon.Nightly
                 throw new NightlyUsageException("malformed task ID(s): " + string.Join(", ", invalid.Select(id => OneLine(id))) + " (expected 8 hex digits or a GUID)");
             return ids.Select(id => Guid.TryParse(id, out var full) ? full.ToString("D") : id.ToLowerInvariant()).Distinct().ToArray();
         }
+
+        private bool IsSpecialFile(string path)
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                // File.Exists also accepts FIFOs and devices. statx follows symlinks so
+                // the check applies to the target that ReadAllText would open.
+                const int currentDirectory = -100;
+                const uint typeMask = 1;
+                const int pathMissing = 2;
+                const int fileTypeBits = 0xf000;
+                const int regularFile = 0x8000;
+                if (Statx(currentDirectory, path, 0, typeMask, out var stat) == 0)
+                    return (stat.Mask & typeMask) == 0 || (stat.Mode & fileTypeBits) != regularFile;
+                if (Marshal.GetLastPInvokeError() == pathMissing) return false;
+                throw new IOException("cannot determine input file type");
+            }
+
+            try
+            {
+                return (_files.File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.Device)) != 0;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 256)]
+        private struct LinuxStatx
+        {
+            [FieldOffset(0)] public uint Mask;
+            [FieldOffset(28)] public ushort Mode;
+        }
+
+        [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+        private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
 
         private static void AddIds(List<string> ids, string input, string source)
         {
@@ -214,7 +260,7 @@ namespace Antiphon.Nightly
                 : RequestTimeout);
             try
             {
-                return (_http("GET", _options.Api + "/api/agent-tasks/" + id, _headers, null, deadline.Token), null);
+                return (_http("GET", _options.Api + "/api/agent-tasks/" + id + "/watch", _headers, null, deadline.Token), null);
             }
             catch (OperationCanceledException)
             {
@@ -249,15 +295,17 @@ namespace Antiphon.Nightly
                 // Administrative cancellation writes a state transition and keeps any earlier report on the row.
                 if (!Terminal.Contains(state) || state == "Canceled") return snapshot;
 
-                // The task detail carries the server's parsed handoff, report classification and
-                // settlement progress used by the caller header. Result is the delegate's report body.
+                // Only the server's report-producing settlement can attest to these fields.
+                if (Integer(task, "verdictAttempt") is not int attempt || attempt != Integer(summary, "attempt"))
+                    return snapshot with { Next = "unknown", PushedSha = PushedSha(task, summary) };
+
                 var parsedStage = String(task, "nextStage");
                 var next = parsedStage switch
                 {
                     "TestDesign" => "test-design",
                     "Investigate" or "Plan" or "Code" or "Mutation" or "Review" or "Land" or "Decide" or "None" =>
                         parsedStage.ToLowerInvariant(),
-                    _ => null,
+                    _ => "unknown",
                 };
                 var report = String(summary, "reportEvidence") switch
                 {
@@ -400,6 +448,8 @@ namespace Antiphon.Nightly
             value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) ? field : default;
         private static string String(JsonElement value, string name) =>
             Property(value, name) is { ValueKind: JsonValueKind.String } field ? field.GetString() : null;
+        private static int? Integer(JsonElement value, string name) =>
+            Property(value, name) is { ValueKind: JsonValueKind.Number } field && field.TryGetInt32(out var number) ? number : null;
 
         private static string OneLine(string text, int max = 300)
         {

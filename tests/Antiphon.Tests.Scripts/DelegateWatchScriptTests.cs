@@ -371,10 +371,13 @@ public sealed class DelegateWatchScriptTests
             };
             NightlyReportHttp http = (method, url, headers, body) =>
             {
+                const string prefix = "http://delegate.test/api/agent-tasks/";
+                const string suffix = "/watch";
                 method.ShouldBe("GET");
                 body.ShouldBeNull();
-                url.ShouldStartWith("http://delegate.test/api/agent-tasks/");
-                var id = url["http://delegate.test/api/agent-tasks/".Length..];
+                url.ShouldStartWith(prefix);
+                url.ShouldEndWith(suffix);
+                var id = url[prefix.Length..^suffix.Length];
                 Requests.Add(id);
                 return respond(id);
             };

@@ -86,7 +86,13 @@ public sealed record CompletionProgressEvidence(
     /// CARD-0657 D-4. What the pre-attribution runner sync observed for this evaluation. Additive:
     /// absent on local tasks and on evidence written before this card (still schema version 1).
     /// </summary>
-    RemoteSyncEvidence? RemoteSync = null);
+    RemoteSyncEvidence? RemoteSync = null)
+{
+    public ReportSettlementEvidence? ReportSettlement { get; init; }
+}
+
+public sealed record ReportSettlementEvidence(
+    int Attempt, Guid EventId, PipelineHandoffKind? NextStage, string? NextHandoff, AgentTaskReportEvidence? ReportEvidence);
 
 /// <summary>
 /// CARD-0657 D-4. The durable sync facts of one completion evaluation. Never reused as fresh
@@ -203,7 +209,20 @@ public static class TaskProgressJson
     public static string SerializeEvidence(CompletionProgressEvidence evidence) =>
         JsonSerializer.Serialize(evidence, Options);
 
-    public static CompletionProgressEvidence? TryReadEvidence(string? json)
+    public static CompletionProgressEvidence? TryReadEvidence(string? json) =>
+        ReadSettlementRecord(json) is { SchemaVersion: > 0 } evidence ? evidence : null;
+
+    public static ReportSettlementEvidence? TryReadReportSettlement(string? json) =>
+        ReadSettlementRecord(json)?.ReportSettlement;
+
+    public static string RecordReportSettlement(string? json, ReportSettlementEvidence settlement)
+    {
+        // Report provenance exists even for delegates that have no Git progress evaluation.
+        var record = ReadSettlementRecord(json) ?? new(0, CompletionProgressAssessment.Indeterminate);
+        return SerializeEvidence(record with { ReportSettlement = settlement });
+    }
+
+    private static CompletionProgressEvidence? ReadSettlementRecord(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JsonSerializer.Deserialize<CompletionProgressEvidence>(json, Options); }

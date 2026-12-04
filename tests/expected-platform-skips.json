@@ -184,6 +184,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.DelegateWatchScriptTests.Refuses_a_fifo_while_its_writer_is_still_open",
+      "reasonPrefix": "The FIFO input witness requires Linux mkfifo."
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.ScriptHarnessHandleProbeTests.Early_exit_reports_process_and_receipt_evidence",
       "reasonPrefix": "This fake child uses a Linux shell."
     },

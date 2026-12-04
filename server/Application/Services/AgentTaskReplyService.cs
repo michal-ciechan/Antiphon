@@ -1229,6 +1229,7 @@ public sealed partial class AgentTaskReplyService
             "settlement.entry", task.Id);
         var now = UtcNow();
         var settlementIdentity = ReviewSettlementIdentity.Capture(task);
+        var previousCompletionEvidence = task.CompletionProgressEvidenceJson;
         if (!DelegationReportFormatter.TryReadReportVerdict(task.Id, report, out var verdict, out var body))
         {
             body = report;
@@ -1555,6 +1556,13 @@ public sealed partial class AgentTaskReplyService
         // Snapshot the final successor observation before composing the caller's header.
         // Child reservation rechecks under the existing card/handoff admission locks.
         await TaskSuccessorFence.ApplyAsync(db, task, now, ct);
+        if ((!retainedTokenOnly && !retainedUnmarked)
+            || TaskProgressJson.TryReadReportSettlement(previousCompletionEvidence)?.Attempt == task.Attempt)
+        {
+            var currentHandoff = SettledHandoff(task, settledBody);
+            task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
+                new(task.Attempt, settlementEvent.Id, currentHandoff.Kind, currentHandoff.Handoff, evidence));
+        }
         var completion = owesCompletion
             ? await AddCompletionObligationAsync(services, db, task, settlementEvent, settledBody, now,
                 workspaceNote, callerWarning, drift, gitHeader, ct, questionBlock)
@@ -4757,13 +4765,17 @@ public sealed partial class AgentTaskReplyService
         }
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
-        db.AgentTaskEvents.Add(NewEvent(
+        var settlementEvent = NewEvent(
             task.Id, AgentTaskEventType.Blocked,
             keepRetained
                 ? "Turn ended without a new report after the one closing-line ask and the session stayed idle; "
                   + $"the retained report ({body.Length:N0} characters) stands and was not replaced. Waiting on a human."
                 : "Turn ended without `[antiphon-report:…]`; asked once and the session stayed idle. Waiting on a human.",
-            now));
+            now);
+        db.AgentTaskEvents.Add(settlementEvent);
+        if (!keepRetained)
+            task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
+                new(task.Attempt, settlementEvent.Id, null, null, AgentTaskReportEvidence.UnmarkedWaiting));
         await db.SaveChangesAsync(ct);
 
         if (task.ReportNudgeMessageId is Guid nudgeId)
