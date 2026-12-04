@@ -12,6 +12,7 @@ namespace Antiphon.Tests.Invariants;
 /// <c>not-built</c> in the land-graph audit. Every project in the policy's test-project census
 /// (<see cref="NightlyPolicy.TestProjectPaths"/>) is a solution member or carries a reason in
 /// tests/solution-test-project-exclusions.json, so the next orphan fails at Merge instead of at an rc cut.
+/// The same census must agree with the execution policy before qualification can start.
 /// The census runs <c>git ls-files</c> in the real checkout, hence the strict spawn lane.
 /// </summary>
 [Category("RepositoryInvariant")]

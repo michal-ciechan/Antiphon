@@ -490,6 +490,8 @@
       "id": "solution-test-project-membership",
       "globs": [
         "Antiphon.sln",
+        "tests/**/*.csproj",
+        "tests/test-execution-policy.json",
         "tests/solution-test-project-exclusions.json"
       ],
       "classes": [

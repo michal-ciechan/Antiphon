@@ -24,7 +24,12 @@
       "server-git",
       "resilience",
       "git-in-process",
-      "migrations"
+      "migrations",
+      "review-artifacts-s3",
+      "review-events-messagepack",
+      "review-extensions-mcp",
+      "review-extensions-scripts",
+      "review-splitters-tree-sitter"
     ]
   },
   "trace": [

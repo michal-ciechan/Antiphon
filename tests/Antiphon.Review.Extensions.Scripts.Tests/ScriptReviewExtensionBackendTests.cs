@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Exceptions;
 using TUnit.Core.Interfaces;
 
 namespace Antiphon.Review.Extensions.Scripts.Tests;
@@ -26,16 +27,22 @@ public sealed class ScriptReviewExtensionBackendTests
         AssertProcessAsync(mode, expected, allowed, "none", allowed ? "none" : null);
 
     [Test]
-    [ScriptPlatform(windows: true)]
     [Arguments("job-limits", "windows-job")]
     [Arguments("sandbox", "windows-job-low-integrity")]
-    public Task Windows_containment_limits_child_count_and_keeps_only_the_script_pipes(string isolation, string active) =>
-        AssertProcessAsync("try-child", "ok", true, isolation, active);
+    public Task Windows_containment_limits_child_count_and_keeps_only_the_script_pipes(string isolation, string active)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new SkipTestException("Requires native Windows job containment.");
+        return AssertProcessAsync("try-child", "ok", true, isolation, active);
+    }
 
     [Test]
-    [ScriptPlatform(windows: false)]
-    public Task Linux_sandbox_without_bubblewrap_refuses_to_launch() =>
-        AssertProcessAsync("echo", "isolation-unavailable", true, "sandbox", null);
+    public Task Linux_sandbox_without_bubblewrap_refuses_to_launch()
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new SkipTestException("Requires the Linux bubblewrap selection path.");
+        return AssertProcessAsync("echo", "isolation-unavailable", true, "sandbox", null);
+    }
 
     private static async Task AssertProcessAsync(string mode, string expected, bool allowed, string isolation, string? active)
     {
@@ -82,12 +89,6 @@ public sealed class ScriptReviewExtensionBackendTests
         public ScriptReviewExtensionSettings Get(string? name) => value;
         public IDisposable? OnChange(Action<ScriptReviewExtensionSettings, string?> listener) => null;
     }
-}
-
-public sealed class ScriptPlatformAttribute(bool windows) : SkipAttribute("Requires the matching native script isolation platform.")
-{
-    public override Task<bool> ShouldSkip(TestRegisteredContext context) =>
-        Task.FromResult(windows ? !OperatingSystem.IsWindows() : !OperatingSystem.IsLinux());
 }
 
 public sealed class ProcessSpawnLimit : IParallelLimit

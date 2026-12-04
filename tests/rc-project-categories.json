@@ -95,6 +95,21 @@
     "src/Antiphon.Resilience/Antiphon.Resilience.csproj": [
       "shared-runtime"
     ],
+    "src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj": [
+      "server"
+    ],
+    "src/Antiphon.Review.Events.MessagePack/Antiphon.Review.Events.MessagePack.csproj": [
+      "server"
+    ],
+    "src/Antiphon.Review.Extensions.Mcp/Antiphon.Review.Extensions.Mcp.csproj": [
+      "server"
+    ],
+    "src/Antiphon.Review.Extensions.Scripts/Antiphon.Review.Extensions.Scripts.csproj": [
+      "server"
+    ],
+    "src/Antiphon.Review.Splitters.TreeSitter/Antiphon.Review.Splitters.TreeSitter.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Codex/Antiphon.Server.Codex.csproj": [
       "codex-runner",
       "server"
@@ -208,6 +223,21 @@
     "tests/Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj": [
       "test-support"
     ],
+    "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj": [
       "server"
     ],
@@ -285,6 +315,11 @@
     ]
   },
   "batches": [
+    "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+    "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+    "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+    "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+    "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
     "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
     "tests/Antiphon.E2E/Antiphon.E2E.csproj",
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",

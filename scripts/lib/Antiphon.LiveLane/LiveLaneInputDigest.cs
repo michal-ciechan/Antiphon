@@ -150,8 +150,9 @@ namespace Antiphon.LiveLane
         /// P-SERVER-CODEX (src/Antiphon.Server.Codex selects codex.remainder and main.remainder) and P-AGENTS-PTY-CODEX
         /// (src/Antiphon.Agents.Pty.Codex selects the P-CODEX sets and codex.remainder), P-CODEX also lists
         /// src/Antiphon.Agents.Pty/CodexScreenSignals.cs, and the catalog and policy hashes were resealed.
+        /// The rc run 64c811df repair registers the five Review test suites and reseals the policy hash.
         /// </summary>
-        public const string Pinned = "a3c5285e6235da32aa7b1be705639aebf001ebdb6059c10707c926eedcfba089";
+        public const string Pinned = "e55edd0943f4911e16972b0b27d86cfec612a18e56bd15ff70e96aad33746ad8";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

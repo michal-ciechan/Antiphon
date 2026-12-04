@@ -45,6 +45,11 @@ public sealed class TestSelectionCatalogTests
             (Suite: "tui", Project: "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"),
             (Suite: "antiphon-scripts", Project: "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"),
             (Suite: "invariants", Project: "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj"),
+            (Suite: "review-artifacts-s3", Project: "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj"),
+            (Suite: "review-events-messagepack", Project: "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj"),
+            (Suite: "review-extensions-mcp", Project: "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj"),
+            (Suite: "review-extensions-scripts", Project: "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj"),
+            (Suite: "review-splitters-tree-sitter", Project: "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
         var rc = policy.Object.Profiles["rc"].RequiredSuites;
         var nightly = policy.Object.Profiles["nightly"].RequiredSuites;

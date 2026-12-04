@@ -61,3 +61,7 @@ Windows rc run `0d35e335` scheduled `EvaluationBudgetRefusesSlowDotnet` alone in
 ## CARD-0317 checkpoint selections and Review pump exits
 
 Pre-cut sweep `b28af5fa` at `e22e4585a343c17697a5dc0ade77957c63a06152` passed 1,346 of 1,349 invariant tests. CARD-0317's plan landed with executable checkpoint rows for four later slices whose test classes did not exist yet, which two checkpoint-audit methods flagged. Two Review engine commits also landed cancellation catches without the pump guard's catch-specific proof. The transcript catch only ends the final sweep after the periodic loop has exited, and the OTLP catch only ends a bounded send after logging a drop. The sweep caught both gaps before the rc cut.
+
+## Review test projects missing from the execution policy
+
+Review changes #103, #106, #107 and #110 introduced five standalone test projects in `3b1d9414f9`, `5a0f9c9649`, `a7a48b76de`, `5464c059d0` and `7409164867`. The projects were in `Antiphon.sln`. The sweep `b28af5fa` checked solution membership, while the execution-policy census ran in the qualification prerequisite and in a scripts integration test outside the invariant selection. Windows rc run `64c811df` at `ad6f0774ab09744ca50daa3ad2a40d94a5ccea48` therefore refused all five unmatched projects before discovery or summary publication. `TestProjectSolutionMembershipTests` now calls the same policy census in the Linux pre-cut sweep. The impact lookup selects that class for `Antiphon.sln`, `tests/**/*.csproj` and `tests/test-execution-policy.json` changes.

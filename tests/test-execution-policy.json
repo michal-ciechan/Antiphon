@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "83faddde83c2781ab6a7991a716854fbecaf7c07919a949a87cd04a7fd11de05",
+  "policyHash": "f2b4a54392c8a43435177c03c75ee3d4929d5c500061f62dd7c20d64632c0f81",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -21,7 +21,12 @@
     "server-git",
     "resilience",
     "git-in-process",
-    "migrations"
+    "migrations",
+    "review-artifacts-s3",
+    "review-events-messagepack",
+    "review-extensions-mcp",
+    "review-extensions-scripts",
+    "review-splitters-tree-sitter"
   ],
   "profiles": {
     "nightly": {
@@ -45,7 +50,12 @@
         "server-git",
         "resilience",
         "git-in-process",
-        "migrations"
+        "migrations",
+        "review-artifacts-s3",
+        "review-events-messagepack",
+        "review-extensions-mcp",
+        "review-extensions-scripts",
+        "review-splitters-tree-sitter"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -73,7 +83,12 @@
         "server-git",
         "resilience",
         "git-in-process",
-        "migrations"
+        "migrations",
+        "review-artifacts-s3",
+        "review-events-messagepack",
+        "review-extensions-mcp",
+        "review-extensions-scripts",
+        "review-splitters-tree-sitter"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2001,6 +2016,26 @@
           "platform": "windows",
           "reason": "Linux-only by construction: a checkpoint-tool dotnet child must see /tmp/aslot-<8 hex> as TMPDIR, the lease removes that directory and the six-character SDK scratch, and dispose must not follow a symlink that replaced the lease directory. Windows %TEMP% stays unchanged. The cases remain required on Linux.",
           "owner": "CARD-1981"
+        },
+        {
+          "suite": "review-extensions-scripts",
+          "class": "ScriptReviewExtensionBackendTests",
+          "methods": [
+            "Windows_containment_limits_child_count_and_keeps_only_the_script_pipes"
+          ],
+          "platform": "linux",
+          "reason": "Requires native Windows job containment.",
+          "owner": "GitHub #103"
+        },
+        {
+          "suite": "review-extensions-scripts",
+          "class": "ScriptReviewExtensionBackendTests",
+          "methods": [
+            "Linux_sandbox_without_bubblewrap_refuses_to_launch"
+          ],
+          "platform": "windows",
+          "reason": "Requires the Linux bubblewrap selection path.",
+          "owner": "GitHub #103"
         }
       ]
     }
@@ -2026,7 +2061,12 @@
     "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
-    "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
+    "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
+    "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+    "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+    "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+    "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+    "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2209,6 +2249,41 @@
       "name": "Antiphon.Migrations.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Migrations.Tests",
+      "mode": "unattended"
+    },
+    "review-artifacts-s3": {
+      "project": "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+      "name": "Antiphon.Review.Artifacts.S3.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Artifacts.S3.Tests",
+      "mode": "unattended"
+    },
+    "review-events-messagepack": {
+      "project": "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+      "name": "Antiphon.Review.Events.MessagePack.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Events.MessagePack.Tests",
+      "mode": "unattended"
+    },
+    "review-extensions-mcp": {
+      "project": "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+      "name": "Antiphon.Review.Extensions.Mcp.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Extensions.Mcp.Tests",
+      "mode": "unattended"
+    },
+    "review-extensions-scripts": {
+      "project": "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+      "name": "Antiphon.Review.Extensions.Scripts.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Extensions.Scripts.Tests",
+      "mode": "unattended"
+    },
+    "review-splitters-tree-sitter": {
+      "project": "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
+      "name": "Antiphon.Review.Splitters.TreeSitter.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Splitters.TreeSitter.Tests",
       "mode": "unattended"
     }
   },
@@ -2463,6 +2538,36 @@
       "consumers": [],
       "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
       "reason": "Herdr/Codex extraction slice 2 (owner decision 2026-12-01): the opt-in Codex integration assembly, the former Antiphon.SessionRunner.Tests, Antiphon.Agents.Pty.Tests, Antiphon.Tests.Tui, Antiphon.Server.Core.Tests and Antiphon.Server.Runners.Tests classes whose subject is Codex. Namespaces stay. Its suite codex is manual: it runs only when the Codex integration is being tested, never in default, nightly or rc qualification."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
     }
   ],
   "selectionCatalog": {

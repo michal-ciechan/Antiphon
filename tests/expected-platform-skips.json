@@ -3,6 +3,16 @@
   "entries": [
     {
       "platform": "linux",
+      "test": "Antiphon.Review.Extensions.Scripts.Tests.ScriptReviewExtensionBackendTests.Windows_containment_limits_child_count_and_keeps_only_the_script_pipes",
+      "reasonPrefix": "Requires native Windows job containment."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Review.Extensions.Scripts.Tests.ScriptReviewExtensionBackendTests.Linux_sandbox_without_bubblewrap_refuses_to_launch",
+      "reasonPrefix": "Requires the Linux bubblewrap selection path."
+    },
+    {
+      "platform": "linux",
       "test": "Antiphon.Tests.Application.DispatchSiblingInspectionTests.C2034_StartRefMatchesSha256RepositoryObjectFormat",
       "reasonPrefix": "CARD-2034: host Git does not support git init --object-format=sha256."
     },

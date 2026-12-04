@@ -79,7 +79,8 @@ public static class NativeLinuxPolicyWitness
     // CodexDoneDetectionCanaryTests, CodexMcpBootProbeTests, CodexOverlayCanaryTests) move from suite agents-pty to the
     // manual codex suite, whose assembly now holds those classes. Record count, order and every other field are unchanged.
     // CARD-0275 adds one Linux exclusion for the native Windows job cancellation witness.
-    public const string LegacyExclusionDigest = "d2ffa53e8e9c428de98228f842255bb2f86a71148843ecc4bbc865ff23b03d47";
+    // The Review script extension uses named platform exclusions for its Linux and Windows isolation tests.
+    public const string LegacyExclusionDigest = "e2e05571a410afb61f6c60f758ea54903acfd597a4d7c0f45d4845007954c711";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
