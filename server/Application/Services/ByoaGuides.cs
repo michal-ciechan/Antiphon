@@ -107,9 +107,11 @@ public static class ByoaGuides
             | Action | Request | Scope |
             |---|---|---|
             | Start a dry-run review | `POST {{BASE_URL}}/api/review-runs` with `"dryRun": true` | reviews.dryrun |
-            | Preview what publishing would post | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run` | reviews.dryrun |
             | Read typed intake text (a PR link) | `POST {{BASE_URL}}/api/review-runs/resolve` | reviews.dryrun |
             | Validate a workflow graph | `POST {{BASE_URL}}/api/review-workflows/validate` | reviews.dryrun |
+
+            What a dry run would have posted is `dryRunWrites` in `GET {{BASE_URL}}/api/review-runs/{id}` (reviews.read).
+            Publishing it posts to the code host, so it is under "Change things".
 
             ## Change things
 
@@ -121,6 +123,8 @@ public static class ByoaGuides
             | Ask for another round | `POST {{BASE_URL}}/api/review-runs/{id}/rounds` | reviews.write |
             | Re-read the PR from the code host | `POST {{BASE_URL}}/api/review-runs/{id}/refresh` | reviews.write |
             | Close a run | `POST {{BASE_URL}}/api/review-runs/{id}/close` | reviews.write |
+            | Publish a dry run: post its recorded review to the code host | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run` | reviews.write |
+            | Publish a dry run and post its recorded approval | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run?approve=true` | reviews.write and reviews.approve |
             | Take or pass a gate | `POST {{BASE_URL}}/api/review-gates/{id}/assign`, `POST {{BASE_URL}}/api/review-gates/{id}/pass` | reviews.write |
             | Decide a gate (`decision`: Approve, AnotherRound, Close) | `POST {{BASE_URL}}/api/review-gates/{id}/decision` | reviews.approve |
 

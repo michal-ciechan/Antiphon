@@ -83,6 +83,31 @@ public sealed class ByoaKeyApiTests(AntiphonWebAppFactory factory)
     }
 
     [Test]
+    public async Task Publishing_a_dry_run_needs_reviews_write_and_approving_it_also_needs_reviews_approve()
+    {
+        // GitHub #144: publish-dry-run posts to the code host, so a dry-run key cannot reach it. An unknown run answers 404
+        // once the scopes are enough, so a 404 here means the scope check let the request through.
+        using var client = factory.CreateClient();
+        var path = $"/api/review-runs/{Guid.NewGuid()}/publish-dry-run";
+        var dryRunner = await CreateAsync(client, "dry runner", ["reviews.dryrun"]);
+        var writer = await CreateAsync(client, "writer", ["reviews.write"]);
+        var approver = await CreateAsync(client, "writer and approver", ["reviews.write", "reviews.approve"]);
+        var approveOnly = await CreateAsync(client, "approver only", ["reviews.approve"]);
+
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, path, dryRunner.Secret), HttpStatusCode.Forbidden, "byoa_scope_required");
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, path + "?approve=true", dryRunner.Secret),
+            HttpStatusCode.Forbidden, "byoa_scope_required");
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, path + "?approve=true", writer.Secret),
+            HttpStatusCode.Forbidden, "byoa_scope_required");
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, path + "?approve=true", approveOnly.Secret),
+            HttpStatusCode.Forbidden, "byoa_scope_required");
+
+        (await SendAsync(client, HttpMethod.Post, path, writer.Secret)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(client, HttpMethod.Post, path + "?approve=false", writer.Secret)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(client, HttpMethod.Post, path + "?approve=true", approver.Secret)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Test]
     public async Task A_key_can_never_reach_keys_secrets_or_settings_whatever_its_scopes()
     {
         using var client = factory.CreateClient();

@@ -23,7 +23,8 @@ public sealed record ByoaRouteDecision(bool Mapped, bool Denied, string? Scope, 
 /// Anything under <c>/api</c> or <c>/hubs</c> that no rule names is refused, so a new route is unreachable by a key until
 /// it is added here. Paths outside <c>/api</c> and <c>/hubs</c> (the UI's files, the <c>/byoa/*.md</c> guides) carry no
 /// data and are allowed for any valid key. A handler can ask for a stronger scope than its row
-/// (<c>POST /api/review-runs</c> needs <c>reviews.write</c> unless the body asks for a dry run).
+/// (<c>POST /api/review-runs</c> needs <c>reviews.write</c> unless the body asks for a dry run, and
+/// <c>publish-dry-run?approve=true</c> also needs <c>reviews.approve</c>).
 /// </summary>
 public static class ByoaRouteScopes
 {
@@ -61,8 +62,9 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-gates/{id}/pass", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs", ByoaScopes.ReviewsDryRun, Note: "The handler needs reviews.write unless dryRun is true."),
         new("POST", "/api/review-runs/resolve", ByoaScopes.ReviewsDryRun),
-        new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsDryRun),
         new("POST", "/api/review-workflows/validate", ByoaScopes.ReviewsDryRun),
+        // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
+        new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/close", ByoaScopes.ReviewsWrite),
