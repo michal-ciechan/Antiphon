@@ -58,6 +58,10 @@ work itself.
   as `UseAppHost=false`) on the build and the run. Checkpoint runs and land verification keep their
   own cold outputs; a custom output that is still required ends with a FORWARD slash.
 
+- Run task checkpoints in the assigned worktree with committed HEAD as expected SHA.
+  Head mode binds receipts to HEAD and tracked files. Strict proof is for Merge and rc/nightly
+  qualification. See docs/testing-and-build.md#checkpoint-runner-tool-card-0723.
+
 - BUILD AND TEST THROUGH THE HOST BUILD-SLOT GATE. A checkpoint row (`scripts/antiphon checkpoints
   row ...`, or a plan's `run-checkpoint.ps1` line) takes a slot itself; run any other build or test
   driver as `scripts/antiphon build-slot --label <what> -- <command>` (PowerShell: quote `-x:y`).

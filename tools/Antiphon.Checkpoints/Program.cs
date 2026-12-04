@@ -70,7 +70,9 @@ public static class Program
         if (args.Length == 0 || args[0] is "-h" or "--help")
         {
             Console.WriteLine("antiphon-checkpoints run|start|wait|status|stop|report|validate|guard-evidence|import|coverage|row|clean|execute|inspect-temp|hold|--version");
-            Console.WriteLine("Run checkpoints in your worktree. row/run/start: --expected-source-sha <SHA>, --strict-source, --clean-outputs. row also accepts --strict-source detached.");
+            Console.WriteLine("Run task checkpoints in the assigned worktree with committed HEAD as --expected-source-sha. Head mode binds receipts to HEAD and tracked files.");
+            Console.WriteLine("Merge and rc/nightly qualification may use --strict-source. Standalone release rows may use --strict-source detached.");
+            Console.WriteLine("Use --clean-outputs to reclaim outputs owned by this invocation.");
             return ExitCodes.Green;
         }
 

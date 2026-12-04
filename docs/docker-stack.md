@@ -1353,17 +1353,19 @@ CARD-1896 adds two separately configurable families. `session-ansi` keeps a **se
 and matches only `<32hex>.ansi.log` regular files in the runner's configured
 `SessionLogPath`. Tracked sessions, in-progress launches and process holders keep their logs. The final
 validation and unlink share the session launch gate. The residue row preserves the configured root.
-`review-clone` recognizes `antiphon-review-<8hex>` containers and legacy `review-<8hex>-master[0-9]`
-names, but a matching name alone grants no deletion authority. Create new review/master scratch
-containers with `scripts/antiphon new-review-scratch --task-id <guid> --owner-worktree <absolute-worktree>`
-and clone into a child such as `master`. The command records `.antiphon-scratch-owner` and refuses
-existing containers; never retrofit a marker onto an old checkout. The owner and its retiring copies
+`review-clone` recognizes existing `antiphon-review-<8hex>` containers and legacy
+`review-<8hex>-master[0-9]` names. Task checkpoints run in the assigned worktree.
+Head mode binds receipts to HEAD and tracked files. Reserve strict proof for Merge
+and rc/nightly qualification. [Checkpoint runner tool](testing-and-build.md#checkpoint-runner-tool-card-0723)
+
+Retention requires the original `.antiphon-scratch-owner` marker and an exact name.
+Never retrofit a marker onto an old checkout. The owner and its retiring copies
 must be absent. A workspace-slot owner remains protected while that slot exists, including reuse.
 Only standalone clones with the runner's exact live origin are eligible: linked worktrees, unknown
 content, dirty/untracked work, hidden index flags, unpublished local/ref-log commits and audit failures
 are kept. Existing scratch worktrees need their owning repository's sanctioned removal path.
-`scripts/antiphon remove-review-scratch --root <container> --temp-root <temp>` removes one container
-that `new-review-scratch` created: the name, the temp parent and `.antiphon-scratch-owner` are required.
+`scripts/antiphon remove-review-scratch --root <container> --temp-root <temp>` removes one
+previously registered container. It requires the name, the temp parent and `.antiphon-scratch-owner`.
 The container and every entry inside it must be ordinary files and directories. A symlink
 or other reparse point is refused, and so is any `.git` that is not directly under a
 top-level child, so a nested worktree or repository is kept. A top-level linked worktree

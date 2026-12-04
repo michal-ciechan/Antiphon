@@ -437,7 +437,7 @@ public static class BuildConfinement
             text.Append("SOURCE SKIPPED ").Append(DisplayPath(path)).Append(" reason=").Append(code).Append('\n');
         }
         if (paths.Count > 0)
-            text.Append("remedy: rerun the row in your worktree with default source checks, or use --strict-source detached with --expected-source-sha <full SHA>.\n");
+            text.Append("remedy: use the assigned worktree and default HEAD and tracked-file checks for task checkpoints. Resolve the listed paths if Merge or rc needs strict source proof.\n");
     }
 
     private static string DisplayPath(string path) => path.Any(char.IsControl) ? JsonSerializer.Serialize(path) : path;
