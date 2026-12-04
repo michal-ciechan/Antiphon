@@ -54,33 +54,8 @@ public sealed class AgentTuiSecretMigratorTests
         (await verify.ApiKeys.SingleAsync(key => key.Name == name)).Ciphertext.ShouldNotContain(canary);
     }
 
-    [Test]
-    public async Task a_global_name_collision_refuses_the_entire_profile_without_writes()
-    {
-        const string canary = "sk-canary-refusal-0114";
-        var name = $"MIGRATOR_COLLISION_{Guid.NewGuid():N}";
-        await using var db = NewDb();
-        var profile = await AddManagedProfileAsync(db, name, canary);
-        var existingId = Guid.NewGuid();
-        db.ApiKeys.Add(new ApiKey
-        {
-            Id = existingId, Name = name, Ciphertext = new FakeApiKeyProtector().Protect(existingId, "other"),
-            ProtectionVersion = "v1", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var result = await NewMigrator(db).MigrateAsync(CancellationToken.None);
-
-        result.ProfilesRefused.ShouldBeGreaterThanOrEqualTo(1);
-        await using var verify = NewDb();
-        var active = await verify.AgentTuiProfiles.Include(p => p.ActiveRevision).SingleAsync(p => p.Id == profile.Id);
-        active.ActiveRevision!.AuthenticationMode.ShouldBe(AgentTuiAuthenticationMode.ManagedEnvironment);
-        (await verify.AgentTuiSecrets.CountAsync(secret => secret.ProfileId == profile.Id)).ShouldBe(1);
-        (await verify.ApiKeys.CountAsync(key => key.Name == name)).ShouldBe(1);
-    }
-
     private static AgentTuiSecretMigrator NewMigrator(AppDbContext db) => new(
-        db, new FakeSecretProtector(), new FakeApiKeyProtector(),
+        new AgentTuiSecretMigrationStore(db), new EfUnitOfWork(db), new FakeSecretProtector(), new FakeApiKeyProtector(),
         NullLogger<AgentTuiSecretMigrator>.Instance);
 
     private static async Task<AgentTuiProfile> AddManagedProfileAsync(AppDbContext db, string name, string value)

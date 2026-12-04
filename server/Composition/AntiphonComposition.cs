@@ -643,6 +643,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         // CARD-1729 Phase 9, round (d): the transaction and locking ports over the scoped context.
         builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        builder.Services.AddScoped<IHostCleanupStore, HostCleanupStore>();
+        builder.Services.AddScoped<HostCleanupService>();
         builder.Services.AddScoped<IRowLocks, EfRowLocks>();
         builder.Services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
@@ -1172,6 +1174,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentTuiOperationCoordinator>();
         builder.Services.AddScoped<AgentTuiProfileService>();
         builder.Services.AddScoped<AgentTuiProfileImporter>();
+        builder.Services.AddScoped<IAgentTuiSecretMigrationStore, AgentTuiSecretMigrationStore>();
         builder.Services.AddScoped<AgentTuiSecretMigrator>();
         builder.Services.AddScoped<IAgentTuiProfileReader, AgentTuiProfileReader>();
         builder.Services.AddScoped<AgentTuiLaunchResolver>();

@@ -2754,9 +2754,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 193,
+      "classes": 194,
       "reason": "cap",
-      "owed": 168,
+      "owed": 169,
       "first": [
         "TaskWorktreeRetirementTests",
         "WorktreeManagerGitIntegrationTests",
@@ -2853,6 +2853,7 @@
         "GrokRulesResumeMigrationTests",
         "GrokRulesTransportCompatibilityTests",
         "HerdrAlwaysOnChannelParityTests",
+        "HostCleanupReceiptTests",
         "HostCleanupReportTests",
         "HostTopConsumerUpgradeReplayTests",
         "InterimVerificationLandGitTests",
@@ -9726,6 +9727,18 @@
       ]
     },
     {
+      "path": "server/Domain/Entities/AgentTuiProfile.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "WholeMigrationHistoryTests"
+      ],
+      "owedClasses": [
+        "WholeMigrationHistoryTests"
+      ]
+    },
+    {
       "path": "server/Domain/Entities/Board.cs",
       "classes": 144,
       "reason": "cap",
@@ -10749,9 +10762,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 661,
+      "classes": 662,
       "reason": "cap",
-      "owed": 636,
+      "owed": 637,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -11160,6 +11173,7 @@
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
@@ -11403,9 +11417,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 660,
+      "classes": 661,
       "reason": "cap",
-      "owed": 635,
+      "owed": 636,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -11813,6 +11827,7 @@
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
@@ -12056,9 +12071,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 175,
+      "classes": 177,
       "reason": "cap",
-      "owed": 150,
+      "owed": 152,
       "first": [
         "C0824RefOnlyContinuationTests",
         "C1744G2HostLoadKeyTests",
@@ -12087,6 +12102,7 @@
         "AgentTaskLandQueuedReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
+        "AgentTuiSecretMigratorTests",
         "AlertPersistencePostgresTests",
         "AlertRoutingTests",
         "BlockedTaskParkReclaimTests",
@@ -12166,6 +12182,7 @@
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
@@ -12224,9 +12241,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 660,
+      "classes": 661,
       "reason": "cap",
-      "owed": 635,
+      "owed": 636,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -12634,6 +12651,7 @@
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
@@ -12922,9 +12940,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 661,
+      "classes": 662,
       "reason": "cap",
-      "owed": 636,
+      "owed": 637,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -13333,6 +13351,7 @@
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
@@ -17782,22 +17801,24 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 42,
+      "classes": 44,
       "reason": "cap",
-      "owed": 17,
+      "owed": 19,
       "first": [
+        "CardWorktreeMirrorReceiptUnitTests",
         "ChannelOutboundFailurePolicyTests",
         "ExpectationNudgeDeliveryUnitTests",
         "ExpectationWatchdogSchedulingUnitTests",
         "HerdrSupervisionStateUnitTests",
         "HostBudgetServiceTests",
         "LandNotificationDestinationUnitTests",
-        "LegacyCheckNotePublicationUnitTests",
-        "OutputDistillationRequestUnitTests"
+        "LegacyCheckNotePublicationUnitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "CardTaskFileServiceTests",
+        "CardWorktreeMirrorReceiptUnitTests",
         "ChannelOutboundFailurePolicyTests",
         "ComplexityChainServiceTests",
         "ExpectationNudgeDeliveryUnitTests",
@@ -18033,9 +18054,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 563,
+      "classes": 564,
       "reason": "cap",
-      "owed": 538,
+      "owed": 539,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -18379,6 +18400,7 @@
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
@@ -23377,6 +23399,7 @@
       "path": "server/Application/Interfaces/IUnitOfWork.cs",
       "classes": [
         "InMemoryTransactionsTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "TransactionPortsTests"
       ]
     },
@@ -25456,6 +25479,7 @@
     {
       "path": "server/Application/Services/AgentTuiSecretMigrator.cs",
       "classes": [
+        "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests"
       ]
     },
@@ -27611,7 +27635,7 @@
     {
       "path": "server/Application/Services/HostCleanupService.cs",
       "classes": [
-        "HostCleanupReportTests"
+        "HostCleanupReceiptTests"
       ]
     },
     {
@@ -32034,6 +32058,7 @@
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
         "AgentTuiProfileReaderTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CardSpawnModelArgumentTests",
@@ -32041,13 +32066,13 @@
         "DelegationCapabilityTests",
         "GrokRulesLaunchRefusalTests",
         "OrchestratorInstructionsRefreshTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
         "ProjectReadinessTests",
         "SpecialistExecutionIdentityTests",
-        "StandingSessionSelectionTests",
-        "WholeMigrationHistoryTests"
+        "StandingSessionSelectionTests"
       ]
     },
     {
@@ -32061,11 +32086,13 @@
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
         "AgentTuiProfileReaderTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CardSpawnModelArgumentTests",
         "CodexCliObservationTests",
         "GrokRulesLaunchRefusalTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
         "ProjectReadinessTests",
@@ -32080,8 +32107,10 @@
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
         "AgentTuiProfileReaderTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests",
         "OrchestratorInstructionsRefreshTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -32132,13 +32161,14 @@
       "classes": [
         "AgentTuiLaunchResolverTests",
         "AgentTuiProfileServiceTests",
-        "AgentTuiSecretMigratorTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "LaunchEnvLayersIntegrationTests",
         "OrchestratorInstructionsRefreshTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "PoolProviderProjectionStampTests",
         "TrackerTokenResolverTests",
         "WholeMigrationHistoryTests"
@@ -32726,6 +32756,8 @@
       "path": "server/Domain/Entities/HostCleanupCandidate.cs",
       "classes": [
         "HostCleanupOrchestrationTests",
+        "HostCleanupReceiptTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -32740,6 +32772,8 @@
       "path": "server/Domain/Entities/HostCleanupRun.cs",
       "classes": [
         "HostCleanupOrchestrationTests",
+        "HostCleanupReceiptTests",
+        "Phase9CleanupAndSecretMigrationStoreTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -34077,6 +34111,13 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/AgentTuiSecretMigrationStore.cs",
+      "classes": [
+        "AgentTuiSecretMigratorTests",
+        "Phase9CleanupAndSecretMigrationStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/AlertStore.cs",
       "classes": [
         "AgentAttachHerdrTests",
@@ -34498,6 +34539,12 @@
         "OrchestratorInstructionsRefreshTests",
         "RunnerCapacityEndpointTests",
         "SeatOccupancySamplerPostgresTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/HostCleanupStore.cs",
+      "classes": [
+        "Phase9CleanupAndSecretMigrationStoreTests"
       ]
     },
     {
@@ -43147,6 +43194,7 @@
       "path": "tests/Antiphon.Tests/ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
@@ -45629,7 +45677,6 @@
         "HostCleanupCheckpointExtractionTests",
         "HostCleanupCheckpointPathTests",
         "HostCleanupCheckpointReadDeadlineTests",
-        "HostCleanupCheckpointReceiptTests",
         "HostCleanupCheckpointSweepRaceTests",
         "OutputCleanupTests",
         "PreflightCommandLineBudgetTests"
@@ -46577,6 +46624,7 @@
       "path": "tests/Antiphon.Tests/Scripts/QualificationSupervisorTests.cs",
       "classes": [
         "BootstrapCheckTests",
+        "HostCleanupReceiptTests",
         "VerifyPhoneHomeGrokScriptTests"
       ]
     },
@@ -48720,12 +48768,12 @@
         "CardDiagnosisDecisionTests",
         "CardWorktreeCleanupExecutorUnitTests",
         "CardWorktreeCleanupServiceUnitTests",
-        "CardWorktreeMirrorReceiptUnitTests",
         "ChannelOutboundMetadataRepairUnitTests",
         "CompactionRecoveryUnitTests",
         "DispatchBaseWarningIntentUnitTests",
         "ExpectationOperatorDeliveryUnitTests",
         "GrokRulesInitializationTests",
+        "HostCleanupReceiptTests",
         "HostLoadIngestUnitTests",
         "InMemoryTransactionsTests",
         "PipelineHandoffObservationTests",

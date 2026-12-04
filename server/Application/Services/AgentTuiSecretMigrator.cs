@@ -4,8 +4,6 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -17,18 +15,21 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class AgentTuiSecretMigrator
 {
-    private readonly AppDbContext _db;
+    private readonly IAgentTuiSecretMigrationStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IAgentTuiSecretProtector _secretProtector;
     private readonly IApiKeyProtector _apiKeyProtector;
     private readonly ILogger<AgentTuiSecretMigrator> _logger;
 
     public AgentTuiSecretMigrator(
-        AppDbContext db,
+        IAgentTuiSecretMigrationStore store,
+        IUnitOfWork unitOfWork,
         IAgentTuiSecretProtector secretProtector,
         IApiKeyProtector apiKeyProtector,
         ILogger<AgentTuiSecretMigrator> logger)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _secretProtector = secretProtector;
         _apiKeyProtector = apiKeyProtector;
         _logger = logger;
@@ -36,11 +37,7 @@ public sealed class AgentTuiSecretMigrator
 
     public async Task<AgentTuiSecretMigrationResult> MigrateAsync(CancellationToken cancellationToken)
     {
-        var profileIds = await _db.AgentTuiProfiles.AsNoTracking()
-            .Where(profile => profile.ActiveRevision != null
-                              && profile.ActiveRevision.AuthenticationMode == AgentTuiAuthenticationMode.ManagedEnvironment)
-            .Select(profile => profile.Id)
-            .ToArrayAsync(cancellationToken);
+        var profileIds = await _store.ListManagedProfileIdsAsync(cancellationToken);
 
         var converted = 0;
         var refused = 0;
@@ -62,13 +59,11 @@ public sealed class AgentTuiSecretMigrator
 
     private async Task<ProfileMigrationOutcome> MigrateProfileAsync(Guid profileId, CancellationToken cancellationToken)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(
+            cancellationToken, IsolationLevel.Serializable, joinExisting: false);
         try
         {
-            var profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.ActiveRevision)
-                .Include(candidate => candidate.Secrets)
-                .SingleAsync(candidate => candidate.Id == profileId, cancellationToken);
+            var profile = await _store.LoadProfileAsync(profileId, cancellationToken);
             var revision = profile.ActiveRevision!;
             if (revision.AuthenticationMode != AgentTuiAuthenticationMode.ManagedEnvironment)
             {
@@ -93,7 +88,7 @@ public sealed class AgentTuiSecretMigrator
                     return await RefuseAsync(transaction, $"environment '{name}' exceeds the {ApiKeyNaming.MaxNameLength}-character API key name limit", cancellationToken);
                 if (!secretByName.TryGetValue(name, out var secret))
                     return await RefuseAsync(transaction, $"environment '{name}' has no stored Agent TUI secret", cancellationToken);
-                if (await _db.ApiKeys.AnyAsync(key => key.ProjectId == null && key.Name == name, cancellationToken))
+                if (await _store.GlobalKeyExistsAsync(name, cancellationToken))
                     return await RefuseAsync(transaction, $"environment '{name}' collides with an existing global API key", cancellationToken);
                 try
                 {
@@ -128,7 +123,7 @@ public sealed class AgentTuiSecretMigrator
                 {
                     return await RefuseAsync(transaction, $"environment '{name}' could not be protected as an API key", cancellationToken);
                 }
-                _db.ApiKeys.Add(key);
+                _store.AddKey(key);
                 environment[name] = $"{{{{key:{name}}}}}";
             }
 
@@ -149,11 +144,11 @@ public sealed class AgentTuiSecretMigrator
                 Guidance = revision.Guidance,
                 CreatedAt = now,
             };
-            _db.AgentTuiProfileRevisions.Add(migratedRevision);
+            _store.AddRevision(migratedRevision);
             profile.ActiveRevisionId = migratedRevision.Id;
             profile.UpdatedAt = now;
-            _db.AgentTuiSecrets.RemoveRange(profile.Secrets);
-            await _db.SaveChangesAsync(cancellationToken);
+            _store.RemoveSecrets(profile.Secrets);
+            await _unitOfWork.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new ProfileMigrationOutcome(true, null);
         }
@@ -164,7 +159,7 @@ public sealed class AgentTuiSecretMigrator
         }
         finally
         {
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
         }
     }
 
@@ -181,7 +176,7 @@ public sealed class AgentTuiSecretMigrator
     }
 
     private static async Task<ProfileMigrationOutcome> RefuseAsync(
-        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
+        ITransactionScope transaction,
         string reason,
         CancellationToken cancellationToken)
     {

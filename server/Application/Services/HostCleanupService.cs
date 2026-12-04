@@ -5,15 +5,13 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Protected receipt persistence only. Does not dispatch filesystem work or agents.</summary>
-public sealed class HostCleanupService(AppDbContext db, IEventBus events,
+public sealed class HostCleanupService(IHostCleanupStore store, IUnitOfWork unitOfWork,
+    ISetBasedWriter writer, IEventBus events,
     TimeProvider? clock = null, IOptions<HostCleanupSettings>? options = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -29,8 +27,7 @@ public sealed class HostCleanupService(AppDbContext db, IEventBus events,
         Validate(receipt);
         var receivedAt = _clock.GetUtcNow().UtcDateTime;
         var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(receipt)));
-        var existing = await db.HostCleanupRuns.AsNoTracking()
-            .SingleOrDefaultAsync(run => run.Id == receipt.RunId, cancellationToken);
+        var existing = await store.FindAsync(receipt.RunId, cancellationToken);
         if (existing is not null)
         {
             RequireSameReceipt(existing, digest);
@@ -85,15 +82,13 @@ public sealed class HostCleanupService(AppDbContext db, IEventBus events,
         run.EligibleWorktreeBytes = CheckedSum(receipt.Candidates
             .Where(candidate => candidate.Worktree && candidate.Disposition == "would-remove")
             .Select(candidate => candidate.AllocatedBytes!.Value));
-        db.HostCleanupRuns.Add(run);
-        try { await db.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
+        store.Add(run);
+        if (await unitOfWork.TrySaveAsync(cancellationToken, captureConcurrencyConflict: false) is SaveOutcome.DuplicateKey)
         {
             // Another upload can win the exact run ID or the storage/day key. Read the durable
             // winner; a conflict never modifies it or submits a second filesystem command.
-            db.ChangeTracker.Clear();
-            var winner = await db.HostCleanupRuns.AsNoTracking()
-                .SingleOrDefaultAsync(row => row.Id == receipt.RunId, cancellationToken);
+            unitOfWork.Discard();
+            var winner = await store.FindAsync(receipt.RunId, cancellationToken);
             if (winner is null)
                 throw new ConflictException("The daily storage namespace already has a run.",
                     "host_cleanup_daily_run_conflict");
@@ -108,13 +103,9 @@ public sealed class HostCleanupService(AppDbContext db, IEventBus events,
     {
         if (boardId == Guid.Empty || offset < 0 || take is <= 0 or > 200)
             throw new ValidationException("page", "A board and a bounded candidate page are required.");
-        var run = await db.HostCleanupRuns.AsNoTracking().SingleOrDefaultAsync(
-            row => row.BoardId == boardId && row.Id == runId, cancellationToken);
+        var run = await store.FindForBoardAsync(boardId, runId, cancellationToken);
         if (run is null) return null;
-        var query = db.HostCleanupCandidates.AsNoTracking().Where(candidate => candidate.RunId == run.Id);
-        var count = await query.CountAsync(cancellationToken);
-        var rows = await query.OrderBy(candidate => candidate.Ordinal).Skip(offset).Take(take)
-            .ToListAsync(cancellationToken);
+        var (count, rows) = await store.ReadCandidatesAsync(run.Id, offset, take, cancellationToken);
         return new(run.Id, run.BoardId, run.HostId, run.StorageId, run.ReceiptDigest ?? "",
             run.Complete, run.ReclaimedBytes, run.EligibleWorktreeBytes, count,
             rows.Select(ToDto).ToArray(), (long)offset + rows.Count < count ? offset + rows.Count : null,
@@ -124,9 +115,7 @@ public sealed class HostCleanupService(AppDbContext db, IEventBus events,
 
     public async Task<int> PublishPendingAsync(CancellationToken cancellationToken)
     {
-        var pending = await db.HostCleanupRuns.AsNoTracking().Where(run => run.InvalidationPending)
-            .OrderBy(run => run.PlannedAt).ThenBy(run => run.Id).Select(run => run.Id)
-            .Take(200).ToListAsync(cancellationToken);
+        var pending = await store.ListPendingIdsAsync(cancellationToken);
         var published = 0;
         foreach (var id in pending)
             if (await PublishOneAsync(id, cancellationToken)) published++;
@@ -135,8 +124,7 @@ public sealed class HostCleanupService(AppDbContext db, IEventBus events,
 
     private async Task<bool> PublishOneAsync(Guid id, CancellationToken cancellationToken)
     {
-        var run = await db.HostCleanupRuns.AsNoTracking().SingleOrDefaultAsync(
-            row => row.Id == id && row.InvalidationPending, cancellationToken);
+        var run = await store.FindPendingAsync(id, cancellationToken);
         if (run is null) return false;
         try
         {
@@ -144,8 +132,8 @@ public sealed class HostCleanupService(AppDbContext db, IEventBus events,
             // can repeat the invalidation, while the immutable receipt still exists only once.
             await events.PublishToAllAsync("ScheduleChanged",
                 new { hostCleanupRunId = id, boardId = run.BoardId }, cancellationToken);
-            await db.HostCleanupRuns.Where(row => row.Id == id && row.InvalidationPending)
-                .ExecuteUpdateAsync(update => update.SetProperty(row => row.InvalidationPending, false), cancellationToken);
+            await writer.UpdateAsync<HostCleanupRun>(row => row.Id == id && row.InvalidationPending,
+                [ColumnValue<HostCleanupRun>.Of(row => row.InvalidationPending, false)], cancellationToken);
             return true;
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
