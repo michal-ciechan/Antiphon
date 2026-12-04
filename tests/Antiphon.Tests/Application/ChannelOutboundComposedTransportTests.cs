@@ -130,7 +130,7 @@ public sealed class ChannelOutboundComposedTransportTests
                        { BootstrapServers = broker.GetBootstrapAddress(), OutboundTopic = topic })))
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString)))
             {
-                var pump = new ChannelOutboundDeliveryPump(db, null!, store, producer,
+                var pump = ChannelOutboundPumpTestFactory.Create(db, null!, store, producer,
                     Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance);
                 (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);

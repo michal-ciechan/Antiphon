@@ -287,7 +287,7 @@ public sealed class ChannelOutboundMetadataRepairTests
         public async Task TickAsync(IInterceptor? fault = null)
         {
             await using var db = Db(fault);
-            await new ChannelOutboundDeliveryPump(db, null!, Files, Producer, Options.Create(new AntiphonMessagingOptions()), Clock,
+            await ChannelOutboundPumpTestFactory.Create(db, null!, Files, Producer, Options.Create(new AntiphonMessagingOptions()), Clock,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(Settings), new ChannelReplyPreparation(new ChannelReplyAttachmentReader()),
                 cursor: _cursor).TickAsync(default);
         }

@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -265,7 +266,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using (var scope = h.Provider.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().PruneIncidentsAsync(default);
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, time,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, time,
             NullLogger<DataRetentionService>.Instance, new AuditService(db, audit),
             h.Provider.GetRequiredService<SessionStateStore>());
         await retention.PruneQueuedMessagesAsync(default);

@@ -1190,7 +1190,7 @@ public class ChannelBridgeTests
             sp.GetRequiredService<IOptions<ChannelOutboundSettings>>(), outboundClock ?? TimeProvider.System));
         services.AddSingleton<IChannelReplyAttachmentReader, ChannelReplyAttachmentReader>();
         services.AddScoped<ChannelReplyPreparation>();
-        services.AddScoped<ChannelOutboundDeliveryPump>(sp => new ChannelOutboundDeliveryPump(
+        services.AddScoped<ChannelOutboundDeliveryPump>(sp => ChannelOutboundPumpTestFactory.Create(
             sp.GetRequiredService<AppDbContext>(), null!,
             sp.GetRequiredService<IChannelOutboundFileStore>(),
             sp.GetRequiredService<IAntiphonMessagingProducer>(),

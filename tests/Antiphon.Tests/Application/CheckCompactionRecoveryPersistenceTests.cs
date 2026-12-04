@@ -34,7 +34,7 @@ public class CheckCompactionRecoveryPersistenceTests
             db.CheckCompactionRecoveries.Add(Episode(staleId, agentId, sessionId, "stale", CheckCompactionRecoveryState.Recovered, now.AddDays(-91)));
             await db.SaveChangesAsync();
             var removed = await new DataRetentionService(
-                db,
+                new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
                 Options.Create(new RetentionSettings()),
                 Options.Create(new AuditSettings()),
                 TimeProvider.System,

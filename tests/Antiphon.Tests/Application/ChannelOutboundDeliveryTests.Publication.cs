@@ -113,7 +113,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             }
             await using (var db = new AppDbContext(options))
             {
-                var pump = new ChannelOutboundDeliveryPump(db, null!, store, producer,
+                var pump = ChannelOutboundPumpTestFactory.Create(db, null!, store, producer,
                     Options.Create(new AntiphonMessagingOptions()), clock,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance,
                     Options.Create(new ChannelOutboundSettings { UnifiedRecoveryEnabled = unifiedRecovery }));
@@ -275,7 +275,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             }
             await using (var db = new AppDbContext(options))
             {
-                var pump = new ChannelOutboundDeliveryPump(db, null!, files, producer,
+                var pump = ChannelOutboundPumpTestFactory.Create(db, null!, files, producer,
                     Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance);
                 (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);
@@ -387,7 +387,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             }
 
             await using var db = new AppDbContext(options);
-            var pump = new ChannelOutboundDeliveryPump(db, null!, files, producer,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!, files, producer,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance);
             Task<int>? running = null;

@@ -404,7 +404,7 @@ public sealed partial class ChannelInboundRecoveryTests
                     .ExecuteUpdateAsync(u => u.SetProperty(q => q.CreatedAt, receiptAt.AddDays(-1))
                         .SetProperty(q => q.ChannelReplySettledAt, receiptAt));
                 var now = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow.AddHours(1)));
-                var retention = new DataRetentionService(db,
+                var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
                     Options.Create(new RetentionSettings
                     {
                         ChannelInboundPayloadGraceHours = 24,
@@ -581,7 +581,7 @@ public sealed partial class ChannelInboundRecoveryTests
         new(TestDbFixture.CreateDbContextOptions(connectionString));
 
     private static DataRetentionService Retention(AppDbContext db, TimeProvider clock) => new(
-        db, Options.Create(new RetentionSettings
+        new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings
         {
             SessionRetentionDays = 0, TranscriptRetentionDays = 0,
             QueuedMessageRetentionDays = 0, TaskRetentionDays = 0,

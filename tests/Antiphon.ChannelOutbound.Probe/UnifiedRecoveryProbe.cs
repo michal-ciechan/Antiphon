@@ -97,13 +97,13 @@ internal static class UnifiedRecoveryProbe
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddSingleton<ChannelOutboundDiscoveryService>();
         services.AddSingleton<ChannelOutboundWorkCursor>();
-        services.AddScoped<ChannelOutboundDeliveryPump>(sp => new(
+        services.AddScoped<ChannelOutboundDeliveryPump>(sp => ChannelOutboundPumpTestFactory.Create(
             sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<OutboundConversionTaskRunner>(), files,
             sp.GetRequiredService<IAntiphonMessagingProducer>(),
             sp.GetRequiredService<IOptions<AntiphonMessagingOptions>>(), clock,
             sp.GetRequiredService<ILogger<ChannelOutboundDeliveryPump>>(), settings,
             sp.GetRequiredService<ChannelReplyPreparation>(),
-            cursor: sp.GetRequiredService<ChannelOutboundWorkCursor>()) { ProbeBarrierAsync = BarrierAsync });
+            cursor: sp.GetRequiredService<ChannelOutboundWorkCursor>(), barrier: BarrierAsync));
         await using var provider = services.BuildServiceProvider();
         // The real host's three cycles a tenth of the 1 s scan interval apart. Nothing between them waits on wall
         // time (a retry is RetryDelaySeconds, 30 s, away; leases and deadlines read the clock, which is unchanged),

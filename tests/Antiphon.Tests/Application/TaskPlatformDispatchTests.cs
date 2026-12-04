@@ -105,7 +105,7 @@ public sealed class TaskPlatformDispatchTests
                 Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
-            var pump = new ChannelOutboundDeliveryPump(db,
+            var pump = ChannelOutboundPumpTestFactory.Create(db,
                 new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, producer,
                 Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 TimeProvider.System, NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);

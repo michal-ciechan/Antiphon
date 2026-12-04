@@ -301,7 +301,8 @@ public sealed class ChannelOutboundRetentionTests
                 u.SetProperty(a => a.BoardId, board).SetProperty(a => a.PersistentSessionId, (string?)null));
             return new(schema, h, clock, "telegram:" + await h.BindChannelAsync());
         }
-        public DataRetentionService Retention(AppDbContext db, SessionStateStore? states = null) => new(db,
+        public DataRetentionService Retention(AppDbContext db, SessionStateStore? states = null) => new(
+            new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { SessionRetentionDays = 1, TranscriptRetentionDays = 1,
                 QueuedMessageRetentionDays = 1, TaskRetentionDays = 1 }), Options.Create(new AuditSettings()), clock,
             NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(new AuditSettings())), states);

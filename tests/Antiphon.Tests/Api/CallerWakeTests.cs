@@ -230,7 +230,7 @@ public partial class CallerWakeTests
         await db.SaveChangesAsync();
         (await Owed()).ShouldBeTrue("a screen verdict cannot close an ordinary completion");
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { QueuedMessageRetentionDays = 1 }),
             audit, rig.World.Clock, NullLogger<DataRetentionService>.Instance,
             new AuditService(db, audit));

@@ -132,7 +132,7 @@ public sealed class OutboundConversionManifestTestsPump
             }
 
             await using var db = new AppDbContext(options);
-            var pump = new ChannelOutboundDeliveryPump(db, null!, files, producer,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!, files, producer,
                 Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 TimeProvider.System, NullLogger<ChannelOutboundDeliveryPump>.Instance);
             var sealedIds = new HashSet<Guid>();

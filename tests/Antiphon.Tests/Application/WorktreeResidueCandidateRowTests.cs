@@ -158,7 +158,7 @@ public sealed class WorktreeResidueCandidateRowTests
     {
         var audit = Options.Create(new AuditSettings { RetentionDays = 0 });
         return new DataRetentionService(
-            db,
+            new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { WorktreeResidueHeldRowRetentionDays = days }),
             audit,
             clock,

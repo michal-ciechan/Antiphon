@@ -267,7 +267,7 @@ public sealed class ChannelOutboundFailureRecordingTests
                 await using var db = Db();
                 var recorder = new ChannelOutboundFailureRecorder(new ChannelOutboundFailureStore(db), new EfUnitOfWork(db), Clock,
                     channels: SendNotices ? new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), Clock, Producer, Options.Create(Settings), Service(db)) : null);
-                var pump = new ChannelOutboundDeliveryPump(db, null!, Files, Producer, Options.Create(new AntiphonMessagingOptions()),
+                var pump = ChannelOutboundPumpTestFactory.Create(db, null!, Files, Producer, Options.Create(new AntiphonMessagingOptions()),
                     Clock, NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(Settings), new ChannelReplyPreparation(Reader), recorder);
                 try { await pump.TickAsync(default); }
                 catch (ChannelOutboundFailureRecordingException) { /* Assert the database rollback independently. */ }

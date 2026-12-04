@@ -10,14 +10,6 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Bounded durable work for the existing completion pump. Queue state is never receipt.</summary>
 internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessageQueueService queue, TimeProvider clock)
 {
-    internal static IQueryable<TaskSupervisionNotice> Unresolved(AppDbContext store) => store.TaskSupervisionNotices
-        .Where(n => n.State == TaskSupervisionNoticeState.Pending
-            || n.Purpose == TaskSupervisionNoticePurpose.LateFailedParent && n.State == TaskSupervisionNoticeState.Superseded
-            || n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate && n.ReportForwardedAt == null
-                && n.ReportWatchClosedAt == null
-                && n.SessionStartedAt != null && n.State != TaskSupervisionNoticeState.Superseded
-                && n.ReasonCode != "report_attribution_superseded");
-
     /// <summary>
     /// CARD-1709: how long one recovery pass waits for a recipient's queue lock before leaving that
     /// recipient's notices for the next pass.

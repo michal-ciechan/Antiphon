@@ -117,7 +117,7 @@ public class SessionStateWarmupTests
         await f.Services.GetRequiredService<SessionRuntimeActionCoordinator>().DrainPageAsync(f.SessionId, default);
         (await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == f.SessionId)).ShouldBeFalse();
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit,
             TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, audit), f.Store);
         (await retention.PruneTranscriptsAsync(default)).ShouldBe(1);
         var empty = await f.Store.ReadAsync(f.SessionId, default);
@@ -310,7 +310,7 @@ public class SessionStateWarmupTests
         await f.Services.GetRequiredService<SessionRuntimeActionCoordinator>().DrainPageAsync(f.SessionId, default);
         (await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == f.SessionId)).ShouldBeFalse();
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit,
             TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, audit), f.Store);
         (await retention.PruneTranscriptsAsync(default)).ShouldBe(1);
         for (var i = 0; i < 20; i++)

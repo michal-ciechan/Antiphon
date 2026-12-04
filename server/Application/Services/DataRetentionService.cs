@@ -1,11 +1,10 @@
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -17,7 +16,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class DataRetentionService
 {
-    private readonly AppDbContext _db;
+    private readonly IDataRetentionStore _store;
+    private readonly IUnitOfWork _work;
     private readonly RetentionSettings _settings;
     private readonly AuditSettings _auditSettings;
     private readonly TimeProvider _timeProvider;
@@ -28,7 +28,8 @@ public sealed class DataRetentionService
     private readonly DataRetentionTaskCursor _taskCursor;
 
     public DataRetentionService(
-        AppDbContext db,
+        IDataRetentionStore store,
+        IUnitOfWork work,
         IOptions<RetentionSettings> settings,
         IOptions<AuditSettings> auditSettings,
         TimeProvider timeProvider,
@@ -40,7 +41,8 @@ public sealed class DataRetentionService
     {
         _taskCursor = taskCursor ?? new DataRetentionTaskCursor();
         _states = states;
-        _db = db;
+        _store = store;
+        _work = work;
         _settings = settings.Value;
         _auditSettings = auditSettings.Value;
         _timeProvider = timeProvider;
@@ -130,7 +132,7 @@ public sealed class DataRetentionService
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // A failed SaveChanges must not leave tracked edits for a later pass to resubmit.
-            _db.ChangeTracker.Clear();
+            _work.Discard();
             var types = ExceptionTypeChain(ex);
             _logger.LogWarning("Data retention sweep pass {Pass} failed: {ExceptionType}", name, types);
             passes.Add(new DataRetentionPassOutcome(name, DataRetentionPassStatus.Failed, types, tally?.Snapshot()));
@@ -166,18 +168,13 @@ public sealed class DataRetentionService
         var missingPrompt = 0;
         while (true)
         {
-            var page = await _db.ChannelInbounds.AsNoTracking()
-                .Where(i => i.EnvelopeJson != null && i.AcceptanceSequence > cursor)
-                .OrderBy(i => i.AcceptanceSequence)
-                .Select(i => new { i.Id, i.QueueMessageId, i.AcceptanceSequence })
-                .Take(pageSize).ToListAsync(ct);
+            var page = await _store.ReadInboundPageAsync(cursor, pageSize, ct);
             if (page.Count == 0) break;
             cursor = page[^1].AcceptanceSequence;
             foreach (var candidate in page)
             {
                 if (candidate.QueueMessageId is not Guid ownerId) continue;
-                var owner = await _db.SessionQueuedMessages.AsNoTracking()
-                    .SingleOrDefaultAsync(q => q.Id == ownerId, ct);
+                var owner = await _store.FindQueueOwnerAsync(ownerId, ct);
                 if (owner is null) { missingOwner++; continue; }
                 if (owner.Origin != QueuedMessageOrigin.Channel
                     || owner.Status != QueuedMessageStatus.Sent
@@ -191,11 +188,7 @@ public sealed class DataRetentionService
                 var hasCompleteReceipt = false;
                 while (true)
                 {
-                    var prompts = await _db.TranscriptEntries.AsNoTracking()
-                        .Where(t => t.AgentSessionId == owner.AgentSessionId
-                            && t.Kind == TranscriptKinds.UserPrompt
-                            && t.Sequence > sequence)
-                        .OrderBy(t => t.Sequence).Take(pageSize).ToListAsync(ct);
+                    var prompts = await _store.ReadPromptPageAsync(owner.AgentSessionId, sequence, pageSize, ct);
                     if (prompts.Count == 0) break;
                     foreach (var prompt in prompts)
                     {
@@ -218,13 +211,7 @@ public sealed class DataRetentionService
                         missingPrompt++;
                     continue;
                 }
-                purged += await _db.ChannelInbounds
-                    .Where(i => i.Id == candidate.Id && i.EnvelopeJson != null
-                        && i.QueueMessageId == ownerId
-                        && _db.SessionQueuedMessages.Any(q => q.Id == ownerId
-                            && q.Origin == QueuedMessageOrigin.Channel
-                            && q.Status == QueuedMessageStatus.Sent))
-                    .ExecuteUpdateAsync(u => u.SetProperty(i => i.EnvelopeJson, (string?)null), ct);
+                purged += await _store.ClearInboundEnvelopeAsync(candidate.Id, ownerId, ct);
             }
         }
         if (purged > 0 || missingOwner > 0 || missingPrompt > 0)
@@ -251,46 +238,11 @@ public sealed class DataRetentionService
 
         var cutoff = UtcNow().AddDays(-_settings.SessionRetentionDays);
         var protectedIds = await LoadPersistentSessionIdsAsync(ct);
-        var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
-        var outboundSessions = ChannelOutboundEvidence.ProtectedSessions(_db);
-        var supervision = TaskSupervisionNoticeService.Unresolved(_db);
-
-        // Terminal + stale LastSeenAt + not a PersistentSessionId + no surviving task
-        // names this row via AgentSessionId OR ParentSessionId.
-        var query = _db.AgentSessions.Where(s =>
-            (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed)
-            && s.LastSeenAt < cutoff
-            && !outboundSessions.Contains(s.Id)
-            && !supervision.Any(n => n.SessionId == s.Id || n.RecipientSessionId == s.Id)
-            && !_db.SessionRuntimeActions.Any(a => a.AgentSessionId == s.Id)
-            && !_db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
-                && (r.SessionId == s.Id || r.ResumeSessionId == s.Id))
-            && !_db.LegacyCheckNotePublications.Any(p =>
-                p.InterpreterSessionId == s.Id
-                && (p.State == LegacyCheckNoteState.Captured
-                    || (p.State == LegacyCheckNoteState.Produced
-                        && !_db.AgentTaskLandNotifications.Any(n =>
-                            n.Id == p.NotificationId && n.ConfirmedAt != null))))
-            && !_db.AgentTaskLandNotifications.Any(n => n.ParentSessionId == s.Id && n.ConfirmedAt == null
-                && n.State != LandNotificationState.NotRequired)
-            && !_db.AgentTaskDispatchWarningIntents.Any(i => i.ParentSessionId == s.Id
-                && i.MaterializedAt == null && i.InitialState != LandNotificationState.NotRequired)
-            && !_db.AgentTasks.Any(t => t.AgentSessionId == s.Id || t.ParentSessionId == s.Id)
-            && !_db.SessionQueuedMessages.Any(m => m.AgentSessionId == s.Id && m.DeferredFromRunAttemptId != null)
-            && !_db.ChannelInbounds.Any(i => i.EnvelopeJson != null && i.QueueMessageId != null
-                && _db.SessionQueuedMessages.Any(m => m.Id == i.QueueMessageId && m.AgentSessionId == s.Id))
-            && !_db.RemoteControlModalEpisodes.Any(e => e.SessionId == s.Id && e.ResolvedAt == null));
-
-        if (protectedIds.Count > 0)
-        {
-            var protectedList = protectedIds.ToList();
-            query = query.Where(s => !protectedList.Contains(s.Id));
-        }
 
         var removed = 0;
-        foreach (var sessionId in await query.Select(s => s.Id).ToListAsync(ct))
+        foreach (var sessionId in await _store.ReadSessionCandidatesAsync(cutoff, protectedIds, ct))
             removed += await MutateTranscriptAsync(sessionId,
-                () => query.Where(s => s.Id == sessionId).ExecuteDeleteAsync(ct), ct);
+                () => _store.DeleteEligibleSessionAsync(sessionId, cutoff, protectedIds, ct), ct);
         if (removed > 0)
         {
             _logger.LogInformation(
@@ -316,64 +268,14 @@ public sealed class DataRetentionService
         var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
 
         var protectedIds = await LoadPersistentSessionIdsAsync(ct);
-        var outboundSessions = ChannelOutboundEvidence.ProtectedSessions(_db);
-        var supervision = TaskSupervisionNoticeService.Unresolved(_db);
-
-        var candidates = await _db.AgentSessions
-            .Where(s => (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed)
-                && s.LastSeenAt < cutoff
-                && !outboundSessions.Contains(s.Id)
-                && !supervision.Any(n => n.SessionId == s.Id || n.RecipientSessionId == s.Id)
-                && !_db.SessionRuntimeActions.Any(a => a.AgentSessionId == s.Id)
-                && !_db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
-                    && (r.SessionId == s.Id || r.ResumeSessionId == s.Id))
-                && !_db.LegacyCheckNotePublications.Any(p =>
-                    p.InterpreterSessionId == s.Id
-                    && (p.State == LegacyCheckNoteState.Captured
-                        || (p.State == LegacyCheckNoteState.Produced
-                            && !_db.AgentTaskLandNotifications.Any(n =>
-                                n.Id == p.NotificationId && n.ConfirmedAt != null))))
-                && !_db.AgentTaskLandNotifications.Any(n => n.ParentSessionId == s.Id && n.ConfirmedAt == null
-                    && n.State != LandNotificationState.NotRequired)
-                && !_db.AgentTaskDispatchWarningIntents.Any(i => i.ParentSessionId == s.Id
-                    && i.MaterializedAt == null && i.InitialState != LandNotificationState.NotRequired)
-                && !_db.ChannelInbounds.Any(i => i.EnvelopeJson != null && i.QueueMessageId != null
-                    && _db.SessionQueuedMessages.Any(m => m.Id == i.QueueMessageId && m.AgentSessionId == s.Id)))
-            .Select(s => s.Id)
-            .ToListAsync(ct);
-        candidates = candidates.Where(id => !protectedIds.Contains(id)).ToList();
-        if (candidates.Count == 0)
-            return 0;
-
-        var newestBySession = await _db.TranscriptEntries
-            .Where(t => candidates.Contains(t.AgentSessionId))
-            .GroupBy(t => t.AgentSessionId)
-            .Select(g => new { SessionId = g.Key, Newest = g.Max(t => t.CreatedAt) })
-            .ToListAsync(ct);
-
-        var eligible = newestBySession
-            .Where(x => x.Newest < cutoff)
-            .Select(x => x.SessionId)
-            .ToList();
+        var eligible = await _store.ReadTranscriptCandidatesAsync(cutoff, protectedIds, ct);
 
         var removed = 0;
         foreach (var sessionId in eligible)
         {
             // Whole session or nothing — the WHERE is AgentSessionId only, never CreatedAt.
-            var deleted = await MutateTranscriptAsync(sessionId, async () =>
-            {
-                // Recheck under the ingest gate: a catch-up may have committed after discovery.
-                if (await _db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == sessionId, ct))
-                    return 0;
-                if (await ChannelOutboundEvidence.ProtectedSessions(_db).ContainsAsync(sessionId, ct))
-                    return 0;
-                if (await _db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId && t.CreatedAt >= cutoff, ct))
-                    return 0;
-                if (await _db.ChannelInbounds.AnyAsync(i => i.EnvelopeJson != null && i.QueueMessageId != null
-                    && _db.SessionQueuedMessages.Any(m => m.Id == i.QueueMessageId && m.AgentSessionId == sessionId), ct))
-                    return 0;
-                return await _db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync(ct);
-            }, ct);
+            var deleted = await MutateTranscriptAsync(sessionId,
+                () => _store.DeleteEligibleTranscriptAsync(sessionId, cutoff, ct), ct);
             if (deleted > 0)
             {
                 _logger.LogInformation(
@@ -389,7 +291,7 @@ public sealed class DataRetentionService
     private async Task<int> MutateTranscriptAsync(Guid sessionId, Func<Task<int>> mutation, CancellationToken ct)
     {
         if (_states is null) return await mutation();
-        if (_db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
+        if (_work.InTransaction || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("Transcript retention must own its commit boundary.");
         // Same gate and reseed as cascade deletion. ExecuteDelete is its own commit.
         await using var fence = await _states.BeginMutationAsync([sessionId], ct);
@@ -419,39 +321,10 @@ public sealed class DataRetentionService
             return 0;
 
         var cutoff = UtcNow().AddDays(-_settings.QueuedMessageRetentionDays);
-        var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
-        var outboundSources = ChannelOutboundEvidence.ProtectedSources(_db);
-        var supervision = TaskSupervisionNoticeService.Unresolved(_db);
-        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
-        await CompletionNoteStamp.RecoverReceiptsAsync(_db, _db.SessionQueuedMessages.Where(m => m.CreatedAt < cutoff), ct);
-        await CompletionNoteStamp.RepairFromAsync(
-            _db,
-            _db.SessionQueuedMessages.Where(m =>
-                (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
-                && m.CreatedAt < cutoff),
-            ct);
-        var eligible = _db.SessionQueuedMessages
-            .Where(m => (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
-                && m.CreatedAt < cutoff
-                && !supervision.Any(n => n.Id == m.SourceTaskSupervisionNoticeId || n.QueueMessageId == m.Id)
-                && !resumeNotes.Any(n => n.Id == m.Id)
-                && !_db.SessionRuntimeActions.Any(a => a.AgentSessionId == m.AgentSessionId)
-                && m.MaintenanceResult != RemoteControlArmResult.ArmUnconfirmed
-                && !m.MaintenanceSlotActive
-                && m.DeferredFromRunAttemptId == null
-                && (m.SourceLandNotificationId == null || _db.AgentTaskLandNotifications.Any(n =>
-                    n.Id == m.SourceLandNotificationId && n.ConfirmedAt != null))
-                && (m.Origin != QueuedMessageOrigin.Channel || m.ChannelReplySettledAt != null)
-                && (m.ReviewThreadId == null || m.ReviewReplyConsumedAt != null)
-                && !outboundSources.Any(s => s.Id == m.Id)
-                && !_db.ChannelInbounds.Any(i => i.EnvelopeJson != null && i.QueueMessageId == m.Id)
-                && !_db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
-                    && (r.SessionId == m.AgentSessionId || r.ResumeSessionId == m.AgentSessionId
-                        || (r.OwningCheckTaskId != null && r.OwningCheckTaskId == m.SourceTaskId))));
         var removed = 0;
-        foreach (var sessionId in await eligible.Select(m => m.AgentSessionId).Distinct().ToListAsync(ct))
+        foreach (var sessionId in await _store.ReadQueueSessionCandidatesAsync(cutoff, ct))
             removed += await MutateTranscriptAsync(sessionId,
-                () => eligible.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync(ct), ct);
+                () => _store.DeleteEligibleQueueRowsAsync(sessionId, cutoff, ct), ct);
         if (removed > 0)
         {
             _logger.LogInformation(
@@ -471,9 +344,7 @@ public sealed class DataRetentionService
         if (_settings.QueuedMessageRetentionDays <= 0)
             return 0;
         var cutoff = UtcNow().AddDays(-_settings.QueuedMessageRetentionDays);
-        return await _db.RemoteControlModalEpisodes
-            .Where(e => e.ResolvedAt != null && e.ResolvedAt < cutoff)
-            .ExecuteDeleteAsync(ct);
+        return await _store.DeleteResolvedModalEpisodesAsync(cutoff, ct);
     }
 
     /// <summary>
@@ -526,17 +397,11 @@ public sealed class DataRetentionService
 
         Exception? skipped = null;
         Exception? lastFailure = null;
-        var previousTimeout = _db.Database.GetCommandTimeout();
-        _db.Database.SetCommandTimeout(batchTimeout);
-        try
+        using (_store.UseCommandTimeout(batchTimeout))
         {
             while (tally.Batches < maxBatches)
             {
-                var candidates = _db.AgentTasks.Where(t => (t.CompletedAt ?? t.CreatedAt) < cutoff);
-                if (_taskCursor.After is Guid after)
-                    candidates = candidates.Where(t => t.RootTaskId.CompareTo(after) > 0);
-                var batch = await candidates.Select(t => t.RootTaskId).Distinct()
-                    .OrderBy(r => r).Take(batchSize).ToListAsync(ct);
+                var batch = await _store.ReadTaskRootsAsync(cutoff, _taskCursor.After, batchSize, ct);
                 if (batch.Count == 0)
                 {
                     _taskCursor.After = null;
@@ -553,14 +418,14 @@ public sealed class DataRetentionService
                     var outboundTaskIds = await LoadOutboundTaskIdsAsync(ct);
                     try
                     {
-                        var (trees, rows) = await PruneTaskBatchAsync(batch, cutoff, outboundTaskIds, ct);
+                        var (trees, rows) = await _store.DeleteTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
                         tally.Trees += trees;
                         tally.Rows += rows;
                         break;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
-                        _db.ChangeTracker.Clear();
+                        _work.Discard();
                         tally.FailedAttempts++;
                         lastFailure = ex;
                         if (attempt < TaskBatchAttempts)
@@ -598,10 +463,6 @@ public sealed class DataRetentionService
                     break;
             }
         }
-        finally
-        {
-            _db.Database.SetCommandTimeout(previousTimeout);
-        }
 
         if (tally.Rows > 0 || !tally.ScanComplete)
         {
@@ -618,96 +479,6 @@ public sealed class DataRetentionService
 
     private const int TaskBatchAttempts = 3;
 
-    private async Task<(int Trees, int Rows)> PruneTaskBatchAsync(
-        List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct)
-    {
-        var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
-        var supervision = TaskSupervisionNoticeService.Unresolved(_db);
-
-        // A root is ineligible if ANY row in its tree is still live (Queued/Dispatched/Working/Blocked).
-        var liveRootIds = _db.AgentTasks
-            .Where(t => t.Status != AgentTaskStatus.Succeeded
-                && t.Status != AgentTaskStatus.Failed
-                && t.Status != AgentTaskStatus.Canceled)
-            .Select(t => t.RootTaskId);
-
-        var eligibleRootIds = await _db.AgentTasks
-            .Where(t => batch.Contains(t.RootTaskId)
-                && !liveRootIds.Contains(t.RootTaskId)
-                && !supervision.Any(n => _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == n.TaskId))
-                && !_db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId
-                    && outboundTaskIds.Contains(member.Id))
-                && !_db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.SourceLandingOperationId != null)
-                && !_db.AgentTaskLandings.Any(op => _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == op.TaskId))
-                && !_db.AgentTaskLandRequests.Any(r => _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == r.TaskId))
-                && !_db.AgentTaskDispatchWarningIntents.Any(i => _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == i.TaskId))
-                && !_db.AgentTaskLandNotifications.Any(n => _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == n.TaskId))
-                && !_db.TaskWorktreeRetirements.Any(r => _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == r.TaskId)
-                    && r.Active && r.State != WorktreeRetirementState.Complete && r.State != WorktreeRetirementState.Revoked)
-                && !_db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
-                    && _db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId
-                        && (member.Id == r.OwningCheckTaskId
-                            || member.Id == r.UsefulCheckTaskId
-                            || member.AgentSessionId == r.SessionId
-                            || (r.ResumeSessionId != null && member.AgentSessionId == r.ResumeSessionId))))
-                && !_db.LegacyCheckNotePublications.Any(p =>
-                    p.InterpretationTaskId != null
-                    && (p.State == LegacyCheckNoteState.Captured
-                        || (p.State == LegacyCheckNoteState.Produced
-                            && !_db.AgentTaskLandNotifications.Any(n =>
-                                n.Id == p.NotificationId && n.ConfirmedAt != null)))
-                    && _db.AgentTasks.Any(member =>
-                        member.RootTaskId == t.RootTaskId && member.Id == p.InterpretationTaskId)))
-            .GroupBy(t => t.RootTaskId)
-            .Where(g => g.Max(t => t.CompletedAt ?? t.CreatedAt) < cutoff)
-            .Select(g => g.Key)
-            .ToListAsync(ct);
-
-        if (eligibleRootIds.Count == 0)
-            return (0, 0);
-
-        // Children-first so Restrict on ParentTaskId never fires. One transaction so a
-        // mid-loop failure cannot leave a half-deleted tree.
-        var depths = await _db.AgentTasks
-            .Where(t => eligibleRootIds.Contains(t.RootTaskId))
-            .Select(t => t.Depth)
-            .Distinct()
-            .OrderByDescending(d => d)
-            .ToListAsync(ct);
-
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        var eligibleTaskIds = await _db.AgentTasks
-            .Where(t => eligibleRootIds.Contains(t.RootTaskId))
-            .Select(t => t.Id)
-            .ToListAsync(ct);
-        await _db.AgentTaskAdmissionAlerts.Where(r => eligibleTaskIds.Contains(r.TaskId)).ExecuteDeleteAsync(ct);
-        await _db.AgentTaskAdmissionRetries.Where(r => eligibleTaskIds.Contains(r.TaskId)).ExecuteDeleteAsync(ct);
-        var retirementIds = await _db.TaskWorktreeRetirements
-            .Where(r => eligibleTaskIds.Contains(r.TaskId))
-            .Select(r => r.Id)
-            .ToListAsync(ct);
-        if (retirementIds.Count > 0)
-        {
-            await _db.TaskWorktreeRetirementAttempts
-                .Where(a => retirementIds.Contains(a.RetirementId))
-                .ExecuteDeleteAsync(ct);
-            await _db.TaskWorktreeRetirements
-                .Where(r => retirementIds.Contains(r.Id))
-                .ExecuteDeleteAsync(ct);
-        }
-
-        var removed = 0;
-        foreach (var depth in depths)
-        {
-            removed += await _db.AgentTasks
-                .Where(t => eligibleRootIds.Contains(t.RootTaskId) && t.Depth == depth)
-                .ExecuteDeleteAsync(ct);
-        }
-
-        await tx.CommitAsync(ct);
-        return (eligibleRootIds.Count, removed);
-    }
-
     /// <summary>
     /// CARD-0079. A confirmed legacy Check publication keeps its logical identity.
     /// Captured facts and render context age out. The produced body, digest, and
@@ -716,12 +487,7 @@ public sealed class DataRetentionService
     /// </summary>
     public async Task RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct)
     {
-        var updated = await _db.LegacyCheckNotePublications
-            .Where(p => p.State == LegacyCheckNoteState.Produced
-                && _db.AgentTaskLandNotifications.Any(n => n.Id == p.NotificationId && n.ConfirmedAt != null))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(p => p.FactsSnapshotJson, "{}")
-                .SetProperty(p => p.RenderContextJson, "{}"), ct);
+        var updated = await _store.RetainConfirmedPublicationIdentitiesAsync(ct);
         if (updated > 0)
         {
             _logger.LogInformation(
@@ -740,9 +506,7 @@ public sealed class DataRetentionService
     {
         var cutoff = UtcNow().AddDays(-CheckCompactionRecoveryStates.TerminalAuditDays);
         var unresolved = CheckCompactionRecoveryStates.Unresolved;
-        var removed = await _db.CheckCompactionRecoveries
-            .Where(r => !unresolved.Contains(r.State) && r.DetectedAt < cutoff)
-            .ExecuteDeleteAsync(ct);
+        var removed = await _store.DeleteTerminalCompactionRecoveriesAsync(cutoff, unresolved, ct);
         if (removed > 0)
         {
             _logger.LogInformation(
@@ -768,10 +532,7 @@ public sealed class DataRetentionService
             return 0;
 
         var cutoff = SubscriptionUsageCutoff();
-        var removed = await PruneRowBatchesAsync(tally, size => _db.SubscriptionUsageSamples
-            .Where(s => s.ObservedAt < cutoff)
-            .OrderBy(s => s.Id).Take(size)
-            .ExecuteDeleteAsync(ct));
+        var removed = await PruneRowBatchesAsync(tally, size => _store.DeleteUsageSamplesAsync(cutoff, size, ct));
         if (removed > 0 || !tally.Complete)
         {
             _logger.LogInformation(
@@ -791,11 +552,7 @@ public sealed class DataRetentionService
             return Task.FromResult(0);
 
         var cutoff = SubscriptionUsageCutoff();
-        return PruneRowBatchesAsync(tally, size => _db.SubscriptionQuotaObservations
-            .Where(o => o.SlotAt < cutoff)
-            .OrderBy(o => o.SlotAt).ThenBy(o => o.BindingId).ThenBy(o => o.Generation)
-            .Take(size)
-            .ExecuteDeleteAsync(ct));
+        return PruneRowBatchesAsync(tally, size => _store.DeleteQuotaObservationsAsync(cutoff, size, ct));
     }
 
     private DateTime SubscriptionUsageCutoff() => UtcNow().AddDays(-_settings.SubscriptionUsageRetentionDays);
@@ -834,9 +591,7 @@ public sealed class DataRetentionService
         var maxBatches = _settings.RowPruneMaxBatchesPerSweep > 0 ? _settings.RowPruneMaxBatchesPerSweep : 50;
         var batchTimeout = TimeSpan.FromSeconds(
             _settings.RowPruneBatchCommandTimeoutSeconds > 0 ? _settings.RowPruneBatchCommandTimeoutSeconds : 60);
-        var previousTimeout = _db.Database.GetCommandTimeout();
-        _db.Database.SetCommandTimeout(batchTimeout);
-        try
+        using (_store.UseCommandTimeout(batchTimeout))
         {
             while (tally.Batches < maxBatches)
             {
@@ -852,10 +607,6 @@ public sealed class DataRetentionService
                 }
             }
         }
-        finally
-        {
-            _db.Database.SetCommandTimeout(previousTimeout);
-        }
 
         return tally.Rows;
     }
@@ -868,10 +619,7 @@ public sealed class DataRetentionService
     private async Task<HashSet<Guid>> LoadPersistentSessionIdsAsync(CancellationToken ct)
     {
         var protectedIds = new HashSet<Guid>();
-        var rawIds = await _db.Agents
-            .Where(a => a.PersistentSessionId != null)
-            .Select(a => a.PersistentSessionId!)
-            .ToListAsync(ct);
+        var rawIds = await _store.ReadPersistentSessionIdsAsync(ct);
         foreach (var raw in rawIds)
         {
             if (Guid.TryParse(raw, out var id))
@@ -897,12 +645,7 @@ public sealed class DataRetentionService
             return 0;
 
         var cutoff = UtcNow().AddDays(-_settings.WorktreeResidueHeldRowRetentionDays);
-        var held = nameof(WorktreeResidueCandidateOutcome.Held);
-        var preview = nameof(WorktreeResidueCandidateOutcome.Preview);
-        var removed = await PruneRowBatchesAsync(tally, size => _db.WorktreeResidueRunCandidates
-            .Where(c => (c.Outcome == held || c.Outcome == preview) && c.EvaluatedAt < cutoff)
-            .OrderBy(c => c.Id).Take(size)
-            .ExecuteDeleteAsync(ct));
+        var removed = await PruneRowBatchesAsync(tally, size => _store.DeleteResidueCandidatesAsync(cutoff, size, ct));
         if (removed > 0 || !tally.Complete)
         {
             _logger.LogInformation(
@@ -945,12 +688,9 @@ public sealed class DataRetentionService
 
     private async Task<HashSet<Guid>> LoadOutboundTaskIdsAsync(CancellationToken ct)
     {
-        var ids = (await ChannelOutboundEvidence.ProtectedSources(_db)
-            .Where(m => m.SourceTaskId != null).Select(m => m.SourceTaskId!.Value).ToListAsync(ct)).ToHashSet();
+        var ids = (await _store.ReadOutboundSourceTaskIdsAsync(ct)).ToHashSet();
         // Captures contain every batch/implied member, not only the legacy SourceTaskId.
-        // Stream rows rather than loading all frozen descriptors into memory at once.
-        await foreach (var delivery in ChannelOutboundEvidence.ProtectedDeliveries(_db)
-            .AsNoTracking().AsAsyncEnumerable().WithCancellation(ct))
+        await foreach (var delivery in _store.StreamProtectedDeliveries().WithCancellation(ct))
         {
             if (delivery.SourceTaskId is Guid source) ids.Add(source);
             if (delivery.ConversionTaskId is Guid converter) ids.Add(converter);

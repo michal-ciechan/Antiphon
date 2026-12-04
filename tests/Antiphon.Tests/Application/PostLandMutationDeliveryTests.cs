@@ -237,7 +237,7 @@ public sealed partial class PostLandMutationDeliveryTests
             queued.ChannelReplySettledAt.ShouldBeNull();
             queued.ChannelReplyDiscoveryClosedAt.ShouldBeNull();
             var audit = Options.Create(new AuditSettings());
-            var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, TimeProvider.System,
+            var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, TimeProvider.System,
                 NullLogger<DataRetentionService>.Instance, new AuditService(db, audit));
             await retention.PruneQueuedMessagesAsync(CancellationToken.None);
             (await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(1);
@@ -318,7 +318,7 @@ public sealed partial class PostLandMutationDeliveryTests
             sent.ChannelReplySettledAt.ShouldBeNull();
             sent.ChannelReplyDiscoveryClosedAt.ShouldBeNull();
             var audit = Options.Create(new AuditSettings());
-            var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, TimeProvider.System,
+            var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, TimeProvider.System,
                 NullLogger<DataRetentionService>.Instance, new AuditService(db, audit));
             await retention.PruneQueuedMessagesAsync(CancellationToken.None);
             db.ChangeTracker.Clear();

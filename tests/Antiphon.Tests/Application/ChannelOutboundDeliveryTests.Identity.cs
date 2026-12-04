@@ -110,7 +110,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                     NullLogger<AgentTaskService>.Instance);
-                var pump = new ChannelOutboundDeliveryPump(pumpDb,
+                var pump = ChannelOutboundPumpTestFactory.Create(pumpDb,
                     new OutboundConversionTaskRunner(new OutboundConversionTaskStore(pumpDb), new EfUnitOfWork(pumpDb), tasks), store, producer,
                     Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
@@ -273,7 +273,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 entered.TrySetResult();
                 await release.Task.WaitAsync(ct);
             };
-            var first = new ChannelOutboundDeliveryPump(firstDb, firstRunner, files, producer,
+            var first = ChannelOutboundPumpTestFactory.Create(firstDb, firstRunner, files, producer,
                 Options.Create(new AntiphonMessagingOptions()), clock,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
             first.ProbeBarrierAsync = async (boundary, _, ct) =>
@@ -282,7 +282,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 entered.TrySetResult();
                 await release.Task.WaitAsync(ct);
             };
-            var second = new ChannelOutboundDeliveryPump(secondDb, Runner(secondDb), files, producer,
+            var second = ChannelOutboundPumpTestFactory.Create(secondDb, Runner(secondDb), files, producer,
                 Options.Create(new AntiphonMessagingOptions()), clock,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
             firstTick = first.TickAsync(CancellationToken.None);

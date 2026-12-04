@@ -123,7 +123,7 @@ public sealed partial class AgentTaskLandReceiptTests
         note.ConfirmedAt.HasValue.ShouldBe(state == "confirmed");
         if (state == "canceled") note.State.ShouldBe(LandNotificationState.Canceled);
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, TimeProvider.System,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, TimeProvider.System,
             NullLogger<DataRetentionService>.Instance, new AuditService(db, audit));
         await retention.PruneQueuedMessagesAsync(CancellationToken.None);
         (await db.SessionQueuedMessages.AnyAsync(m => m.Id == control)).ShouldBeFalse();

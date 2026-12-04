@@ -878,6 +878,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ChannelIngressIncidentService>();
         // CARD-1654: the task-prune scan cursor outlives one sweep scope.
         builder.Services.AddSingleton<DataRetentionTaskCursor>();
+        builder.Services.AddScoped<IDataRetentionStore, DataRetentionStore>();
         builder.Services.AddScoped<DataRetentionService>();
         builder.Services.AddScoped<SessionHealthService>();
         builder.Services.AddScoped<RemoteControlRecoveryService>();
@@ -1125,6 +1126,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<OutboundConversionTaskRunner>();
         builder.Services.AddScoped<IChannelOutboundMetadataStore, ChannelOutboundMetadataStore>();
         builder.Services.AddScoped<ChannelOutboundMetadataRepair>();
+        builder.Services.AddScoped<IChannelOutboundDeliveryStore, ChannelOutboundDeliveryStore>();
         builder.Services.AddScoped<ChannelOutboundDeliveryPump>();
         builder.Services.AddSingleton<ChannelOutboundWorkCursor>();
         builder.Services.AddScoped<IChannelOutboundFailureStore, ChannelOutboundFailureStore>();
