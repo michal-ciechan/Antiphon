@@ -134,7 +134,9 @@ public class AgentContextContractTests
     }
 
     [Test]
-    public void checkpoint_context_follows_markdown_sections_lists_and_fences()
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public void checkpoint_context_follows_markdown_sections_lists_and_fences(string lineEnding)
     {
         const string guide = """
             ### Task checkpoints
@@ -174,7 +176,7 @@ public class AgentContextContractTests
             ```
             """;
 
-        var violations = FindCheckpointGuidanceViolations(["README.md"], _ => guide);
+        var violations = FindCheckpointGuidanceViolations(["README.md"], _ => guide.ReplaceLineEndings(lineEnding));
 
         string.Join('\n', violations).ShouldBe("""
             README.md:3: fresh clone
@@ -184,6 +186,50 @@ public class AgentContextContractTests
             README.md:26: git worktree add
             README.md:34: git clone
             """);
+    }
+
+    [Test]
+    public void checkpoint_context_carries_from_prose_into_the_introduced_block()
+    {
+        const string guide = """
+            ### Initial setup
+
+            For task checkpoints:
+            1. Make a fresh clone.
+
+            2. Use a detached worktree.
+
+            Prepare the next task checkpoint
+            ```sh
+            git clone example
+            ```
+
+            Make a fresh clone.
+            """;
+
+        var violations = FindCheckpointGuidanceViolations(["README.md"], _ => guide);
+
+        violations.ShouldBe([
+            "README.md:4: fresh clone",
+            "README.md:6: detached worktree",
+            "README.md:10: git clone",
+        ]);
+    }
+
+    [Test]
+    public void checkpoint_guidance_reports_copied_runner_provisioning_command()
+    {
+        const string guide = """
+            For task checkpoints, run an anonymous `git clone --filter=blob:none --no-checkout https://github.com/michal-ciechan/Antiphon.git` as uid 1654.
+
+            ### Task checkpoints
+
+            Run an anonymous `git clone --filter=blob:none --no-checkout https://github.com/michal-ciechan/Antiphon.git` as uid 1654.
+            """;
+
+        var violations = FindCheckpointGuidanceViolations(["docs/docker-stack.md"], _ => guide);
+
+        violations.ShouldBe(["docs/docker-stack.md:1: git clone", "docs/docker-stack.md:5: git clone"]);
     }
 
     [Test]
