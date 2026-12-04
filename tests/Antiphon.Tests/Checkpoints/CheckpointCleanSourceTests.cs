@@ -123,6 +123,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var result = await RealRow(nested, sha, driver);
 
         result.Report.Source.Start.ErrorCode.ShouldBe("indexed_path_hidden", result.Output);
+        var expectedRoot = Path.GetFullPath(CheckpointFixtureProcess.Git(repo, "rev-parse", "--show-toplevel").Trim());
+        result.Report.Source.Start.WorktreeRoot.ShouldBe(expectedRoot);
         result.Exit.ShouldBe(ExitCodes.Invalid, result.Output);
         driver.Calls.ShouldBeEmpty();
     }
