@@ -5460,7 +5460,7 @@ public sealed partial class SessionMessageQueueService
         return generation is { } value ? SessionGeneration.Normalize(value) : null;
     }
 
-    private async Task<(DateTime? Generation, RunnerTaskLaunch? TaskLaunch)> CaptureDeliveryTargetAsync(
+    internal async Task<(DateTime? Generation, RunnerTaskLaunch? TaskLaunch)> CaptureDeliveryTargetAsync(
         Guid sessionId, Guid? executionTaskId, CancellationToken ct)
     {
         if (executionTaskId is not Guid taskId)

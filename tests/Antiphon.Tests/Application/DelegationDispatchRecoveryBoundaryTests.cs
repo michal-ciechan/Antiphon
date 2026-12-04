@@ -117,6 +117,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             counter.AppendFullCommands(FullCommandCounter.CreateEvidenceFile("c1529-" + action), action);
             counter.Commands.Where(sql => StandaloneTaskLaunchRead.IsMatch(sql))
                 .ShouldBeEmpty($"action {action}: task launch metadata should share the session-generation read{Environment.NewLine}{roster}");
+            counter.Commands.Count(IsCombinedDeliveryTargetRead)
+                .ShouldBe(1, $"action {action}: one read must select both the generation and the task attempt{Environment.NewLine}{roster}");
         }
         // No fixture's runner lists an Exited session, so CARD-1619's terminal exit
         // enrichment read has nothing to match and must not be issued.
@@ -131,6 +133,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     private static readonly System.Text.RegularExpressions.Regex StandaloneTaskLaunchRead =
         new(@"\ASELECT \w+\.""Id"", \w+\.""Attempt""\s+FROM ""AgentTasks""",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static readonly System.Text.RegularExpressions.Regex TaskAttemptProjection =
+        new(@"\bSELECT \w+\.""Attempt""\s+FROM ""AgentTasks""",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool IsCombinedDeliveryTargetRead(string sql) =>
+        sql.Contains("\"StartedAt\"", StringComparison.Ordinal)
+        && sql.Contains("\"AgentSessions\"", StringComparison.Ordinal)
+        && TaskAttemptProjection.IsMatch(sql);
 
     private static async Task<(int Total, string Roster)> MeasureTickAsync(
         string connection, FullCommandCounter counter, string action)
