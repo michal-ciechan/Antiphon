@@ -463,6 +463,9 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         builder.Services.AddSingleton<AgentRegistry>();
         // Codex boundary (docs/agent-kinds.md): one integration per kind with kind-specific behaviour.
+        // Slice 13b: the statics' default registries are filled here too (already done by the module
+        // initializer in AgentKindDefaultsRegistration; idempotent).
+        CodexAgentKindRegistration.RegisterDefaults();
         builder.Services.AddSingleton<IAgentKindIntegration, CodexRunnerAgentKindIntegration>();
         builder.Services.AddSingleton<IAgentKindIntegrations, AgentKindIntegrations>();
         builder.Services.AddSingleton<IAgentProtocolAdapterFactory, AgentProtocolAdapterFactory>();

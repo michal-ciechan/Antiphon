@@ -57,6 +57,8 @@
     <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
+    <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
+    <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestSupport\CodexAgentKindTestRegistration.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestSupport\TestTrace.cs" />
     <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />

@@ -20,6 +20,9 @@
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="../../src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj" />
+    <!-- Herdr/Codex extraction slice 13b: the Codex adapter and integration moved to Server.Codex; AgentProtocolAdapterFactoryTests
+         and RunnerTerminalSessionGenerationTests still build the Codex adapter through the factory. -->
+    <ProjectReference Include="../../src/Antiphon.Server.Codex/Antiphon.Server.Codex.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -30,6 +33,8 @@
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
     <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
     <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built factories. -->
+    <Compile Include="../Shared/CodexAgentKindTestRegistration.cs" Link="Shared/CodexAgentKindTestRegistration.cs" />
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
   </ItemGroup>
 </Project>

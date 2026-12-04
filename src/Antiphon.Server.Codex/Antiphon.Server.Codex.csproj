@@ -1,15 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Herdr/Codex extraction slice 13 (owner decision 2026-12-01): the server-side Codex code that nothing
-    below the server's composition names, in its own assembly. The files stay where they are under server/
-    and are compiled here by link, as the CARD-1729 projects and Antiphon.Server.Herdr do, so paths,
-    namespaces and the Codex boundary guard's exemptions are unchanged; the server and Antiphon.Server.Runners
-    remove the same files and the server references this one. It references Server.Core, Server.Runners and
-    the Codex screen detectors (Antiphon.Agents.Pty.Codex).
-    Stay in Server.Core / Server.Runners for now, because a lower layer constructs them by name:
-    CodexAgentKindIntegration and its Core helpers (AgentKindIntegrations.Default, a Core static, builds it),
-    and CodexRunnerAgentKindIntegration, RunnerCodexAdapter, CodexSubmitConfirmation and CodexStartupCaptureStore
-    (AgentProtocolAdapterFactory, Runners, falls back to CodexRunnerAgentKindIntegration.Registry).
+    Herdr/Codex extraction slices 13 and 13b (owner decision 2026-12-01): the server-side Codex code in its
+    own assembly. Namespaces are unchanged.
+    Slice 13b moved here (git mv, so they live in this directory): the Codex agent-kind integration
+    (CodexAgentKindIntegration, CodexRunnerAgentKindIntegration), its helpers from Core (CodexLaunchArgs,
+    CodexModelLadder, CodexDeliveryEvidence, CodexUsagePanel, CodexCliObservation) and from Runners
+    (RunnerCodexAdapter, CodexSubmitConfirmation, CodexStartupCaptureStore), and CodexAgentKindRegistration,
+    which fills the Core static default registries (AgentKindIntegrations.Default / RunnerDefault) that
+    Core and Runners can no longer fill themselves. RunnerCodexAdapter uses the Runners-internal
+    RunnerTerminalSession and TranscriptTurnBaseline through Server.Runners' InternalsVisibleTo.
+    Slice 13 compiles three files by link from server/ (CodexAdapter, PhoneHomeCodexQuotaRunnerProbe and
+    CodexCliProbeDescriptor); they keep their paths.
+    It references Server.Core, Server.Runners and the Codex screen detectors (Antiphon.Agents.Pty.Codex);
+    only the server (composition) and test assemblies reference it.
     Owner: docs/agent-kinds.md "Codex boundary".
   -->
   <PropertyGroup>
@@ -28,14 +31,18 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Server.Core.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The version the server already resolves. -->
+    <!-- The versions the server already resolves. -->
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.2" />
   </ItemGroup>
 

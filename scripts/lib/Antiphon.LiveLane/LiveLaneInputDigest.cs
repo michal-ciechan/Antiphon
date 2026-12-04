@@ -154,8 +154,11 @@ namespace Antiphon.LiveLane
         /// The Herdr/Codex extraction slice 15 moved it from e55edd09 to 8e96cc07: the selection catalog gained rule
         /// P-RUNNER-CODEX (src/Antiphon.SessionRunner.Codex selects codex.remainder and main.remainder) and P-SHARED covers
         /// src/Antiphon.SessionRunner.Codex, and the catalog and policy hashes were resealed.
+        /// The Herdr/Codex extraction slice 13b moved it from 8e96cc07 to c560203e: P-SERVER-CODEX (src/Antiphon.Server.Codex,
+        /// which now holds the moved Codex integration) also selects the provider.codex sets, e2e.remainder, server.core,
+        /// server.runners and tests.tui, and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "8e96cc0755dbb8da9306b017aaa7c7110226e03655a459ad32d390b6bd1f91eb";
+        public const string Pinned = "c560203e41fe09bd25c283a3e9592427ff6461efe2e374752e6526e656a7e84f";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

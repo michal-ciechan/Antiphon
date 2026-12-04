@@ -25,6 +25,7 @@
       "paths": [
         "server/Application/Services/AgentSessionService*.cs",
         "server/Infrastructure/Agents/**",
+        "src/Antiphon.Server.Codex/**",
         "tests/Antiphon.Tests/Application/AgentSessionLaunch*"
       ]
     },
