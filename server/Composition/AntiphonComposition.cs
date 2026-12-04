@@ -1101,11 +1101,13 @@ internal static class AntiphonComposition
             builder.Services.AddScoped<ChannelReplyPreparation>();
             builder.Services.AddSingleton<ChannelOutboundDiscoveryService>();
         }
+        builder.Services.AddScoped<IOutboundConversionTaskStore, OutboundConversionTaskStore>();
         builder.Services.AddScoped<OutboundConversionTaskRunner>();
         builder.Services.AddScoped<IChannelOutboundMetadataStore, ChannelOutboundMetadataStore>();
         builder.Services.AddScoped<ChannelOutboundMetadataRepair>();
         builder.Services.AddScoped<ChannelOutboundDeliveryPump>();
         builder.Services.AddSingleton<ChannelOutboundWorkCursor>();
+        builder.Services.AddScoped<IChannelOutboundFailureStore, ChannelOutboundFailureStore>();
         builder.Services.AddScoped<ChannelOutboundFailureRecorder>();
         builder.Services.AddHostedService<ChannelOutboundHostedService>();
         builder.Services.AddSingleton<IChannelOutboundFileStore, Antiphon.Server.Infrastructure.Files.ChannelOutboundFileStore>();

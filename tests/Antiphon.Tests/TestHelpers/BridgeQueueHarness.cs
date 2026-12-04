@@ -235,7 +235,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [tempRoot] }), eventBus,
                 new RecordingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
-            return new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(db, tasks),
+            return new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks),
                 sp.GetRequiredService<IChannelOutboundFileStore>(), sp.GetRequiredService<IAntiphonMessagingProducer>(),
                 sp.GetRequiredService<IOptions<AntiphonMessagingOptions>>(), clock,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance,

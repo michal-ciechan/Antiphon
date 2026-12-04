@@ -93,7 +93,7 @@ public sealed class ChannelOutboundRecoveryTests
                 Trigger = ChannelOutboundTrigger.EveryAgentReply,
             } },
         });
-        var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(db, tasks), store, producer,
+        var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, producer,
             Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
             NullLogger<ChannelOutboundDeliveryPump>.Instance, outbound);
 

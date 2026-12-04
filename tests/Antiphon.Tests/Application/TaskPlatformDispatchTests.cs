@@ -105,7 +105,7 @@ public sealed class TaskPlatformDispatchTests
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
             var pump = new ChannelOutboundDeliveryPump(db,
-                new OutboundConversionTaskRunner(db, tasks), store, producer,
+                new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, producer,
                 Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 TimeProvider.System, NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);

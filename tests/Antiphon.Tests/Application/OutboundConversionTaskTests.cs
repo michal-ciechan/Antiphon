@@ -81,7 +81,7 @@ public sealed class OutboundConversionTaskTests
                 Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
-            var runner = new OutboundConversionTaskRunner(db, tasks);
+            var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
             var taskId = await runner.CreateAsync(delivery, CancellationToken.None);
             (await runner.CreateAsync(delivery, CancellationToken.None)).ShouldBe(taskId);
             var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);

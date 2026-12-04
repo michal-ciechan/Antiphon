@@ -1184,7 +1184,7 @@ public sealed class ChannelReplyDispatcher
 
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var recorder = new ChannelOutboundFailureRecorder(db, _timeProvider,
+        var recorder = new ChannelOutboundFailureRecorder(new ChannelOutboundFailureStore(db), new EfUnitOfWork(db), _timeProvider,
             scope.ServiceProvider.GetService<IEventBus>(), scope.ServiceProvider.GetService<IAlertRouter>());
         var message = $"A reply owed {conversations} was never sent because {why}.";
         if (reason == LossReason.TurnUnmatched && unmatchedPrompt?.Text is string promptBody)

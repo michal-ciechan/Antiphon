@@ -67,31 +67,21 @@ public sealed class ChannelOutboundFailureRecordingTests
             w.Clock.Advance(TimeSpan.FromSeconds(301));
             await w.RunAsync(route);
             await w.AssertLossAsync(route == "Uncertain");
+            if (route == "Uncertain") w.Producer.Accepted.ShouldBe(1);
             w.Producer.Entries.ShouldBe(entries);
             await w.RunAsync(route);
             await w.AssertLossAsync(route == "Uncertain");
         }
     }
 
+    // Keep the historical checkpoint identities while running the policy assertions without a database.
     [Test]
-    public async Task C519_Loss_is_critical_and_identifiable()
-    {
-        await using var w = await World.CreateAsync();
-        await w.SeedAsync("Failed"); await w.RunAsync("Failed");
-        await w.AssertLossAsync();
-        await using var db = w.Db();
-        var incident = await db.AgentIncidents.SingleAsync();
-        incident.Kind.ShouldBe(AgentIncidentKind.ChannelReplyLost);
-        incident.Severity.ShouldBe(AlertSeverity.Critical);
-        incident.SessionId.ShouldBe(w.Session);
-        incident.AgentId.ShouldBe(w.Owner);
-        incident.Message.ShouldContain(w.Source.ToString());
-        incident.Message.ShouldContain(w.Delivery!.Value.ToString());
-        var alert = await db.Alerts.SingleAsync();
-        alert.Severity.ShouldBe(AlertSeverity.Critical);
-        alert.Detail.ShouldContain(w.Source.ToString());
-        alert.Detail.ShouldContain(w.Delivery.Value.ToString());
-    }
+    public Task C519_Loss_is_critical_and_identifiable() =>
+        ChannelOutboundFailurePolicyTests.AssertCriticalLossAsync();
+
+    [Test]
+    public Task C519_Uncertainty_message_does_not_claim_nondelivery() =>
+        ChannelOutboundFailurePolicyTests.AssertUncertaintyAsync();
 
     [Test]
     public async Task C519_Failure_episode_survives_history_pruning()
@@ -152,22 +142,6 @@ public sealed class ChannelOutboundFailureRecordingTests
             await using var check = w.Db();
             (await check.ChannelOutboundDeliveries.CountAsync()).ShouldBe(1);
         }
-    }
-
-    [Test]
-    public async Task C519_Uncertainty_message_does_not_claim_nondelivery()
-    {
-        await using var w = await World.CreateAsync();
-        await w.SeedAsync("Uncertain"); await w.RunAsync("Uncertain");
-        await w.AssertLossAsync(uncertain: true);
-        w.Producer.Accepted.ShouldBe(1);
-        await using var db = w.Db();
-        foreach (var message in new[] { (await db.AgentIncidents.SingleAsync()).Message, (await db.Alerts.SingleAsync()).Detail! })
-        {
-            message.ShouldContain("acceptance is unknown"); message.ShouldContain("may have published");
-            message.ShouldNotContain("never sent"); message.ShouldNotContain("no turn");
-        }
-        await w.RunAsync("Uncertain"); w.Producer.Entries.ShouldBe(1);
     }
 
     [Test]
@@ -291,7 +265,7 @@ public sealed class ChannelOutboundFailureRecordingTests
             if (Delivery is not null)
             {
                 await using var db = Db();
-                var recorder = new ChannelOutboundFailureRecorder(db, Clock,
+                var recorder = new ChannelOutboundFailureRecorder(new ChannelOutboundFailureStore(db), new EfUnitOfWork(db), Clock,
                     channels: SendNotices ? new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), Clock, Producer, Options.Create(Settings), Service(db)) : null);
                 var pump = new ChannelOutboundDeliveryPump(db, null!, Files, Producer, Options.Create(new AntiphonMessagingOptions()),
                     Clock, NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(Settings), new ChannelReplyPreparation(Reader), recorder);

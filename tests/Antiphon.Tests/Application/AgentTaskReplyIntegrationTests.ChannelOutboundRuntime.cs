@@ -164,7 +164,7 @@ public partial class AgentTaskReplyIntegrationTests
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
             var pump = new ChannelOutboundDeliveryPump(pumpDb,
-                new OutboundConversionTaskRunner(pumpDb, tasks), files, h.Messaging,
+                new OutboundConversionTaskRunner(new OutboundConversionTaskStore(pumpDb), new EfUnitOfWork(pumpDb), tasks), files, h.Messaging,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, settings,
                 new ChannelReplyPreparation(new ChannelReplyAttachmentReader()));
