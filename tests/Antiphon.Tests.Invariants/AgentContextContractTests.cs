@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using Antiphon.Tests.TestHelpers;
+using Markdig;
+using Markdig.Syntax;
 using Shouldly;
 using TUnit.Core;
 
@@ -67,6 +69,8 @@ public class AgentContextContractTests
             "Independent unsourced Mutation shards. Ordinary checkpoint rows use the assigned worktree."),
         ("scripts/lib/Antiphon.Nightly/ReviewScratch.cs", "new-review-scratch --task-id <guid> --owner-worktree <dir> [--temp-root <dir>] (legacy registration)",
             "Legacy command synopsis for existing callers."),
+        ("docs/docker-stack.md", "an anonymous `git clone --filter=blob:none --no-checkout https://github.com/michal-ciechan/Antiphon.git` as uid 1654.",
+            "Runner repository provisioning before a workspace mirror exists."),
         ("docs/docker-stack.md", "the deploy seed `git clone --filter=blob:none --no-checkout`",
             "Runner repository provisioning and retirement audit."),
         ("docs/docker-stack.md", "A worktree the runner registered under its `/tmp`",
@@ -119,8 +123,10 @@ public class AgentContextContractTests
     {
         var root = FindRepoRoot();
         var paths = MergeArtifactPaths.ReadTracked(root);
-        paths.ShouldContain("docs/testing-and-build.md");
-        paths.ShouldContain("server/Bundles/stage-code.md");
+        var guidance = paths.Where(IsAgentGuidance).ToArray();
+        guidance.ShouldContain("docs/testing-and-build.md");
+        guidance.ShouldContain("server/Bundles/stage-code.md");
+        guidance.ShouldContain("scripts/lib/Antiphon.Nightly/CheckpointTool.cs");
         var violations = FindCheckpointGuidanceViolations(paths, path => File.ReadAllText(Path.Combine(root, path)));
 
         violations.ShouldBeEmpty("Run task checkpoints in the assigned worktree using head-mode receipts. "
@@ -219,11 +225,22 @@ public class AgentContextContractTests
         foreach (var path in paths.Where(IsAgentGuidance).Order(StringComparer.Ordinal))
         {
             var text = readText(path).ReplaceLineEndings("\n");
+            var checkpointBlocks = path.EndsWith(".md", StringComparison.Ordinal)
+                ? CheckpointBlocks(Markdown.Parse(text), text, inheritedContext: false).ToArray()
+                : null;
             foreach (Match paragraph in Paragraph.Matches(text))
             {
                 var content = paragraph.Value;
                 var matches = SourceSwitch.Matches(content).Concat(ScratchCommand.Matches(content));
-                if (VerificationContext.IsMatch(content))
+                if (checkpointBlocks is not null)
+                {
+                    matches = matches.Concat(ExtraCheckout.Matches(content).Where(match =>
+                    {
+                        var start = paragraph.Index + match.Index;
+                        return checkpointBlocks.Any(span => span.Start <= start && start + match.Length - 1 <= span.End);
+                    }));
+                }
+                else if (VerificationContext.IsMatch(content))
                     matches = matches.Concat(ExtraCheckout.Matches(content));
 
                 foreach (var match in matches.OrderBy(match => match.Index))
@@ -239,6 +256,38 @@ public class AgentContextContractTests
 
         return violations.Distinct().ToArray();
     }
+
+    private static IEnumerable<SourceSpan> CheckpointBlocks(ContainerBlock container, string text, bool inheritedContext)
+    {
+        var checkpointHeadings = new Stack<int>();
+        foreach (var block in container)
+        {
+            if (block is HeadingBlock heading)
+            {
+                while (checkpointHeadings.TryPeek(out var level) && level >= heading.Level)
+                    checkpointHeadings.Pop();
+                if (HasVerificationContext(heading, text))
+                    checkpointHeadings.Push(heading.Level);
+            }
+
+            var inContext = inheritedContext || checkpointHeadings.Count > 0;
+            if (block is ContainerBlock child)
+            {
+                if (child is ListItemBlock { Count: > 0 } && child[0] is ParagraphBlock introduction)
+                    inContext |= HasVerificationContext(introduction, text);
+
+                foreach (var span in CheckpointBlocks(child, text, inContext))
+                    yield return span;
+            }
+            else if (inContext || HasVerificationContext(block, text))
+            {
+                yield return block.Span;
+            }
+        }
+    }
+
+    private static bool HasVerificationContext(Block block, string text) =>
+        VerificationContext.IsMatch(text.AsSpan(block.Span.Start, block.Span.Length));
 
     private static bool IsCheckpointGuidanceException(string path, string paragraph, Match match)
     {
@@ -271,7 +320,8 @@ public class AgentContextContractTests
                     && !path.StartsWith("docs/superpowers/", StringComparison.Ordinal));
 
         return (path.StartsWith("scripts/lib/Antiphon.Scripts/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal))
-            || path is "scripts/lib/Antiphon.Nightly/ReviewScratch.cs"
+            || path is "scripts/lib/Antiphon.Nightly/CheckpointTool.cs"
+            or "scripts/lib/Antiphon.Nightly/ReviewScratch.cs"
             or "server/Application/Core/PipelineDefinitions.cs"
             or "server/Application/Services/InstructionBundles.cs"
             or "server/Application/Services/AgentTaskDispatcher.cs"

@@ -64,7 +64,7 @@ or positive-control pack.
   and provenance.
 
 The repair guard keeps task guidance in the assigned worktree. Every selection
-is class- or method-bounded. The provisional serial estimate is 20 minutes
+is class- or method-bounded. The provisional serial estimate is 22 minutes
 across the pre-fix witness build and three final project builds. The witnesses
 need no fixture process, and the tracked guidance test uses its existing Git
 reader. The bundle-size assertion stays in the prior round's evidence because
