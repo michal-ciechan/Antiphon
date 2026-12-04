@@ -39,8 +39,10 @@ retain strict proof.
   owning class and the touched documentation contracts on committed S2.
 - V-7 runs the named checkpoint-selection, test-lane, fixture-cleanup and
   live-lane catalog contracts once on S2.
-- V-8 runs the three receipt classes selected by the checkpoint-tool impact
-  row because S2 changes the tool's help and source-refusal guidance.
+- V-8 runs the receipt classes selected by `checkpoint-tool` and the two
+  classes selected by `nightly-live-lane`. S2 updates the checkpoint tool's
+  help and the legacy scratch command's help in Antiphon.Nightly. The
+  `test-fixture-cleanup` impact is covered by V-7.
 - R-2 audits the standing instructions, help and task-end reporting path,
   checks the live-lane registry and Git evidence, and records fresh test counts
   and build provenance from S2.
@@ -57,6 +59,6 @@ production branch or positive-control pack.
 | CP-2 | S1 | tests/Antiphon.Tests.Invariants -> bin-c2274-v2-inv/ | contracts | `/*/*/(CheckpointToolProjectContractTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-3, V-4 | all listed, 0 failed | 2 | 3 | true |
 | CP-3 | S1 | tests/Antiphon.Tests -> bin-c2274-v2-server/ | guards | `/*/*/(HostCleanupCheckpointReceiptTests*)\|(NightlyPrerequisiteTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(ProcessSpawnLimitTests*)\|(TestLaneCategoryGuardTests*)\|(MergeHighRadiusSubsetTests*)/*` | V-3, V-4, V-5 | all listed, 0 failed | 8 | 10 | true |
 | CP-4 | S2-red | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-red/ | guidance red | `/*/*/AgentContextContractTests/task_checkpoint_guides_use_the_assigned_worktree` | V-6 | guard fails on pre-fix guidance | 1 | 3 | true |
-| CP-5 | S2 | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(StableBuildOutputDocumentationTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-6, V-7 | all listed, 0 failed | 3 | 3 | true |
-| CP-6 | S2 | tests/Antiphon.Tests -> bin-c2274-s2-server/ | instruction, launcher and lane contracts | `/*/*/(CheckpointLauncherTests*)\|(CheckpointManifestDocumentationTests*)\|(HostCleanupCheckpointReceiptTests*)\|(InstructionBundleTests*)\|(InstructionFileStampInvariantTests*)\|(TaskPlatformGuidanceTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(TestLaneCategoryGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | V-6, V-7, V-8 | all listed, 0 failed | 10 | 9 | true |
+| CP-5 | S2 | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-final-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(StableBuildOutputDocumentationTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-6, V-7 | all listed, 0 failed | 3 | 3 | true |
+| CP-6 | S2 | tests/Antiphon.Tests -> bin-c2274-s2-final-server/ | instruction, launcher and lane contracts | `/*/*/(CheckpointLauncherTests*)\|(CheckpointManifestDocumentationTests*)\|(HostCleanupCheckpointReceiptTests*)\|(InstructionBundleTests*)\|(InstructionFileStampInvariantTests*)\|(TaskPlatformGuidanceTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(TestLaneCategoryGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-6, V-7, V-8 | all listed, 0 failed | 12 | 9 | true |
 | CP-7 | S2 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-s2-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-8 | all listed, 0 failed | 2 | 5 | true |
