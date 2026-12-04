@@ -39,9 +39,10 @@ These directions override the cited standing rules in
    `C:\Antiphon\releases\task-<id>\supervisor-heartbeat.json`.
    A private supervisor heartbeat can contain `utc`, `runId`, `supervisorPid`,
    `trx`, and `hangSuspected`. The repository writer uses `observedAtUtc` instead
-   of `utc` and can omit run/process identities; the watcher accepts either.
-   A transient missing heartbeat can occur during writer replacement; observe
-   the next poll before diagnosing it. Windows chunks run strictly serially under one native lock.
+   of `utc` and binds an identity-free heartbeat through the adjacent
+   supervisor-identity.json. Follow mode verifies the full run ID against
+   dispatch-schedule.json. Start the watcher once the heartbeat, schedule and timing
+   directory are available. Windows chunks run strictly serially under one native lock.
    The run uses its own candidate directory; pushing to rc does not change its
    source. Logs and state are observations, never permission to stop the supervisor
    or clear the lock. Use `scripts\antiphon.cmd rc-qualification-status --candidate-id <id>
@@ -62,8 +63,7 @@ These directions override the cited standing rules in
    ```powershell
    scripts\antiphon.cmd watch-tasks --project-id '<project-guid>' --state-file '<owned-scratch>\tasks.json'
    # Or use --board-id <board-guid>; never enumerate the whole fleet implicitly.
-   scripts\antiphon.cmd watch-qual --log-dir '<candidate>\logs\<run>' --state-file '<owned-scratch>\qual.seen.txt' --heartbeat '<task-dir>\supervisor-heartbeat.json'
-   # Add --timing-root '<timing-root>' for one batch ETA line per poll.
+   scripts\antiphon.cmd watch-qual --follow --log-dir '<candidate>\logs\<run>' --state-file '<owned-scratch>\qual-follow.json' --heartbeat '<task-dir>\supervisor-heartbeat.json' --timing-root '<timing-root>' --heartbeat-minutes 2 --timeout-minutes 28 --until completed
    scripts\antiphon.cmd watch-master --from '<observed-master-full-sha>' --repository '<repo-root>'
    # On sh: scripts/antiphon watch-tasks|watch-qual|watch-master ...
    ```
@@ -71,19 +71,43 @@ These directions override the cited standing rules in
    `watch-tasks` baselines existing terminal/Blocked tasks on the first successful
    poll, then reports status changes across re-arms, including re-Blocked and
    re-Failed after Working. Legacy seen-pair state gets one explicit fresh baseline.
-   `watch-qual` reports
-   `FAILURES` per completed TRX, parse errors, suspected hangs, stale/missing heartbeats
-   and run completion; with `--timing-root` each poll also prints the read-only `ETA`
-   line (`scripts\antiphon.cmd qualification-eta --timing-root '<timing-root>'` prints it
-   once). Read each task's full report after an event; a watcher line
-   is a prompt to investigate, not a verdict. Heartbeat stalls are a detection and
-   decision state, never automatic stop authority. `watch-master` observes the
+   `watch-qual --follow` replaces `watch-rc-filtered.ps1`. Run it on the supervisor's
+   host so its process identity can be checked. Use a fresh JSON state path for each
+   run and reuse it on each re-arm. A legacy seen-path file has no chunk results to
+   carry forward.
+
+   `CHANGED-SINCE-LAST-WATCH` announces changes across re-arms before `FAIL` events.
+   Each `FAIL` has one `TEST` line per failing TRX row, with JSON strings for its
+   name and the first 600 characters of its message. `POLLERR` names verification
+   and read failures. A watch that already started retries transient input errors
+   at the next poll. `HANG` compares active elapsed seconds with the chunk's
+   planned seconds multiplied by `--hang-factor` (default 2). `STALE` reports
+   heartbeat age (default threshold 5 minutes). These detections prompt investigation.
+
+   `HEARTBEAT` reports done and outstanding scheduled chunks, including the
+   running chunk, and the remaining planned seconds for priced outstanding chunks.
+   The ETA lower bound omits unpriced chunks and subtracts elapsed time up to
+   the running chunk's planned cost. `qualification-eta --timing-root '<timing-root>'
+   --run-log-dir '<run>'` gives the historical projection on demand.
+
+   With `--until completed` (default), `COMPLETED` includes the run's raw exit
+   code, tests and coverage verdicts, readable completed TRX count and schedule
+   count. The command maps raw exit 0 to 0 and other raw exits to 1. An invariant
+   gate failure or a stopped supervisor without a final run verdict emits
+   `ABORTED` and exits 3. `--until any-failure` also exits 1 after a newly
+   reported failing chunk. `--until never` keeps the window open after a terminal
+   event. `--timeout-minutes` expiry emits `TIMEOUT` and exits 124. Re-arm with
+   the same state path. `--once` exits 0 after one poll if no selected stop
+   event occurs. Usage, input admission and state errors exit 2.
+
+   Read each task's full report after an event. `watch-master` observes the
    remote master ref with `git ls-remote`, without fetching or changing a checkout.
    All four watchers are `antiphon-scripts` commands (`WatchTasks.cs`, `WatchQual.cs`,
    `WatchMaster.cs` and `TrxFailures.cs`), tested in process by `OrchestrationWatcherTests`
    and `WatchQualTests` with synthetic files and stubs only.
 
-3. **Dispatch immediately on every `FAILURES` line.** First extract the real failure:
+3. **Dispatch immediately on each `FAIL` line.** Read its `TEST` lines and extract
+   further detail from the chunk's TRX:
 
    ```powershell
    scripts\antiphon.cmd trx-failures '<completed-chunk.trx>'

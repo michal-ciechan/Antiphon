@@ -947,6 +947,13 @@ The overnight "rc batch" procedure, as practised 2026-10-24, repairs completed
    Repair agents never touch, stop or restart it, acquire its native lock, or run native
    or process-spawning tests on the desktop. Record its candidate SHA, run identity and
    evidence location in every brief; keep the timing/group manifest required above.
+   Arm `scripts/antiphon watch-qual --follow --log-dir <run> --timing-root <timing>
+   --heartbeat <heartbeat.json> --state-file <scratch/qual-follow.json>
+   --heartbeat-minutes 2 --timeout-minutes 28` on the supervisor's host. Use the
+   same state path across Monitor re-arms for this run. Read `FAIL` and its `TEST`
+   lines together, and investigate `POLLERR` before relying on that observation.
+   This retires `watch-rc-filtered.ps1`. The [rc qualification skill](../.claude/skills/antiphon-rc-qualification/SKILL.md#numbered-operating-procedure)
+   gives the event and exit-code contract.
 2. **Dispatch on each failing group.** As soon as a group finishes with failures or a
    watchdog timeout, dispatch one `Debug` per group, titled `Run group NN: <short label>`,
    with `--card CARD-1514` (or the rc card), `--worktree --runner server2 --kind Codex`.

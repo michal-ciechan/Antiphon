@@ -1,6 +1,6 @@
 # CARD-2275 S2 qualification follow verification
 
-The watcher emits only run-bound results and retains the last delivered chunk result across Monitor windows. The named affected classes are bounded to the legacy and follow watcher, the named repository guards, and the impacted nightly live-lane row. No full assembly is selected. Fixture work is synchronous and uses a fake clock and portable path helpers. The provisional cost is 12 minutes for each cold server build and its row, 2 minutes for the invariant build and row, plus slot admission. No OS-selected production branch is introduced.
+The watcher emits run-bound results and retains the last emitted chunk result across Monitor windows. The selection is bounded to the legacy and follow watcher, the named repository guards, and the impacted nightly live-lane row. No full assembly is selected. The new code uses the existing platform-aware record reads and process identity checks.
 
 The full task base is `9187b163ad460880cb72ba5b93b95f4c77e39376`. The landed delegate-watch verification plan covers S1.
 
@@ -11,11 +11,15 @@ The full task base is `9187b163ad460880cb72ba5b93b95f4c77e39376`. The landed del
 - R-1. Exercise the named guards and directly matched impacted nightly classes.
 - R-2. Inspect the documented Monitor command and exit map, then verify evidence-diff and the merge tree.
 
+## Performance budget
+
+The direct watcher cases use a fake clock and portable directory helpers. They launch no children and need no service or database. One case also checks the real filesystem with a disposable local fixture. The red run measured 740.688 seconds for the build, 9.562 seconds for the test host and 887.651 seconds overall with zero seconds of slot wait. There is no comparable p95 yet. Keep the checkpoint importer's existing deadlines and collect build, host and admission times from the fresh receipts. Budget about 15 minutes for the watcher build and row, another 2 minutes for the guards on the same build, and 2 minutes for the invariant build and row before slot waits.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | red | `tests/Antiphon.Tests -> bin-c2275-qual-red/` | follow-red | `/*/*/WatchQualTests/FollowRefusesAHeartbeatFromAnotherRun` | V-1 | Named witness fails at the missing follow behavior | 1 | 12 |
-| CP-2 | follow | `tests/Antiphon.Tests -> bin-c2275-qual-green/` | follow | `/*/*/WatchQualTests/*` | V-1, V-2, V-3, V-4 | All watcher methods | 17 | 12 |
+| CP-2 | follow | `tests/Antiphon.Tests -> bin-c2275-qual-green/` | follow | `/*/*/WatchQualTests/*` | V-1, V-2, V-3, V-4 | All watcher methods | 25 | 12 |
 | CP-3 | follow | CP-2 | guards | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-1 | Every named class | 9 | 2 |
 | CP-4 | follow | `tests/Antiphon.Tests.Invariants -> bin-c2275-qual-inv/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | All fixture cleanup guard methods | 1 | 2 |

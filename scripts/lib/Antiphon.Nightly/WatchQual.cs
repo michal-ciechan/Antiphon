@@ -35,19 +35,23 @@ namespace Antiphon.Nightly
     {
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "watch-qual --log-dir <dir> --state-file <file> --heartbeat <heartbeat.json> [--poll-seconds 60] [--max-minutes 28]"
-            + " [--min-file-age-seconds 5] [--heartbeat-stale-minutes 5] [--timing-root <dir>] [--once]";
+            + " [--min-file-age-seconds 5] [--heartbeat-stale-minutes 5] [--timing-root <dir>] [--once]"
+            + " [--follow --timing-root <dir> [--until completed|any-failure|never] [--timeout-minutes 28]"
+            + " [--heartbeat-minutes 2] [--hang-factor 2]]";
+
+        private static readonly string[] FollowFlags = { "--until", "--timeout-minutes", "--heartbeat-minutes", "--hang-factor" };
 
         private static readonly string[] Valued =
         {
             "--log-dir", "--state-file", "--heartbeat", "--poll-seconds", "--max-minutes", "--min-file-age-seconds", "--heartbeat-stale-minutes", "--timing-root",
         };
 
-        private static readonly string[] Switches = { "--once" };
+        private static readonly string[] Switches = { "--once", "--follow" };
 
         /// <summary>The observed run's log directory (its TRX files and summary.json).</summary>
         public string LogDir { get; init; } = "";
 
-        /// <summary>The caller-owned state file: the completed TRX paths already reported, one per line.</summary>
+        /// <summary>The caller-owned state file. Follow records chunk results; legacy mode records TRX paths.</summary>
         public string StateFile { get; init; } = "";
 
         /// <summary>The supervisor heartbeat (supervisor-heartbeat.json).</summary>
@@ -65,16 +69,44 @@ namespace Antiphon.Nightly
         /// <summary>A heartbeat this many minutes old (1 to 60) is stale.</summary>
         public int HeartbeatStaleMinutes { get; init; } = 5;
 
-        /// <summary>The qualification timing root whose ETA line each poll prints; empty for no ETA line.</summary>
+        /// <summary>The qualification timing root. Required in follow mode.</summary>
         public string TimingRoot { get; init; } = "";
 
         /// <summary>One poll, then stop (offline checks).</summary>
         public bool Once { get; init; }
 
+        public bool Follow { get; init; }
+        public string Until { get; init; } = "completed";
+        public int? TimeoutMinutes { get; init; }
+        public int HeartbeatMinutes { get; init; } = 2;
+        public double HangFactor { get; init; } = 2;
+
         /// <summary>The arguments after the command name; NightlyUsageException for a malformed line, a missing directory or file flag, or a value out of range.</summary>
         public static WatchQualOptions Parse(IReadOnlyList<string> arguments)
         {
-            var flags = NightlyArgs.Parse(arguments, Valued, Switches);
+            var flags = NightlyArgs.Parse(arguments, Valued.Concat(FollowFlags), Switches);
+            var follow = flags.Switch("--follow");
+            var until = flags.Value("--until", "completed");
+            var factor = 2.0;
+            if (follow)
+            {
+                foreach (var name in Valued.Concat(FollowFlags).Where(flags.Has))
+                {
+                    var value = flags.Value(name);
+                    if (string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal))
+                        throw new NightlyUsageException(name + " requires a value; got '" + value + "'.");
+                }
+                if (until is not ("completed" or "any-failure" or "never"))
+                    throw new NightlyUsageException("--until expects completed, any-failure or never.");
+                if (flags.Has("--max-minutes") && flags.Has("--timeout-minutes"))
+                    throw new NightlyUsageException("Specify only one of --max-minutes and --timeout-minutes.");
+                if (!double.TryParse(flags.Value("--hang-factor", "2"), NumberStyles.Float, CultureInfo.InvariantCulture, out factor)
+                    || !double.IsFinite(factor) || factor < 1)
+                    throw new NightlyUsageException("--hang-factor expects a finite number of at least 1.");
+            }
+            else if (FollowFlags.FirstOrDefault(flags.Has) is string flag)
+                throw new NightlyUsageException(flag + " requires --follow.");
+
             return new WatchQualOptions
             {
                 LogDir = flags.Required("--log-dir"),
@@ -84,8 +116,13 @@ namespace Antiphon.Nightly
                 MaxMinutes = Ranged(flags, "--max-minutes", 28, 1, 29),
                 MinFileAgeSeconds = Ranged(flags, "--min-file-age-seconds", 5, 0, 300),
                 HeartbeatStaleMinutes = Ranged(flags, "--heartbeat-stale-minutes", 5, 1, 60),
-                TimingRoot = flags.Value("--timing-root", ""),
+                TimingRoot = follow ? flags.Required("--timing-root") : flags.Value("--timing-root", ""),
                 Once = flags.Switch("--once"),
+                Follow = follow,
+                Until = until,
+                TimeoutMinutes = flags.Has("--timeout-minutes") ? Ranged(flags, "--timeout-minutes", 28, 1, 1440) : null,
+                HeartbeatMinutes = Ranged(flags, "--heartbeat-minutes", 2, 1, 1440),
+                HangFactor = factor,
             };
         }
 
@@ -112,13 +149,15 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The watch-qual command: the poll lines on host.Out as they happen, the clock and the sleep from the host. Exit
-        /// 0 when the window or the run ended; 1 when the state file cannot be read (one line on host.Error).
+        /// The legacy watch returns 0 when the window or run ends and 1 for an unreadable state file.
+        /// Follow uses the event and exit contract in the rc qualification skill.
         /// </summary>
         public static int Run(WatchQualOptions options, NightlyHost host, IFileSystem files)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (host == null) throw new ArgumentNullException(nameof(host));
             if (files == null) throw new ArgumentNullException(nameof(files));
+            if (options.Follow) return new WatchQualFollow(options, host, files).Run();
             // Full paths: a re-arm with another log directory never mistakes one run's TRX for another's of the same name.
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (files.File.Exists(options.StateFile) || files.Directory.Exists(options.StateFile))
@@ -171,15 +210,8 @@ namespace Antiphon.Nightly
         /// </summary>
         public static string FailureLine(string name, string text)
         {
-            var document = new XmlDocument { XmlResolver = null };
-            using (var reader = XmlReader.Create(new StringReader(text ?? ""), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
-                document.Load(reader);
-            var ns = new XmlNamespaceManager(document.NameTable);
-            ns.AddNamespace("t", TrxNamespace);
-            var root = document.DocumentElement;
-            if (root == null || root.LocalName != "TestRun" || root.NamespaceURI != TrxNamespace) throw new InvalidDataException("Not a supported TRX TestRun.");
-            // A complete TRX has a ResultSummary; a partially written document is retried.
-            RequireResultSummary(document.SelectSingleNode("/t:TestRun/t:ResultSummary", ns) != null);
+            using var reader = XmlReader.Create(new StringReader(text ?? ""), TrxReaderSettings());
+            var (document, ns) = ReadCompleteTrx(reader);
             var failed = document.SelectNodes(FailedResults, ns).Cast<XmlElement>().ToArray();
             if (failed.Length == 0) return null;
             var classes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -200,6 +232,22 @@ namespace Antiphon.Nightly
         internal static void RequireResultSummary(bool found)
         {
             if (!found) throw new InvalidDataException("TRX has no ResultSummary yet.");
+        }
+
+        internal static XmlReaderSettings TrxReaderSettings() =>
+            new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+
+        internal static (XmlDocument Document, XmlNamespaceManager Namespace) ReadCompleteTrx(XmlReader reader)
+        {
+            var document = new XmlDocument { XmlResolver = null };
+            document.Load(reader);
+            var ns = new XmlNamespaceManager(document.NameTable);
+            ns.AddNamespace("t", TrxNamespace);
+            var root = document.DocumentElement;
+            if (root == null || root.LocalName != "TestRun" || root.NamespaceURI != TrxNamespace)
+                throw new InvalidDataException("Not a supported TRX TestRun.");
+            RequireResultSummary(document.SelectSingleNode("/t:TestRun/t:ResultSummary", ns) != null);
+            return (document, ns);
         }
 
         private static void ReadTrx(WatchQualOptions options, NightlyHost host, IFileSystem files, HashSet<string> seen)
