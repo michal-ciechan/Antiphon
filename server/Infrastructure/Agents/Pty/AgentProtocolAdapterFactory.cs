@@ -24,7 +24,8 @@ public sealed class AgentProtocolAdapterFactory : IAgentProtocolAdapterFactory
         ILoggerFactory? loggerFactory = null,
         IOptions<Antiphon.SessionRunner.Contracts.GrokRulesSettings>? rulesSettings = null,
         ISessionRunnerDirectory? directory = null,
-        // Codex boundary: optional for hand-built harnesses, which get the runner registry.
+        // Codex boundary: optional for hand-built harnesses, which get the registered runner registry
+        // (AgentKindIntegrations.RunnerDefault, filled before first use; slice 13b).
         IAgentKindIntegrations? integrations = null)
     {
         _options = options;
@@ -33,7 +34,7 @@ public sealed class AgentProtocolAdapterFactory : IAgentProtocolAdapterFactory
         _loggerFactory = loggerFactory;
         _rulesSettings = rulesSettings;
         _directory = directory;
-        _integrations = integrations ?? CodexRunnerAgentKindIntegration.Registry;
+        _integrations = integrations ?? Antiphon.Server.Application.Services.AgentKindIntegrations.RunnerDefault;
     }
 
     public IAgentProtocolAdapter Create(AgentKind kind) => Create(kind, runnerId: null);

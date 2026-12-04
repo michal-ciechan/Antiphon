@@ -39,34 +39,4 @@ internal static class ApiErrorStubText
 
         return Prefer(assistantText, turnEndText);
     }
-
-    public static async Task<Dictionary<(Guid SessionId, string Uuid), string?>> LoadSiblingsAsync(
-        AppDbContext db,
-        IReadOnlyCollection<(Guid SessionId, string? Uuid)> stubs,
-        CancellationToken ct)
-    {
-        var uuids = stubs
-            .Where(s => !string.IsNullOrWhiteSpace(s.Uuid))
-            .Select(s => s.Uuid!)
-            .Distinct()
-            .ToList();
-        if (uuids.Count == 0)
-            return new Dictionary<(Guid, string), string?>();
-
-        var sessionIds = stubs.Select(s => s.SessionId).Distinct().ToList();
-        var rows = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => sessionIds.Contains(t.AgentSessionId)
-                && t.Kind == TranscriptKinds.AssistantText
-                && t.IsApiError == true
-                && t.Uuid != null
-                && uuids.Contains(t.Uuid))
-            .Select(t => new { t.AgentSessionId, t.Uuid, t.Text, t.Sequence })
-            .ToListAsync(ct);
-
-        return rows
-            .GroupBy(t => (t.AgentSessionId, Uuid: t.Uuid!))
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderBy(x => x.Sequence).Select(x => x.Text).FirstOrDefault());
-    }
 }

@@ -58,6 +58,16 @@ public class ComplexityChain
     /// </summary>
     public Guid ConcurrencyToken { get; set; } = Guid.NewGuid();
 
+    internal bool ClearIfExpired(DateTime now)
+    {
+        if (NotAfter is not { } notAfter || notAfter > now)
+            return false;
+
+        ClearedAt = now;
+        ConcurrencyToken = Guid.NewGuid();
+        return true;
+    }
+
     public IReadOnlyList<ComplexityCandidatePair> ParseCandidates() =>
         ParseCandidates(CandidatesJson);
 

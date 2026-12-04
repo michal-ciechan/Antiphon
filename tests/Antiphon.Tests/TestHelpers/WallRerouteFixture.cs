@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -250,6 +251,8 @@ internal static class WallRerouteFixture
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
@@ -289,6 +292,7 @@ internal static class WallRerouteFixture
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             services.AddSingleton<CapacityRecoveryService>();
             services.AddSingleton<IDelegateSessionStopper>(Stopper);
@@ -299,6 +303,8 @@ internal static class WallRerouteFixture
             });
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddScoped<RoutingPinService>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
             services.AddScoped<ComplexityRoutingService>();
             services.AddScoped<AgentTaskService>();
             _provider = services.BuildServiceProvider();

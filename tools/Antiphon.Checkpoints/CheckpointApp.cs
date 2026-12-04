@@ -143,7 +143,7 @@ public static class CheckpointApp
         {
             WriteRunText(context, runDirectory, "host.txt", runtime.HostSnapshotText
                 ?? HostSnapshot.Capture(BuildSlotClient.DefaultEndpoint(OperatingSystem.IsWindows())));
-            WriteRunText(context, runDirectory, "git.txt", runtime.GitSnapshotText ?? GitSnapshot.Capture(repo));
+            WriteRunText(context, runDirectory, "git.txt", runtime.GitSnapshotText ?? GitSnapshot.Capture(repo, trackedOnly: source.UsesHead));
         }
         var store = new RunStateStore(context);
         var state = new RunState
@@ -443,8 +443,12 @@ public static class CheckpointApp
 
         var selectedBuildIds = selected.Where(row => !row.IsCommand)
             .Select(row => row.Build).ToHashSet(StringComparer.Ordinal);
+        var outputCleanup = new CheckpointOutputCleanup(context);
         model.OutputPaths = manifest.Builds.Where(build => selectedBuildIds.Contains(build.Id))
-            .SelectMany(build => new CheckpointOutputCleanup(context).MatchingIsolatedDirectories(repo, build.Id))
+            .SelectMany(build => source.UsesHead
+                ? [Path.TrimEndingDirectorySeparator(BuildConfinement.LayoutFor(repo, build.Project, build.OutputPath).Owned)]
+                : outputCleanup.MatchingIsolatedDirectories(repo, build.Id))
+            .Where(path => !source.UsesHead || context.Io.DirectoryExists(path) || context.Io.FileExists(path))
             .Distinct(StringComparer.Ordinal)
             .ToList();
         FinalizationPhase("output-discovery");
@@ -458,7 +462,7 @@ public static class CheckpointApp
                 throw new OperationCanceledException(owner.Reason);
             if (!request.KeepOutputs)
             {
-                var clean = new CheckpointOutputCleanup(context).CleanOwnedOutputs(repo, manifest.Builds.Select(build => build.Id).ToList(), model.ExitCode,
+                var clean = outputCleanup.CleanOwnedOutputs(repo, manifest.Builds.Select(build => build.Id).ToList(), model.ExitCode,
                     request.CleanOnRed, dryRun: false, beforeDelete: owner.Bound ? () => owner.Ended.ThrowIfCancellationRequested() : null,
                     createdPaths: state.CreatedOutputPaths);
                 if (clean.KeptBecauseRed)
@@ -636,8 +640,8 @@ public static class CheckpointApp
             WriteRunText(context, runDirectory, "manifest.resolved.yaml", ManifestLoader.ToYaml(manifest));
             request.RepoRoot = repo;
             request.Rows = selected.Select(row => row.Id).ToList();
-            var capture = runtime.SourceCapture ?? new SourceSnapshot().Capture;
-            request.Source = new SourceEvidence { Start = capture(repo) };
+            var capture = runtime.SourceCapture ?? (request.Source.UsesHead ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
+            request.Source = new SourceEvidence { Start = capture(repo), SourceMode = request.Source.SourceMode };
             if (request.ExpectedSourceSha is not null)
             {
                 if (!System.Text.RegularExpressions.Regex.IsMatch(request.ExpectedSourceSha, "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"))

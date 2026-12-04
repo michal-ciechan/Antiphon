@@ -2,9 +2,8 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -27,13 +26,11 @@ public sealed class ApiErrorRecoveryService
     internal const string WallUnparsedFailureReason = "WallUnparsed";
 
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly SessionMessageQueueService _queue;
-    private readonly AgentSessionRuntime _runtime;
+    private readonly IRecoveryDelivery _delivery;
     private readonly SupervisionSettings _supervision;
     private readonly ApiErrorRecoverySettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<ApiErrorRecoveryService> _logger;
-    private readonly CapacityRecoveryService? _capacityRecovery;
 
     public ApiErrorRecoveryService(
         IServiceScopeFactory scopeFactory,
@@ -41,17 +38,24 @@ public sealed class ApiErrorRecoveryService
         AgentSessionRuntime runtime,
         IOptions<SupervisionSettings> settings,
         TimeProvider time,
-        ILogger<ApiErrorRecoveryService> logger,
-        CapacityRecoveryService? capacityRecovery = null)
+        ILogger<ApiErrorRecoveryService> logger)
+        : this(scopeFactory, new RecoveryDelivery(queue, runtime), settings, time, logger)
+    {
+    }
+
+    internal ApiErrorRecoveryService(
+        IServiceScopeFactory scopeFactory,
+        IRecoveryDelivery delivery,
+        IOptions<SupervisionSettings> settings,
+        TimeProvider time,
+        ILogger<ApiErrorRecoveryService> logger)
     {
         _scopeFactory = scopeFactory;
-        _queue = queue;
-        _runtime = runtime;
+        _delivery = delivery;
         _supervision = settings.Value;
         _settings = settings.Value.ApiErrorRecovery;
         _time = time;
         _logger = logger;
-        _capacityRecovery = capacityRecovery;
     }
 
     /// <summary>
@@ -86,48 +90,43 @@ public sealed class ApiErrorRecoveryService
         bool raiseIncident = true)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IApiErrorRecoveryStore>();
 
-        var existing = await db.ApiErrorRecoveries
-            .FirstOrDefaultAsync(r => r.AgentSessionId == sessionId && r.StubSequence == stubSequence, ct);
+        var existing = await store.FindAdoptedAsync(sessionId, stubSequence, ct);
         if (existing is not null)
         {
-            await TryRepairQuotaClassificationAsync(db, scope.ServiceProvider, existing, sessionId, errorText, ct);
+            await TryRepairQuotaClassificationAsync(store, scope.ServiceProvider, existing, sessionId, errorText, ct);
             await TryRepairEmptyWallAsync(
-                db, scope.ServiceProvider, existing, sessionId, errorText, ct);
+                store, scope.ServiceProvider, existing, sessionId, errorText, ct);
             return existing;
         }
 
         var now = UtcNow();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         ApiErrorRecovery row;
         try
         {
             row = await BuildNewRowAsync(
-                db, scope.ServiceProvider, sessionId, stubSequence, stubUuid, apiErrorClass, apiErrorStatus, errorText, now, ct);
-            db.ApiErrorRecoveries.Add(row);
+                store, scope.ServiceProvider, sessionId, stubSequence, stubUuid, apiErrorClass, apiErrorStatus, errorText, now, ct);
+            store.Add(row);
 
-            var older = await db.ApiErrorRecoveries
-                .Where(r => r.AgentSessionId == sessionId
-                    && r.StubSequence < stubSequence
-                    && r.ResolvedAt == null)
-                .ToListAsync(ct);
+            var older = await store.LoadOlderUnresolvedAsync(sessionId, stubSequence, ct);
             foreach (var prior in older)
                 Resolve(prior, now, ApiErrorRecoveryReasons.Replaced);
 
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch (DbUpdateException ex) when (IsUniqueAdoptionConflict(ex))
+        catch (Exception ex) when (store.IsUniqueAdoptionConflict(ex))
         {
             // Unique (AgentSessionId, StubSequence) — a concurrent sweep/turn-end already wrote it.
             await tx.RollbackAsync(ct);
-            db.ChangeTracker.Clear();
-            var raced = await db.ApiErrorRecoveries.SingleAsync(
-                r => r.AgentSessionId == sessionId && r.StubSequence == stubSequence, ct);
-            await TryRepairQuotaClassificationAsync(db, scope.ServiceProvider, raced, sessionId, errorText, ct);
+            unitOfWork.Discard();
+            var raced = await store.ReadAdoptedAsync(sessionId, stubSequence, ct);
+            await TryRepairQuotaClassificationAsync(store, scope.ServiceProvider, raced, sessionId, errorText, ct);
             await TryRepairEmptyWallAsync(
-                db, scope.ServiceProvider, raced, sessionId, errorText, ct);
+                store, scope.ServiceProvider, raced, sessionId, errorText, ct);
             return raced;
         }
 
@@ -137,7 +136,7 @@ public sealed class ApiErrorRecoveryService
             sessionId, stubSequence, row.Classification, row.NextAttemptAt, row.ResolvedReason);
 
         if (raiseIncident)
-            await RaiseAdoptIncidentAsync(scope.ServiceProvider, db, row, errorText, ct);
+            await RaiseAdoptIncidentAsync(scope.ServiceProvider, store, row, errorText, ct);
 
         return row;
     }
@@ -147,25 +146,15 @@ public sealed class ApiErrorRecoveryService
         var now = UtcNow();
         var cutoff = now - TimeSpan.FromMinutes(Math.Max(1, _settings.AdoptWindowMinutes));
 
-        List<StubRow> stubs;
+        List<ApiErrorStubRow> stubs;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var turnEnds = await db.TranscriptEntries.AsNoTracking()
-                .Where(t => t.IsApiError == true
-                    && t.Kind == TranscriptKinds.TurnEnd
-                    && t.CreatedAt >= cutoff)
-                .OrderBy(t => t.AgentSessionId)
-                .ThenBy(t => t.Sequence)
-                .Select(t => new StubRow(
-                    t.AgentSessionId, t.Sequence, t.Uuid, t.ApiErrorClass, t.ApiErrorStatus, t.Text,
-                    t.Timestamp, t.CreatedAt))
-                .ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<IApiErrorRecoveryStore>();
+            var turnEnds = await store.LoadRecentStubsAsync(cutoff, ct);
 
             // CARD-0401: Claude puts the error string on the sibling AssistantText (same uuid);
             // TurnEnd.Text is null. Codex has no split — fall back to TurnEnd.Text.
-            var siblings = await ApiErrorStubText.LoadSiblingsAsync(
-                db,
+            var siblings = await store.LoadSiblingsAsync(
                 turnEnds.Select(t => (t.AgentSessionId, t.Uuid)).ToList(),
                 ct);
             stubs = turnEnds
@@ -210,10 +199,8 @@ public sealed class ApiErrorRecoveryService
                 try
                 {
                     await using var settleScope = _scopeFactory.CreateAsyncScope();
-                    var settleDb = settleScope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    if (await settleDb.AgentTasks.AsNoTracking().AnyAsync(t =>
-                            t.AgentSessionId == stub.AgentSessionId
-                            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct))
+                    var store = settleScope.ServiceProvider.GetRequiredService<IApiErrorRecoveryStore>();
+                    if (await store.HasOpenTaskAsync(stub.AgentSessionId, ct))
                     {
                         var reply = settleScope.ServiceProvider.GetService<AgentTaskReplyService>();
                         if (reply is not null)
@@ -240,11 +227,8 @@ public sealed class ApiErrorRecoveryService
         List<Guid> dueIds;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            dueIds = await db.ApiErrorRecoveries.AsNoTracking()
-                .Where(r => r.ResolvedAt == null && r.NextAttemptAt != null && r.NextAttemptAt <= now)
-                .Select(r => r.Id)
-                .ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<IApiErrorRecoveryStore>();
+            dueIds = await store.LoadDueIdsAsync(now, ct);
         }
 
         var fired = 0;
@@ -272,51 +256,46 @@ public sealed class ApiErrorRecoveryService
     private async Task<bool> FireOneAsync(Guid recoveryId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var recovery = await db.ApiErrorRecoveries.FirstOrDefaultAsync(r => r.Id == recoveryId, ct);
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<IApiErrorRecoveryStore>();
+        var recovery = await store.FindRecoveryAsync(recoveryId, ct);
         if (recovery is null || recovery.ResolvedAt is not null || recovery.NextAttemptAt is null)
             return false;
 
-        var session = await db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == recovery.AgentSessionId, ct);
+        var session = await store.LoadSessionAsync(recovery.AgentSessionId, ct);
         if (session is null || session.Status != SessionStatus.Running)
             return false;
-        if (!_runtime.ListLiveSessions().Contains(recovery.AgentSessionId))
+        if (!_delivery.IsLive(recovery.AgentSessionId))
             return false;
 
         // Never act on "the transcript does not contain X" without pulling first (CARD-0055).
-        await _runtime.CatchUpTranscriptAsync(recovery.AgentSessionId, ct);
+        await _delivery.CatchUpTranscriptAsync(recovery.AgentSessionId, ct);
 
-        var stub = await db.TranscriptEntries.AsNoTracking().FirstOrDefaultAsync(
-            t => t.AgentSessionId == recovery.AgentSessionId && t.Sequence == recovery.StubSequence, ct);
+        var stub = await store.LoadStubAsync(recovery.AgentSessionId, recovery.StubSequence, ct);
         if (stub is not null)
         {
             await EnsureAdoptedAsync(recovery.AgentSessionId, recovery.StubSequence,
                 recovery.StubUuid, recovery.ApiErrorClass, recovery.ApiErrorStatus, stub.Text, ct,
                 raiseIncident: false);
-            await db.Entry(recovery).ReloadAsync(ct);
+            await store.ReloadAsync(recovery, ct);
             if (recovery.ResolvedAt is not null || recovery.NextAttemptAt is null)
                 return false;
         }
 
-        var laterPrompt = await TranscriptPromptSpan.HasTurnPromptAfterAsync(
-            db, recovery.AgentSessionId, recovery.StubSequence, ct);
+        var laterPrompt = await services.GetRequiredService<IApiErrorRecoveryPromptReader>()
+            .HasTurnPromptAfterAsync(recovery.AgentSessionId, recovery.StubSequence, ct);
         if (laterPrompt)
         {
             Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.Superseded);
-            await db.SaveChangesAsync(ct);
+            await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
             return false;
         }
 
-        var newerStub = await db.TranscriptEntries.AsNoTracking().AnyAsync(
-            t => t.AgentSessionId == recovery.AgentSessionId
-                && t.Kind == TranscriptKinds.TurnEnd
-                && t.IsApiError == true
-                && t.Sequence > recovery.StubSequence, ct);
+        var newerStub = await store.HasNewerStubAsync(recovery.AgentSessionId, recovery.StubSequence, ct);
         if (newerStub)
         {
             Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.Replaced);
-            await db.SaveChangesAsync(ct);
+            await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
             return false;
         }
 
@@ -331,11 +310,7 @@ public sealed class ApiErrorRecoveryService
             return false;
         }
 
-        var openTaskId = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == recovery.AgentSessionId
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
-            .Select(t => (Guid?)t.Id)
-            .FirstOrDefaultAsync(ct);
+        var openTaskId = await store.FindOpenTaskIdAsync(recovery.AgentSessionId, ct);
         if (openTaskId is { } taskId)
             prompt = $"{DelegationReportFormatter.TaskMarker(taskId)} {prompt}";
 
@@ -344,27 +319,24 @@ public sealed class ApiErrorRecoveryService
         // A failed enqueue is retried after the short claim lease without charging an attempt.
         var expectedDue = recovery.NextAttemptAt.Value;
         var claimUntil = UtcNow().AddMinutes(2);
-        var claimed = await db.ApiErrorRecoveries
-            .Where(r => r.Id == recovery.Id && r.ResolvedAt == null
-                && r.NextAttemptAt == expectedDue && r.AttemptCount == recovery.AttemptCount)
-            .ExecuteUpdateAsync(update => update.SetProperty(r => r.NextAttemptAt, (DateTime?)claimUntil), ct);
+        var claimed = await services.GetRequiredService<ISetBasedWriter>().UpdateAsync<ApiErrorRecovery>(
+            r => r.Id == recovery.Id && r.ResolvedAt == null
+                && r.NextAttemptAt == expectedDue && r.AttemptCount == recovery.AttemptCount,
+            [ColumnValue<ApiErrorRecovery>.Of(r => r.NextAttemptAt, (DateTime?)claimUntil)], ct);
         if (claimed != 1)
             return false;
 
-        await _queue.EnqueueAsync(
-            recovery.AgentSessionId, prompt, MessageSendMode.WhenIdle, ct,
-            origin: QueuedMessageOrigin.Supervision);
+        await _delivery.EnqueueAsync(
+            recovery.AgentSessionId, prompt, MessageSendMode.WhenIdle, QueuedMessageOrigin.Supervision, ct);
 
-        await db.Entry(recovery).ReloadAsync(ct);
+        await store.ReloadAsync(recovery, ct);
         if (recovery.ResolvedAt is not null)
             return false;
         if (openTaskId is { } claimedTaskId
-            && await db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == claimedTaskId
-                && t.Status == AgentTaskStatus.Blocked
-                && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded, ct))
+            && await store.IsQuotaBlockedAsync(claimedTaskId, ct))
         {
             Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.QuotaBlocked);
-            await db.SaveChangesAsync(ct);
+            await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
             return false;
         }
 
@@ -383,8 +355,8 @@ public sealed class ApiErrorRecoveryService
             recovery.NextAttemptAt = next is TimeSpan gap ? now + gap : null;
         }
 
-        await MaybeRaiseDeadTimeIncidentAsync(scope.ServiceProvider, db, recovery, now, ct);
-        await db.SaveChangesAsync(ct);
+        await MaybeRaiseDeadTimeIncidentAsync(services, store, recovery, now, ct);
+        await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
 
         _logger.LogInformation(
             "Enqueued API-error resume for session {SessionId} seq {Sequence} "
@@ -395,7 +367,7 @@ public sealed class ApiErrorRecoveryService
     }
 
     private async Task<ApiErrorRecovery> BuildNewRowAsync(
-        AppDbContext db,
+        IApiErrorRecoveryStore store,
         IServiceProvider services,
         Guid sessionId,
         long stubSequence,
@@ -406,8 +378,8 @@ public sealed class ApiErrorRecoveryService
         DateTime now,
         CancellationToken ct)
     {
-        var sibling = await CapacityEvidence.LoadSiblingAsync(db, sessionId, stubUuid, ct);
-        var turnEnd = await CapacityEvidence.LoadTurnEndAsync(db, sessionId, stubSequence, ct);
+        var sibling = await store.LoadSiblingAsync(sessionId, stubUuid, ct);
+        var turnEnd = await store.LoadTurnEndAsync(sessionId, stubSequence, ct);
         var evidence = CapacityEvidence.Resolve(
             turnEnd.Timestamp, sibling.Timestamp, turnEnd.CreatedAt, now);
         errorText = ApiErrorStubText.Prefer(sibling.Text, errorText);
@@ -439,7 +411,7 @@ public sealed class ApiErrorRecoveryService
         if (classification == ApiErrorClassification.Wall)
         {
             var availability = services.GetRequiredService<ModelAvailability>();
-            return await ApplyWallAsync(db, availability, row, sessionId, errorText, now, ct,
+            return await ApplyWallAsync(store, services, availability, row, sessionId, errorText, now, ct,
                 isNew: true, providerTimeZoneId: turnEnd.TimeZoneId ?? sibling.TimeZoneId);
         }
 
@@ -456,7 +428,8 @@ public sealed class ApiErrorRecoveryService
     /// <see cref="WallUnparsedFailureReason"/> and still does not enter the 30-minute ladder.
     /// </summary>
     private async Task<ApiErrorRecovery> ApplyWallAsync(
-        AppDbContext db,
+        IApiErrorRecoveryStore store,
+        IServiceProvider services,
         ModelAvailability availability,
         ApiErrorRecovery row,
         Guid sessionId,
@@ -466,22 +439,20 @@ public sealed class ApiErrorRecoveryService
         bool isNew = true,
         string? providerTimeZoneId = null)
     {
+        var capacityRecovery = services.GetService<IApiErrorRecoveryCapacity>();
         var alreadyQuotaBlocked = row.ResolvedReason == ApiErrorRecoveryReasons.QuotaBlocked;
         var evidenceAt = row.EvidenceAt ?? now;
-        if (await IsWallSupersededAsync(db, sessionId, row.StubSequence, ct))
+        if (await IsWallSupersededAsync(store, sessionId, row.StubSequence, ct))
         {
             Resolve(row, now, ApiErrorRecoveryReasons.Superseded);
             return row;
         }
 
-        var fallback = await ResolveFallbackAliasAsync(db, sessionId, ct);
+        var fallback = await ResolveFallbackAliasAsync(store, sessionId, ct);
         var wall = UsageLimitWallParser.Parse(evidenceAt, errorText, fallback, providerTimeZoneId);
         row.ResetAtUtc = wall?.ResetAt;
 
-        var wallDeaths = await db.ApiErrorRecoveries.CountAsync(
-            r => r.AgentSessionId == sessionId
-                && r.Classification == ApiErrorClassification.Wall
-                && r.ResolvedReason != ApiErrorRecoveryReasons.Superseded, ct);
+        var wallDeaths = await store.CountWallDeathsAsync(sessionId, ct);
         // A new row is not in the count yet; a repair of an existing row already is.
         var parked = !_supervision.CapacityRecovery.Enabled
             && ApiErrorRetrySchedule.WallIsParked(
@@ -502,16 +473,9 @@ public sealed class ApiErrorRecoveryService
             // Delayed repair whose deadline is already past: still write the historical deadline;
             // the hold clear primitive expires it immediately rather than rolling from repair time.
         }
-        var session = await db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.LoadSessionAsync(sessionId, ct);
         var kind = session?.AgentKind ?? AgentKind.ClaudeCode;
-        var owningTask = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                    || (t.Status == AgentTaskStatus.Blocked
-                        && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)))
-            .Select(t => new { t.Id, t.Status })
-            .FirstOrDefaultAsync(ct);
+        var owningTask = await store.FindWallTaskAsync(sessionId, ct);
         var openTaskId = owningTask?.Id;
 
         var hold = await availability.UpsertAutoDetectedAsync(
@@ -539,8 +503,8 @@ public sealed class ApiErrorRecoveryService
                 || string.Equals(row.ApiErrorClass, "usage_limit_exceeded", StringComparison.OrdinalIgnoreCase)
                 || UsageLimitWallParser.IsQuotaRefusal(errorText))))
         {
-            if (_capacityRecovery is not null && openTaskId is not null)
-                await _capacityRecovery.SupersedeTaskWaitsOnAsync(db, openTaskId.Value,
+            if (capacityRecovery is not null && openTaskId is not null)
+                await capacityRecovery.SupersedeTaskWaitsAsync(openTaskId.Value,
                     "subscription-quota-blocked", ct);
             if (openTaskId is not null && row.LastEnqueuedAt is { } lastEnqueued)
             {
@@ -549,15 +513,14 @@ public sealed class ApiErrorRecoveryService
                 var marker = DelegationReportFormatter.TaskMarker(openTaskId.Value);
                 var transientBody = $"{marker} {_settings.TransientPrompt}";
                 var wallBody = $"{marker} {_settings.WallPrompt}";
-                await db.SessionQueuedMessages
-                    .Where(m => m.AgentSessionId == sessionId
+                await services.GetRequiredService<ISetBasedWriter>().UpdateAsync<SessionQueuedMessage>(
+                    m => m.AgentSessionId == sessionId
                         && m.Status == QueuedMessageStatus.Pending
                         && m.Origin == QueuedMessageOrigin.Supervision
                         && (m.Body == transientBody || m.Body == wallBody)
                         && m.CreatedAt >= row.DetectedAt.AddSeconds(-1)
-                        && m.CreatedAt <= lastEnqueued.AddSeconds(1))
-                    .ExecuteUpdateAsync(update => update.SetProperty(
-                        m => m.Status, QueuedMessageStatus.Canceled), ct);
+                        && m.CreatedAt <= lastEnqueued.AddSeconds(1),
+                    [ColumnValue<SessionQueuedMessage>.Of(m => m.Status, QueuedMessageStatus.Canceled)], ct);
             }
             Resolve(row, now, ApiErrorRecoveryReasons.QuotaBlocked);
             return row;
@@ -566,9 +529,9 @@ public sealed class ApiErrorRecoveryService
         // Production always registers CapacityRecoveryService; honor IsEnabled so a disabled
         // recovery does not stamp CapacityWaitId. A wait created while disabled would never
         // reconcile (ReconcileAsync returns immediately) and the reply path would retain Working.
-        if (_capacityRecovery is { IsEnabled: true })
+        if (capacityRecovery is { IsEnabled: true })
         {
-            var wait = await _capacityRecovery.EnsureWaitOnAsync(db, new CapacityWaitRegistration
+            var wait = await capacityRecovery.EnsureWaitAsync(new CapacityWaitRegistration
             {
                 ConsumerKey = $"session:{sessionId:N}",
                 ConsumerKind = CapacityWaitConsumerKind.LiveSession,
@@ -585,7 +548,7 @@ public sealed class ApiErrorRecoveryService
             }, ct);
             row.CapacityWaitId = wait.Id;
             if (isNew)
-                await _capacityRecovery.BumpWaveOnAsync(db, kind, now, ct);
+                await capacityRecovery.BumpWaveAsync(kind, now, ct);
         }
 
         if (parked)
@@ -611,26 +574,23 @@ public sealed class ApiErrorRecoveryService
     /// changed source, no improvement or a second parse-version correction is a no-op.
     /// </summary>
     private async Task TryRepairQuotaClassificationAsync(
-        AppDbContext db, IServiceProvider services, ApiErrorRecovery existing,
+        IApiErrorRecoveryStore store, IServiceProvider services, ApiErrorRecovery existing,
         Guid sessionId, string? errorText, CancellationToken ct)
     {
         if (existing.Classification is not (ApiErrorClassification.Unknown or ApiErrorClassification.Transient))
             return;
-        var sibling = await CapacityEvidence.LoadSiblingAsync(db, sessionId, existing.StubUuid, ct);
-        var turnEnd = await CapacityEvidence.LoadTurnEndAsync(db, sessionId, existing.StubSequence, ct);
+        var sibling = await store.LoadSiblingAsync(sessionId, existing.StubUuid, ct);
+        var turnEnd = await store.LoadTurnEndAsync(sessionId, existing.StubSequence, ct);
         var preferred = ApiErrorStubText.Prefer(sibling.Text, ApiErrorStubText.Prefer(errorText, turnEnd.Text));
         if (ApiErrorClassifier.Classify(existing.ApiErrorClass, existing.ApiErrorStatus, preferred)
             != ApiErrorClassification.Wall)
             return;
-        if (await IsWallSupersededAsync(db, sessionId, existing.StubSequence, ct))
+        if (await IsWallSupersededAsync(store, sessionId, existing.StubSequence, ct))
             return;
         if (existing.AppliedHoldId is { } oldHoldId
-            && await db.ModelAvailabilityHolds.AsNoTracking().AnyAsync(
-                h => h.Id == oldHoldId && h.ClearedAt != null, ct))
+            && await store.IsHoldClearedAsync(oldHoldId, ct))
             return;
-        var latest = await db.ApiErrorRecoveries.AsNoTracking()
-            .Where(r => r.AgentSessionId == sessionId)
-            .MaxAsync(r => r.StubSequence, ct);
+        var latest = await store.LoadLatestStubSequenceAsync(sessionId, ct);
         if (latest != existing.StubSequence)
             return;
 
@@ -641,14 +601,14 @@ public sealed class ApiErrorRecoveryService
         existing.EvidenceTimestampSource = evidence.Source;
         existing.EvidenceDigest = CapacityEvidence.Digest(preferred);
         existing.EvidenceStatus = string.IsNullOrWhiteSpace(preferred) ? "empty" : "text";
-        await ApplyWallAsync(db, services.GetRequiredService<ModelAvailability>(), existing,
+        await ApplyWallAsync(store, services, services.GetRequiredService<ModelAvailability>(), existing,
             sessionId, preferred, UtcNow(), ct, isNew: false,
             providerTimeZoneId: turnEnd.TimeZoneId ?? sibling.TimeZoneId);
-        await db.SaveChangesAsync(ct);
+        await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
     }
 
     private async Task TryRepairEmptyWallAsync(
-        AppDbContext db,
+        IApiErrorRecoveryStore store,
         IServiceProvider services,
         ApiErrorRecovery existing,
         Guid sessionId,
@@ -661,7 +621,7 @@ public sealed class ApiErrorRecoveryService
             return;
         try
         {
-            await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+            await _delivery.CatchUpTranscriptAsync(sessionId, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -669,7 +629,7 @@ public sealed class ApiErrorRecoveryService
             return;
         }
 
-        if (await IsWallSupersededAsync(db, sessionId, existing.StubSequence, ct))
+        if (await IsWallSupersededAsync(store, sessionId, existing.StubSequence, ct))
             return;
 
         var digest = CapacityEvidence.Digest(errorText);
@@ -678,8 +638,8 @@ public sealed class ApiErrorRecoveryService
             || existing.EvidenceDigest != digest;
         var parseUpgrade = existing.ParseVersion is null or < UsageLimitWallParser.ParseVersion
             && existing.EvidenceStatus != "parse-corrected";
-        var siblingEarly = await CapacityEvidence.LoadSiblingAsync(db, sessionId, existing.StubUuid, ct);
-        var turnEndEarly = await CapacityEvidence.LoadTurnEndAsync(db, sessionId, existing.StubSequence, ct);
+        var siblingEarly = await store.LoadSiblingAsync(sessionId, existing.StubUuid, ct);
+        var turnEndEarly = await store.LoadTurnEndAsync(sessionId, existing.StubSequence, ct);
         var incomingEarly = CapacityEvidence.Resolve(
             turnEndEarly.Timestamp, siblingEarly.Timestamp, turnEndEarly.CreatedAt, existing.DetectedAt);
         var currentEarly = new CapacityEvidence.Facts(
@@ -693,7 +653,7 @@ public sealed class ApiErrorRecoveryService
             {
                 existing.EvidenceAt = onlyTime.At;
                 existing.EvidenceTimestampSource = onlyTime.Source;
-                await db.SaveChangesAsync(ct);
+                await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
             }
 
             return;
@@ -702,8 +662,7 @@ public sealed class ApiErrorRecoveryService
         if (existing.AppliedHoldId is null)
             return;
 
-        var hold = await db.ModelAvailabilityHolds
-            .FirstOrDefaultAsync(h => h.Id == existing.AppliedHoldId, ct);
+        var hold = await store.FindHoldAsync(existing.AppliedHoldId.Value, ct);
         if (hold is null)
             return;
         if (hold.ClearedAt is not null)
@@ -714,7 +673,7 @@ public sealed class ApiErrorRecoveryService
             return;
         if (hold.SourceSessionId is { } source && source != sessionId)
             return;
-        var session = await db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.LoadSessionAsync(sessionId, ct);
         if (session is not null && hold.Kind != session.AgentKind)
             return;
         var parsed = UsageLimitWallParser.Parse(existing.EvidenceAt ?? existing.DetectedAt, errorText,
@@ -724,8 +683,8 @@ public sealed class ApiErrorRecoveryService
             && !string.Equals(hold.ModelAlias, parsed.ModelAlias, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var sibling = await CapacityEvidence.LoadSiblingAsync(db, sessionId, existing.StubUuid, ct);
-        var turnEnd = await CapacityEvidence.LoadTurnEndAsync(db, sessionId, existing.StubSequence, ct);
+        var sibling = await store.LoadSiblingAsync(sessionId, existing.StubUuid, ct);
+        var turnEnd = await store.LoadTurnEndAsync(sessionId, existing.StubSequence, ct);
         var incoming = CapacityEvidence.Resolve(
             turnEnd.Timestamp, sibling.Timestamp, turnEnd.CreatedAt, existing.DetectedAt);
         var current = new CapacityEvidence.Facts(
@@ -739,35 +698,23 @@ public sealed class ApiErrorRecoveryService
         }
 
         var availability = services.GetRequiredService<ModelAvailability>();
-        await ApplyWallAsync(db, availability, existing, sessionId, errorText, UtcNow(), ct,
+        await ApplyWallAsync(store, services, availability, existing, sessionId, errorText, UtcNow(), ct,
             isNew: false, providerTimeZoneId: turnEnd.TimeZoneId ?? sibling.TimeZoneId);
         if (parseUpgrade && !textImproved)
             existing.EvidenceStatus = "parse-corrected";
-        await db.SaveChangesAsync(ct);
+        await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
         _logger.LogInformation(
             "Repaired API-error wall session {SessionId} seq {Sequence} from empty stub text ({Length} chars)",
             sessionId, existing.StubSequence, errorText.Trim().Length);
     }
 
     private static async Task<bool> IsWallSupersededAsync(
-        AppDbContext db, Guid sessionId, long stubSequence, CancellationToken ct)
+        IApiErrorRecoveryStore store, Guid sessionId, long stubSequence, CancellationToken ct)
     {
-        var sessionKind = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (AgentKind?)s.AgentKind)
-            .FirstOrDefaultAsync(ct) ?? AgentKind.Raw;
-        var rulesIds = (await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.System
-                && m.RulesRefreshKey != null)
-            .Select(m => m.Id)
-            .ToListAsync(ct)).ToHashSet();
+        var sessionKind = await store.LoadSessionKindAsync(sessionId, ct) ?? AgentKind.Raw;
+        var rulesIds = (await store.LoadRulesMessageIdsAsync(sessionId, ct)).ToHashSet();
 
-        var later = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Sequence > stubSequence)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Kind, t.Text, t.IsApiError, t.StopReason, t.Sequence })
-            .ToListAsync(ct);
+        var later = await store.LoadLaterTranscriptAsync(sessionId, stubSequence, ct);
         // A Grok completion reminder (or a backed rules header) and the turn it ends are
         // not the session moving on. A real prompt still supersedes, as before.
         var housekeepingTurn = false;
@@ -800,40 +747,27 @@ public sealed class ApiErrorRecoveryService
             }
         }
 
-        var latestTask = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .OrderByDescending(t => t.CreatedAt)
-            .Select(t => (AgentTaskStatus?)t.Status)
-            .FirstOrDefaultAsync(ct);
+        var latestTask = await store.LoadLatestTaskStatusAsync(sessionId, ct);
         return latestTask is AgentTaskStatus.Failed
             or AgentTaskStatus.Canceled
             or AgentTaskStatus.Succeeded;
     }
 
     private static async Task<string?> ResolveFallbackAliasAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        IApiErrorRecoveryStore store, Guid sessionId, CancellationToken ct)
     {
-        var session = await db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.LoadSessionAsync(sessionId, ct);
         var kind = session?.AgentKind ?? AgentKind.ClaudeCode;
         var fromSession = ModelAlias.Normalize(kind, session?.EffectiveModelId);
         if (fromSession is not null)
             return fromSession;
 
-        var sessionIdText = sessionId.ToString("D");
-        var agent = await db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => new { a.ModelId, a.ModelLevel })
-            .FirstOrDefaultAsync(ct);
+        var agent = await store.FindAgentModelAsync(sessionId, ct);
         var fromAgent = ModelAlias.Normalize(kind, agent?.ModelId);
         if (fromAgent is not null)
             return fromAgent;
 
-        var taskLevel = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .OrderByDescending(t => t.CreatedAt)
-            .Select(t => (AgentModelLevel?)t.ModelLevel)
-            .FirstOrDefaultAsync(ct);
+        var taskLevel = await store.LoadLatestTaskModelLevelAsync(sessionId, ct);
         if (taskLevel is { } level)
             return ModelLevelAliases.For(kind, level);
         if (agent is not null)
@@ -855,21 +789,18 @@ public sealed class ApiErrorRecoveryService
     }
 
     private async Task RaiseAdoptIncidentAsync(
-        IServiceProvider services, AppDbContext db, ApiErrorRecovery row, string? errorText,
+        IServiceProvider services, IApiErrorRecoveryStore store, ApiErrorRecovery row, string? errorText,
         CancellationToken ct)
     {
-        var hasOpenTask = await db.AgentTasks.AsNoTracking().AnyAsync(
-            t => t.AgentSessionId == row.AgentSessionId
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
+        var hasOpenTask = await store.HasOpenTaskAsync(row.AgentSessionId, ct);
         if (hasOpenTask)
             return; // the task defer/fail arm owns the incident (and the git-dirt detail)
 
-        var already = await db.AgentIncidents.AsNoTracking().AnyAsync(
-            i => i.SessionId == row.AgentSessionId && i.Kind == AgentIncidentKind.ApiErrorTurnDied, ct);
+        var already = await store.HasAdoptionIncidentAsync(row.AgentSessionId, ct);
         if (already)
             return;
 
-        var channelBound = await IsChannelBoundAsync(db, row.AgentSessionId, ct);
+        var channelBound = await IsChannelBoundAsync(store, row.AgentSessionId, ct);
         AlertSeverity severity;
         string failureReason;
         string message;
@@ -895,10 +826,9 @@ public sealed class ApiErrorRecoveryService
             severity = AlertSeverity.Warning;
             failureReason = ApiErrorRecoveryReasons.WallModelPaused;
             var quoted = QuoteError(errorText);
-            var session = await db.AgentSessions.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == row.AgentSessionId, ct);
+            var session = await store.LoadSessionAsync(row.AgentSessionId, ct);
             var kind = session?.AgentKind ?? AgentKind.ClaudeCode;
-            var alias = await ResolveFallbackAliasAsync(db, row.AgentSessionId, ct) ?? "unknown";
+            var alias = await ResolveFallbackAliasAsync(store, row.AgentSessionId, ct) ?? "unknown";
             var statusBit = row.ApiErrorStatus is int s ? $" HTTP {s}" : "";
             message =
                 $"{kind} {alias}: session {row.AgentSessionId} hit a per-model usage cap{statusBit} "
@@ -938,11 +868,11 @@ public sealed class ApiErrorRecoveryService
             severity = AlertSeverity.Critical;
 
         await RecordSessionIncidentAsync(
-            services, db, row.AgentSessionId, severity, message, failureReason, ct);
+            services, store, row.AgentSessionId, severity, message, failureReason, ct);
     }
 
     private async Task MaybeRaiseDeadTimeIncidentAsync(
-        IServiceProvider services, AppDbContext db, ApiErrorRecovery recovery, DateTime now,
+        IServiceProvider services, IApiErrorRecoveryStore store, ApiErrorRecovery recovery, DateTime now,
         CancellationToken ct)
     {
         if (recovery.Classification is not (ApiErrorClassification.Transient or ApiErrorClassification.Unknown))
@@ -950,17 +880,14 @@ public sealed class ApiErrorRecoveryService
         if (now - recovery.DetectedAt < TimeSpan.FromHours(Math.Max(1, _settings.DeadTimeWarningHours)))
             return;
 
-        var already = await db.AgentIncidents.AsNoTracking().AnyAsync(
-            i => i.SessionId == recovery.AgentSessionId
-                && i.Kind == AgentIncidentKind.ApiErrorTurnDied
-                && i.FailureReason == DeadTimeFailureReason, ct);
+        var already = await store.HasDeadTimeIncidentAsync(recovery.AgentSessionId, DeadTimeFailureReason, ct);
         if (already)
             return;
 
-        var channelBound = await IsChannelBoundAsync(db, recovery.AgentSessionId, ct);
+        var channelBound = await IsChannelBoundAsync(store, recovery.AgentSessionId, ct);
         var hours = (int)(now - recovery.DetectedAt).TotalHours;
         await RecordSessionIncidentAsync(
-            services, db, recovery.AgentSessionId,
+            services, store, recovery.AgentSessionId,
             channelBound ? AlertSeverity.Critical : AlertSeverity.Warning,
             $"Session {recovery.AgentSessionId} has been dead on a {recovery.Classification} API error "
             + $"for {hours}h (threshold {_settings.DeadTimeWarningHours}h). Resumes continue.",
@@ -968,14 +895,10 @@ public sealed class ApiErrorRecoveryService
     }
 
     private async Task RecordSessionIncidentAsync(
-        IServiceProvider services, AppDbContext db, Guid sessionId, AlertSeverity severity,
+        IServiceProvider services, IApiErrorRecoveryStore store, Guid sessionId, AlertSeverity severity,
         string message, string failureReason, CancellationToken ct)
     {
-        var sessionIdText = sessionId.ToString("D");
-        var agentId = await db.Agents
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var agentId = await store.FindAgentIdAsync(sessionId, ct);
 
         if (agentId is not Guid owner)
         {
@@ -993,37 +916,33 @@ public sealed class ApiErrorRecoveryService
         await supervisor.RecordIncidentAsync(
             owner, sessionId, AgentIncidentKind.ApiErrorTurnDied, severity, message,
             failureReason: failureReason, ct: ct);
-        await db.SaveChangesAsync(ct);
+        await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
     }
 
-    private static async Task<bool> IsChannelBoundAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
+    private static async Task<bool> IsChannelBoundAsync(IApiErrorRecoveryStore store, Guid sessionId, CancellationToken ct)
     {
-        var sessionIdText = sessionId.ToString("D");
-        var agentId = await db.Agents
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var agentId = await store.FindAgentIdAsync(sessionId, ct);
         if (agentId is not Guid id)
             return false;
-        return await db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == id, ct);
+        return await store.HasChannelAsync(id, ct);
     }
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
-
-    private static bool IsUniqueAdoptionConflict(DbUpdateException ex)
+    internal interface IRecoveryDelivery
     {
-        var message = ex.InnerException?.Message ?? ex.Message;
-        return message.Contains("IX_ApiErrorRecoveries_AgentSessionId_StubSequence", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("23505", StringComparison.Ordinal); // unique_violation
+        bool IsLive(Guid sessionId);
+        Task CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct);
+        Task EnqueueAsync(Guid sessionId, string prompt, MessageSendMode mode, QueuedMessageOrigin origin, CancellationToken ct);
     }
 
-    private readonly record struct StubRow(
-        Guid AgentSessionId,
-        long Sequence,
-        string? Uuid,
-        string? ApiErrorClass,
-        int? ApiErrorStatus,
-        string? Text,
-        DateTime? Timestamp,
-        DateTime CreatedAt);
+    private sealed class RecoveryDelivery(SessionMessageQueueService queue, AgentSessionRuntime runtime) : IRecoveryDelivery
+    {
+        public bool IsLive(Guid sessionId) => runtime.ListLiveSessions().Contains(sessionId);
+
+        public Task CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) =>
+            runtime.CatchUpTranscriptAsync(sessionId, ct);
+
+        public Task EnqueueAsync(Guid sessionId, string prompt, MessageSendMode mode, QueuedMessageOrigin origin, CancellationToken ct) =>
+            queue.EnqueueAsync(sessionId, prompt, mode, ct, origin: origin);
+    }
 }

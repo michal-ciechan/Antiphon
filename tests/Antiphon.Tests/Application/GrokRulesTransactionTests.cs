@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -9,6 +10,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -54,6 +56,10 @@ public sealed class GrokRulesTransactionTests
             var fault = new QueueWriteFault(afterWrite);
             var services = new ServiceCollection();
             services.AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions()).AddInterceptors(fault).Options));
+            services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
+            services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
             await using var provider = services.BuildServiceProvider();
             var crashing = new GrokRulesRefreshService(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, Options.Create(new GrokRulesSettings()));
             await Should.ThrowAsync<InvalidOperationException>(() => crashing.ReconcileAsync(f.Id, CancellationToken.None));

@@ -4,16 +4,15 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
 using Antiphon.Server.Infrastructure.Git;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>CardDone admission into the existing typed retirement executor.</summary>
-public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git,
+public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store, IUnitOfWork unitOfWork,
+    ISetBasedWriter writer, ITaskWorkspaceContextReader workspaces, ILandingGit git,
     CardDoneArtifactPreservation artifacts, TaskWorktreeRetirementService retirement,
     WorkspaceUseAdmission admission, TimeProvider clock, IOptions<WorktreeResidueSettings> settings,
     IOptions<GitSettings> gitSettings, AgentTaskLandService land)
@@ -25,14 +24,13 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
 
     public async Task<WorktreeRemoval> TryAsync(Guid endpointId, Guid? runId, CancellationToken ct)
     {
-        var endpoint = await db.CardWorktreeCleanupEndpoints.Include(e => e.Target).ThenInclude(t => t.Cleanup)
-            .SingleAsync(e => e.Id == endpointId, ct);
+        var endpoint = await store.GetEndpointAsync(endpointId, ct);
         var entry = endpoint.OperationId is null ? "card-admission" : "card-replay";
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:" + entry, endpoint.Target.TaskId, ct);
-        var owner = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == endpoint.Target.TaskId, ct);
-        if (endpoint.OperationId is null && await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), owner, ct) is { } initialDesktop)
+        var owner = await store.GetTaskAsync(endpoint.Target.TaskId, ct);
+        if (endpoint.OperationId is null && await DesktopWorkspaceCleanup.DecideAsync(workspaces, owner, ct) is { } initialDesktop)
             return await RecordDesktopDecisionAsync(endpoint, initialDesktop, ct);
-        if (endpoint.OperationId is not null && await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), owner, ct) is { } replayDesktop)
+        if (endpoint.OperationId is not null && await DesktopWorkspaceCleanup.DecideAsync(workspaces, owner, ct) is { } replayDesktop)
             return await RecordDesktopDecisionAsync(endpoint, replayDesktop, ct);
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:" + entry, endpoint.Target.TaskId, ct);
         if (endpoint.State == CardWorktreeCleanupEndpointState.Complete)
@@ -46,11 +44,11 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
             return await RefuseAsync(endpoint, policyReason, ct);
         }
         if (endpoint.OperationId is not null && endpoint.Target.RetirementId is Guid prior)
-            return await ExecuteAsync(endpoint, await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == prior, ct), runId, ct);
+            return await ExecuteAsync(endpoint, await store.GetRetirementAsync(prior, ct), runId, ct);
         if (endpoint.OperationId is not null && endpoint.Target.LandingOperationId is not null)
             return await QueuePublicationAsync(endpoint, runId, ct);
 
-        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == endpoint.Target.TaskId, ct);
+        var task = await store.GetTaskAsync(endpoint.Target.TaskId, ct);
         var reason = await EligibilityAsync(task, endpoint, ct);
         if (reason is not null) return await RefuseAsync(endpoint, reason, ct);
         var publication = await ConfirmedPublicationAsync(task, endpoint, ct);
@@ -72,9 +70,9 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
                 publication.RecoveryRefPrefix + "/cleanup-observed", ct);
         if (observed.Reason is not null || !observed.ContainsSource)
             return await RefuseAsync(endpoint, observed.Reason ?? "unlanded_work", ct);
-        var roots = await CardDoneArtifactRoots.ReadAsync(db, endpoint.Target.CleanupId, ct);
-        var priorRelease = await db.TaskWorktreeRetirements.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.TaskId == task.Id && r.TaskAttempt == task.Attempt && r.Active, ct);
+        var roots = Infrastructure.Data.CardDoneArtifactRoots.Expand(
+            await store.ListArtifactRootPathsAsync(endpoint.Target.CleanupId, ct));
+        var priorRelease = await store.FindActiveRetirementAsync(task.Id, task.Attempt, ct);
         var missingReviewed = publication is null && priorRelease?.MissingReportReviewed == true;
         var recordedReportPath = task.ResultFilePath;
         reason = await artifacts.EnsureAsync(task, roots, missingReviewed, ct);
@@ -86,17 +84,13 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         // Take row locks before the shared admission lock. Create can hold the card row
         // while admitting a consumer, so this order also prevents a cross-connection cycle.
         // Git inspection and artifact preservation finished above.
-        using (var admissionLock = admission.MeasureAdmissionLock())
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        using (var admissionLock = store.MeasureAdmissionLock())
+        await using (var tx = await unitOfWork.BeginAsync(ct, joinExisting: false))
         {
-            var card = await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Id\" = {endpoint.Target.Cleanup.CardId} FOR UPDATE")
-                .AsNoTracking().SingleAsync(ct);
-            var currentGeneration = await db.CardRevisions.AsNoTracking().Where(r => r.CardId == card.Id
-                    && r.ToStatus == CardStatus.Done && r.FromStatus != CardStatus.Done)
-                .OrderByDescending(r => r.RevisionNumber).Select(r => r.Id).FirstOrDefaultAsync(ct);
-            var fresh = await db.AgentTasks.FromSqlInterpolated($"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE")
-                .AsNoTracking().SingleAsync(ct);
-            if (await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), fresh, ct) is { } intentDesktop)
+            var card = await store.LockCardAsync(endpoint.Target.Cleanup.CardId, ct);
+            var currentGeneration = await store.LatestDoneRevisionIdAsync(card.Id, ct);
+            var fresh = await store.LockTaskAsync(task.Id, ct);
+            if (await DesktopWorkspaceCleanup.DecideAsync(workspaces, fresh, ct) is { } intentDesktop)
             {
                 await tx.RollbackAsync(ct);
                 await tx.DisposeAsync();
@@ -105,7 +99,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
             if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:card-intent", task.Id, ct);
             try
             {
-                await admissionLock.AcquireAsync(db, ct);
+                await admissionLock.AcquireAsync(ct);
             }
             catch (WorkspaceAdmissionBusyException)
             {
@@ -141,8 +135,8 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
                     admissionLock.Released();
                     return await RefuseAsync(endpoint, "retirement_in_progress", ct);
                 }
-                await db.TaskWorktreeRetirements.Where(r => r.Id == priorRelease.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Active, false), ct);
+                await writer.UpdateAsync<TaskWorktreeRetirement>(r => r.Id == priorRelease.Id,
+                    [ColumnValue<TaskWorktreeRetirement>.Of(r => r.Active, false)], ct);
             }
             var now = clock.GetUtcNow().UtcDateTime;
             var operationId = Guid.NewGuid();
@@ -165,15 +159,15 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
                     CommandIntentId = operationId, CommandStartedAt = now, State = WorktreeRetirementState.CommandStarted,
                     UpdatedAt = now
                 };
-                db.TaskWorktreeRetirements.Add(row);
-                db.TaskWorktreeRetirementAttempts.Add(new TaskWorktreeRetirementAttempt
+                store.AddRetirement(row);
+                store.AddAttempt(new TaskWorktreeRetirementAttempt
                 {
                     Id = attemptId, RetirementId = row.Id, SweepRunId = runId, AttemptNumber = 1,
                     CreatedAt = now, StartedAt = now, NotBefore = now, ReleasedTaskRevision = task.ConcurrencyToken,
                     CommandIntentId = operationId, CommandIntentAt = now
                 });
             }
-            db.WorkspaceUseReservations.Add(new WorkspaceUseReservation
+            store.AddReservation(new WorkspaceUseReservation
             {
                 Id = Guid.NewGuid(), Generation = 1, CanonicalPath = source.WorktreePath,
                 SourceFullRef = source.SourceFullRef, CommonDirectory = source.RepositoryPath,
@@ -194,13 +188,14 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
             endpoint.Attempts++;
             endpoint.UpdatedAt = now;
             endpoint.ConcurrencyToken = Guid.NewGuid();
-            await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.ResultFilePath, task.ResultFilePath), ct);
-            await db.SaveChangesAsync(ct);
+            await writer.UpdateAsync<AgentTask>(t => t.Id == task.Id,
+                [ColumnValue<AgentTask>.Of(t => t.ResultFilePath, task.ResultFilePath)], ct);
+            await unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
         }
         if (AfterIntentAsync is not null) await AfterIntentAsync(ct);
         if (publication is not null) return await QueuePublicationAsync(endpoint, runId, ct);
-        return await ExecuteAsync(endpoint, await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == retirementId, ct), runId, ct);
+        return await ExecuteAsync(endpoint, await store.GetRetirementAsync(retirementId, ct), runId, ct);
     }
 
     private async Task<string?> DestructivePolicyAsync(CardWorktreeCleanupEndpoint endpoint, Guid? runId, CancellationToken ct)
@@ -208,8 +203,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         var preview = false;
         if (runId is Guid id)
         {
-            preview = await db.WorktreeResidueRuns.AsNoTracking()
-                .Where(r => r.Id == id).Select(r => (bool?)r.Preview).SingleOrDefaultAsync(ct) == true;
+            preview = await store.FindPreviewAsync(id, ct) == true;
         }
 
         return CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(settings.Value, endpoint.Target.Cleanup.DoneAt, preview);
@@ -217,7 +211,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
 
     private async Task<string?> EligibilityAsync(AgentTask task, CardWorktreeCleanupEndpoint endpoint, CancellationToken ct)
     {
-        var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == endpoint.Target.Cleanup.CardId, ct);
+        var card = await store.GetCardAsync(endpoint.Target.Cleanup.CardId, ct);
         if (!DoneAuthorizes(card)) return "done_required";
         if (task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled)) return "terminal_required";
         if (CardWorktreeCleanupPolicy.SettlingRefusal(task.CompletedAt, clock.GetUtcNow().UtcDateTime, settings.Value.MinSettledMinutes) is not null)
@@ -225,14 +219,13 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         if (task.CardId != card.Id || task.Attempt != endpoint.Target.TaskAttempt || !CoordinatesMatch(task, endpoint)) return "task_snapshot_changed";
         var ownership = CardWorktreeCleanupService.ClassifyOwnership(task, endpoint.WorktreePath, endpoint.SourceFullRef, ManagedRoot());
         if (ownership is not null) return ownership;
-        if (await db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == task.Id && r.IsPending, ct)
-            || await db.AgentTaskLandings.AnyAsync(r => r.TaskId == task.Id && r.Active, ct)
+        if (await store.HasPendingLandRequestAsync(task.Id, ct)
+            || await store.HasActiveLandingAsync(task.Id, ct)
                 && await ConfirmedPublicationAsync(task, endpoint, ct) is null) return "recovery_debt";
         if (await HasActiveConsumerAsync(task, endpoint, ct)) return "live_owner";
         // An ended DB row alone does not certify that a bound process is gone.
         if (task.AgentId is not null) return "process_ownership_unknown";
-        var owners = await db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id)
-            .Select(t => new { t.WorktreePath, t.WorktreeBranch }).ToListAsync(ct);
+        var owners = await store.ListOtherTaskCoordinatesAsync(task.Id, ct);
         if (owners.Any(t => WorkspaceReservationKey.PathsEqual(t.WorktreePath ?? "", endpoint.WorktreePath)
             || WorkspaceReservationKey.NormalizeRef(t.WorktreeBranch) == endpoint.SourceFullRef)) return "identity_ambiguous";
         return null;
@@ -243,7 +236,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         if (task.ActiveLandingId is not Guid id || task.Status != AgentTaskStatus.Succeeded
             || task.Role == AgentTaskRole.Mutation || task.SourceLandingOperationId is not null || task.RepairSourceTaskId is not null)
             return null;
-        var op = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id && o.TaskId == task.Id, ct);
+        var op = await store.FindLandingAsync(id, task.Id, ct);
         return op is not null && op.Active && new AgentTaskLandingState().HasPublication(op)
             && op.Cleanup != LandCleanupStatus.Complete && op.ExpectedDeletionSha is not null
             && op.SourceFullRef == endpoint.SourceFullRef && op.TargetFullRef == WorkspaceReservationKey.NormalizeRef(task.MergeTargetRef ?? "master")
@@ -254,7 +247,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
     private async Task<WorktreeRemoval> QueuePublicationAsync(CardWorktreeCleanupEndpoint endpoint, Guid? runId, CancellationToken ct)
     {
         await land.RequestCardDoneCleanupRetryAsync(endpoint.Id, runId, ct);
-        await db.Entry(endpoint).ReloadAsync(ct);
+        await store.ReloadEndpointAsync(endpoint, ct);
         return new(endpoint.RegistrationRemoved == true, endpoint.DirectoryRemoved == true, endpoint.BranchRemoved == true,
             endpoint.State == CardWorktreeCleanupEndpointState.Complete ? null : endpoint.Reason ?? "publication_cleanup_queued");
     }
@@ -264,7 +257,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         if (await admission.HasLiveTaskConsumerAsync(endpoint.WorktreePath, endpoint.SourceFullRef, task.Id, ct)
             || await admission.HasLiveSessionOwnerAsync(endpoint.WorktreePath, ct)) return true;
         var key = WorkspaceReservationKey.For(endpoint.WorktreePath, endpoint.SourceFullRef, endpoint.RepositoryPath);
-        var reservations = await db.WorkspaceUseReservations.AsNoTracking().Where(r => r.Active).ToListAsync(ct);
+        var reservations = await store.ListActiveReservationsAsync(ct);
         return reservations.Any(r => WorkspaceReservationKey.Same(r.CanonicalPath, r.SourceFullRef, r.CommonDirectory, key));
     }
 
@@ -291,7 +284,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         endpoint.Reason = result.Residue;
         endpoint.UpdatedAt = clock.GetUtcNow().UtcDateTime;
         endpoint.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         return result;
     }
 
@@ -309,7 +302,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         endpoint.Reason = DesktopWorkspaceCleanup.NotRequiredReason;
         endpoint.UpdatedAt = clock.GetUtcNow().UtcDateTime;
         endpoint.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         return decision;
     }
 
@@ -319,7 +312,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         endpoint.Reason = reason;
         endpoint.UpdatedAt = clock.GetUtcNow().UtcDateTime;
         endpoint.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         return new(false, false, false, reason);
     }
 

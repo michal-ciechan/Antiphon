@@ -1,6 +1,6 @@
 namespace Antiphon.Server.Infrastructure.Data;
 
-internal sealed class ReviewConfigObservation
+public sealed class ReviewConfigObservation
 {
     public string PartitionKey { get; set; } = "";
     public string Type { get; set; } = "";

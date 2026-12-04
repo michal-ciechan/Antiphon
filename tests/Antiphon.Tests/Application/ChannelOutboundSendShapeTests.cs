@@ -220,7 +220,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                         new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                         NullLogger<AgentTaskService>.Instance);
                     var pump = new ChannelOutboundDeliveryPump(db,
-                        new OutboundConversionTaskRunner(db, tasks), store, h.Messaging,
+                        new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, h.Messaging,
                         Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                         NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
                     (await pump.TickAsync(CancellationToken.None)).ShouldBeGreaterThan(0);

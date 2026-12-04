@@ -19,6 +19,8 @@
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="../../src/Antiphon.Server.Core/Antiphon.Server.Core.csproj" />
+    <!-- Herdr/Codex extraction slice 13b: CodexLaunchArgs moved to Server.Codex; TierReasoningEffortAgreementTests compares it. -->
+    <ProjectReference Include="../../src/Antiphon.Server.Codex/Antiphon.Server.Codex.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

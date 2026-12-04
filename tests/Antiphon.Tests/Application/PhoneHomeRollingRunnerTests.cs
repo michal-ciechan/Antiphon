@@ -676,6 +676,8 @@ public sealed partial class PhoneHomeRollingRunnerTests
             services.AddSingleton<ITaskProgressGit>(progress);
             services.AddSingleton<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+            services.TryAddScoped<RemoteWorkspaceReadiness>();
             services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();

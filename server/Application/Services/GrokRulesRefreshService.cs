@@ -5,9 +5,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
@@ -21,10 +19,8 @@ public sealed class GrokRulesRefreshService(
     public async Task RecoverActiveAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var ids = await db.AgentSessions.AsNoTracking().Where(s => s.AgentKind == AgentKind.Grok
-            && s.GrokRulesGeneration != null && (s.Status == SessionStatus.Running || s.Status == SessionStatus.Starting))
-            .Select(s => s.Id).ToListAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IGrokRulesStore>();
+        var ids = await store.ReadRecoverableSessionIdsAsync(ct);
         foreach (var id in ids)
         {
             try { await RecoverSessionAsync(id, ct); }
@@ -40,8 +36,9 @@ public sealed class GrokRulesRefreshService(
     {
         await using var scope = scopes.CreateAsyncScope();
         if (scope.ServiceProvider.GetService<ILaunchOwnership>()?.Owns(id) == true) return;
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.SingleAsync(s => s.Id == id, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IGrokRulesStore>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var session = await store.GetSessionAsync(id, ct);
         // Starting has not passed provider readiness; the launch recovery owner handles it.
         if (session.Status == SessionStatus.Starting) return;
         try
@@ -54,27 +51,27 @@ public sealed class GrokRulesRefreshService(
                 var recovered = (await runner.GetAsync(id, ct)).GrokRulesReceipt;
                 ValidateExpectedReceipt(session, recovered);
                 session.GrokRulesReceiptJson = JsonSerializer.Serialize(recovered);
-                await db.SaveChangesAsync(ct);
+                await unitOfWork.SaveAsync(ct);
             }
             await scope.ServiceProvider.GetRequiredService<AgentSessionRuntime>().CatchUpTranscriptAsync(id, ct);
             await ReconcileAsync(id, ct);
-            await db.Entry(session).ReloadAsync(ct);
+            await store.ReloadSessionAsync(session, ct);
             var queue = scope.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
             if (session.GrokRulesState == GrokRulesState.Ready)
-                await QueueLaunchBriefAsync(db, session, queue, ct);
+                await QueueLaunchBriefAsync(store, unitOfWork, session, queue, ct);
             await queue.FlushIfIdleAsync(id, ct);
         }
         catch (Exception ex) when (ex is ConflictException or GrokRulesHttpException)
         {
-            await db.Entry(session).ReloadAsync(ct);
+            await store.ReloadSessionAsync(session, ct);
             session.GrokRulesState = GrokRulesState.Failed;
             session.GrokRulesFailure = session.GrokRulesReadyAt is null
                 ? "grok_rules_initialization_failed: revision_mismatch" : "grok_rules_refresh_failed: revision_mismatch";
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
         }
         finally
         {
-            await db.Entry(session).ReloadAsync(ct);
+            await store.ReloadSessionAsync(session, ct);
             if (session.GrokRulesState == GrokRulesState.Failed && session.GrokRulesReadyAt is null)
                 await scope.ServiceProvider.GetRequiredService<AgentSessionService>().FailRecoveredRulesStartupAsync(id, ct);
         }
@@ -90,13 +87,12 @@ public sealed class GrokRulesRefreshService(
 
     public static bool IsClosed(AgentSession session) => session.GrokRulesState is GrokRulesState.Pending or GrokRulesState.Failed;
 
-    public static async Task<bool> IsRefreshPromptAsync(AppDbContext db, Guid sessionId, string? prompt, CancellationToken ct)
+    public static async Task<bool> IsRefreshPromptAsync(IGrokRulesStore store, Guid sessionId, string? prompt, CancellationToken ct)
     {
         if (prompt is null || !prompt.StartsWith("[antiphon-grok-rules:", StringComparison.Ordinal)) return false;
         var close = prompt.IndexOf(']');
         if (close < 21 || !Guid.TryParseExact(prompt[21..close], "N", out var id)) return false;
-        return await db.SessionQueuedMessages.AnyAsync(m => m.Id == id && m.AgentSessionId == sessionId
-            && m.Origin == QueuedMessageOrigin.System && m.RulesRefreshKey != null, ct);
+        return await store.IsRefreshMessageAsync(sessionId, id, ct);
     }
 
     public static void PreflightResume(AgentSession session, GrokRulesPayload? desired)
@@ -113,7 +109,7 @@ public sealed class GrokRulesRefreshService(
                 "grok_rules_removal_requires_fresh_start");
     }
 
-    public async Task PrepareLaunchAsync(AppDbContext db, AgentSession session, AgentLaunchSpec spec, CancellationToken ct)
+    public async Task PrepareLaunchAsync(IGrokRulesStore store, IUnitOfWork unitOfWork, AgentSession session, AgentLaunchSpec spec, CancellationToken ct)
     {
         GrokRulesLaunchValidation.Validate(spec, settings.Value);
         if (spec.GrokRulesPayload is not { } payload) return;
@@ -128,22 +124,22 @@ public sealed class GrokRulesRefreshService(
         session.GrokRulesState = GrokRulesState.Pending;
         session.GrokRulesFailure = null;
         session.GrokRulesReadyAt = null;
-        session.GrokRulesLaunchTranscriptFloor = await db.TranscriptEntries.Where(e => e.AgentSessionId == session.Id)
-            .MaxAsync(e => (long?)e.Sequence, ct) ?? 0;
-        await db.SaveChangesAsync(ct);
+        session.GrokRulesLaunchTranscriptFloor = await store.ReadTranscriptFloorAsync(session.Id, ct);
+        await unitOfWork.SaveAsync(ct);
     }
 
     public async Task CaptureReceiptAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IGrokRulesStore>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var session = await store.GetSessionAsync(sessionId, ct);
         if (session.GrokRulesGeneration is null) return;
         var runner = scope.ServiceProvider.GetRequiredService<ISessionRunnerClient>();
         var receipt = (await runner.GetAsync(sessionId, ct)).GrokRulesReceipt;
         ValidateExpectedReceipt(session, receipt);
         session.GrokRulesReceiptJson = JsonSerializer.Serialize(receipt);
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await ReconcileAsync(sessionId, ct);
     }
 
@@ -151,13 +147,16 @@ public sealed class GrokRulesRefreshService(
     {
         await CaptureReceiptAsync(sessionId, ct);
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IGrokRulesStore>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var writer = scope.ServiceProvider.GetRequiredService<ISetBasedWriter>();
+        var session = await store.GetSessionAsync(sessionId, ct);
         if (session.GrokRulesGeneration is null) return;
         var launchKey = $"launch:{session.GrokRulesGeneration:N}";
         var deadline = clock.GetUtcNow().UtcDateTime.AddSeconds(settings.Value.InitializationTimeoutSeconds);
-        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId && m.RulesRefreshKey == launchKey
-            && m.RulesDeadlineAt == null).ExecuteUpdateAsync(u => u.SetProperty(m => m.RulesDeadlineAt, deadline), ct);
+        await writer.UpdateAsync<SessionQueuedMessage>(
+            m => m.AgentSessionId == sessionId && m.RulesRefreshKey == launchKey && m.RulesDeadlineAt == null,
+            [ColumnValue<SessionQueuedMessage>.Of(m => m.RulesDeadlineAt, deadline)], ct);
         var queue = scope.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
         var runtime = scope.ServiceProvider.GetRequiredService<AgentSessionRuntime>();
         while (true)
@@ -166,37 +165,32 @@ public sealed class GrokRulesRefreshService(
             // Pull before judging absence; catch-up deliberately has no queue side effects.
             await runtime.CatchUpTranscriptAsync(sessionId, ct);
             await ReconcileAsync(sessionId, ct);
-            await db.Entry(session).ReloadAsync(ct);
+            await store.ReloadSessionAsync(session, ct);
             if (session.GrokRulesState == GrokRulesState.Ready)
             {
-                await QueueLaunchBriefAsync(db, session, queue, ct);
+                await QueueLaunchBriefAsync(store, unitOfWork, session, queue, ct);
                 return;
             }
             if (session.GrokRulesState == GrokRulesState.Failed)
                 throw new ConflictException(session.GrokRulesFailure ?? "Rules initialization failed.", "grok_rules_initialization_failed");
             await queue.FlushSessionAsync(sessionId, ct);
-            if (await db.SessionQueuedMessages.AsNoTracking().AnyAsync(m =>
-                m.AgentSessionId == sessionId && m.RulesRefreshKey == launchKey
-                && (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Pending) && m.DeliveryAttempts > 0
-                && m.DeliveryVerdict == null && m.RulesAcknowledgedAt == null, ct))
+            if (await store.HasUncertainDeliveryAsync(sessionId, launchKey, ct))
                 throw new InputDeliveryUncertainException(sessionId);
             await Task.Delay(TimeSpan.FromMilliseconds(250), clock, ct);
         }
     }
 
-    internal async Task QueueLaunchBriefAsync(AppDbContext db, AgentSession session, SessionMessageQueueService queue, CancellationToken ct)
+    internal async Task QueueLaunchBriefAsync(IGrokRulesStore store, IUnitOfWork unitOfWork, AgentSession session, SessionMessageQueueService queue, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
         // Enqueue uses its own context; an advisory lock serializes the durable existence check
         // across initialization and recovery without locking the queue's foreign-key parent.
         var lockKey = $"grok-rules-brief:{session.Id:N}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
-        var task = await db.AgentTasks.SingleOrDefaultAsync(t => t.AgentSessionId == session.Id
-            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
+        await store.LockLaunchBriefAsync(lockKey, ct);
+        var task = await store.FindActiveTaskAsync(session.Id, ct);
         if (task is null) return;
         // Durable task goal is the recovery source; no brief is constructed until receipt/ack commit.
-        if (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == session.Id
-            && m.SourceTaskId == task.Id && m.Origin == QueuedMessageOrigin.Delegation, ct)) return;
+        if (await store.HasDelegationBriefAsync(session.Id, task.Id, ct)) return;
         using var scope = scopes.CreateScope();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<DelegationSettings>>().Value;
         var profile = scope.ServiceProvider.GetService<PtyDeliveryProfile>();
@@ -240,21 +234,21 @@ public sealed class GrokRulesRefreshService(
     public async Task ReconcileAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IGrokRulesStore>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var rowLocks = scope.ServiceProvider.GetRequiredService<IRowLocks>();
+        var session = await store.FindSessionAsync(sessionId, ct);
         if (session?.AgentKind != AgentKind.Grok || session.GrokRulesGeneration is null) return;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
         // Serialize live/sync/startup writers across server processes, not just this singleton.
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE", ct);
-        await db.Entry(session).ReloadAsync(ct);
+        await rowLocks.LockAsync<AgentSession>(sessionId, ct);
+        await store.ReloadSessionAsync(session, ct);
         var receipt = Receipt(session);
         if (receipt is null || session.GrokRulesState == GrokRulesState.Failed) return;
         ValidateExpectedReceipt(session, receipt);
-        var rows = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId && m.RulesRefreshKey != null)
-            .OrderBy(m => m.Sequence).ToListAsync(ct);
-        var transcript = await db.TranscriptEntries.Where(e => e.AgentSessionId == sessionId
-            && e.Sequence > (session.GrokRulesLaunchTranscriptFloor ?? 0)).OrderBy(e => e.Sequence).ToListAsync(ct);
-        var next = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).MaxAsync(m => (long?)m.Sequence, ct) ?? 0;
+        var rows = await store.ReadRefreshRowsAsync(sessionId, ct);
+        var transcript = await store.ReadTranscriptAsync(sessionId, session.GrokRulesLaunchTranscriptFloor ?? 0, ct);
+        var next = await store.ReadQueueSequenceAsync(sessionId, ct);
         var launchKey = $"launch:{receipt.Generation:N}";
         if (!rows.Any(m => m.RulesRefreshKey == launchKey))
             AddRow(launchKey, null, null, 0);
@@ -296,9 +290,8 @@ public sealed class GrokRulesRefreshService(
         else
         {
             var sessionText = sessionId.ToString("D");
-            var agentId = await db.Agents.Where(a => a.PersistentSessionId == sessionText)
-                .Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
-            db.AgentIncidents.Add(new AgentIncident
+            var agentId = await store.FindAgentIdAsync(sessionText, ct);
+            store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(), AgentId = agentId, SessionId = sessionId,
                 Kind = AgentIncidentKind.DeliveryVerificationFailed, Severity = AlertSeverity.Error,
@@ -306,7 +299,7 @@ public sealed class GrokRulesRefreshService(
                 FailureReason = session.GrokRulesFailure, CreatedAt = clock.GetUtcNow().UtcDateTime,
             });
         }
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
 
         SessionQueuedMessage AddRow(string key, long? boundary, Guid? chain, int followOn)
@@ -323,7 +316,7 @@ public sealed class GrokRulesRefreshService(
                 Body = Prompt(id, receipt),
             };
             rows.Add(row);
-            db.SessionQueuedMessages.Add(row);
+            store.AddRefreshRow(row);
             session.GrokRulesState = GrokRulesState.Pending;
             return row;
         }

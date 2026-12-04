@@ -80,6 +80,8 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs" Link="TestHelpers\HerdrPaneDisposalFixture.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestHelpers\TestShell.cs" />
+    <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
+    <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestHelpers\CodexAgentKindTestRegistration.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
@@ -147,6 +149,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeReceiveControl.cs" Link="TestHelpers/PhoneHomeReceiveControl.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeTestHost.cs" Link="TestHelpers/PhoneHomeTestHost.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryRows.cs" Link="TestHelpers/Ports/InMemoryRows.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs" Link="TestHelpers/Ports/InMemoryTransactions.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RecordingLogger.cs" Link="TestHelpers/RecordingLogger.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RecordingSessionStopper.cs" Link="TestHelpers/RecordingSessionStopper.cs" />

@@ -47,8 +47,8 @@ public class MutationAdmissionTests
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
         var options = Options.Create(new DelegationSettings());
-        var routing = new ComplexityRoutingService(db, options, TimeProvider.System);
-        var chains = new ComplexityChainService(db, TimeProvider.System, routing, options, NullLogger<ComplexityChainService>.Instance);
+        var routing = new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), options, TimeProvider.System);
+        var chains = new ComplexityChainService(new ComplexityChainStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), TimeProvider.System, routing, options, NullLogger<ComplexityChainService>.Instance);
         var pins = new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance, routing);
         var pin = await pins.UpsertAsync(new PutRoutingPinRequest(AgentTaskRole.Code,
             AgentKind: AgentKind.Grok, ModelLevel: AgentModelLevel.High,

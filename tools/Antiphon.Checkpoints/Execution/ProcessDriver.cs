@@ -112,7 +112,8 @@ public sealed class ProcessDriver : IConfinedDriver
         if (Confines(request))
         {
             var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
-                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext, request.CleanProject);
+                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext, request.CleanProject,
+                request.HeadSource);
             if (confined.Refusal is not null)
             {
                 AppendLog(request.LogPath, confined.Detail);

@@ -276,9 +276,12 @@ public sealed class RowRunner
                 Child(request, fileName, buildArgs, "build.log", request.Environment) with
                 {
                     BuildObservation = request.BuildObservation,
-                    BeforeBuildStart = clean is null ? null : token => Task.FromResult<DriverResult?>(
+                    BeforeBuildStart = clean is not null ? token => Task.FromResult<DriverResult?>(
                         request.Source.ExternalInputs?.MatchesDisk(token) == true ? null : new DriverResult(
-                            ExitCodes.Invalid, "", "refused: clean_source_external_inputs_changed")),
+                            ExitCodes.Invalid, "", "refused: clean_source_external_inputs_changed"))
+                        : request.Source.UsesHead && request.SourceBoundary is { } observe
+                            ? _ => Task.FromResult<DriverResult?>(observe() ? null : new DriverResult(ExitCodes.Invalid, "", ""))
+                            : null,
                 },
                 request.Deadline,
                 _time,
@@ -616,6 +619,7 @@ public sealed class RowRunner
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,
             CleanProject = request.CleanProject,
+            HeadSource = request.Source.UsesHead,
             OutputContext = _outputContext,
         };
 

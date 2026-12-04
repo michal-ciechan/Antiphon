@@ -1072,7 +1072,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
-            var runner = new OutboundConversionTaskRunner(verify, tasks);
+            var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(verify), new EfUnitOfWork(verify), tasks);
             var taskId = await runner.CreateAsync(intent, CancellationToken.None);
             (await runner.CreateAsync(intent, CancellationToken.None)).ShouldBe(taskId);
             intent.LeaseOwner = null;

@@ -419,7 +419,9 @@ public sealed class RunScheduler
         var wallStarted = _buildTimeProvider.GetTimestamp();
         var observation = request.BuildObservation?.Begin("grouped-producer", build.Id, build.Project, request.State.Source.Start);
         long? admittedAt = null;
-        var before = OutputCleanup.MatchingIsolatedDirectories(request.WorkingDirectory, build.Id);
+        var headSource = request.State.Source.UsesHead;
+        var before = headSource ? [] : OutputCleanup.MatchingIsolatedDirectories(request.WorkingDirectory, build.Id);
+        string? createdOutput = null;
         try
         {
         if (!OutputCleanup.IsIsolatedOutputId(build.Id))
@@ -459,7 +461,7 @@ public sealed class RunScheduler
         // CARD-1241: files outside the write roots are stamped before the slot is taken, re-checked once
         // it is granted (AdmitLedger) and verified after release (VerifyLedger).
         BuildConfinement.Ledger? ledger = null;
-        if (_driver is IConfinedDriver confined)
+        if (!headSource && _driver is IConfinedDriver confined)
         {
             var captured = confined.CaptureLedger(new DriverRequest("dotnet",
                 BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 0), request.WorkingDirectory, log));
@@ -539,6 +541,7 @@ public sealed class RunScheduler
                 Publish(request);
                 return;
             }
+            createdOutput = binding.OutputPath;
             var cpu = lease.MaxCpuCount > 0 ? lease.MaxCpuCount : 4;
             verificationParallelism = intermediate is null ? 1 : cpu;
             started = _buildTimeProvider.GetUtcNow();
@@ -625,6 +628,7 @@ public sealed class RunScheduler
                 var driven = await _driver.RunAsync(new DriverRequest("dotnet", args, request.WorkingDirectory, log)
                 {
                     Ledger = ledger,
+                    HeadSource = headSource,
                     OutputContext = _outputContext,
                     GraphEvaluationParallelism = verificationParallelism,
                     BeforeBuildStart = defersLaunch ? beforeStart : null,
@@ -712,7 +716,10 @@ public sealed class RunScheduler
         {
             progress.WallSeconds = _buildTimeProvider.GetElapsedTime(wallStarted).TotalSeconds;
             progress.ExecutedSeconds = admittedAt is long at ? _buildTimeProvider.GetElapsedTime(at).TotalSeconds : 0;
-            OutputCleanup.RecordCreatedOutputs(request.State, request.WorkingDirectory, build.Id, before);
+            if (!headSource)
+                OutputCleanup.RecordCreatedOutputs(request.State, request.WorkingDirectory, build.Id, before);
+            else if (createdOutput is not null)
+                request.State.CreatedOutputPaths = [.. request.State.CreatedOutputPaths, createdOutput];
             if (observation is not null)
                 request.BuildObservation!.Complete(observation, progress.State, progress.Source.BuildSource);
         }

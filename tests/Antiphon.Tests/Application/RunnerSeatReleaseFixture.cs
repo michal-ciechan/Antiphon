@@ -203,6 +203,8 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                         ReclaimIntervalSeconds = reclaimIntervalSeconds,
                         ReclaimHeldBackoffSeconds = reclaimHeldBackoffSeconds
                     }));
+                    services.TryAddScoped<IBlockedTaskParkingStore, BlockedTaskParkingStore>();
+                    services.TryAddScoped<ICurrentTaskWorkspaceReader, TaskWorkspaceContextResolver>();
                     services.AddScoped<BlockedTaskParkingService>();
                     services.AddSingleton<ITaskProgressGit>(_ => new TaskParkPublicationTests.ParkGit { Clock = clock });
                     services.AddSingleton<IRepositoryMutationLease>(sp => new RepositoryMutationLease(

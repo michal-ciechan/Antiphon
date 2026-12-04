@@ -253,7 +253,9 @@ public sealed class ExpectationWatchdogJobTests
             services.AddSingleton<IModelAvailability, OpenModel>();
             services.AddSingleton<AgentTuiRunnerCatalog>();
             if (includeObservation) services.AddScoped<ExpectationObservationAdapter>();
-            services.AddScoped<ExpectationLedger>(sp => new ExpectationLedger(sp.GetRequiredService<AppDbContext>(),
+            services.AddScoped<IExpectationLedgerStore, ExpectationLedgerStore>();
+            services.AddScoped<ExpectationLedger>(sp => new ExpectationLedger(
+                sp.GetRequiredService<IExpectationLedgerStore>(), sp.GetRequiredService<IUnitOfWork>(),
                 Clock, new ExpectationTestWorld.QuietBus()));
             services.AddScoped<IExpectationWatchdogStore, ExpectationWatchdogStore>();
             services.AddScoped<ExpectationWatchdogService>(sp => ExpectationWatchdogFactory.Create(

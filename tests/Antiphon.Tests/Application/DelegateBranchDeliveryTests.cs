@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Diagnostics;
 using System.Net;
@@ -325,6 +326,8 @@ public sealed class DelegateBranchDeliveryTests
         services.AddSingleton(TimeProvider.System); services.AddSingleton(Options.Create(new DelegationSettings()));
         services.AddSingleton<ISessionRunnerDirectory>(wire.Host.Directory); services.AddSingleton<ILandingGit>(world.Git);
         services.AddScoped<RemoteWorkspaceService>(); services.AddSingleton<RemoteWorkspacePreparer>();
+        services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        services.TryAddScoped<RemoteWorkspaceReadiness>();
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         if (wire.BeforeMirrorCapture) services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString).AddInterceptors(new FailBindingSave()));

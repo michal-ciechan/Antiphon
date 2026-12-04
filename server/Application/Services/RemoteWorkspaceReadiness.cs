@@ -1,14 +1,12 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Records current-attempt readiness without discarding late resource evidence.</summary>
-public static class RemoteWorkspaceReadiness
+public sealed class RemoteWorkspaceReadiness(IRemoteWorkspaceReadinessStore store, IUnitOfWork unitOfWork)
 {
     public const string ReadyHold = "Held: prepared workspace is ready; awaiting dispatch admission.";
 
@@ -19,15 +17,12 @@ public static class RemoteWorkspaceReadiness
         status == AgentTaskStatus.Queued && !string.IsNullOrWhiteSpace(remotePath) && IsInFlight(detail)
             ? ReadyHold : detail;
 
-    public static async Task<bool> RecordPathAsync(AppDbContext db, Guid taskId, int attempt,
+    public async Task<bool> RecordPathAsync(Guid taskId, int attempt,
         string? runnerId, string? path, CancellationToken ct, string? slotId = null, int? slotGeneration = null)
     {
         if (string.IsNullOrWhiteSpace(runnerId) || string.IsNullOrWhiteSpace(path)) return false;
-        await using var owned = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
-        var task = await db.AgentTasks.FromSqlInterpolated(
-            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE")
-            .AsNoTracking().SingleOrDefaultAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct);
+        var task = await store.ReadLockedTaskAsync(taskId, ct);
         if (task is null || task.Attempt != attempt || task.RunnerId != runnerId
             || !string.IsNullOrWhiteSpace(task.RemoteWorktreePath) && task.RemoteWorktreePath != path)
             return false;
@@ -36,44 +31,31 @@ public static class RemoteWorkspaceReadiness
         // D-4: the reported path replaces the pending sentinel in this same update. That is the slot
         // path, or the legacy mirror when the preparation decided legacy after the checkout decided
         // slot (A-1: the allow-list changed in between). A real card-task checkout (server2) is left as it is.
-        var replaceCheckout = WindowsSlotCheckout.IsPending(task.WorktreePath);
-        await db.AgentTasks.Where(t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId)
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(t => t.WorktreePath, t => replaceCheckout ? path : t.WorktreePath)
-                .SetProperty(t => t.RemoteWorktreePath, path)
-                .SetProperty(t => t.RemoteWorkspaceSlotId, t => slotId ?? t.RemoteWorkspaceSlotId)
-                .SetProperty(t => t.RemoteWorkspaceSlotGeneration, t => slotGeneration ?? t.RemoteWorkspaceSlotGeneration)
-                .SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, t => slotId != null ? null : t.RemoteWorkspaceSlotReleasedAt)
-                .SetProperty(t => t.RemotePrepFailures, 0)
-                .SetProperty(t => t.DispatchNotBeforeAt, (DateTime?)null), ct);
-        var latest = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId && (e.Type == AgentTaskEventType.Held || e.Type == AgentTaskEventType.Dispatched))
-            .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).FirstOrDefaultAsync(ct);
+        await store.RecordPathAsync(taskId, attempt, runnerId, path, WindowsSlotCheckout.IsPending(task.WorktreePath),
+            slotId, slotGeneration, ct);
+        var latest = await store.ReadLatestDispatchEventAsync(taskId, ct);
         if (task.Status == AgentTaskStatus.Queued && latest?.Type == AgentTaskEventType.Held && IsInFlight(latest.Detail))
         {
             var now = DateTime.UtcNow;
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.Held, Detail = ReadyHold,
                 At = now > latest.At ? now : latest.At.AddTicks(10),
             });
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
         }
-        if (owned is not null) await owned.CommitAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
 
     /// <summary>The hint has its own failure boundary, after the capturing transaction commits.</summary>
-    public static async Task PublishAsync(AppDbContext db, Guid taskId, int attempt, string? runnerId,
+    public async Task PublishAsync(Guid taskId, int attempt, string? runnerId,
         IEventBus events, ILogger logger, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null) return;
+        if (unitOfWork.InTransaction) return;
         try
         {
-            var ready = await db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId
-                && t.Attempt == attempt && t.RunnerId == runnerId && t.Status == AgentTaskStatus.Queued
-                && t.RemoteWorktreePath != null && t.RemoteWorktreePath != "")
-                .Select(t => new { t.Id, t.RootTaskId }).SingleOrDefaultAsync(ct);
+            var ready = await store.ReadReadyTaskAsync(taskId, attempt, runnerId, ct);
             if (ready is not null)
                 await events.PublishToAllAsync("AgentTaskChanged", new { taskId = ready.Id, rootId = ready.RootTaskId }, ct);
         }

@@ -8,6 +8,8 @@ namespace Antiphon.Server.Domain.Entities;
 /// </summary>
 public class ExpectationNudge
 {
+    public const int MaxCheckDetailChars = 4000;
+
     public Guid Id { get; set; }
     public string DirectiveId { get; set; } = string.Empty;
     public string ConfigDigest { get; set; } = string.Empty;

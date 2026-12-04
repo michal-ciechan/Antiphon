@@ -475,7 +475,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
         var runtime = _git.ToolRuntime(output);
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
-            "row", "--repo-root", root, "--slots", "off",
+            "row", "--repo-root", root, "--slots", "off", "--strict-source",
             "--name", name, "--project", "App/App.csproj",
             "--output-path", OutputPath, "--filter", filter,
             "--results-root", ".antiphon/tool-results", "--min-executed", minExecuted,

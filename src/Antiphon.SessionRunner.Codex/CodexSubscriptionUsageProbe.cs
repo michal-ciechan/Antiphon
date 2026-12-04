@@ -27,7 +27,7 @@ public sealed record CodexQuotaProbeBinding
 }
 
 /// <summary>Runs the qualified stdio protocol against a dedicated, runner-local account binding.</summary>
-public sealed class CodexSubscriptionUsageProbe : IAsyncDisposable
+public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDisposable
 {
     internal const string QualifiedVersion = "0.169.1";
     private static readonly TimeSpan JoinBudget = TimeSpan.FromSeconds(2);
@@ -36,7 +36,7 @@ public sealed class CodexSubscriptionUsageProbe : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(CodexQuotaReadRequest.Concurrency, CodexQuotaReadRequest.Concurrency);
     // A null entry owns the home while a request or cleanup is active. A child entry retains exit custody.
     private readonly Dictionary<string, Child?> _homes = new(StringComparer.Ordinal);
-    private readonly Func<PhoneHomeSettings> _settings;
+    private readonly Func<ICodexPhoneHomeSettings> _settings;
     private readonly Func<ProcessStartInfo, Process?> _start;
     private readonly Action<Process> _kill;
     private readonly IReadOnlyList<string?>? _additionalInteractiveHomes;
@@ -47,12 +47,12 @@ public sealed class CodexSubscriptionUsageProbe : IAsyncDisposable
     private Task? _reaper;
     private int _disposed;
 
-    public CodexSubscriptionUsageProbe(IOptionsMonitor<PhoneHomeSettings> settings, ILogger<CodexSubscriptionUsageProbe> logger)
-        : this(() => settings.CurrentValue, Process.Start, TimeSpan.FromSeconds(25), logger)
+    public CodexSubscriptionUsageProbe(Func<ICodexPhoneHomeSettings> settings, ILogger<CodexSubscriptionUsageProbe> logger)
+        : this(settings, Process.Start, TimeSpan.FromSeconds(25), logger)
     {
     }
 
-    internal CodexSubscriptionUsageProbe(Func<PhoneHomeSettings> settings, Func<ProcessStartInfo, Process?> start,
+    internal CodexSubscriptionUsageProbe(Func<ICodexPhoneHomeSettings> settings, Func<ProcessStartInfo, Process?> start,
         TimeSpan budget, ILogger<CodexSubscriptionUsageProbe> logger, Action<Process>? kill = null,
         IReadOnlyList<string?>? additionalInteractiveHomes = null, TimeProvider? time = null)
     {
@@ -366,7 +366,7 @@ public sealed class CodexSubscriptionUsageProbe : IAsyncDisposable
         return true;
     }
 
-    internal static ProcessStartInfo CreateStartInfo(PhoneHomeSettings settings, CodexQuotaProbeBinding binding,
+    internal static ProcessStartInfo CreateStartInfo(ICodexPhoneHomeSettings settings, CodexQuotaProbeBinding binding,
         string? systemRoot, out string homeIdentity, IReadOnlyList<string?>? additionalInteractiveHomes = null)
     {
         var quota = settings.CodexQuota;

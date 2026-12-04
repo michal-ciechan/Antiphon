@@ -1035,6 +1035,8 @@ public sealed class RemoteWorkspacePreparerTests
         services.AddSingleton<ISessionRunnerDirectory>(host.Directory);
         services.AddScoped<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        services.TryAddScoped<RemoteWorkspaceReadiness>();
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentTaskService>();

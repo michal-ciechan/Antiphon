@@ -247,6 +247,6 @@ public class HeldStandingAgentChainTests
             NullLogger<AgentTaskService>.Instance,
             modelAvailability: availability,
             routingPins: new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance),
-            complexityRouting: new ComplexityRoutingService(db, settings, TimeProvider.System, availability));
+            complexityRouting: new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), settings, TimeProvider.System, availability));
     }
 }

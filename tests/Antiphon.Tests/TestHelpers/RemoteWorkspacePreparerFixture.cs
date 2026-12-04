@@ -315,6 +315,8 @@ internal static class RemoteWorkspacePreparerFixture
             services.AddSingleton<ILandingGit, PushOnlyGit>();
             services.AddScoped<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+            services.TryAddScoped<RemoteWorkspaceReadiness>();
             services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);

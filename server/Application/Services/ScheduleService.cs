@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -27,7 +25,8 @@ public sealed class ScheduleService
     private static readonly CardStatus[] CardActionTargets =
         [CardStatus.Backlog, CardStatus.InProgress, CardStatus.Review];
 
-    private readonly AppDbContext _db;
+    private readonly IScheduleStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ScheduleFireQueue _queue;
     private readonly SessionMessageQueueService _messages;
     private readonly AgentSessionRuntime _runtime;
@@ -43,7 +42,8 @@ public sealed class ScheduleService
     private readonly Antiphon.Server.Application.Review.IScheduledReviewRuns? _reviewRuns;
 
     public ScheduleService(
-        AppDbContext db,
+        IScheduleStore store,
+        IUnitOfWork unitOfWork,
         ScheduleFireQueue queue,
         SessionMessageQueueService messages,
         AgentSessionRuntime runtime,
@@ -60,7 +60,8 @@ public sealed class ScheduleService
     {
         _delegates = delegates;
         _reviewRuns = reviewRuns;
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _queue = queue;
         _messages = messages;
         _runtime = runtime;
@@ -99,10 +100,7 @@ public sealed class ScheduleService
             return 0;
 
         var now = UtcNow();
-        var due = await _db.Schedules.AsNoTracking()
-            .Where(s => s.Enabled && s.NextFireAt != null && s.NextFireAt <= now)
-            .OrderBy(s => s.NextFireAt)
-            .ToListAsync(ct);
+        var due = await _store.ListDueAsync(now, ct);
 
         var claimed = 0;
         foreach (var row in due)
@@ -117,7 +115,7 @@ public sealed class ScheduleService
 
     public async Task FireNowAsync(Guid id, CancellationToken ct)
     {
-        var row = await _db.Schedules.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct)
+        var row = await _store.FindDetachedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
 
         var now = UtcNow();
@@ -145,32 +143,15 @@ public sealed class ScheduleService
                 : ScheduleRecurrence.NextAfter(row, now);
         }
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        var update = _db.Schedules.Where(s => s.Id == row.Id && s.FireCount == seenCount);
-        if (!manual)
-            update = update.Where(s => s.NextFireAt == seenNext && s.Enabled);
-
-        var rows = manual
-            ? await update.ExecuteUpdateAsync(
-                s => s.SetProperty(t => t.FireCount, fireNumber)
-                      .SetProperty(t => t.LastFiredAt, now)
-                      .SetProperty(t => t.UpdatedAt, now)
-                      .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()),
-                ct)
-            : await update.ExecuteUpdateAsync(
-                s => s.SetProperty(t => t.NextFireAt, next)
-                      .SetProperty(t => t.FireCount, fireNumber)
-                      .SetProperty(t => t.LastFiredAt, now)
-                      .SetProperty(t => t.UpdatedAt, now)
-                      .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()),
-                ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
+        var rows = await _store.ClaimAsync(row.Id, seenCount, seenNext, fireNumber, next, now, manual, ct);
         if (rows == 0)
         {
             await transaction.RollbackAsync(ct);
             return false;
         }
 
-        _db.ScheduleFires.Add(new ScheduleFire
+        _store.Add(new ScheduleFire
         {
             Id = Guid.NewGuid(),
             ScheduleId = row.Id,
@@ -180,7 +161,7 @@ public sealed class ScheduleService
             Outcome = ScheduleFireOutcome.Claimed,
             Manual = manual,
         });
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
 
         _queue.TryEnqueue(new FireClaim(row.Id, dueAt, fireNumber, manual));
@@ -209,7 +190,7 @@ public sealed class ScheduleService
 
     private async Task FireCoreAsync(FireClaim claim, CancellationToken ct)
     {
-        var schedule = await _db.Schedules.FirstOrDefaultAsync(s => s.Id == claim.ScheduleId, ct);
+        var schedule = await _store.FindTrackedAsync(claim.ScheduleId, ct);
         if (schedule is null)
             return;
 
@@ -265,7 +246,7 @@ public sealed class ScheduleService
             return;
         }
 
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         if (agent is null)
         {
             await CompleteFireAsync(
@@ -282,8 +263,7 @@ public sealed class ScheduleService
             return;
         }
 
-        var session = await _db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await _store.FindSessionAsync(sessionId, ct);
         if (session is null)
         {
             await CompleteFireAsync(
@@ -328,7 +308,7 @@ public sealed class ScheduleService
             onCreated: id => queuedId = id);
 
         var row = queuedId is Guid qid
-            ? await _db.SessionQueuedMessages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == qid, ct)
+            ? await _store.FindMessageAsync(qid, ct)
             : null;
 
         ScheduleFireOutcome outcome;
@@ -350,7 +330,7 @@ public sealed class ScheduleService
         else
         {
             outcome = ScheduleFireOutcome.Enqueued;
-            var working = await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct);
+            var working = await _store.IsSessionWorkingAsync(sessionId, ct);
             detail = working
                 ? "session is mid-turn"
                 : session.Status == SessionStatus.Starting
@@ -382,10 +362,7 @@ public sealed class ScheduleService
             return;
         }
 
-        var card = await _db.Cards
-            .AsNoTracking()
-            .Include(c => c.BoardColumn)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct);
+        var card = await _store.FindFireCardAsync(cardId, ct);
         if (card is null)
         {
             await SkipTargetGoneAsync(schedule, claim, "card is gone", ct);
@@ -484,12 +461,8 @@ public sealed class ScheduleService
 
         if (schedule.SkipIfPreviousOpen)
         {
-            var previous = await _db.ScheduleFires.AsNoTracking()
-                .Where(f => f.ScheduleId == schedule.Id && f.FireNumber < claim.FireNumber && f.CreatedTaskId != null)
-                .OrderByDescending(f => f.FireNumber)
-                .Select(f => new { f.FireNumber, f.CreatedTaskId })
-                .FirstOrDefaultAsync(ct);
-            if (previous?.CreatedTaskId is Guid open && await _delegates.IsOpenAsync(open, ct))
+            var previous = await _store.FindPreviousTaskAsync(schedule.Id, claim.FireNumber, ct);
+            if (previous?.TargetId is Guid open && await _delegates.IsOpenAsync(open, ct))
             {
                 await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
                     $"task {open:D} from fire #{previous.FireNumber} is still open", null, null, ct);
@@ -527,12 +500,8 @@ public sealed class ScheduleService
 
         if (schedule.SkipIfPreviousOpen)
         {
-            var previous = await _db.ScheduleFires.AsNoTracking()
-                .Where(f => f.ScheduleId == schedule.Id && f.FireNumber < claim.FireNumber && f.CreatedReviewRunId != null)
-                .OrderByDescending(f => f.FireNumber)
-                .Select(f => new { f.FireNumber, f.CreatedReviewRunId })
-                .FirstOrDefaultAsync(ct);
-            if (previous?.CreatedReviewRunId is Guid open && await _reviewRuns.IsOpenAsync(open, ct))
+            var previous = await _store.FindPreviousReviewRunAsync(schedule.Id, claim.FireNumber, ct);
+            if (previous?.TargetId is Guid open && await _reviewRuns.IsOpenAsync(open, ct))
             {
                 await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
                     $"review run {open:D} from fire #{previous.FireNumber} is still running", null, null, ct);
@@ -620,7 +589,7 @@ public sealed class ScheduleService
             schedule.NextFireAt = null;
             schedule.UpdatedAt = UtcNow();
             schedule.ConcurrencyToken = Guid.NewGuid();
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
         }
 
         await CompleteFireAsync(
@@ -667,8 +636,7 @@ public sealed class ScheduleService
         Guid? createdReviewRunId = null)
     {
         var now = UtcNow();
-        var fire = await _db.ScheduleFires
-            .FirstOrDefaultAsync(f => f.ScheduleId == scheduleId && f.FireNumber == fireNumber, ct);
+        var fire = await _store.FindFireAsync(scheduleId, fireNumber, ct);
         if (fire is not null)
         {
             fire.Outcome = outcome;
@@ -680,7 +648,7 @@ public sealed class ScheduleService
             fire.CreatedReviewRunId = createdReviewRunId;
         }
 
-        var schedule = await _db.Schedules.FirstOrDefaultAsync(s => s.Id == scheduleId, ct);
+        var schedule = await _store.FindTrackedAsync(scheduleId, ct);
         if (schedule is not null)
         {
             schedule.LastOutcome = outcome;
@@ -688,7 +656,7 @@ public sealed class ScheduleService
             schedule.UpdatedAt = now;
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         if (schedule is not null)
             await PublishChangedAsync(schedule, ct);
     }
@@ -696,63 +664,36 @@ public sealed class ScheduleService
     public async Task PruneFiresAsync(CancellationToken ct)
     {
         var keep = Math.Max(1, _settings.FireHistoryKeep);
-        var scheduleIds = await _db.Schedules.AsNoTracking().Select(s => s.Id).ToListAsync(ct);
+        var scheduleIds = await _store.ListIdsAsync(ct);
         foreach (var id in scheduleIds)
         {
-            var extra = await _db.ScheduleFires
-                .Where(f => f.ScheduleId == id)
-                .OrderByDescending(f => f.FireNumber)
-                .Skip(keep)
-                .Select(f => f.Id)
-                .ToListAsync(ct);
+            var extra = await _store.FindExtraFireIdsAsync(id, keep, ct);
             if (extra.Count == 0)
                 continue;
-            await _db.ScheduleFires.Where(f => extra.Contains(f.Id)).ExecuteDeleteAsync(ct);
+            await _store.DeleteFiresAsync(extra, ct);
         }
     }
 
     public async Task<IReadOnlyList<ScheduleDto>> ListAsync(
         Guid? agentId, Guid? cardId, Guid? boardId, bool? enabled, CancellationToken ct)
     {
-        var query = _db.Schedules.AsNoTracking()
-            .Include(s => s.Agent)
-            .Include(s => s.Card)
-            .AsQueryable();
-        if (agentId is Guid a)
-            query = query.Where(s => s.AgentId == a);
-        if (cardId is Guid c)
-            query = query.Where(s => s.CardId == c);
-        if (boardId is Guid b)
-            query = query.Where(s => s.Card != null && s.Card.BoardId == b);
-        if (enabled is bool e)
-            query = query.Where(s => s.Enabled == e);
-
-        var rows = await query.OrderBy(s => s.NextFireAt).ThenBy(s => s.Name).ToListAsync(ct);
+        var rows = await _store.ListAsync(agentId, cardId, boardId, enabled, ct);
         return rows.Select(s => ToDto(s)).ToList();
     }
 
     public async Task<ScheduleDto> GetAsync(Guid id, CancellationToken ct)
     {
-        var row = await _db.Schedules.AsNoTracking()
-            .Include(s => s.Agent)
-            .Include(s => s.Card)
-            .FirstOrDefaultAsync(s => s.Id == id, ct)
+        var row = await _store.FindWithTargetsAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
-        var fires = await _db.ScheduleFires.AsNoTracking()
-            .Where(f => f.ScheduleId == id)
-            .OrderByDescending(f => f.FireNumber)
-            .Take(10)
-            .ToListAsync(ct);
+        var fires = await _store.ListRecentFiresAsync(id, ct);
         return ToDto(row, fires);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
-        var existing = await _db.Schedules.AsNoTracking()
-            .Select(s => new { s.Id, s.AgentId, s.CardId })
-            .FirstOrDefaultAsync(s => s.Id == id, ct)
+        var existing = await _store.FindTargetsAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
-        var rows = await _db.Schedules.Where(s => s.Id == id).ExecuteDeleteAsync(ct);
+        var rows = await _store.DeleteAsync(id, ct);
         if (rows == 0)
             throw new NotFoundException(nameof(Schedule), id);
         await _eventBus.PublishToAllAsync(
@@ -770,10 +711,7 @@ public sealed class ScheduleService
 
     public async Task<SchedulePreviewDto> PreviewExistingAsync(Guid id, CancellationToken ct)
     {
-        var row = await _db.Schedules.AsNoTracking()
-            .Include(s => s.Agent)
-            .Include(s => s.Card)
-            .FirstOrDefaultAsync(s => s.Id == id, ct)
+        var row = await _store.FindWithTargetsAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
         return await BuildPreviewAsync(row, ct);
     }
@@ -782,15 +720,15 @@ public sealed class ScheduleService
     {
         var now = UtcNow();
         var row = await BuildFromRequestAsync(request, now, persist: true, ct);
-        _db.Schedules.Add(row);
-        await _db.SaveChangesAsync(ct);
+        _store.Add(row);
+        await _unitOfWork.SaveAsync(ct);
         await PublishChangedAsync(row, ct);
         return ToDto(row);
     }
 
     public async Task<ScheduleDto> PatchAsync(Guid id, PatchScheduleRequest request, CancellationToken ct)
     {
-        var row = await _db.Schedules.FirstOrDefaultAsync(s => s.Id == id, ct)
+        var row = await _store.FindTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
         if (row.ConcurrencyToken != request.ConcurrencyToken)
             throw new ConflictException("The schedule was modified; refresh and retry.");
@@ -882,7 +820,7 @@ public sealed class ScheduleService
             if ((delegateChanged || enabling) && !request.AcceptSpend)
             {
                 var preview = await BuildPreviewAsync(row, ct);
-                await _db.Entry(row).ReloadAsync(ct); // the refused patch leaves the tracked row as stored
+                await _store.ReloadAsync(row, ct); // the refused patch leaves the tracked row as stored
                 throw new SpendUnacknowledgedException(preview);
             }
 
@@ -898,7 +836,7 @@ public sealed class ScheduleService
 
         row.UpdatedAt = now;
         row.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await PublishChangedAsync(row, ct);
         return ToDto(row);
     }
@@ -1034,8 +972,8 @@ public sealed class ScheduleService
         if (string.IsNullOrWhiteSpace(request.Agent))
             throw new ValidationException(nameof(CreateScheduleRequest.Agent), "Agent is required for a prompt schedule.");
 
-        var agent = await StandingAgentResolver.ResolveAsync(
-            _db, request.Agent, nameof(CreateScheduleRequest.Agent), ct);
+        var agent = await _store.ResolveStandingAgentAsync(
+            request.Agent, nameof(CreateScheduleRequest.Agent), ct);
         await RefuseForbiddenBodyAsync(agent.Id, prompt, ct);
 
         row.AgentId = agent.Id;
@@ -1069,12 +1007,7 @@ public sealed class ScheduleService
                 "A card action cannot close a card or park it on NeedsDecision. TargetStatus must be Backlog, InProgress, or Review.");
         }
 
-        var card = await _db.Cards.AsNoTracking()
-            .Include(c => c.Board).ThenInclude(b => b.Columns)
-            .Include(c => c.Board).ThenInclude(b => b.WorkflowDefinitions)
-            .Include(c => c.BoardColumn)
-            .Include(c => c.AssignedAgent)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        var card = await _store.FindCardActionTargetAsync(cardId, ct)
             ?? throw new ValidationException(
                 nameof(CreateScheduleRequest.CardId),
                 $"No card matches '{cardId}'.");
@@ -1117,10 +1050,7 @@ public sealed class ScheduleService
 
     private async Task RefuseForbiddenBodyAsync(Guid agentId, string prompt, CancellationToken ct)
     {
-        var kind = await _db.Agents.AsNoTracking()
-            .Where(a => a.Id == agentId)
-            .Select(a => (AgentKind?)a.Kind)
-            .FirstOrDefaultAsync(ct);
+        var kind = await _store.FindAgentKindAsync(agentId, ct);
         if (kind is AgentKind k
             && SessionMessageQueueService.TryGetForbiddenReason(k, prompt, out var reason))
         {
@@ -1137,16 +1067,12 @@ public sealed class ScheduleService
 
         Agent? agent = schedule.Agent;
         if (agent is null && schedule.AgentId is Guid agentId)
-            agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+            agent = await _store.FindAgentAsync(agentId, ct);
 
         Card? card = schedule.Card;
         if (card is null && schedule.CardId is Guid cardId)
         {
-            card = await _db.Cards.AsNoTracking()
-                .Include(c => c.Board).ThenInclude(b => b.WorkflowDefinitions)
-                .Include(c => c.BoardColumn)
-                .Include(c => c.AssignedAgent)
-                .FirstOrDefaultAsync(c => c.Id == cardId, ct);
+            card = await _store.FindPreviewCardAsync(cardId, ct);
         }
 
         Guid? sessionId = null;
@@ -1155,7 +1081,7 @@ public sealed class ScheduleService
         if (agent is not null && Guid.TryParse(agent.PersistentSessionId, out var parsed))
         {
             sessionId = parsed;
-            session = await _db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == parsed, ct);
+            session = await _store.FindSessionAsync(parsed, ct);
             live = session is not null && _runtime.IsLiveOrUnknown(session);
         }
 
@@ -1202,7 +1128,7 @@ public sealed class ScheduleService
         {
             spend = "none";
             // GitHub #98: a prompt to a standing orchestrator can start paid delegates of its own.
-            if (agent is not null && await _db.KeepSixOrchestrators.AsNoTracking().AnyAsync(o => o.AgentId == agent.Id, ct))
+            if (agent is not null && await _store.IsKeepSixAsync(agent.Id, ct))
             {
                 spend = "possible";
                 warnings.Add($"{agent.Name} is an orchestrator: the prompt may make it delegate paid tasks. A Delegate schedule previews that spend.");
@@ -1304,22 +1230,13 @@ public sealed class ScheduleService
         {
             cap = card.Board.MaxConcurrentSessions;
             var activeStatuses = new[] { SessionStatus.Starting, SessionStatus.Running };
-            activeCount = await _db.AgentSessions.AsNoTracking()
-                .CountAsync(
-                    s => s.CardId != null
-                        && activeStatuses.Contains(s.Status)
-                        && _db.Cards.Any(c => c.Id == s.CardId && c.BoardId == card.BoardId),
-                    ct);
+            activeCount = await _store.CountActiveBoardSessionsAsync(card.BoardId, activeStatuses, ct);
 
             var kind = card.AssignedAgent?.Kind;
             if (kind is AgentKind k)
             {
                 var now = UtcNow();
-                var activeHold = await _db.ModelAvailabilityHolds.AsNoTracking()
-                    .Where(h => h.Kind == k && h.ClearedAt == null
-                        && (h.DisabledUntil == null || h.DisabledUntil > now))
-                    .OrderByDescending(h => h.HitAt)
-                    .FirstOrDefaultAsync(ct);
+                var activeHold = await _store.FindActiveHoldAsync(k, now, ct);
                 if (activeHold is not null)
                     hold = $"{k}/{activeHold.ModelAlias} ({activeHold.Source})";
             }

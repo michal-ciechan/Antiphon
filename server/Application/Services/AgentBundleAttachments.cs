@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
@@ -41,16 +42,13 @@ public static class AgentBundleAttachments
         if (agentIds.Count == 0)
             return [];
 
-        var rows = await db.AgentBundleAttachments
-            .AsNoTracking()
-            .Where(a => agentIds.Contains(a.AgentId))
-            // ThenBy(BundleKey) is the tiebreak that makes the order TOTAL. Position alone would
-            // leave two attachments sharing a position ordered by whatever the database felt like,
-            // and the drift stamp is an ordered string — it would flap between requests.
-            .OrderBy(a => a.Position).ThenBy(a => a.BundleKey)
-            .Select(a => new { a.AgentId, a.BundleKey })
-            .ToListAsync(ct);
+        var rows = await AgentBundleAttachmentQuery.ReadAsync(db, agentIds, ct);
+        return ResolveKeys(rows, logger);
+    }
 
+    internal static Dictionary<Guid, IReadOnlyList<string>> ResolveKeys(
+        IReadOnlyList<AgentBundleKey> rows, ILogger? logger)
+    {
         var result = new Dictionary<Guid, IReadOnlyList<string>>();
         foreach (var group in rows.GroupBy(r => r.AgentId))
         {

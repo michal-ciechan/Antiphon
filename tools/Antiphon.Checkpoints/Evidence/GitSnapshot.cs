@@ -15,15 +15,15 @@ namespace Antiphon.Checkpoints;
 /// </summary>
 public static class GitSnapshot
 {
-    public static string Capture(string worktree)
+    public static string Capture(string worktree, bool trackedOnly = false)
     {
-        if (CaptureInProcess(worktree) is { } captured)
+        if (CaptureInProcess(worktree, trackedOnly) is { } captured)
             return captured;
         var text = new StringBuilder();
         text.AppendLine("HEAD=" + Run(worktree, "rev-parse", "HEAD"));
         text.AppendLine("branch=" + Run(worktree, "rev-parse", "--abbrev-ref", "HEAD"));
         text.AppendLine("status:");
-        text.AppendLine(Run(worktree, "--no-optional-locks", "status", "--porcelain"));
+        text.AppendLine(Status(worktree, trackedOnly));
         text.AppendLine("log:");
         text.AppendLine(Run(worktree, "log", "-5", "--oneline"));
         var mergeBase = Run(worktree, "merge-base", "origin/master", "HEAD");
@@ -45,7 +45,8 @@ public static class GitSnapshot
         InProcess(worktree, repo => repo.Head.Tip?.Sha) ?? Run(worktree, "rev-parse", "HEAD");
 
     /// <summary>The snapshot read in process, or null when git must answer (see the class summary).</summary>
-    internal static string? CaptureInProcess(string worktree) => InProcess(worktree, repo => CaptureWith(repo, worktree));
+    internal static string? CaptureInProcess(string worktree, bool trackedOnly = false) =>
+        InProcess(worktree, repo => CaptureWith(repo, worktree, trackedOnly));
 
     private static string? InProcess(string worktree, Func<Repository, string?> read)
     {
@@ -87,7 +88,7 @@ public static class GitSnapshot
         return name;
     }
 
-    private static string? CaptureWith(Repository repo, string worktree)
+    private static string? CaptureWith(Repository repo, string worktree, bool trackedOnly)
     {
         var head = repo.Head.Tip;
         if (BranchOf(repo) is not { } branch) return null;
@@ -98,7 +99,7 @@ public static class GitSnapshot
         text.AppendLine("branch=" + branch);
         text.AppendLine("status:");
         // --no-optional-locks: a diagnostic read never takes index.lock from a worktree an agent may be committing in.
-        text.AppendLine(Run(worktree, "--no-optional-locks", "status", "--porcelain"));
+        text.AppendLine(Status(worktree, trackedOnly));
         text.AppendLine("log:");
         // The commit read above, not the symbolic HEAD: a commit landing meanwhile cannot split the snapshot.
         text.AppendLine(Run(worktree, "log", "-5", "--oneline", head.Sha));
@@ -110,6 +111,10 @@ public static class GitSnapshot
 
         return text.ToString();
     }
+
+    private static string Status(string worktree, bool trackedOnly) => trackedOnly
+        ? Run(worktree, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=untracked")
+        : Run(worktree, "--no-optional-locks", "status", "--porcelain");
 
     public static string Run(string worktree, params string[] args)
     {

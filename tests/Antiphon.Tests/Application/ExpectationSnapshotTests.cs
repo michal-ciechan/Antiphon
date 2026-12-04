@@ -142,7 +142,7 @@ public sealed class ExpectationSnapshotTests
         Guid? nudgeId;
         await using (var db = new AppDbContext(world.Options))
         {
-            var service = ExpectationTestWorld.CreateService(db, new ExpectationLedger(db, clock, new QuietBus()), clock);
+            var service = ExpectationTestWorld.CreateService(db, ExpectationTestWorld.CreateLedger(db, clock, new QuietBus()), clock);
             var scan = await service.ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
             // S3: an explicit repository fence is immediate, so the first scan commits exactly one
             // aggregate nudge naming only that fence. The lane rows above add no other condition.
@@ -404,7 +404,7 @@ public sealed class ExpectationSnapshotTests
         var clock = new FakeTimeProvider(new DateTimeOffset(now, TimeSpan.Zero));
         await using (var db = new AppDbContext(world.Options))
         {
-            var service = ExpectationTestWorld.CreateService(db, new ExpectationLedger(db, clock, new QuietBus()), clock);
+            var service = ExpectationTestWorld.CreateService(db, ExpectationTestWorld.CreateLedger(db, clock, new QuietBus()), clock);
             var scan = await service.ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
             scan.Evaluation.StalledPipelines.ShouldBeEmpty();
             scan.Evaluation.DispatchFence.ShouldBeNull();
@@ -513,7 +513,7 @@ public sealed class ExpectationSnapshotTests
         var clock = new FakeTimeProvider(new DateTimeOffset(now, TimeSpan.Zero));
         await using (var db = new AppDbContext(world.Options))
         {
-            var scan = await ExpectationTestWorld.CreateService(db, new ExpectationLedger(db, clock, new QuietBus()), clock)
+            var scan = await ExpectationTestWorld.CreateService(db, ExpectationTestWorld.CreateLedger(db, clock, new QuietBus()), clock)
                 .ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
             scan.Evaluation.StalledPipelines.ShouldBeEmpty();
         }
@@ -566,7 +566,7 @@ public sealed class ExpectationSnapshotTests
 
         await using (var db = new AppDbContext(world.Options))
         {
-            var scan = await ExpectationTestWorld.CreateService(db, new ExpectationLedger(db, clock, new QuietBus()), clock)
+            var scan = await ExpectationTestWorld.CreateService(db, ExpectationTestWorld.CreateLedger(db, clock, new QuietBus()), clock)
                 .ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
             scan.Evaluation.StalledPipelines.ShouldHaveSingleItem().AffectedTaskIds.ShouldBe([capQueued]);
         }

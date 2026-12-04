@@ -43,7 +43,7 @@ public static class ProviderAuthProbeRegistration
             sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value,
             sp.GetRequiredService<ILogger<GrokAuthProbe>>()));
         // CARD-0660 D-6: Codex is metadata-only presence of CODEX_HOME/auth.json (CodexRunnerComposition).
-        services.AddCodexAuthProbe();
+        services.AddCodexAuthProbe<PhoneHomeSettings>();
         services.AddSingleton<IProviderAuthProbe>(sp => new RoutingProviderAuthProbe(
             sp.GetRequiredService<ClaudeAuthProbe>(),
             sp.GetRequiredService<GrokAuthProbe>(),

@@ -111,7 +111,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                     NullLogger<AgentTaskService>.Instance);
                 var pump = new ChannelOutboundDeliveryPump(pumpDb,
-                    new OutboundConversionTaskRunner(pumpDb, tasks), store, producer,
+                    new OutboundConversionTaskRunner(new OutboundConversionTaskStore(pumpDb), new EfUnitOfWork(pumpDb), tasks), store, producer,
                     Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
                 (await pump.TickAsync(CancellationToken.None)).ShouldBe(2);
@@ -262,7 +262,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), clock,
                     NullLogger<AgentTaskService>.Instance);
-                return new OutboundConversionTaskRunner(db, tasks);
+                return new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
             }
             var firstRunner = Runner(firstDb);
             firstRunner.ProbeBarrierAsync = async (boundary, _, ct) =>

@@ -43,7 +43,8 @@ public class EfCompiledQueryCacheTests
             .UseMemoryCache(cache).Options;
         await using var db = new AppDbContext(options);
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 14, 0, 0, 0, TimeSpan.Zero));
-        var service = new HostLoadIngestService(db, Options.Create(new HostLoadHistorySettings()),
+        var service = new HostLoadIngestService(new HostLoadIngestStore(db), new EfUnitOfWork(db),
+            new EfAdvisoryLocks(db), Options.Create(new HostLoadHistorySettings()),
             new HostLoadCounterCache(), clock);
         var store = Guid.NewGuid();
         string? cursor = null;
@@ -152,7 +153,7 @@ public class EfCompiledQueryCacheTests
     {
         var old = await db.HostLoadSampleIdentities.AsNoTracking().Where(ConstantPredicate(keys))
             .Select(i => new { i.RunnerStoreId, i.BootId, i.Sequence }).ToListAsync();
-        var found = await HostLoadIngestService.MatchingIdentities(db.HostLoadSampleIdentities, keys).AsNoTracking()
+        var found = await HostLoadIngestStore.MatchingIdentities(db.HostLoadSampleIdentities, keys).AsNoTracking()
             .Select(i => new { i.RunnerStoreId, i.BootId, i.Sequence }).ToListAsync();
         found.Select(i => (i.RunnerStoreId, i.BootId, i.Sequence)).OrderBy(i => i.RunnerStoreId).ThenBy(i => i.BootId).ThenBy(i => i.Sequence)
             .ShouldBe(old.Select(i => (i.RunnerStoreId, i.BootId, i.Sequence)).OrderBy(i => i.RunnerStoreId).ThenBy(i => i.BootId).ThenBy(i => i.Sequence).ToList());

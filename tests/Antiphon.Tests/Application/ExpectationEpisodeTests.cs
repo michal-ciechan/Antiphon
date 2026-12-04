@@ -303,7 +303,7 @@ public sealed class ExpectationEpisodeTests
         await using (var db = world.Db())
         {
             var clockAtOpen = new FakeTimeProvider(new DateTimeOffset(now.AddMinutes(-10), TimeSpan.Zero));
-            await new ExpectationLedger(db, clockAtOpen, new ExpectationTestWorld.QuietBus()).OpenEpisodeAsync(
+            await ExpectationTestWorld.CreateLedger(db, clockAtOpen, new ExpectationTestWorld.QuietBus()).OpenEpisodeAsync(
                 new ExpectationEpisodeOpen(
                     world.Directive.Id,
                     world.Digest,

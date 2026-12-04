@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -1643,6 +1644,8 @@ public class CapacityObsoleteQueueTests
             services.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
             services.AddSingleton<ScheduleFireQueue>();
             services.AddSingleton<IScheduledCardActions>(new UnusedScheduledCardActions());
+            services.AddScoped<IScheduleStore, ScheduleStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<ScheduleService>();
         }
 

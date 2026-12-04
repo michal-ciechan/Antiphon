@@ -167,7 +167,7 @@ public sealed class ExpectationWatchdogScenarioTests
         var nudgeId = Guid.NewGuid();
         await using (var db = world.Db())
         {
-            var ledger = new ExpectationLedger(db, new FakeTimeProvider(new DateTimeOffset(world.Now, TimeSpan.Zero)),
+            var ledger = ExpectationTestWorld.CreateLedger(db, new FakeTimeProvider(new DateTimeOffset(world.Now, TimeSpan.Zero)),
                 new ExpectationTestWorld.QuietBus());
             var commit = await ledger.CommitAggregateNudgeAsync(new ExpectationAggregateNudgeRequest(
                 nudgeId, world.Directive.Id, world.Digest, world.BoardId, world.CardId,

@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -286,9 +287,12 @@ internal sealed class C544World : IAsyncDisposable
             WorktreeBasePath = _worktreeRoot, WorktreeStaleAfterDays = 7, WorktreeJanitorIntervalHours = 24,
         });
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddApiErrorRecoveryPersistence();
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<RoutingPinService>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentReviewCheckpointService>();
         services.AddScoped<AgentFilesService>();

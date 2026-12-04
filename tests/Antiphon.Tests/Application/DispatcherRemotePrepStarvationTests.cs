@@ -213,6 +213,8 @@ public sealed class DispatcherRemotePrepStarvationTests
         services.AddSingleton<ISessionRunnerDirectory>(host.Directory);
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        services.TryAddScoped<RemoteWorkspaceReadiness>();
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentTaskService>();

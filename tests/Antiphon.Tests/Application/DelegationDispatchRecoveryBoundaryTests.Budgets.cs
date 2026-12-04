@@ -1,3 +1,4 @@
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -5,6 +6,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -13,11 +15,91 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
 public partial class DelegationDispatchRecoveryBoundaryTests
 {
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task Queue_delivery_target_reads_generation_and_task_attempt_independently(
+        bool sessionExists, bool taskBoundToSession)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seeded = await SeedCurrentAsync(schema.ConnectionString, "Look up the retained task binding.");
+        var sessionId = sessionExists ? seeded.SessionId : Guid.NewGuid();
+        const int attempt = 3;
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId);
+            task.AgentSessionId = taskBoundToSession ? sessionId : Guid.NewGuid();
+            task.Attempt = attempt;
+            await db.SaveChangesAsync();
+        }
+
+        var counter = new FullCommandCounter();
+        await using var harness = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            ConnectionString = schema.ConnectionString,
+            AttachSessionId = seeded.SessionId,
+            AttachAgentId = seeded.AgentId,
+            PreserveDatabaseOnDispose = true,
+            ConfigureDbContext = options => options.AddInterceptors(counter),
+        });
+        counter.Reset();
+        var target = await harness.Queue.CaptureDeliveryTargetAsync(sessionId, seeded.TaskId, CancellationToken.None);
+
+        target.TaskLaunch.ShouldBe(taskBoundToSession ? new RunnerTaskLaunch(seeded.TaskId, attempt) : null,
+            $"sessionExists={sessionExists}, taskBoundToSession={taskBoundToSession}");
+        target.Generation.ShouldBe(sessionExists ? seeded.StartedAt : (DateTime?)null);
+        counter.Total.ShouldBe(1, counter.Roster());
+        counter.Commands.Count(IsCombinedDeliveryTargetRead).ShouldBe(1, counter.Roster());
+
+        counter.Reset();
+        var generationOnly = await harness.Queue.CaptureDeliveryTargetAsync(seeded.SessionId, null, CancellationToken.None);
+        generationOnly.Generation.ShouldBe(seeded.StartedAt);
+        generationOnly.TaskLaunch.ShouldBeNull();
+        counter.Total.ShouldBe(1, counter.Roster());
+        counter.Commands.Count(IsCombinedDeliveryTargetRead).ShouldBe(0, counter.Roster());
+    }
+
+    [Test]
+    public async Task Queue_brief_sends_the_bound_task_attempt_and_confirms_the_complete_prompt()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seeded = await SeedCurrentAsync(schema.ConnectionString, "Keep the whole prompt.\nKeep the final line.");
+        var brief = HealthyRow(seeded, seeded.Goal);
+        const int attempt = 3;
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId);
+            task.Attempt = attempt;
+            db.SessionQueuedMessages.Add(brief);
+            await db.SaveChangesAsync();
+        }
+
+        await using var harness = await OpenQueueAsync(schema.ConnectionString, seeded);
+        var writes = new List<RunnerConditionalInputRequest>();
+        harness.Adapter.ConditionalInputWritten = writes.Add;
+
+        (await harness.Queue.FlushSessionReportingDeliveryAsync(seeded.SessionId, CancellationToken.None)).ShouldBeTrue();
+
+        writes.Select(write => write.Input).ShouldBe(new[] { PtyInputEncoding.WrapIfMultiline(brief.Body), "\r" });
+        foreach (var write in writes)
+        {
+            write.TaskLaunch.ShouldBe(new RunnerTaskLaunch(seeded.TaskId, attempt));
+            write.ExpectedAcceptedStartedAt.ShouldBe(seeded.StartedAt);
+        }
+        await using var verify = harness.CreateObserverContext();
+        var prompt = await verify.TranscriptEntries.SingleAsync(
+            entry => entry.AgentSessionId == seeded.SessionId && entry.Kind == TranscriptKinds.UserPrompt);
+        prompt.Text.ShouldBe(brief.Body);
+        (await verify.SessionQueuedMessages.SingleAsync(row => row.Id == brief.Id))
+            .DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
     private static async Task<(int Total, string Roster)> MeasureAddedBudgetAsync(
         string connection, FullCommandCounter counter, string action)
     {

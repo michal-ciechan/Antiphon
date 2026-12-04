@@ -37,7 +37,10 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
         File.Copy(Environment.ProcessPath!, Executable);
         Runtime = new SessionRunnerRuntime(Options.Create(new SessionRunnerSettings { SessionLogPath = Root }),
             NullLogger<SessionRunnerRuntime>.Instance, timeProvider: Clock);
-        var probeType = typeof(SessionRunnerRuntime).Assembly.GetType("Antiphon.SessionRunner.CodexCliVersionProbe");
+        // Herdr/Codex extraction slice 15 moved the probe into Antiphon.SessionRunner.Codex; an older producer has it
+        // in the runner assembly, and the baseline's actual producer has neither.
+        var probeType = typeof(SessionRunnerRuntime).Assembly.GetType("Antiphon.SessionRunner.CodexCliVersionProbe")
+            ?? CodexRunnerAssembly()?.GetType("Antiphon.SessionRunner.CodexCliVersionProbe");
         if (probeType is null) return; // The baseline's actual producer has no probe evidence.
         var settingsType = probeType.Assembly.GetType("Antiphon.SessionRunner.CodexCliVersionSettings")!;
         var settings = Activator.CreateInstance(settingsType)!;
@@ -63,6 +66,13 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
         var task = (Task)Probe.GetType().GetMethod("ProbeAsync")!.Invoke(Probe, [request, force, ct])!;
         await task;
         return JsonSerializer.SerializeToElement(task.GetType().GetProperty("Result")!.GetValue(task), Web);
+    }
+
+    /// <summary>The runner's Codex assembly when the producer under test ships one, else null.</summary>
+    private static System.Reflection.Assembly? CodexRunnerAssembly()
+    {
+        try { return System.Reflection.Assembly.Load(new AssemblyName("Antiphon.SessionRunner.Codex")); }
+        catch (FileNotFoundException) { return null; }
     }
 
     public async Task Refresh(CancellationToken ct = default)

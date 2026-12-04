@@ -210,7 +210,13 @@ public class CodexAgentKindIntegrationTests
     public void The_launch_only_default_creates_no_adapter_and_the_runner_form_is_what_the_factory_falls_back_to()
     {
         AgentKindIntegrations.Default.For(AgentKind.Codex).ShouldBeOfType<CodexAgentKindIntegration>();
-        CodexRunnerAgentKindIntegration.Registry.For(AgentKind.Codex).ShouldBeOfType<CodexRunnerAgentKindIntegration>();
+        // Slice 13b: the runner form is registered into AgentKindIntegrations.RunnerDefault (the
+        // assembly's CodexAgentKindTestRegistration module initializer, as the server's composition does).
+        AgentKindIntegrations.RunnerDefault.For(AgentKind.Codex).ShouldBeOfType<CodexRunnerAgentKindIntegration>();
+        // Registration is idempotent for the same kinds and refuses a different set.
+        CodexAgentKindRegistration.RegisterDefaults();
+        AgentKindIntegrations.Default.For(AgentKind.Codex).ShouldBeOfType<CodexAgentKindIntegration>();
+        Should.Throw<InvalidOperationException>(() => AgentKindIntegrations.RegisterDefaults([], []));
         Should.Throw<InvalidOperationException>(() =>
             new AgentKindIntegrations([new CodexAgentKindIntegration(), new CodexRunnerAgentKindIntegration()]));
     }

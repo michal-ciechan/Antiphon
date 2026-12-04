@@ -69,6 +69,8 @@ internal sealed class PhoneHomeHostedRunner : IAsyncDisposable
                     services.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
                     services.AddSingleton<ScheduleFireQueue>();
                     services.AddSingleton<IScheduledCardActions>(new PhoneHomeStrandedQueueFixture.UnusedScheduledCardActions());
+                    services.AddScoped<IScheduleStore, ScheduleStore>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddScoped<ScheduleService>();
                     services.AddScoped<AgentChannelService>();
                     services.AddSingleton<MentionScanner>();

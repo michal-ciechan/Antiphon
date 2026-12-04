@@ -27,7 +27,7 @@ public partial class AppDbContext
 
     public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
-    internal DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
+    public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {

@@ -60,6 +60,7 @@ namespace Antiphon.Nightly
             {
                 "src/Antiphon.SessionRunner",
                 "src/Antiphon.SessionRunner.Abstractions",
+                "src/Antiphon.SessionRunner.Codex",
                 "src/Antiphon.SessionRunner.Contracts",
                 "src/Antiphon.SessionRunner.Herdr",
                 "src/Antiphon.Observability",

@@ -25,6 +25,7 @@
       "paths": [
         "server/Application/Services/AgentSessionService*.cs",
         "server/Infrastructure/Agents/**",
+        "src/Antiphon.Server.Codex/**",
         "tests/Antiphon.Tests/Application/AgentSessionLaunch*"
       ]
     },
@@ -73,6 +74,7 @@
       "paths": [
         "src/Antiphon.SessionRunner/**",
         "src/Antiphon.SessionRunner.Abstractions/**",
+        "src/Antiphon.SessionRunner.Codex/**",
         "src/Antiphon.SessionRunner.Contracts/**",
         "tests/Antiphon.SessionRunner.Tests/**"
       ]

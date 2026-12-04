@@ -140,7 +140,8 @@ public sealed class C0824WindowsSlotAdmissionTests
         decision.Reason.ShouldBe(WorkspaceSlotRoleVerdict.WindowsRunnerNotListed);
 
         const string mirror = @"C:\Antiphon\runner\workspaces\task-00000004";
-        (await RemoteWorkspaceReadiness.RecordPathAsync(db, taskId, 1, "desktop-win", mirror, CancellationToken.None))
+        (await new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db))
+            .RecordPathAsync(taskId, 1, "desktop-win", mirror, CancellationToken.None))
             .ShouldBeTrue();
 
         db.ChangeTracker.Clear();

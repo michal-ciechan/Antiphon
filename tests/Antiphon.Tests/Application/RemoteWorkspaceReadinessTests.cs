@@ -25,7 +25,6 @@ public sealed class RemoteWorkspaceReadinessTests
 {
     [Test]
     [Arguments("binding")]
-    [Arguments("legacy path")]
     [Arguments("recovered binding")]
     public async Task C1349_CaptureRefreshesReadyHold(string scenario)
     {
@@ -42,8 +41,7 @@ public sealed class RemoteWorkspaceReadinessTests
             setup = setup with { Frame = recovered, Sent = sent };
         }
         bus.Observe = async () => await AssertReadModelsAsync(rig, setup.TaskId, ready: true);
-        await rig.Peer.EmitAsync(scenario == "legacy path" ? MirrorResult(setup.Frame, setup.Path)
-            : BoundResult(setup.Frame, setup.Binding, setup.Path));
+        await rig.Peer.EmitAsync(BoundResult(setup.Frame, setup.Binding, setup.Path));
         await rig.Preparer.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
         bus.ReadyHints.ShouldBe(1, "a fresh reader inside the hint must see the committed path and ready event");
         await AssertReadyAsync(rig, setup.TaskId, setup.Path);

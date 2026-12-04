@@ -18,11 +18,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Herdr/Codex extraction slice 13: CodexAdapter.cs is compiled by src/Antiphon.Server.Codex. -->
+    <!-- Herdr/Codex extraction slices 13 and 13b: CodexAdapter.cs is compiled by src/Antiphon.Server.Codex; CodexRunnerAgentKindIntegration, RunnerCodexAdapter, CodexSubmitConfirmation and CodexStartupCaptureStore moved there. -->
     <Compile Include="..\..\server\Infrastructure\Agents\Pty\**\*.cs" Exclude="..\..\server\Infrastructure\Agents\Pty\CodexAdapter.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\Tui\**\*.cs" />
-    <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\CodexStartupCaptureStore.cs" />
-    <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\CodexSubmitConfirmation.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\DesktopRunnerHostPollClient.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\GrokStartupCaptureStore.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\PendingRunnerSessionInventory.cs" />
@@ -32,7 +30,6 @@
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RoutingSessionRunnerClient.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RunnerCapabilitiesFailure.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RunnerClaudeAdapter.cs" />
-    <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RunnerCodexAdapter.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RunnerContractMapper.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RunnerGrokAdapter.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\RunnerOpenCodeAdapter.cs" />
@@ -49,7 +46,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
-    <!-- Slice 13: CodexAdapter (Antiphon.Server.Codex) uses the internal CodexSubmitConfirmation. -->
+    <!-- Slices 13 and 13b: RunnerCodexAdapter (Antiphon.Server.Codex) uses the internal RunnerTerminalSession and TranscriptTurnBaseline. -->
     <InternalsVisibleTo Include="Antiphon.Server.Codex" />
     <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
@@ -76,7 +73,6 @@
     <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="..\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
-    <ProjectReference Include="..\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
     <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
     <ProjectReference Include="..\Antiphon.Resilience\Antiphon.Resilience.csproj" />
   </ItemGroup>

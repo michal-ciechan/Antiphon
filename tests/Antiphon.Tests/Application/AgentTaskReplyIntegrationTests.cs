@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
@@ -2481,7 +2482,7 @@ public partial class AgentTaskReplyIntegrationTests
             Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
             new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
             NullLogger<AgentTaskService>.Instance);
-        var runner = new OutboundConversionTaskRunner(db, tasks);
+        var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
         intent.LeaseOwner = Guid.NewGuid();
         intent.LeaseUntil = DateTime.UtcNow.AddMinutes(5);
         intent.Version++;
@@ -2702,7 +2703,7 @@ public partial class AgentTaskReplyIntegrationTests
                 Options.Create(new DelegationSettings { AllowedRoots = [h.TempRoot] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
-            var runner = new OutboundConversionTaskRunner(db, tasks);
+            var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
             intent.LeaseOwner = Guid.NewGuid();
             intent.LeaseUntil = DateTime.UtcNow.AddMinutes(5);
             intent.Version++;
@@ -6174,6 +6175,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             // Production (Program.cs) registers CapacityRecoveryService unconditionally.
             services.AddSingleton<CapacityRecoveryService>();

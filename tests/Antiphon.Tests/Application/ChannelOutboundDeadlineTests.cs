@@ -81,7 +81,7 @@ public sealed partial class ChannelOutboundDeadlineTests
                 Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), clock,
                 NullLogger<AgentTaskService>.Instance);
-            var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(db, tasks),
+            var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks),
                 files, producer, Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 clock, NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(profiles));
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);
@@ -176,7 +176,7 @@ public sealed partial class ChannelOutboundDeadlineTests
                 Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), clock,
                 NullLogger<AgentTaskService>.Instance);
-            var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(db, tasks),
+            var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks),
                 files, producer, Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 clock, NullLogger<ChannelOutboundDeliveryPump>.Instance);
             pump.ProbeBarrierAsync = async (boundary, _, ct) =>

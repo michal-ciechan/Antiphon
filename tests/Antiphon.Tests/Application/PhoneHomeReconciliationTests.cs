@@ -131,7 +131,8 @@ public class PhoneHomeReconciliationTests
 
     private static SessionReconciliationService Build(AppDbContext db, ISessionRunnerDirectory directory) =>
         new(
-            db,
+            new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+            HerdrLane.ForContext(db),
             directory.Local,
             new NullBus(),
             new NullAlerts(),

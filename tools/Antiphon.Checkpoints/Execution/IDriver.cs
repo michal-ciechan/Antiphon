@@ -22,6 +22,7 @@ public sealed record DriverRequest(
 {
     // Stamps of files outside the build's write roots, taken before the build slot; the build stamps the others inside it.
     public BuildConfinement.Ledger? Ledger { get; init; }
+    internal bool HeadSource { get; init; }
     internal CleanProjectBuild? CleanProject { get; init; }
     internal CheckpointCleanupContext? OutputContext { get; init; }
     internal int GraphEvaluationParallelism { get; init; } = 1;

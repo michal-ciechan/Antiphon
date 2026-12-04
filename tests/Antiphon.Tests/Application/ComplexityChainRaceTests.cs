@@ -405,11 +405,11 @@ public sealed class ComplexityChainRaceTests
         var options = Options.Create(new DelegationSettings());
         clock ??= TimeProvider.System;
         return new ComplexityRoutingService(
-            db, options, clock, new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), clock, NullLogger<ModelAvailability>.Instance));
+            new ComplexityChainStore(db, new EfUnitOfWork(db)), options, clock, new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), clock, NullLogger<ModelAvailability>.Instance));
     }
 
     private static ComplexityChainService Service(AppDbContext db, TimeProvider? clock = null) =>
-        new(db, clock ?? TimeProvider.System, Routing(db, clock), Options.Create(new DelegationSettings()),
+        new(new ComplexityChainStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), clock ?? TimeProvider.System, Routing(db, clock), Options.Create(new DelegationSettings()),
             NullLogger<ComplexityChainService>.Instance);
 
     /// <summary>Runs the competing write before the caller's save, the armed number of times.</summary>

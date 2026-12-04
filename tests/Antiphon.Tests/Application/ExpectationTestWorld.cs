@@ -157,7 +157,10 @@ internal sealed record ExpectationTestWorld(
         TimeProvider clock,
         IExpectationCatchUp? catchUp = null,
         DelegationSettings? delegation = null) =>
-        CreateService(db, new ExpectationLedger(db, clock, new QuietBus()), clock, delegation, catchUp);
+        CreateService(db, ExpectationTestWorld.CreateLedger(db, clock, new QuietBus()), clock, delegation, catchUp);
+
+    internal static ExpectationLedger CreateLedger(AppDbContext db, TimeProvider clock, IEventBus events) =>
+        new(new ExpectationLedgerStore(db), new EfUnitOfWork(db), clock, events);
 
     internal static ExpectationWatchdogService CreateService(AppDbContext db, ExpectationLedger ledger,
         TimeProvider clock, DelegationSettings? delegation = null, IExpectationCatchUp? catchUp = null,

@@ -392,7 +392,7 @@ public sealed class ChannelOutboundDispatchIntegrationTests
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                     NullLogger<AgentTaskService>.Instance);
-                var pump = new ChannelOutboundDeliveryPump(observer, new OutboundConversionTaskRunner(observer, tasks),
+                var pump = new ChannelOutboundDeliveryPump(observer, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(observer), new EfUnitOfWork(observer), tasks),
                     store, h.Messaging, Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance, profileSettings,
                     new ChannelReplyPreparation(new ChannelReplyAttachmentReader()));
@@ -417,7 +417,7 @@ public sealed class ChannelOutboundDispatchIntegrationTests
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                     NullLogger<AgentTaskService>.Instance);
                 var pump = new ChannelOutboundDeliveryPump(db,
-                    new OutboundConversionTaskRunner(db, tasks), store, h.Messaging,
+                    new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, h.Messaging,
                     Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance, profileSettings);
                 (await pump.TickAsync(CancellationToken.None)).ShouldBeGreaterThan(0);

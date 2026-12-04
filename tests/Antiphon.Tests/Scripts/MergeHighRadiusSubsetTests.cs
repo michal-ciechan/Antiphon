@@ -91,7 +91,10 @@ public sealed class MergeHighRadiusSubsetTests
     }
 
     [Test]
-    public async Task C2082_Merge_rejects_a_passing_row_missing_one_argument()
+    [Arguments("strict")]
+    [Arguments("head")]
+    [Arguments(null)]
+    public async Task C2082_Merge_requires_explicit_strict_source_and_all_arguments(string? sourceMode)
     {
         const string rowId = "CP-invariants-antiphon";
         const string project = "tests/Antiphon.Tests";
@@ -105,7 +108,9 @@ public sealed class MergeHighRadiusSubsetTests
 
         using var fixture = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-merge-case-receipt");
         var receipt = CheckpointReportFixture.CountReport();
+        receipt.Source.SourceMode = sourceMode;
         var row = receipt.Rows.Single();
+        row.Source.SourceMode = sourceMode;
         row.Id = rowId;
         row.Filter = filter;
         row.Build = "build-1";
@@ -123,6 +128,7 @@ public sealed class MergeHighRadiusSubsetTests
         {
             row.Executed = row.Passed = testIds.Length;
             row.Line = $"CHECKPOINT {rowId} commit={receipt.Commit} build=ok executed={testIds.Length} passed={testIds.Length} failed=0 skipped=0 dirty=0 source={receipt.Commit} sourceState=clean buildSource=verified trx={row.Trx} slot=granted";
+            if (sourceMode is not null) row.Line += " sourceMode=" + sourceMode;
             var definitions = string.Concat(testIds.Select(testId => $"<UnitTest id=\"{testId}\"><TestMethod className=\"{className}\" name=\"Case\" /></UnitTest>"));
             var results = string.Concat(testIds.Select((testId, index) => $"<UnitTestResult testId=\"{testId}\" executionId=\"{index}\" outcome=\"Passed\" />"));
             await File.WriteAllTextAsync(row.Trx, $"""
@@ -142,6 +148,12 @@ public sealed class MergeHighRadiusSubsetTests
         }
 
         var complete = await Validate(firstId, secondId);
+        if (sourceMode != "strict")
+        {
+            complete.Exit.ShouldBe(2, complete.Output);
+            complete.Output.ShouldContain("invariant_case_strict_source_required");
+            return;
+        }
         complete.Exit.ShouldBe(0, complete.Output);
         var partial = await Validate(firstId);
         partial.Exit.ShouldBe(2, partial.Output);
@@ -493,7 +505,10 @@ public sealed class MergeHighRadiusSubsetTests
         root.GetProperty("mode").GetString().ShouldBe("merge-subset");
         root.GetProperty("migrations").GetBoolean().ShouldBeFalse();
         Names(root, "kinds").ShouldBe(
-            ["linux-only-policy", "nightly-live-lane", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
+            [
+                "linux-only-policy", "nightly-live-lane", "solution-test-project-membership",
+                "test-fixture-cleanup", "test-lane-category", "timing-labels",
+            ],
             ignoreOrder: false);
         Names(root, "fixedClasses").ShouldBe(FixedClasses, ignoreOrder: false);
         Names(root, "fixedMethods").ShouldBe(FixedMethods, ignoreOrder: false);
@@ -504,6 +519,7 @@ public sealed class MergeHighRadiusSubsetTests
                 .Append("ReleaseGatePlatformTests")
                 .Append("TestFixtureCleanupGuardTests")
                 .Append("TestLaneCategoryGuardTests")
+                .Append("TestProjectSolutionMembershipTests")
                 .Order(StringComparer.Ordinal)
                 .ToArray(),
             ignoreOrder: false);

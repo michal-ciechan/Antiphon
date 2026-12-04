@@ -13,13 +13,25 @@ public sealed record SourceObservation(
     string CaptureStatus,
     string? ErrorCode = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorktreeRoot { get; init; }
+
     public static SourceObservation Unknown(string code) =>
         new(null, null, null, DateTimeOffset.UtcNow, "unknown", code);
 }
 
 public sealed class SourceEvidence
 {
+    internal const string HeadMode = "head";
+    internal const string StrictMode = "strict";
+
     public int Version { get; set; } = 1;
+    // Receipts and queued requests written before source modes used the strict reader.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceMode { get; set; }
+    internal string Mode => SourceMode ?? StrictMode;
+    internal bool UsesHead => Mode == HeadMode;
+    internal bool HasTrackedChanges => UsesHead && (Start.DirtyFiles > 0 || End?.DirtyFiles > 0);
     public SourceObservation Start { get; set; } = SourceObservation.Unknown("not_observed");
     public SourceObservation? End { get; set; }
     public string State { get; set; } = "unknown";
@@ -32,7 +44,8 @@ public sealed class SourceEvidence
     public static string StateOf(SourceObservation start, SourceObservation? end)
     {
         if (start.CaptureStatus != "known" || end?.CaptureStatus != "known") return "unknown";
-        if (start.Commit != end.Commit || start.Fingerprint != end.Fingerprint || start.DirtyFiles != end.DirtyFiles)
+        if (start.Commit != end.Commit || start.Fingerprint != end.Fingerprint || start.DirtyFiles != end.DirtyFiles
+            || start.WorktreeRoot != end.WorktreeRoot)
             return "changed";
         return start.DirtyFiles == 0 ? "clean" : "dirty";
     }
@@ -83,14 +96,18 @@ public sealed class SourceSnapshot
         _read = read ?? ReadWithLibGit2;
     }
 
-    public SourceObservation Capture(string repository)
+    public SourceObservation Capture(string repository) => CaptureStable(repository, CaptureOnce);
+
+    internal static SourceObservation CaptureHead(string repository) => CaptureStable(repository, ReadHeadOnce);
+
+    private static SourceObservation CaptureStable(string repository, Func<string, SourceObservation> read)
     {
         try
         {
-            var first = CaptureOnce(repository);
-            var second = CaptureOnce(repository);
+            var first = read(repository);
+            var second = read(repository);
             if (first.Commit != second.Commit || first.DirtyFiles != second.DirtyFiles ||
-                first.Fingerprint != second.Fingerprint)
+                first.Fingerprint != second.Fingerprint || first.WorktreeRoot != second.WorktreeRoot)
                 return SourceObservation.Unknown("capture_changed");
             return second with { ObservedAtUtc = DateTimeOffset.UtcNow };
         }
@@ -99,6 +116,35 @@ public sealed class SourceSnapshot
         catch (UnauthorizedAccessException) { return SourceObservation.Unknown("file_access"); }
         catch (DecoderFallbackException) { return SourceObservation.Unknown("path_encoding"); }
         catch (Exception) { return SourceObservation.Unknown("capture_failed"); }
+    }
+
+    private static SourceObservation ReadHeadOnce(string repository)
+    {
+        using var drivers = CheckpointProcessRunner.DriverSettingsScope();
+        var topLevel = StrictUtf8.GetString(RunGit(repository, ["rev-parse", "--show-toplevel"]));
+        if (!topLevel.EndsWith('\n') || !Path.IsPathFullyQualified(topLevel[..^1]))
+            throw new SourceReadException("root_invalid");
+        var root = Path.GetFullPath(topLevel[..^1]);
+        var commit = StrictUtf8.GetString(RunGit(root, ["rev-parse", "--verify", "HEAD^{commit}"])).Trim();
+        if (!FullOid.IsMatch(commit)) throw new SourceReadException("head_invalid");
+        if (Antiphon.SourceProof.GitIndexFlags.Error(RunGit(root, ["ls-files", "-v", "-z"]), 0) is { } indexError)
+            return SourceObservation.Unknown(indexError) with { WorktreeRoot = root };
+
+        var diff = RunGitCommand(root, ["diff", "--quiet", "--no-ext-diff", "--no-textconv",
+            "--ignore-submodules=untracked", commit, "--"]);
+        if (diff.Exit is not (0 or 1)) throw new SourceReadException("git_exit");
+        var status = RunGit(root, ["status", "--porcelain=v1", "-z", "--untracked-files=no",
+            "--ignore-submodules=untracked", "--no-renames"]);
+        var dirty = Math.Max(diff.Exit, status.Count(value => value == 0));
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Add(hash, "head"u8);
+        Add(hash, StrictUtf8.GetBytes(commit));
+        Add(hash, status);
+        return new(commit, dirty, Convert.ToHexStringLower(hash.GetHashAndReset()), DateTimeOffset.UtcNow, "known")
+        {
+            WorktreeRoot = root,
+        };
     }
 
     private SourceObservation CaptureOnce(string repository)
@@ -227,14 +273,20 @@ public sealed class SourceSnapshot
 
     private static byte[] RunGit(string repository, IReadOnlyList<string> args)
     {
+        var result = RunGitCommand(repository, args);
+        if (result.Exit != 0) throw new SourceReadException("git_exit");
+        return result.Stdout;
+    }
+
+    private static CheckpointProcessRunner.BytesResult RunGitCommand(string repository, IReadOnlyList<string> args)
+    {
         var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = repository };
         foreach (var arg in args) start.ArgumentList.Add(arg);
         CheckpointProcessRunner.BytesResult result;
         try { result = CheckpointProcessRunner.RunBytes(start, 30_000, git: true); }
         catch (System.ComponentModel.Win32Exception) { throw new SourceReadException("git_start"); }
         if (result.TimedOut) throw new SourceReadException("git_timeout");
-        if (result.Exit != 0) throw new SourceReadException("git_exit");
-        return result.Stdout;
+        return result;
     }
 
     private static void Add(IncrementalHash hash, ReadOnlySpan<byte> bytes)

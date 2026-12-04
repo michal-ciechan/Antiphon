@@ -501,7 +501,7 @@ public sealed class RoutingPinCandidateDispatchTests
         await using var db2 = CreateContext(schema);
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db2), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
-        var routing = new ComplexityRoutingService(db2, settings, TimeProvider.System, availability);
+        var routing = new ComplexityRoutingService(new ComplexityChainStore(db2, new EfUnitOfWork(db2)), settings, TimeProvider.System, availability);
         var pins = new RoutingPinService(db2, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
             db2,
@@ -577,7 +577,7 @@ public sealed class RoutingPinCandidateDispatchTests
         await using var db2 = CreateContext(schema);
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db2), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
-        var routing = new ComplexityRoutingService(db2, settings, TimeProvider.System, availability);
+        var routing = new ComplexityRoutingService(new ComplexityChainStore(db2, new EfUnitOfWork(db2)), settings, TimeProvider.System, availability);
         var pins = new RoutingPinService(db2, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
             db2,
@@ -766,6 +766,8 @@ public sealed class RoutingPinCandidateDispatchTests
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider

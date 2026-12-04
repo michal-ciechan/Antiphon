@@ -2532,13 +2532,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     reservationOwnedByRuntime = true;
                     try
                     {
-                        await DirectResumeCancellation.RecordAsync(_db, sessionId, cardId, generation, UtcNow(),
+                        await DirectResumeCancellationWrites.RecordAsync(_db, sessionId, cardId, generation, UtcNow(),
                             CancellationToken.None);
                         if (_directory is not null && await _directory.Resolve(runnerId)
                             .CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, CancellationToken.None))
                         {
                             reservationOwnedByRuntime = false;
-                            if (!await DirectResumeCancellation.CompleteAsync(_db, sessionId, cardId, generation,
+                            if (!await DirectResumeCancellationWrites.CompleteAsync(_db, sessionId, cardId, generation,
                                     UtcNow(), CancellationToken.None))
                                 await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Stopping,
                                     failureReason: null, CancellationToken.None);
@@ -2878,7 +2878,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             using var rulesScope = _scopeFactory.CreateScope();
             await rulesScope.ServiceProvider.GetRequiredService<GrokRulesRefreshService>()
-                .PrepareLaunchAsync(_db, session, spec, ct);
+                .PrepareLaunchAsync(new GrokRulesStore(_db), new EfUnitOfWork(_db), session, spec, ct);
         }
 
         spec = spec with

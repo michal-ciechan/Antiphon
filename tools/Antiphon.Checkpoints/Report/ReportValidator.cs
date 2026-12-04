@@ -13,7 +13,9 @@ public static class ReportValidator
             return false;
         var start = source.Start;
         var end = source.End;
-        return (!source.CleanSource || source.ExternalInputs?.IsComplete() == true)
+        return (source.Mode is SourceEvidence.HeadMode or SourceEvidence.StrictMode)
+            && (!source.UsesHead || !source.CleanSource && source.ExternalInputs is null)
+            && (!source.CleanSource || source.ExternalInputs?.IsComplete() == true)
             && source.State == "clean" && (source.BuildSource is "verified" or "notApplicable")
             && start.CaptureStatus == "known" && end.CaptureStatus == "known"
             && start.Commit == expectedSha && end.Commit == expectedSha
@@ -38,7 +40,7 @@ public static class ReportValidator
             return "invalid_timing";
         if (report.CleanupRefusals.Count > 0)
             return "cleanup_refused";
-        if (report.ExitCode != ExitCodes.Green || report.Verdict != "GREEN")
+        if (report.ExitCode != ExitCodes.Green || report.Verdict != "GREEN" || report.Source.HasTrackedChanges)
             return "report_failed";
         if (expectedRepeat < 1 || report.SchemaVersion is not (2 or 3)
             || report.SchemaVersion == 2 && report.Rows.Any(row => row.Repeat is not null)
@@ -57,6 +59,8 @@ public static class ReportValidator
             return "selected_rows_missing";
         foreach (var row in rows)
         {
+            if (row.Source.HasTrackedChanges)
+                return "report_failed";
             if (row.ExitCode != 0 || row.State != "green")
                 return "row_failed";
             if (row.Command is null && (row.Executed is not > 0 || row.Passed != row.Executed || row.Failed != 0 || row.Skipped != 0))
@@ -70,6 +74,7 @@ public static class ReportValidator
             if (row.Command is null && row.Source.BuildSource != "verified")
                 return "row_source_ineligible";
             if (!IsSourceEligible(row.Source, expectedSha) || row.Source.Start.Fingerprint != report.Source.Start.Fingerprint ||
+                row.Source.Mode != report.Source.Mode ||
                 (row.Command is null ? row.Source.BuildSource != report.Source.BuildSource
                     : row.Source.BuildSource != "notApplicable"))
                 return "row_source_disagreement";
@@ -85,6 +90,8 @@ public static class ReportValidator
                 !fields.TryGetValue("sourceState", out var state) || state != "clean" ||
                 !fields.TryGetValue("buildSource", out var build) || build != row.Source.BuildSource ||
                 !fields.TryGetValue("commit", out var commit) || commit != expectedSha)
+                return "receipt_source_disagreement";
+            if (fields.TryGetValue("sourceMode", out var sourceMode) ? sourceMode != row.Source.Mode : row.Source.SourceMode is not null)
                 return "receipt_source_disagreement";
             if (report.Source.CleanSource != row.Source.CleanSource
                 || row.Source.CleanSource && (row.Command is not null

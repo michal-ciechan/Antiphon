@@ -4,9 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -73,16 +70,18 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
 {
     public const int MaxBodyChars = 8000;
     public const int MaxEvidenceChars = 2000;
-    public const int MaxCheckDetailChars = ExpectationAuditWriter.MaxCheckDetailChars;
+    public const int MaxCheckDetailChars = ExpectationNudge.MaxCheckDetailChars;
     public const string AuditAuthor = "expectation-watchdog";
 
-    private readonly AppDbContext _db;
+    private readonly IExpectationLedgerStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _time;
     private readonly IEventBus _events;
 
-    public ExpectationLedger(AppDbContext db, TimeProvider time, IEventBus events)
+    public ExpectationLedger(IExpectationLedgerStore store, IUnitOfWork unitOfWork, TimeProvider time, IEventBus events)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _time = time;
         _events = events;
     }
@@ -92,17 +91,21 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
         ValidateIdentity(request.DirectiveId, request.ConfigDigest, request.SubjectKey, request.Evidence);
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
             try
             {
                 var now = AsUtc(request.ObservedAt ?? _time.GetUtcNow().UtcDateTime);
-                await LockOrCreateStateAsync(
+                if (!await LockOrCreateStateAsync(
                     request.DirectiveId.Trim(),
                     request.ConfigDigest.Trim(),
                     AsUtc(request.LastSuccessfulScanAt),
                     AsUtc(request.NextNudgeAt),
                     now,
-                    ct);
+                    attempt == 1, ct))
+                {
+                    await RollbackAndDiscardAsync(tx, ct);
+                    continue;
+                }
                 var episodeId = await UpsertEpisodeAsync(
                     request.DirectiveId.Trim(),
                     request.ConfigDigest.Trim(),
@@ -111,19 +114,18 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     request.Evidence.Trim(),
                     now,
                     ct);
-                await _db.SaveChangesAsync(ct);
+                if (!await SaveAsync(attempt == 1, ct))
+                {
+                    await RollbackAndDiscardAsync(tx, ct);
+                    continue;
+                }
                 await tx.CommitAsync(ct);
                 return episodeId;
-            }
-            catch (DbUpdateException ex) when (attempt == 1 && IsUniqueViolation(ex))
-            {
-                await tx.RollbackAsync(ct);
-                _db.ChangeTracker.Clear();
             }
             catch
             {
                 await tx.RollbackAsync(ct);
-                _db.ChangeTracker.Clear();
+                _unitOfWork.Discard();
                 throw;
             }
         }
@@ -147,18 +149,22 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
         ExpectationNudgeCommit? committed = null;
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
             try
             {
                 var now = AsUtc(request.ObservedAt ?? _time.GetUtcNow().UtcDateTime);
                 var directiveId = request.DirectiveId.Trim();
-                await LockOrCreateStateAsync(
+                if (!await LockOrCreateStateAsync(
                     directiveId,
                     request.ConfigDigest.Trim(),
                     AsUtc(request.LastSuccessfulScanAt),
                     AsUtc(request.NextNudgeAt),
                     now,
-                    ct);
+                    attempt == 1, ct))
+                {
+                    await RollbackAndDiscardAsync(tx, ct);
+                    continue;
+                }
                 var episodeId = await UpsertEpisodeAsync(
                     directiveId,
                     request.ConfigDigest.Trim(),
@@ -175,7 +181,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                 {
                     var checkId = Guid.NewGuid();
                     checkIds.Add(checkId);
-                    _db.AgentTaskEvents.Add(new AgentTaskEvent
+                    _store.Add(new AgentTaskEvent
                     {
                         Id = checkId,
                         AgentTaskId = taskId,
@@ -185,7 +191,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     });
                 }
 
-                _db.CardComments.Add(new CardComment
+                _store.Add(new CardComment
                 {
                     Id = commentId,
                     CardId = request.AuditCardId,
@@ -194,7 +200,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     Origin = CardCommentOrigin.Antiphon,
                     CreatedAt = now,
                 });
-                _db.ExpectationNudges.Add(new ExpectationNudge
+                _store.Add(new ExpectationNudge
                 {
                     Id = nudgeId,
                     DirectiveId = directiveId,
@@ -214,7 +220,11 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     CreatedAt = now,
                     ConcurrencyToken = Guid.NewGuid(),
                 });
-                await _db.SaveChangesAsync(ct);
+                if (!await SaveAsync(attempt == 1, ct))
+                {
+                    await RollbackAndDiscardAsync(tx, ct);
+                    continue;
+                }
                 await tx.CommitAsync(ct);
                 committed = new ExpectationNudgeCommit(
                     nudgeId,
@@ -225,15 +235,10 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     episodeId);
                 break;
             }
-            catch (DbUpdateException ex) when (attempt == 1 && IsUniqueViolation(ex))
-            {
-                await tx.RollbackAsync(ct);
-                _db.ChangeTracker.Clear();
-            }
             catch
             {
                 await tx.RollbackAsync(ct);
-                _db.ChangeTracker.Clear();
+                _unitOfWork.Discard();
                 throw;
             }
         }
@@ -267,39 +272,35 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
             throw new ValidationException(nameof(request.EpisodeIds), "At least one episode is required.");
 
         ExpectationNudgeCommit? committed = null;
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        await using (var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false))
         {
             try
             {
                 var now = AsUtc(request.ObservedAt);
                 var directiveId = request.DirectiveId.Trim();
-                await LockOrCreateStateAsync(directiveId, request.ConfigDigest.Trim(), null, null, now, ct);
-                var latest = await _db.ExpectationNudges.AsNoTracking()
-                    .Where(nudge => nudge.DirectiveId == directiveId)
-                    .OrderByDescending(nudge => nudge.Ordinal)
-                    .Select(nudge => (Guid?)nudge.Id)
-                    .FirstOrDefaultAsync(ct);
+                if (!await LockOrCreateStateAsync(directiveId, request.ConfigDigest.Trim(), null, null, now, true, ct))
+                {
+                    await RollbackAndDiscardAsync(tx, ct);
+                    return null;
+                }
+                var latest = await _store.LatestNudgeIdAsync(directiveId, ct);
                 if (latest != request.ExpectedLatestNudgeId)
                 {
                     await tx.RollbackAsync(ct);
-                    _db.ChangeTracker.Clear();
+                    _unitOfWork.Discard();
                     return null;
                 }
 
                 var wanted = request.EpisodeIds.Distinct().ToList();
-                var open = await _db.ExpectationEpisodes.AsNoTracking()
-                    .Where(row => wanted.Contains(row.Id) && row.DirectiveId == directiveId && row.ResolvedAt == null)
-                    .Select(row => row.Id)
-                    .ToListAsync(ct);
+                var open = await _store.OpenEpisodeIdsAsync(directiveId, wanted, ct);
                 if (open.Count == 0)
                 {
                     await tx.RollbackAsync(ct);
-                    _db.ChangeTracker.Clear();
+                    _unitOfWork.Discard();
                     return null;
                 }
 
-                var state = await _db.ExpectationWatchStates
-                    .SingleAsync(row => row.DirectiveId == directiveId, ct);
+                var state = await _store.GetStateAsync(directiveId, ct);
                 state.NextNudgeAt = AsUtc(request.NextNudgeAt);
                 state.UpdatedAt = now;
                 state.ConcurrencyToken = Guid.NewGuid();
@@ -312,7 +313,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     var checkId = Guid.NewGuid();
                     checkIds.Add(checkId);
                     var detail = $"[expectation-nudge:{request.NudgeId:D}] {request.Evidence.Trim()}";
-                    _db.AgentTaskEvents.Add(new AgentTaskEvent
+                    _store.Add(new AgentTaskEvent
                     {
                         Id = checkId,
                         AgentTaskId = taskId,
@@ -322,7 +323,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     });
                 }
 
-                _db.CardComments.Add(new CardComment
+                _store.Add(new CardComment
                 {
                     Id = commentId,
                     CardId = request.AuditCardId,
@@ -336,7 +337,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     CreatedAt = now,
                 });
                 var digest = ExpectationDirectiveDigest.HashUtf8(request.Body);
-                _db.ExpectationNudges.Add(new ExpectationNudge
+                _store.Add(new ExpectationNudge
                 {
                     Id = request.NudgeId,
                     DirectiveId = directiveId,
@@ -353,26 +354,23 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     CreatedAt = now,
                     ConcurrencyToken = Guid.NewGuid(),
                 });
-                await _db.SaveChangesAsync(ct);
+                if (!await SaveAsync(true, ct))
+                {
+                    await RollbackAndDiscardAsync(tx, ct);
+                    return null;
+                }
                 await tx.CommitAsync(ct);
                 committed = new ExpectationNudgeCommit(request.NudgeId, ordinal, digest, commentId, checkIds, open[0]);
-            }
-            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-            {
-                // A concurrent sweep took this ordinal first: its nudge stands, this one is not written.
-                await tx.RollbackAsync(ct);
-                _db.ChangeTracker.Clear();
-                return null;
             }
             catch
             {
                 await tx.RollbackAsync(ct);
-                _db.ChangeTracker.Clear();
+                _unitOfWork.Discard();
                 throw;
             }
         }
 
-        _db.ChangeTracker.Clear();
+        _unitOfWork.Discard();
         await _events.PublishToAllAsync("BoardChanged", new { boardId = request.BoardId }, ct);
         return committed;
     }
@@ -397,21 +395,12 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
     {
         ValidateIdentity(directiveId, configDigest, "scan", "scan");
         var now = AsUtc(observedAt);
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         try
         {
             var id = directiveId.Trim();
             var digest = configDigest.Trim();
-            var rows = await _db.ExpectationEpisodes
-                .FromSqlInterpolated($"""
-                    SELECT * FROM "ExpectationEpisodes"
-                    WHERE "DirectiveId" = {id}
-                      AND "ResolvedAt" IS NULL
-                      AND "ConfigDigest" = {digest}
-                    FOR UPDATE
-                    """)
-                .AsTracking()
-                .ToListAsync(ct);
+            var rows = await _store.LockOpenEpisodesForDigestAsync(id, digest, ct);
             var observed = observedSubjects.ToHashSet(StringComparer.Ordinal);
             var unknown = unknownSubjects.ToHashSet(StringComparer.Ordinal);
             var unobserved = unobservedSubjects.ToHashSet(StringComparer.Ordinal);
@@ -442,15 +431,15 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                 resolved++;
             }
 
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
             return resolved;
         }
         catch
         {
             await tx.RollbackAsync(ct);
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
             throw;
         }
     }
@@ -468,13 +457,13 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
         CancellationToken ct)
     {
         ValidateIdentity(directiveId, configDigest, "scan", "scan");
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         try
         {
             var now = AsUtc(observedAt);
             var id = directiveId.Trim();
             var digest = configDigest.Trim();
-            var state = await LockStateAsync(id, ct);
+            var state = await _store.LockStateAsync(id, ct);
             if (state is null)
             {
                 state = new ExpectationWatchState
@@ -485,7 +474,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                     UpdatedAt = now,
                     ConcurrencyToken = Guid.NewGuid(),
                 };
-                _db.ExpectationWatchStates.Add(state);
+                _store.Add(state);
             }
 
             if (successful)
@@ -501,13 +490,13 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
 
             state.UpdatedAt = now;
             state.ConcurrencyToken = Guid.NewGuid();
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
         }
         catch
         {
             await tx.RollbackAsync(ct);
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
             throw;
         }
     }
@@ -520,44 +509,29 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
         CancellationToken ct)
     {
         ValidateIdentity(directiveId, configDigest, "scan", "scan");
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         try
         {
             var now = AsUtc(observedAt);
             var id = directiveId.Trim();
             var digest = configDigest.Trim();
-            var rows = await _db.ExpectationEpisodes
-                .FromSqlInterpolated($"""
-                    SELECT * FROM "ExpectationEpisodes"
-                    WHERE "DirectiveId" = {id}
-                      AND "ResolvedAt" IS NULL
-                      AND "ConfigDigest" <> {digest}
-                    FOR UPDATE
-                    """)
-                .AsTracking()
-                .ToListAsync(ct);
+            var rows = await _store.LockOpenEpisodesOutsideDigestAsync(id, digest, ct);
             foreach (var row in rows)
             {
                 row.ResolvedAt = now;
                 row.ConcurrencyToken = Guid.NewGuid();
             }
 
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
         }
         catch
         {
             await tx.RollbackAsync(ct);
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
             throw;
         }
     }
-
-    private async Task<ExpectationWatchState?> LockStateAsync(string directiveId, CancellationToken ct) =>
-        await _db.ExpectationWatchStates
-            .FromSqlInterpolated($"SELECT * FROM \"ExpectationWatchStates\" WHERE \"DirectiveId\" = {directiveId} FOR UPDATE")
-            .AsTracking()
-            .SingleOrDefaultAsync(ct);
 
     private static string? ClipError(string? error)
     {
@@ -567,18 +541,16 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
         return trimmed.Length <= 400 ? trimmed : trimmed[..400];
     }
 
-    private async Task<ExpectationWatchState> LockOrCreateStateAsync(
+    private async Task<bool> LockOrCreateStateAsync(
         string directiveId,
         string digest,
         DateTime? lastSuccessfulScanAt,
         DateTime? nextNudgeAt,
         DateTime now,
+        bool captureDuplicate,
         CancellationToken ct)
     {
-        var locked = await _db.ExpectationWatchStates
-            .FromSqlInterpolated($"SELECT * FROM \"ExpectationWatchStates\" WHERE \"DirectiveId\" = {directiveId} FOR UPDATE")
-            .AsTracking()
-            .SingleOrDefaultAsync(ct);
+        var locked = await _store.LockStateAsync(directiveId, ct);
         if (locked is not null)
         {
             locked.ConfigDigest = digest;
@@ -588,7 +560,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
                 locked.NextNudgeAt = nextNudgeAt;
             locked.UpdatedAt = now;
             locked.ConcurrencyToken = Guid.NewGuid();
-            return locked;
+            return true;
         }
 
         var created = new ExpectationWatchState
@@ -601,9 +573,8 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
             UpdatedAt = now,
             ConcurrencyToken = Guid.NewGuid(),
         };
-        _db.ExpectationWatchStates.Add(created);
-        await _db.SaveChangesAsync(ct);
-        return created;
+        _store.Add(created);
+        return await SaveAsync(captureDuplicate, ct);
     }
 
     private async Task<Guid> UpsertEpisodeAsync(
@@ -616,17 +587,7 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
         CancellationToken ct)
     {
         var kindValue = (int)kind;
-        var existing = await _db.ExpectationEpisodes
-            .FromSqlInterpolated($"""
-                SELECT * FROM "ExpectationEpisodes"
-                WHERE "DirectiveId" = {directiveId}
-                  AND "Kind" = {kindValue}
-                  AND "SubjectKey" = {subjectKey}
-                  AND "ResolvedAt" IS NULL
-                FOR UPDATE
-                """)
-            .AsTracking()
-            .SingleOrDefaultAsync(ct);
+        var existing = await _store.LockOpenEpisodeAsync(directiveId, kindValue, subjectKey, ct);
         if (existing is not null)
         {
             existing.LastObservedAt = now;
@@ -648,15 +609,13 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
             ConfigDigest = digest,
             ConcurrencyToken = Guid.NewGuid(),
         };
-        _db.ExpectationEpisodes.Add(created);
+        _store.Add(created);
         return created.Id;
     }
 
     private async Task<int> NextOrdinalAsync(string directiveId, CancellationToken ct)
     {
-        var max = await _db.ExpectationNudges
-            .Where(nudge => nudge.DirectiveId == directiveId)
-            .MaxAsync(nudge => (int?)nudge.Ordinal, ct);
+        var max = await _store.MaxNudgeOrdinalAsync(directiveId, ct);
         return (max ?? 0) + 1;
     }
 
@@ -687,14 +646,18 @@ public sealed class ExpectationLedger : IExpectationWatchdogLedger
     private static DateTime? AsUtc(DateTime? value) =>
         value is null ? null : AsUtc(value.Value);
 
-    private static bool IsUniqueViolation(Exception exception)
+    private async Task<bool> SaveAsync(bool captureDuplicate, CancellationToken ct)
     {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-                return true;
-        }
+        if (captureDuplicate)
+            return await _unitOfWork.TrySaveAsync(ct, captureConcurrencyConflict: false) is SaveOutcome.SavedOutcome;
 
-        return false;
+        await _unitOfWork.SaveAsync(ct);
+        return true;
+    }
+
+    private async Task RollbackAndDiscardAsync(ITransactionScope transaction, CancellationToken ct)
+    {
+        await transaction.RollbackAsync(ct);
+        _unitOfWork.Discard();
     }
 }

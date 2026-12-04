@@ -23,8 +23,9 @@ namespace Antiphon.Tests.Invariants;
 /// a row whose reference has gone fails too, so the list only shrinks.
 /// <para>
 /// Exempt files, both kinds: any file whose name starts with <c>Codex</c> or <c>RunnerCodex</c>
-/// (the Codex code itself, including the integrations <c>CodexAgentKindIntegration.cs</c> and
-/// <c>CodexRunnerAgentKindIntegration.cs</c>); <c>IAgentKindIntegration.cs</c> and the registry
+/// (the Codex code still under <c>server/</c>, which Server.Codex compiles by link; since slice 13b the
+/// integrations and their helpers live in <c>src/Antiphon.Server.Codex</c>, outside the scan, and
+/// <see cref="MovedToServerCodex"/> keeps them out of <c>server/</c>); <c>IAgentKindIntegration.cs</c> and the registry
 /// <c>AgentKindIntegrations.cs</c>; everything under <c>server/Composition/</c>; and the runner wire
 /// boundary (the same files as <c>HerdrBoundaryGuardTests.WireBoundaryFiles</c> plus
 /// <c>server/Infrastructure/Agents/SessionRunner/PhoneHome*RunnerClient.cs</c>). Branches only:
@@ -65,7 +66,42 @@ public sealed class CodexBoundaryGuardTests
         "CodexDeliveryEvidence", "CodexUsagePanel",
         // Slice 11's moved Codex code: the model ladder and its CLI floors.
         "CodexModelLadder",
+        // Slice 13b: the integrations themselves and their registration, now in src/Antiphon.Server.Codex.
+        // Only the composition root (server/Composition/, exempt) names them.
+        "CodexAgentKindIntegration", "CodexRunnerAgentKindIntegration", "CodexAgentKindRegistration",
     ];
+
+    /// <summary>
+    /// Slice 13b: the server Codex code that moved to <c>src/Antiphon.Server.Codex</c>, which must not
+    /// reappear under <c>server/</c> (a file whose name starts with <c>Codex</c> is exempt from the scan,
+    /// so a copy there would otherwise pass).
+    /// </summary>
+    internal static readonly string[] MovedToServerCodex =
+    [
+        "server/Application/Core/CodexAgentKindIntegration.cs",
+        "server/Application/Core/CodexCliObservation.cs",
+        "server/Application/Core/CodexDeliveryEvidence.cs",
+        "server/Application/Core/CodexLaunchArgs.cs",
+        "server/Application/Core/CodexModelLadder.cs",
+        "server/Application/Core/CodexUsagePanel.cs",
+        "server/Infrastructure/Agents/Pty/CodexRunnerAgentKindIntegration.cs",
+        "server/Infrastructure/Agents/SessionRunner/CodexStartupCaptureStore.cs",
+        "server/Infrastructure/Agents/SessionRunner/CodexSubmitConfirmation.cs",
+        "server/Infrastructure/Agents/SessionRunner/RunnerCodexAdapter.cs",
+    ];
+
+    /// <summary>
+    /// The directories Server.Core and Server.Runners compile, and the one Codex file there that
+    /// Server.Codex compiles by link (and Server.Runners excludes).
+    /// </summary>
+    private static readonly string[] CoreAndRunnerDirectories =
+    [
+        "server/Domain", "server/Application/Interfaces", "server/Application/Dtos", "server/Application/Exceptions",
+        "server/Application/Settings", "server/Application/Core",
+        "server/Infrastructure/Agents/Pty", "server/Infrastructure/Agents/Tui", "server/Infrastructure/Agents/SessionRunner",
+    ];
+
+    private const string LinkedCodexAdapter = "server/Infrastructure/Agents/Pty/CodexAdapter.cs";
 
     /// <summary>
     /// Files whose <c>AgentKind.Codex</c> branches are pure data or plumbing, not Codex behaviour.
@@ -111,6 +147,34 @@ public sealed class CodexBoundaryGuardTests
             + Environment.NewLine + string.Join(Environment.NewLine, unlisted));
         var stale = allowed.Except(actual).Order(StringComparer.Ordinal).ToList();
         stale.ShouldBeEmpty("delete the stale allow-list rows:" + Environment.NewLine + string.Join(Environment.NewLine, stale));
+    }
+
+    [Test]
+    public void Core_and_runners_hold_no_codex_integration_code_and_reference_no_codex_project()
+    {
+        var root = RepoRoot();
+        var reappeared = MovedToServerCodex.Where(path => File.Exists(Path.Combine(root, path))).ToList();
+        reappeared.ShouldBeEmpty("slice 13b moved these to src/Antiphon.Server.Codex; keep them there");
+        var missing = MovedToServerCodex
+            .Select(path => "src/Antiphon.Server.Codex/" + Path.GetFileName(path))
+            .Where(path => !File.Exists(Path.Combine(root, path))).ToList();
+        missing.ShouldBeEmpty("the moved Codex integration files are not in src/Antiphon.Server.Codex; update this guard");
+
+        var codexFiles = CoreAndRunnerDirectories
+            .SelectMany(directory => Directory.EnumerateFiles(Path.Combine(root, directory), "*.cs", SearchOption.AllDirectories))
+            .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
+            .Where(path => Path.GetFileName(path) is var name
+                && (name.StartsWith("Codex", StringComparison.Ordinal) || name.StartsWith("RunnerCodex", StringComparison.Ordinal)))
+            .Where(path => path != LinkedCodexAdapter)
+            .Order(StringComparer.Ordinal).ToList();
+        codexFiles.ShouldBeEmpty("Codex code belongs in src/Antiphon.Server.Codex, not in the Core or Runners directories");
+
+        foreach (var project in new[] { "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj", "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj" })
+        {
+            var text = File.ReadAllText(Path.Combine(root, project));
+            text.ShouldNotContain("Antiphon.Server.Codex.csproj", Case.Sensitive, project + " must not reference the Codex project");
+            text.ShouldNotContain("Antiphon.Agents.Pty.Codex.csproj", Case.Sensitive, project + " must not reference the Codex screen detectors");
+        }
     }
 
     [Test]

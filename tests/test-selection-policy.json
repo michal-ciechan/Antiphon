@@ -89,7 +89,7 @@
     },
     {
       "partition": "shared",
-      "pattern": "^src/Antiphon\\.(Agents\\.Pty|SessionRunner|SessionRunner\\.Abstractions|SessionRunner\\.Contracts|SessionRunner\\.Herdr|PtyHost(?:\\.(?:Client|Protocol))?)/.*$",
+      "pattern": "^src/Antiphon\\.(Agents\\.Pty|SessionRunner|SessionRunner\\.Abstractions|SessionRunner\\.Codex|SessionRunner\\.Contracts|SessionRunner\\.Herdr|PtyHost(?:\\.(?:Client|Protocol))?)/.*$",
       "sets": [
         "provider.claude.offline",
         "provider.codex.offline",
@@ -167,8 +167,18 @@
       "partition": "",
       "pattern": "^src/Antiphon\\.Server\\.Codex/.*$",
       "sets": [
+        "provider.codex.offline",
+        "provider.codex.fake-native",
+        "provider.codex.tui-stub",
+        "provider.codex.tui-live",
+        "provider.codex.vendor-offline",
+        "provider.codex.server-runner",
         "codex.remainder",
-        "main.remainder"
+        "main.remainder",
+        "e2e.remainder",
+        "server.core",
+        "server.runners",
+        "tests.tui"
       ],
       "full": false,
       "id": "P-SERVER-CODEX"
@@ -199,6 +209,16 @@
       ],
       "full": false,
       "id": "P-RUNNER-HERDR"
+    },
+    {
+      "partition": "",
+      "pattern": "^src/Antiphon\\.SessionRunner\\.Codex/.*$",
+      "sets": [
+        "codex.remainder",
+        "main.remainder"
+      ],
+      "full": false,
+      "id": "P-RUNNER-CODEX"
     },
     {
       "partition": "",
@@ -4026,7 +4046,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "ca108abd7ad856f20e417022164b2f93da85ef700e56302812e67b81b693bae6",
+  "catalogHash": "e5ef1deec39bb0678cc307fe54ebecd9d977d3c75808222ddd884c116d0427c5",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -55,7 +55,7 @@ these facts, and each states its own evidence:
 |---|---|
 | What a live session of a kind can *signal* (transcript, turn end, delivery verification, resume, compaction, usage, blocking modals, local commands) | `server/Application/Services/ProviderContractCatalog.cs` |
 | What a *profile* of a kind can be configured to do (model argument, discovery, permission bypass, remote control, system-prompt append) | `server/Application/Services/AgentTuiRunnerCatalog.cs` (Codex: `CodexAgentKindIntegration.TuiRunnerProfile`) |
-| Which model a tier resolves to | `server/Application/Services/ModelLevelAliases.cs` (Codex: `server/Application/Core/CodexModelLadder.cs`) |
+| Which model a tier resolves to | `server/Application/Services/ModelLevelAliases.cs` (Codex: `src/Antiphon.Server.Codex/CodexModelLadder.cs`) |
 | The env/args that point a CLI at a non-default API endpoint | `src/Antiphon.FakeLlmApi/RealCliStubEnv.cs` |
 
 `ProviderContractCatalog` in particular is written as measured facts with the card that measured
@@ -570,7 +570,7 @@ previous binary against the expanded database.
 
 Codex has **no `--name`, no `--append-system-prompt` and no `--rules`.** Everything that is not
 the model rides `-c` TOML config overrides, all of which live in
-`server/Application/Services/CodexLaunchArgs.cs`. Three of them matter:
+`src/Antiphon.Server.Codex/CodexLaunchArgs.cs`. Three of them matter:
 
 | `-c` override | Why |
 |---|---|
@@ -760,38 +760,56 @@ among others); static helpers (`ModelLevelAliases`, `ProviderEndpointProjection`
 `SessionRunnerCatalogue`, `AgentTuiProfileService`'s version parse, the static policy predicates) read
 `AgentKindIntegrations.Default`.
 
-The Codex implementation is `CodexAgentKindIntegration` (`server/Application/Core`, launch
-composition, delegating to `CodexLaunchArgs` and `CodexAccountBootstrap`) and
-`CodexRunnerAgentKindIntegration` (`server/Infrastructure/Agents/Pty`, Runners layer), which adds the
-`RunnerCodexAdapter` and is the form production composition registers. Hand-built services use
-`AgentKindIntegrations.Default` (launch only) and the factory uses
-`CodexRunnerAgentKindIntegration.Registry`. Argv and environment are unchanged for every kind.
+The Codex implementation is `CodexAgentKindIntegration` (launch composition, delegating to
+`CodexLaunchArgs` and `CodexAccountBootstrap`) and `CodexRunnerAgentKindIntegration`, which adds the
+`RunnerCodexAdapter` and is the form production composition registers. Since slice 13b both live in
+`src/Antiphon.Server.Codex` (below). Hand-built services and statics use `AgentKindIntegrations.Default`
+(launch only) and the adapter factory falls back to `AgentKindIntegrations.RunnerDefault` (the runner
+form). Argv and environment are unchanged for every kind.
 
-**Codex projects (slice 13).** Two projects compile Codex files by link, so paths, namespaces and the
-guard's exemptions are unchanged; the project that compiled them before removes them.
+**Codex projects (slices 13 and 13b).** `src/Antiphon.Agents.Pty.Codex` and slice 13's three
+`src/Antiphon.Server.Codex` files compile by link, so their paths and the guard's exemptions are
+unchanged; slice 13b moved the Codex integration into `src/Antiphon.Server.Codex` with `git mv`.
+Namespaces are unchanged throughout.
 
 | Project | Holds | References |
 |---|---|---|
-| `src/Antiphon.Agents.Pty.Codex` | The Codex screen detectors: `CodexAccountBootstrap.cs`, `CodexDetectors.cs`, `CodexPointerComposerEvidence.cs`, `CodexStartupReadiness.cs` (all still under `src/Antiphon.Agents.Pty/`, namespace `Antiphon.Agents.Pty`) | `Antiphon.Agents.Pty` only. Server.Core, Server.Runners, Server.Codex, the server and `Antiphon.Agents.Pty.Tests` reference it. |
-| `src/Antiphon.Server.Codex` | `CodexAdapter` (the in-process PTY adapter production never builds), `PhoneHomeCodexQuotaRunnerProbe` and `CodexCliProbeDescriptor` | Server.Core, Server.Runners, Agents.Pty, Agents.Pty.Codex, SessionRunner.Contracts. Only the server (composition) references it. Layer `Codex -> Core, Runners` in `tests/Antiphon.Tests/Layering/layers.txt`. |
+| `src/Antiphon.Agents.Pty.Codex` | The Codex screen detectors: `CodexAccountBootstrap.cs`, `CodexDetectors.cs`, `CodexPointerComposerEvidence.cs`, `CodexStartupReadiness.cs` (all still under `src/Antiphon.Agents.Pty/`, namespace `Antiphon.Agents.Pty`) | `Antiphon.Agents.Pty` only. Server.Codex, the server and `Antiphon.Agents.Pty.Tests` reference it; since slice 13b Server.Core and Server.Runners do not. |
+| `src/Antiphon.Server.Codex` | By link (slice 13): `CodexAdapter` (the in-process PTY adapter production never builds), `PhoneHomeCodexQuotaRunnerProbe` and `CodexCliProbeDescriptor`. In the project directory (slice 13b): `CodexAgentKindIntegration`, `CodexRunnerAgentKindIntegration`, `CodexLaunchArgs`, `CodexModelLadder`, `CodexDeliveryEvidence`, `CodexUsagePanel`, `CodexCliObservation`, `RunnerCodexAdapter`, `CodexSubmitConfirmation`, `CodexStartupCaptureStore` and `CodexAgentKindRegistration` | Server.Core, Server.Runners, Agents.Pty, Agents.Pty.Codex, SessionRunner.Contracts. The server (composition) and the test assemblies reference it. Layer `Codex -> Core, Runners` in `tests/Antiphon.Tests/Layering/layers.txt`. |
+
+**The static default registries (slice 13b).** Core and Runners cannot name the Codex integration, so
+`AgentKindIntegrations.Default` (the launch forms) and `AgentKindIntegrations.RunnerDefault` (the runner
+forms, the adapter factory's fallback) are filled by `AgentKindIntegrations.RegisterDefaults` before
+first use. `CodexAgentKindRegistration.RegisterDefaults()` (Server.Codex) registers the same two forms
+the statics held before: `CodexAgentKindIntegration` in `Default`, `CodexRunnerAgentKindIntegration` in
+`RunnerDefault`. It is called by:
+
+- a module initializer in the server assembly (`server/Composition/AgentKindDefaultsRegistration.cs`), which
+  runs before any server code, so every Application static and hand-built fallback sees Codex in the
+  server process and in any test assembly that touches a server type;
+- `AntiphonComposition.AddAntiphonRunners`, next to the DI registration (idempotent; it states the
+  dependency at the composition root);
+- a module initializer in each test assembly that builds services by hand or calls the Core statics
+  directly (`tests/Shared/CodexAgentKindTestRegistration.cs`, linked into `Antiphon.Tests`,
+  `Antiphon.Tests.Tui`, `Antiphon.Agents.Codex.Tests` and `Antiphon.Server.Runners.Tests`).
+
+Registration is idempotent for the same kinds and throws for a different set. Both properties forward
+each lookup to the registered registry at lookup time, so a service that captured one before
+registration still sees Codex. A lookup before registration answers `NeutralAgentKindIntegration` for a
+kind with no integration project (what the registered registry answers too) and throws
+`InvalidOperationException` for Codex (`AgentKindIntegrations.IntegratedKinds`), so a missed registration
+fails loudly instead of silently dropping Codex behaviour. `RunnerCodexAdapter` reaches the
+Runners-internal `RunnerTerminalSession` and `TranscriptTurnBaseline` through Server.Runners'
+`InternalsVisibleTo` (no port).
 
 What stays, and why:
 
 - `CodexWorkingIndicator` and `CodexOutputText` stay in `Antiphon.Agents.Pty`, moved verbatim from
   `CodexDetectors.cs` into `CodexScreenSignals.cs`, because kind-neutral code there uses them
   (`SubmitEvidence`, `TuiResponseAnalyzer`). `TuiResponseAnalyzer` and `StartupFailureReason` stay too.
-- `CodexAgentKindIntegration` and its helpers (`CodexLaunchArgs`, `CodexModelLadder`,
-  `CodexDeliveryEvidence`, `CodexUsagePanel`, `CodexCliObservation`) stay in Server.Core, because
-  `AgentKindIntegrations.Default`, a Core static that Core's `ProviderEndpoint` and
-  `ProviderEndpointProjection` read, constructs `CodexAgentKindIntegration` by name.
-- `CodexRunnerAgentKindIntegration`, `RunnerCodexAdapter`, `CodexSubmitConfirmation` and
-  `CodexStartupCaptureStore` stay in Server.Runners, because `AgentProtocolAdapterFactory` (Runners)
-  falls back to `CodexRunnerAgentKindIntegration.Registry`, and `RunnerCodexAdapter` uses the
-  Runners-internal `RunnerTerminalSession` and `TranscriptTurnBaseline`.
 - `ICodexQuotaRunnerProbe` (a Core port) and `SessionMessageQueueService.CodexPointers.cs` (a part of
   the queue service) stay.
-
-Moving the integration needs those two static defaults removed first; that is the plan's row 13b.
+- Slice 13's three linked files keep their `server/` paths.
 
 What stays, and why: the legacy `"codex"` last-resort relaunch definition name (string plumbing),
 the Claude and Grok launch and projection arms (not Codex), and the allow-listed branches below.
@@ -805,7 +823,8 @@ The guard is `tests/Antiphon.Tests.Invariants/CodexBoundaryGuardTests.cs`, a syn
 - Codex-specific types and statics (launch args, account bootstrap, CLI observation and probe
   descriptor, the adapters, submit confirmation and options, startup capture and readiness, the
   screen detectors and pointer composer evidence, `CodexDeliveryEvidence`, `CodexUsagePanel`,
-  `CodexModelLadder`),
+  `CodexModelLadder`, and since slice 13b the integrations `CodexAgentKindIntegration`,
+  `CodexRunnerAgentKindIntegration` and `CodexAgentKindRegistration`, which only `server/Composition/` names),
   keyed `path | Type`.
 - Branches on the enum: `AgentKind.Codex` as an `==`/`!=`/`is` operand, a constant pattern (`is`,
   `or`, `not`, a switch-expression arm, a property pattern) or a `case` label, keyed
@@ -824,11 +843,15 @@ branch rows; slice 11 moved C model ladder (7), D admission and capability polic
 specialist seats and routing (5) behind the interface, leaving 5; slice 12 moved E sign-in
 preflight and credential custody (2), G Herdr transcript format (1) and I runner CLI-version line
 parsing (1), leaving 1: F the SQL composerless-recovery filter. J Codex settings and K workspace
-(`.codex/config.toml`) have no branch rows on the enum.
+(`.codex/config.toml`) have no branch rows on the enum. Slice 13b added no rows: the moved files left
+`server/`, and `Core_and_runners_hold_no_codex_integration_code_and_reference_no_codex_project` keeps
+them out (no `Codex*.cs` in the Core or Runners directories other than the linked `CodexAdapter.cs`, and
+no Codex project reference from Server.Core or Server.Runners).
 
 #### Codex boundary in the session runner (slice 14)
 
-Inside `src/Antiphon.SessionRunner`, non-Codex runner code reaches the runner's Codex code only through
+Inside the session runner, non-Codex runner code reaches the runner's Codex code (since slice 15 the
+`src/Antiphon.SessionRunner.Codex` project, below) only through
 the internal `ICodexRunnerBackend` (`ICodexRunnerBackend.cs`), the same shape as the Herdr runner port
 (`IHerdrRunnerBackend`, [Herdr boundary in the session runner](herdr-sessions.md#herdr-boundary-in-the-session-runner-slice-7)).
 It is Codex-specific, not a per-kind runner interface: the runner has no per-kind registry, and its
@@ -853,30 +876,61 @@ with the same arguments. The operations, by group:
   takes the Codex probe as an `IProviderAuthProbe`.
 - R6 resume detection: `IsResumeLaunch` (`resume`/`fork` subcommands; separate from the Claude
   predicate, whose `-c` means `--continue`).
-- R8 composition: `CodexRunnerComposition.AddCodexRunner` (CLI-version settings validated on start, the
-  probe, its refresh service and the quota probe), `AddCodexAuthProbe` and
+- R8 composition: `CodexRunnerComposition.AddCodexRunner<PhoneHomeSettings>` (CLI-version settings validated on start, the
+  probe, its refresh service and the quota probe), `AddCodexAuthProbe<PhoneHomeSettings>` and
   `PrepareCodexCliAdvertisementAsync` (the refresh before adoption releases registration), called where
   those lines were. The route stays `app.MapCodexCliVersionRoutes()`.
+
+- R7 subscription quota probe (slice 15): `QuotaProbe(services)` resolves the registered
+  `CodexSubscriptionUsageProbe` as an `ICodexQuotaProbe` (`Enabled`, `ReadAsync`), which
+  `PhoneHomeCommandDispatcher` takes as its `codexQuota` argument for `PhoneHomeOperation.ReadCodexQuota`.
 
 What stays, and why (the rows of `tests/Antiphon.Tests.Invariants/codex-runner-boundary-allowlist.txt`):
 
 - R2: the runtime constructor's `CodexCliVersionProbe?` parameter and its internal `CodexCliProbe`
   property. DI injects the probe there, and tests pass it by name or set the property (two by
   reflection on its name).
-- R7: the subscription quota read (`PhoneHomeOperation.ReadCodexQuota`), outside slice 14: the
-  dispatcher's constructor parameter, the `Program.cs` line that resolves it, and
-  `PhoneHomeSettings.CodexQuota` (a configuration shape).
+- R7: `PhoneHomeSettings.CodexQuota`, typed `CodexQuotaProbeSettings`. `PhoneHomeSettings` is the object
+  bound from the `PhoneHome` section, so this property is the `PhoneHome:CodexQuota` configuration shape.
+  Slice 15 closed the other two R7 rows (the dispatcher parameter and the `Program.cs` line).
 - Not type references, so not rows: `PhoneHomeCommandDispatcher.IsCodexExe`, `ImageCodexPath`,
   `WithImageCodexPath` and the signed-out Codex launch backstop (phone-home admission beside the Claude
   and Grok ones), `TranscriptTailerKind.Codex`, and `IPhoneHomeRuntimeSurface.RequireSupportedCodexModel`
   / `GetCodexCliVersionAsync`.
 
+#### Codex project in the session runner (slice 15)
+
+The runner's Codex code is its own assembly, `src/Antiphon.SessionRunner.Codex` (namespaces unchanged:
+`Antiphon.SessionRunner`, and `Antiphon.SessionRunner.Agent2Agent` for `A2A/`). It holds every former
+runner `Codex*.cs` and `ICodex*.cs` file (git mv): the Windows launch policy, launch exception and problem
+mapper, the CLI-version probe, routes, settings and refresh service, the transcript tailer and normaliser,
+the rollout probe, the auth probe, the quota probe and its credential metadata, `ICodexRunnerBackend`,
+`CodexRunnerBackend` and `CodexRunnerComposition`; and the whole `A2A/` folder (the optional headless
+`codex exec` Agent2Agent endpoint; the `A2A.AspNetCore` package moved with it). It references
+`Antiphon.SessionRunner.Abstractions`, `.Contracts`, `Antiphon.Agents.Pty`, `Antiphon.PtyHost.Protocol` and
+`Antiphon.GitInProcess`, never the runner or the Herdr project; the runner references it.
+
+Cycles broken:
+
+- Moved verbatim down to `src/Antiphon.SessionRunner.Abstractions` (git mv unless noted), because the
+  runner and the Codex code both use them: `ITranscriptTailer`, `TranscriptNormalizer` (`TranscriptPart`),
+  `TranscriptEntries` (`TranscriptPageFormat`), `TranscriptClaimRegistry`, `SessionInputLog`,
+  `TerminalTranscriptCompletion`, `TerminalSeatReleaseObservation`, `PhoneHomeProcessIdentity`,
+  `PhoneHomeAdoptionGate` (`IPhoneHomeAdoptionGate`), `RunnerWorkspaceNoFollowDelete`, and, cut out of
+  their files, `SessionRunnerEventHub` with `ISessionRunnerEventLease` (from `SessionRunnerRuntime.cs`),
+  `IProviderAuthProbe` (from `ClaudeAuthProbe.cs`) and `TempSweepNative` (from `RunnerTempSweep.cs`).
+- Ports the Codex project declares and the runner uses or implements: `ICodexPhoneHomeSettings`
+  (`CodexHome`, `CodexQuota`; `PhoneHomeSettings` implements it, so the auth and quota probes read the same
+  bound, validated and post-configured `PhoneHome` object, through `IOptions` and `IOptionsMonitor` as
+  before) and `ICodexQuotaProbe` (the dispatcher's quota read). `AddCodexRunner<PhoneHomeSettings>` and
+  `AddCodexAuthProbe<PhoneHomeSettings>` take the settings type. The configuration shape is unchanged.
+
 `CodexRunnerBoundaryGuardTests` (tests/Antiphon.Tests.Invariants, the same syntax scan as the Herdr
-runner guard) fails on a reference to a runner Codex type (every `Codex*`/`ICodex*` type the runner
-declares, except `ICodexRunnerBackend`) from a runner file that is not `Codex*.cs`, `ICodex*.cs` or under
-`A2A/` (the Codex-only `codex exec` endpoint) and has no allow-list row, on a stale row, and on a
-Codex-named type declared outside those files. The list only shrinks. Moving the code into
-`src/Antiphon.SessionRunner.Codex` is slice 15.
+runner guard) takes the Codex types (every `Codex*`/`ICodex*` type) from the Codex project, scans the
+runner and the abstractions with no file-name exemption, and fails on a reference from there without an
+allow-list row, on a stale row, on a Codex-named type or a `Codex*.cs`, `ICodex*.cs` or `A2A/` file there,
+and when the Codex project or the abstractions reference the runner. The ports `ICodexRunnerBackend`,
+`ICodexQuotaProbe` and `ICodexPhoneHomeSettings` are exempt. The list only shrinks (2 rows).
 
 ## 7. Pointing a CLI at a different API endpoint
 

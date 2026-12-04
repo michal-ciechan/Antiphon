@@ -19,4 +19,3 @@ lane-fallback | server/Application/Services/AgentSupervisorService.cs | HerdrLan
 lane-fallback | server/Application/Services/AttentionService.cs | HerdrLane
 lane-fallback | server/Application/Services/ChatChannelService.cs | HerdrLane
 lane-fallback | server/Application/Services/SessionMessageQueueService.cs | HerdrLane
-lane-fallback | server/Application/Services/SessionReconciliationService.cs | HerdrLane

@@ -18,6 +18,8 @@ internal static class MergeInvariantCases
         var selected = report.Rows.Where(row => selectedIds.Count == 0 || selectedIds.Contains(row.Id, StringComparer.Ordinal)).ToArray();
         if (requiredCases is null)
             return selected.Any(row => row.Id.StartsWith(RowPrefix, StringComparison.Ordinal)) ? "invariant_case_roster_required" : null;
+        if (report.Source.SourceMode != SourceEvidence.StrictMode)
+            return "invariant_case_strict_source_required";
         var inventory = JsonSerializer.Deserialize<Inventory>(requiredCases, Json);
         if (inventory is null || inventory.SourceSha != expectedSha || inventory.Rows is not { Length: > 0 }
             || inventory.Rows.Any(row => row is null || string.IsNullOrWhiteSpace(row.Id)
@@ -39,9 +41,14 @@ internal static class MergeInvariantCases
                 continue;
             }
             var builds = report.Builds.Where(build => build.Id == row.Build).ToArray();
-            if (builds.Length != 1 || builds[0].State != "ok" || !SameProject(builds[0].Project, obligation.Project)
-                || !ReportValidator.IsSourceEligible(builds[0].Source, expectedSha)
-                || builds[0].Source.Start.Fingerprint != report.Source.Start.Fingerprint
+            if (builds.Length != 1)
+                return "invariant_case_selection_mismatch:" + row.Id;
+            var build = builds[0];
+            if (row.Source.SourceMode != SourceEvidence.StrictMode || build.Source.SourceMode != SourceEvidence.StrictMode)
+                return "invariant_case_strict_source_required:" + row.Id;
+            if (build.State != "ok" || !SameProject(build.Project, obligation.Project)
+                || !ReportValidator.IsSourceEligible(build.Source, expectedSha)
+                || build.Source.Start.Fingerprint != report.Source.Start.Fingerprint
                 || row.Filter != obligation.Filter || row.Command is not null)
                 return "invariant_case_selection_mismatch:" + row.Id;
             if (row.Trx is null || row.Line is null || !row.Line.Contains(" trx=" + row.Trx + " slot=", StringComparison.Ordinal))

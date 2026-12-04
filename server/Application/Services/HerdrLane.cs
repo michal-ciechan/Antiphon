@@ -47,9 +47,13 @@ public sealed class HerdrLane : IHerdrLane
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
     }
 
-    private HerdrLane(AppDbContext db, HerdrPendingAlertState pendingAlerts)
+    private HerdrLane(AppDbContext db, HerdrPendingAlertState pendingAlerts) : this(pendingAlerts)
     {
         _db = db;
+    }
+
+    internal HerdrLane(HerdrPendingAlertState pendingAlerts)
+    {
         _pendingAlerts = pendingAlerts;
     }
 

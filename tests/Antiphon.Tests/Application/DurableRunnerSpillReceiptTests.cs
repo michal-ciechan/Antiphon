@@ -143,7 +143,7 @@ public sealed class DurableRunnerSpillReceiptTests
         profile.Ceilings.SingleWriteMaxBytes.ShouldBe(86_400);
         var rules = new GrokRulesRefreshService(h.Provider.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System, Options.Create(new GrokRulesSettings()));
-        await rules.QueueLaunchBriefAsync(db, session, h.Queue, CancellationToken.None);
+        await rules.QueueLaunchBriefAsync(new GrokRulesStore(db), new EfUnitOfWork(db), session, h.Queue, CancellationToken.None);
 
         var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m =>
             m.AgentSessionId == session.Id && m.SourceTaskId == taskId);

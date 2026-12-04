@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using System.Data.Common;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Tests.Application.HostCleanupServerFixture;
+using static Antiphon.Tests.Application.HostCleanupReceiptFixture;
 
 namespace Antiphon.Tests.Application;
 
@@ -46,7 +46,7 @@ public sealed class HostCleanupReportTests
         var original = receipt with { Candidates = candidates.ToArray() };
         var barrier = new ReceiptReadBarrier();
         await using var db = f.Db(barrier);
-        var upload = new HostCleanupService(db, f.Events, f.Clock).IngestAsync(receipt, default);
+        var upload = f.Service(db).IngestAsync(receipt, default);
         try
         {
             await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -80,6 +80,23 @@ public sealed class HostCleanupReportTests
 
     private static bool Backlog(IReadOnlyList<AttentionItemDto> items) =>
         items.Any(item => item.Kind == AttentionKind.WorktreeCleanupBacklog);
+
+    [Test]
+    public async Task A_second_daily_receipt_cannot_replace_the_storage_days_winner()
+    {
+        await using var f = await HostCleanupServerFixture.CreateAsync();
+        var winner = f.Receipt();
+        await f.IngestAsync(winner);
+        var loser = f.Receipt();
+
+        var error = await Should.ThrowAsync<ConflictException>(() => f.IngestAsync(loser));
+
+        error.Code.ShouldBe("host_cleanup_daily_run_conflict");
+        await using var db = f.Db();
+        (await db.HostCleanupRuns.SingleAsync()).Id.ShouldBe(winner.RunId);
+        (await db.HostCleanupCandidates.SingleAsync()).RunId.ShouldBe(winner.RunId);
+        f.Events.Names.Count.ShouldBe(1);
+    }
 
     [Test]
     public async Task Backlog_opens_on_third_complete_local_day()
@@ -175,49 +192,6 @@ public sealed class HostCleanupReportTests
     }
 
     [Test]
-    public async Task Reclaimed_bytes_exclude_worktree_backlog()
-    {
-        await using var f = await HostCleanupServerFixture.CreateAsync();
-        var receipt = f.Receipt();
-        var scratch = f.Candidate(4096, "/virtual/scratch") with
-        { Family = "task-scratch", Worktree = false, Disposition = "eligible", ReservedBytes = 4096,
-            Outcome = "removed", ReclaimedBytes = 2048 };
-        receipt = receipt with { Candidates = [.. receipt.Candidates, scratch], Attempts = 1, ReservedBytes = 4096 };
-        await f.IngestAsync(receipt);
-        await using var db = f.Db();
-        var page = await new HostCleanupService(db, f.Events, f.Clock).ReadAsync(f.BoardId, receipt.RunId, 0, 50, default);
-        page.ShouldNotBeNull("C826.persisted-reclamation");
-        page.ReclaimedBytes.ShouldBe(2048, "C826.scratch-only-reclamation");
-        page.EligibleWorktreeBytes.ShouldBe(20 * GiB, "C826.separate-worktree-bytes");
-    }
-
-    [Test]
-    public async Task Receipt_replay_is_idempotent()
-    {
-        await using var f = await HostCleanupServerFixture.CreateAsync();
-        var receipt = f.Receipt();
-        (await f.IngestAsync(receipt)).ShouldBe(receipt.RunId, "C826.receipt-persisted");
-        (await f.IngestAsync(receipt)).ShouldBe(receipt.RunId, "C826.receipt-replay-id");
-        await using var db = f.Db();
-        (await db.HostCleanupRuns.CountAsync(r => r.Id == receipt.RunId)).ShouldBe(1, "C826.one-run");
-        (await db.HostCleanupCandidates.CountAsync(c => c.RunId == receipt.RunId)).ShouldBe(1, "C826.one-candidate");
-        f.Events.Names.Count.ShouldBe(1, "C826.one-invalidation");
-    }
-
-    [Test]
-    public async Task Changed_receipt_digest_is_refused()
-    {
-        await using var f = await HostCleanupServerFixture.CreateAsync();
-        var receipt = f.Receipt(); await f.IngestAsync(receipt);
-        var error = await Should.ThrowAsync<ConflictException>(() =>
-            f.IngestAsync(receipt with { FreeBytesAfter = 1 }));
-        error.Code.ShouldBe("host_cleanup_receipt_conflict", "C826.receipt-integrity");
-        await using var db = f.Db();
-        (await db.HostCleanupRuns.SingleAsync(r => r.Id == receipt.RunId)).FreeBytesAfter
-            .ShouldBe(receipt.FreeBytesAfter, "C826.original-receipt-retained");
-    }
-
-    [Test]
     public async Task Crash_before_invalidation_recovers_attention_delivery()
     {
         await using var f = await HostCleanupServerFixture.CreateAsync();
@@ -231,7 +205,7 @@ public sealed class HostCleanupReportTests
         }
         f.Events.Fail = false;
         await using (var db = f.Db())
-            (await new HostCleanupService(db, f.Events, f.Clock).PublishPendingAsync(default))
+            (await f.Service(db).PublishPendingAsync(default))
                 .ShouldBe(1, "C826.invalidation-recovered");
         f.Events.Names.ShouldContain("ScheduleChanged", "C826.mapped-invalidation-event");
         (await f.AttentionAsync()).ShouldContain(item => item.HostCleanupRunId == receipt.RunId,
@@ -250,44 +224,13 @@ public sealed class HostCleanupReportTests
         attention.ShouldAllBe(item => item.BoardId == f.BoardId);
         attention.ShouldAllBe(item => !item.Evidence.Contains("SECRET-SENTINEL"));
         (await f.AttentionAsync(Guid.NewGuid())).ShouldBeEmpty("C826.foreign-board-hidden");
-        await using var db = f.Db(); var service = new HostCleanupService(db, f.Events, f.Clock);
+        await using var db = f.Db(); var service = f.Service(db);
         var first = await service.ReadAsync(f.BoardId, receipt.RunId, 0, 1, default);
         first.ShouldNotBeNull("C826.first-report-page");
         first.Candidates.Count.ShouldBe(1); first.NextOffset.ShouldBe(1);
         var second = await service.ReadAsync(f.BoardId, receipt.RunId, 1, 1, default);
         second.ShouldNotBeNull(); second.NextOffset.ShouldBeNull();
         (await service.ReadAsync(Guid.NewGuid(), receipt.RunId, 0, 1, default)).ShouldBeNull();
-    }
-
-    [Test]
-    public async Task Partial_receipt_is_not_complete_success()
-    {
-        await using var f = await HostCleanupServerFixture.CreateAsync();
-        var receipt = f.Receipt() with { Candidates = [f.Candidate(4096) with
-        { Family = "task-scratch", Worktree = false, Disposition = "eligible", ReservedBytes = 4096,
-            Outcome = "partial", ReclaimedBytes = 100 }], Attempts = 1, ReservedBytes = 4096 };
-        await f.IngestAsync(receipt);
-        await using var db = f.Db();
-        var page = await new HostCleanupService(db, f.Events, f.Clock).ReadAsync(f.BoardId, receipt.RunId, 0, 50, default);
-        page.ShouldNotBeNull("C826.partial-receipt-persisted");
-        page.Complete.ShouldBeFalse("C826.partial-not-complete");
-        page.Candidates.Single().Outcome.ShouldBe("partial");
-        (await db.HostCleanupRuns.SingleAsync(r => r.Id == receipt.RunId)).ReservedBytes.ShouldBe(4096);
-    }
-
-    [Test]
-    public async Task Null_sample_never_becomes_zero_usage()
-    {
-        await using var f = await HostCleanupServerFixture.CreateAsync();
-        var receipt = f.Receipt() with { SampleComplete = false, NamespaceAllocatedBytes = null,
-            DiskCapacityBytes = null, FreeBytesBefore = null, FreeBytesAfter = null };
-        await f.IngestAsync(receipt);
-        await using var db = f.Db();
-        var page = await new HostCleanupService(db, f.Events, f.Clock).ReadAsync(f.BoardId, receipt.RunId, 0, 50, default);
-        page.ShouldNotBeNull("C826.unknown-sample-persisted");
-        page.Sample.NamespaceAllocatedBytes.ShouldBeNull("C826.unknown-not-zero");
-        page.Sample.FreeBytesAfter.ShouldBeNull();
-        page.Sample.SampledAt.ShouldBe(receipt.SampledAt); page.Sample.Complete.ShouldBeFalse();
     }
 
     [Test]
