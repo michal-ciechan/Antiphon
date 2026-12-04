@@ -302,6 +302,8 @@ internal sealed class C544World : IAsyncDisposable
         }));
         services.AddSingleton<DeliverableBundleService>();
         services.AddSingleton<IInterimVerificationReadinessReader>(Readiness);
+        services.AddScoped<IInterimVerificationStore, InterimVerificationStore>();
+        services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<InterimVerificationPolicy>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();

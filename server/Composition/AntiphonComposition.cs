@@ -603,6 +603,7 @@ internal static class AntiphonComposition
         builder.Services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
         builder.Services.AddScoped<DelegationOpenGate>();
         builder.Services.AddScoped<WorktreeHealthService>();
+        builder.Services.AddScoped<IInterimVerificationStore, InterimVerificationStore>();
         builder.Services.AddScoped<InterimVerificationPolicy>();
         builder.Services.AddScoped<IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
         builder.Services.AddScoped<RunnerDefaultSettingsService>();
@@ -1245,6 +1246,7 @@ internal static class AntiphonComposition
         // Review engine: runs, findings, gates, workflow graph and decision chains.
         builder.Services.AddSingleton<ReviewWorkflowService>();
         builder.Services.AddScoped<ReviewWorkflowPolicyService>();
+        builder.Services.AddScoped<IReviewWorkflowEditorStore, ReviewWorkflowEditorStore>();
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<IReviewStore, ReviewStore>();
         builder.Services.AddScoped<ReviewReadScope>();
