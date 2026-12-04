@@ -408,8 +408,9 @@ public sealed class AntiphonCliLauncherTests
             fixture.Root, environment: cleanEnvironment);
         every.ExitCode.ShouldBe(0, every.Stderr);
         var received = every.Options.ShouldNotBeNull(every.Stdout + every.Stderr);
-        // The options the same flags parse to directly: the launcher's translation, value for value (the result file is its own).
+        // Compare the translated flags and the build mode supplied by the qualification launcher through the environment.
         var expected = NightlyRunOptions.Parse(EveryParameter.SelectMany(p => p.Value == null ? new[] { NightlyRunHops.Kebab(p.Name) } : new[] { NightlyRunHops.Kebab(p.Name), p.Value }).ToArray());
+        expected.RcBuildMode = "clean";
         received.ResultFile.ShouldNotBeNullOrWhiteSpace("the launcher always asks for the result record");
         received.ResultFile = "";
         JsonSerializer.Serialize(received).ShouldBe(JsonSerializer.Serialize(expected));
