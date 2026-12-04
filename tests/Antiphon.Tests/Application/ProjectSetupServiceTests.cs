@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -291,7 +292,7 @@ public class ProjectSetupServiceTests
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             new OrchestratorWorkspaceFactGatherer(),
             new ProjectService(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: cardFiles),
-            new BoardService(db, eventBus, TimeProvider.System, cardFiles: cardFiles),
+            new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), eventBus, TimeProvider.System, cardFiles: cardFiles),
             agentService,
             directoryWriter: new NoOpDirectoryWriter(), cardFiles: cardFiles);
     }

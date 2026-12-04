@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
@@ -974,6 +975,8 @@ public partial class HerdrAlwaysOnChannelParityTests
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
         services.AddScoped<CardService>();
+        services.AddScoped<IBoardStore, BoardStore>();
+        services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         services.AddScoped<BoardService>();
 
         var provider = services.BuildServiceProvider();

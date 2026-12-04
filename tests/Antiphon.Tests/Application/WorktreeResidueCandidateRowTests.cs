@@ -183,7 +183,8 @@ public sealed class WorktreeResidueCandidateRowTests
     {
         var settings = Options.Create(new WorktreeResidueSettings { Execute = false, MaxActionsPerRun = 25, MinSettledMinutes = 120 });
         var git = Options.Create(new GitSettings { DefaultBranch = "master" });
-        var retirement = new TaskWorktreeRetirementService(db, clock, settings, git, NullLogger<TaskWorktreeRetirementService>.Instance);
+        var retirement = new TaskWorktreeRetirementService(new TaskWorktreeRetirementStore(db),
+            new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(db), clock, settings, git, NullLogger<TaskWorktreeRetirementService>.Instance);
         return new WorktreeResidueSweepService(db, new EmptyWorktrees(), settings, git, clock, logger, retirement);
     }
 

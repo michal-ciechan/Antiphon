@@ -1,3 +1,5 @@
+using Antiphon.Server.Composition;
+using Antiphon.Server.Infrastructure.Data;
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -43,7 +45,7 @@ public class CardFilePrivacyPathTests
             var before = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == id);
             (await Should.ThrowAsync<ConflictException>(() => cards.UpdateContentAsync(id, new(before.ConcurrencyToken, "edit", PrivateNotes: "C408_NEW"), default))).Code.ShouldBe("unsafe_card_file_path");
             if (placement != "board")
-                (await Should.ThrowAsync<ConflictException>(() => new BoardService(db, events, TimeProvider.System, cardFiles: policy).CreateAsync(new(world.ProjectId, "New board"), default))).Code.ShouldBe("unsafe_card_file_path");
+                (await Should.ThrowAsync<ConflictException>(() => new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), events, TimeProvider.System, cardFiles: policy).CreateAsync(new(world.ProjectId, "New board"), default))).Code.ShouldBe("unsafe_card_file_path");
             if (placement == "root")
                 (await Should.ThrowAsync<ConflictException>(() => new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: policy).CreateAsync(new("C408_NEW_PROJECT", "", null, false, false, link, "master"), default))).Code.ShouldBe("unsafe_card_file_path");
             (await db.Cards.CountAsync(c => c.BoardId == world.BoardId)).ShouldBe(1);

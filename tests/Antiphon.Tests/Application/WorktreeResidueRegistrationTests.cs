@@ -108,6 +108,10 @@ public sealed class WorktreeResidueRegistrationTests
         services.AddSingleton(Options.Create(new GitSettings { DefaultBranch = "master" }));
         services.AddSingleton<IWorktreeManager>(new EmptyWorktrees());
         services.AddScoped<WorktreeResidueSweepService>();
+        services.AddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IRowLocks, EfRowLocks>();
+        services.AddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
         services.AddScoped<TaskWorktreeRetirementService>();
         services.AddScoped<WorktreeResidueJob>();
         services.AddHangfire(config => config.UseStorage(storage));

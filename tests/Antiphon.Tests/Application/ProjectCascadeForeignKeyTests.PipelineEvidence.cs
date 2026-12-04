@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -80,7 +81,7 @@ public partial class ProjectCascadeForeignKeyTests
 
         if (lastBoard)
         {
-            var boards = new BoardService(db, new MockEventBus(), TimeProvider.System);
+            var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System);
             var board = await boards.CreateAsync(new CreateBoardRequest(project.Id, "Last"), CancellationToken.None);
             (await boards.DeleteAsync(board.Id, CancellationToken.None)).ProjectDeleted.ShouldBeTrue();
         }

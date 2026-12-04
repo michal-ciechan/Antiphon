@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -103,14 +104,14 @@ public sealed class PipelineDefinitionPostgresTests
         board.PipelineDefinitionId = custom.Id;
         await db.SaveChangesAsync();
         await service.ArchiveAsync(custom.Id, new("old", "tester"), CancellationToken.None);
-        (await Should.ThrowAsync<ConflictException>(() => new BoardService(db, new MockEventBus(), TimeProvider.System)
+        (await Should.ThrowAsync<ConflictException>(() => new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System)
             .SetPipelineAsync(board.Id, custom.Id, CancellationToken.None))).Code.ShouldBe("pipeline_definition_archived");
         var resolved = await new PipelineResolution(db).ResolveForCardAsync(card, CancellationToken.None);
         resolved.Definition.Id.ShouldBe(custom.Id);
         resolved.Source.ShouldBe("board");
         (await service.ListAsync(false, CancellationToken.None)).Select(d => d.Id).ShouldNotContain(custom.Id);
         await service.UnarchiveAsync(custom.Id, CancellationToken.None);
-        (await new BoardService(db, new MockEventBus(), TimeProvider.System)
+        (await new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System)
             .SetPipelineAsync(board.Id, custom.Id, CancellationToken.None)).PipelineDefinitionId.ShouldBe(custom.Id);
     }
 

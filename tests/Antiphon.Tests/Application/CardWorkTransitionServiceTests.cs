@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -361,6 +362,9 @@ public class CardWorkTransitionServiceTests
             services.AddSingleton<IDirectoryWriter>(
                 new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(
                     new System.IO.Abstractions.FileSystem()));
+            services.AddScoped<IBoardStore, BoardStore>();
+            services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<BoardService>();
             services.AddGitWorkspaceService();
             services.AddScoped<AgentReviewCheckpointService>();

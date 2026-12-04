@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
@@ -264,6 +265,9 @@ public sealed class CardVerificationPolicyTests
             services.AddScoped<AgentService>();
             services.AddSingleton<IDirectoryWriter>(new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(
                 new System.IO.Abstractions.FileSystem()));
+            services.AddScoped<IBoardStore, BoardStore>();
+            services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<BoardService>();
             services.AddGitWorkspaceService();
             services.AddScoped<AgentReviewCheckpointService>();

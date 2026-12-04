@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -116,6 +117,9 @@ internal static class AgentControlServiceFixture
         }
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDirectoryWriter>(
             new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(new System.IO.Abstractions.FileSystem()));
+        services.AddScoped<IBoardStore, BoardStore>();
+        services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<BoardService>();
         // CardService now depends on AgentReviewCheckpointService (files-review checkpoints);
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.

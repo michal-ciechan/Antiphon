@@ -276,6 +276,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton(Options.Create(new TrackerSettings()));
         services.AddScoped<TrackerCardStatePushService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.AddScoped<IBoardStore, BoardStore>();
+        services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         services.AddScoped<BoardService>();
         // CardService now depends on AgentReviewCheckpointService (files-review checkpoints);
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.

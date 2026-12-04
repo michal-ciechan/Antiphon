@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -208,7 +209,7 @@ public partial class ProjectCascadeForeignKeyTests
         var otherProject = NewProject();
         db.Projects.AddRange(project, otherProject);
         await db.SaveChangesAsync();
-        var boards = new BoardService(db, new MockEventBus(), TimeProvider.System);
+        var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System);
         var doomed = await SeedScopeAsync(db, await boards.CreateAsync(new CreateBoardRequest(project.Id, "Doomed"), CancellationToken.None));
         var sibling = await SeedScopeAsync(db, await boards.CreateAsync(new CreateBoardRequest(project.Id, "Sibling"), CancellationToken.None));
         var other = await SeedScopeAsync(db, await boards.CreateAsync(new CreateBoardRequest(otherProject.Id, "Other"), CancellationToken.None));
@@ -266,7 +267,7 @@ public partial class ProjectCascadeForeignKeyTests
             await new ProjectService(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance)
                 .DeleteAsync(scope.ProjectId, force: true, CancellationToken.None);
         else
-            (await new BoardService(db, new MockEventBus(), TimeProvider.System).DeleteAsync(scope.BoardId, CancellationToken.None))
+            (await new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System).DeleteAsync(scope.BoardId, CancellationToken.None))
                 .ProjectDeleted.ShouldBeFalse();
     }
 

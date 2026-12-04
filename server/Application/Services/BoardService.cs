@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -16,69 +14,43 @@ public sealed class BoardService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly AppDbContext _db;
+    private readonly IBoardStore _store;
+    private readonly IBoardRuntimeStore _runtime;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly CardTaskFileService? _cardFiles;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
     private readonly ContextWindowSettings _contextWindow;
     private readonly CardsSettings _cards;
     private readonly ILogger<BoardService>? _logger;
-    private readonly SessionStateStore? _states;
-    private readonly PipelineResolution? _pipelineResolution;
 
     public BoardService(
-        AppDbContext db,
+        IBoardStore store,
+        IBoardRuntimeStore runtime,
+        IUnitOfWork unitOfWork,
         IEventBus eventBus,
         TimeProvider timeProvider,
         IOptions<ContextWindowSettings>? contextWindow = null,
         ILogger<BoardService>? logger = null,
         IOptions<CardsSettings>? cards = null,
-        CardTaskFileService? cardFiles = null,
-        SessionStateStore? states = null,
-        PipelineResolution? pipelineResolution = null)
+        CardTaskFileService? cardFiles = null)
     {
-        _db = db;
+        _store = store;
+        _runtime = runtime;
+        _unitOfWork = unitOfWork;
         _cardFiles = cardFiles;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
         _contextWindow = contextWindow?.Value ?? new ContextWindowSettings();
         _logger = logger;
         _cards = cards?.Value ?? new CardsSettings();
-        _states = states;
-        _pipelineResolution = pipelineResolution;
     }
 
     public async Task<IReadOnlyList<BoardSummaryDto>> GetAllAsync(CancellationToken ct) =>
         await GetAllAsync(includeArchived: false, ct);
 
-    public async Task<IReadOnlyList<BoardSummaryDto>> GetAllAsync(bool includeArchived, CancellationToken ct)
-    {
-        return await _db.Boards
-            .AsNoTracking()
-            .Include(b => b.Project)
-            .Include(b => b.Cards)
-            .Where(b => includeArchived
-                || (b.ArchivedAt == null && b.Project.ArchivedAt == null))
-            .OrderBy(b => b.Project.Name)
-            .ThenBy(b => b.Name)
-            .Select(b => new BoardSummaryDto(
-                b.Id,
-                b.ProjectId,
-                b.Project.Name,
-                b.Name,
-                b.Description,
-                b.TrackerKind,
-                b.MaxConcurrentSessions,
-                // Archived cards are off the board, so they are not what "this board has N cards"
-                // means to a reader of the list.
-                b.Cards.Count(c => c.ArchivedAt == null),
-                b.CreatedAt,
-                b.UpdatedAt,
-                b.ArchivedAt,
-                b.ArchivedReason,
-                b.ArchivedBy) { SyncCardFiles = b.SyncCardFiles })
-            .ToListAsync(ct);
-    }
+    public Task<IReadOnlyList<BoardSummaryDto>> GetAllAsync(bool includeArchived, CancellationToken ct) =>
+        _store.ListAsync(includeArchived, ct);
 
     public async Task<BoardDetailDto> GetByIdAsync(Guid id, CancellationToken ct) =>
         await GetByIdAsync(id, includeArchived: false, summary: false, ct);
@@ -92,10 +64,10 @@ public sealed class BoardService
         var board = await LoadBoardAsync(id, ct);
         var detail = ToDetailDto(board, includeArchived) with
         {
-            Pipeline = await (_pipelineResolution ?? new PipelineResolution(_db)).ForBoardAsync(board, ct)
+            Pipeline = await _runtime.ResolvePipelineAsync(board, ct)
         };
-        var blockers = await CardBlockerSummaries.LoadAsync(
-            _db, detail.Columns.SelectMany(column => column.Cards).Select(card => card.Id).ToList(), ct);
+        var blockers = await _runtime.LoadBlockersAsync(
+            detail.Columns.SelectMany(column => column.Cards).Select(card => card.Id).ToList(), ct);
         detail = detail with
         {
             Columns = detail.Columns.Select(column => column with
@@ -106,7 +78,7 @@ public sealed class BoardService
         if (summary)
             return ToSummaryBoardDto(detail, _cards.SummaryPreviewChars);
 
-        return await SessionContextUsage.AttachToBoardAsync(_db, detail, _contextWindow, _logger, ct);
+        return await _runtime.AttachSessionContextAsync(detail, _contextWindow, _logger, ct);
     }
 
     /// <summary>
@@ -121,14 +93,10 @@ public sealed class BoardService
     /// </remarks>
     public async Task<IReadOnlyList<BoardColumnDto>> GetColumnsAsync(Guid id, CancellationToken ct)
     {
-        if (!await _db.Boards.AsNoTracking().AnyAsync(b => b.Id == id, ct))
+        if (!await _store.ExistsAsync(id, ct))
             throw new NotFoundException(nameof(Board), id);
 
-        var columns = await _db.BoardColumns
-            .AsNoTracking()
-            .Where(c => c.BoardId == id)
-            .OrderBy(c => c.ColumnOrder)
-            .ToListAsync(ct);
+        var columns = await _store.ListColumnsAsync(id, ct);
 
         return columns
             .Select(c => new BoardColumnDto(
@@ -146,18 +114,18 @@ public sealed class BoardService
 
     public async Task<BoardDetailDto> SetPipelineAsync(Guid id, Guid? definitionId, CancellationToken ct)
     {
-        var board = await _db.Boards.FirstOrDefaultAsync(b => b.Id == id, ct)
+        var board = await _store.FindAsync(id, ct)
             ?? throw new NotFoundException(nameof(Board), id);
         if (definitionId is { } selected)
         {
-            var definition = await _db.PipelineDefinitions.FirstOrDefaultAsync(d => d.Id == selected, ct)
+            var definition = await _store.FindPipelineAsync(selected, ct)
                 ?? throw new NotFoundException(nameof(PipelineDefinition), selected);
             if (definition.ArchivedAt is not null)
                 throw new ConflictException($"Pipeline definition '{definition.Name}' is archived.", "pipeline_definition_archived");
         }
         board.PipelineDefinitionId = definitionId;
         board.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         return await GetByIdAsync(id, ct);
     }
 
@@ -166,16 +134,13 @@ public sealed class BoardService
         ValidateBoardRequest(request);
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterProjectAsync(request.ProjectId, true, null, ct);
 
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == request.ProjectId, ct)
+        var project = await _store.FindProjectAsync(request.ProjectId, ct)
             ?? throw new NotFoundException(nameof(Project), request.ProjectId);
-        await _db.Entry(project).ReloadAsync(ct);
+        await _store.ReloadProjectAsync(project, ct);
         if (project.ArchivedAt is not null)
             throw new ConflictException($"Project '{project.Name}' is archived; unarchive it before adding a board.");
 
-        var duplicate = await _db.Boards.AnyAsync(
-            b => b.ProjectId == request.ProjectId && b.Name == request.Name.Trim(),
-            ct);
+        var duplicate = await _store.NameExistsAsync(request.ProjectId, request.Name.Trim(), ct);
         if (duplicate)
             throw new ConflictException($"Board '{request.Name}' already exists for project '{project.Name}'.");
 
@@ -202,8 +167,8 @@ public sealed class BoardService
             if (_cardFiles is null) throw new ConflictException("Card-file policy service is unavailable.", "card_file_policy_refused");
             await _cardFiles.ValidateEnableAsync(board, ct);
         }
-        _db.Boards.Add(board);
-        await _db.SaveChangesAsync(ct);
+        _store.Add(board);
+        await _unitOfWork.SaveAsync(ct);
         _cardFiles?.InvalidateBoardLookups();
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id }, ct);
 
@@ -218,25 +183,12 @@ public sealed class BoardService
     public async Task<DeleteBoardResultDto> DeleteAsync(Guid id, CancellationToken ct)
     {
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterBoardAsync(id, true, ct);
-        var board = await _db.Boards
-            .AsNoTracking()
-            .FirstOrDefaultAsync(b => b.Id == id, ct)
+        var board = await _store.FindSnapshotAsync(id, ct)
             ?? throw new NotFoundException(nameof(Board), id);
 
         if (_cardFiles is not null) await _cardFiles.EnsureDrainedAsync(board.ProjectId, id, ct);
 
-        var projectIsEmpty = false;
-        await SessionStateDeletion.RunAsync(_db, _states, [id], async cancellationToken =>
-        {
-            await ProjectCascade.DeleteBoardsAsync(_db, [id], cancellationToken);
-            projectIsEmpty = !await _db.Boards.AnyAsync(b => b.ProjectId == board.ProjectId, cancellationToken)
-                && !await _db.Workflows.AnyAsync(w => w.ProjectId == board.ProjectId, cancellationToken);
-            if (projectIsEmpty)
-            {
-                await ProjectCascade.DeleteProjectEvidenceAsync(_db, board.ProjectId, cancellationToken);
-                await _db.Projects.Where(p => p.Id == board.ProjectId).ExecuteDeleteAsync(cancellationToken);
-            }
-        }, ct);
+        var projectIsEmpty = await _runtime.DeleteCascadeAsync(board, ct);
         _cardFiles?.InvalidateBoardLookups();
 
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = id, deleted = true }, ct);
@@ -250,23 +202,20 @@ public sealed class BoardService
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterBoardAsync(id, true, ct);
         EntityArchive.Validate(request.Reason, request.ArchivedBy);
 
-        var board = await _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.Cards)
-            .FirstOrDefaultAsync(b => b.Id == id, ct)
+        var board = await _store.FindForArchiveAsync(id, ct)
             ?? throw new NotFoundException(nameof(Board), id);
-        await _db.Entry(board).ReloadAsync(ct);
+        await _store.ReloadBoardAsync(board, ct);
         if (board.ArchivedAt is not null)
             throw new ConflictException($"Board '{board.Name}' is already archived.");
 
-        await EntityArchive.EnsureBoardArchiveableAsync(_db, board.Id, board.Name, ct);
+        await _runtime.EnsureArchiveableAsync(board, ct);
 
         var now = UtcNow();
         board.ArchivedAt = now;
         board.ArchivedReason = request.Reason.Trim();
         board.ArchivedBy = string.IsNullOrWhiteSpace(request.ArchivedBy) ? null : request.ArchivedBy.Trim();
         board.UpdatedAt = now;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         _cardFiles?.InvalidateBoardLookups();
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id, archived = true }, ct);
         return ToSummaryDto(board);
@@ -278,12 +227,9 @@ public sealed class BoardService
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterBoardAsync(id, true, ct);
         EntityArchive.Validate(request.Reason, request.UnarchivedBy);
 
-        var board = await _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.Cards)
-            .FirstOrDefaultAsync(b => b.Id == id, ct)
+        var board = await _store.FindForArchiveAsync(id, ct)
             ?? throw new NotFoundException(nameof(Board), id);
-        await _db.Entry(board).ReloadAsync(ct);
+        await _store.ReloadBoardAsync(board, ct);
         if (board.ArchivedAt is null)
             throw new ConflictException($"Board '{board.Name}' is not archived.");
 
@@ -291,7 +237,7 @@ public sealed class BoardService
         board.ArchivedReason = null;
         board.ArchivedBy = null;
         board.UpdatedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         _cardFiles?.InvalidateBoardLookups();
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id, archived = false }, ct);
         return ToSummaryDto(board);
@@ -535,22 +481,8 @@ public sealed class BoardService
                 RelationshipKind = revision.RelationshipKind };
     }
 
-    internal async Task<Board> LoadBoardAsync(Guid id, CancellationToken ct)
-    {
-        return await _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.Columns)
-            .Include(b => b.Cards)
-                .ThenInclude(c => c.AgentSessions)
-            .Include(b => b.Cards)
-                .ThenInclude(c => c.AssignedAgent)
-            .Include(b => b.Cards)
-                .ThenInclude(c => c.ActiveWorkflowRun)!.ThenInclude(r => r!.CurrentStage)
-            .Include(b => b.Cards)
-                .ThenInclude(c => c.ExternalIssueRef)
-            .FirstOrDefaultAsync(b => b.Id == id, ct)
-            ?? throw new NotFoundException(nameof(Board), id);
-    }
+    internal async Task<Board> LoadBoardAsync(Guid id, CancellationToken ct) =>
+        await _store.LoadGraphAsync(id, ct) ?? throw new NotFoundException(nameof(Board), id);
 
     internal static IReadOnlyList<BoardColumn> CreateDefaultColumns(Board board, DateTime utcNow)
     {
