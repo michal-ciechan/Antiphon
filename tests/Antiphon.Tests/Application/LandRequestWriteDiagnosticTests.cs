@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -42,7 +43,7 @@ public sealed class LandRequestWriteDiagnosticTests
         }
         await using (var db = h.CreateContext())
         {
-            var monitor = new AgentTaskLandMonitorService(db, h.Clock,
+            var monitor = CreateLandMonitor(db, h.Clock,
                 Options.Create(new DelegationSettings()), h.Events);
             await monitor.SweepAsync(CancellationToken.None);
         }
@@ -88,7 +89,7 @@ public sealed class LandRequestWriteDiagnosticTests
         var request = await stale.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
         key = request.Id; original = request.ConcurrencyToken;
         await using (var winner = h.CreateContext())
-            await new AgentTaskLandMonitorService(winner, h.Clock, Options.Create(new DelegationSettings()), h.Events).SweepAsync(CancellationToken.None);
+            await CreateLandMonitor(winner, h.Clock, Options.Create(new DelegationSettings()), h.Events).SweepAsync(CancellationToken.None);
         request.HoldDetail = "stale private value"; request.ConcurrencyToken = attempted = Guid.NewGuid();
         var failure = await Should.ThrowAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
         failure.Entries.Count.ShouldBe(1, customMessage: "D.RealConflictingEntry");
@@ -273,7 +274,7 @@ public sealed class LandRequestWriteDiagnosticTests
         h.TransactionInterceptor = cut;
         await using (var db = h.CreateContext())
         {
-            var monitor = new AgentTaskLandMonitorService(db, h.Clock, Options.Create(new DelegationSettings()), h.Events);
+            var monitor = CreateLandMonitor(db, h.Clock, Options.Create(new DelegationSettings()), h.Events);
             await Should.ThrowAsync<IOException>(() => monitor.SweepAsync(CancellationToken.None));
         }
         cut.Aborts.ShouldBe(1, customMessage: "D.ActualMonitorCommitAborted");

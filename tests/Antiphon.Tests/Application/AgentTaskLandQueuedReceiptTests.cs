@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -69,7 +70,7 @@ public sealed class AgentTaskLandQueuedReceiptTests
 
         (DateTime.UtcNow - saved.CreatedAt).TotalSeconds.ShouldBeGreaterThan(new DelegationSettings().LandErrorSeconds);
         await using var monitorDb = new AppDbContext(TestDbFixture.CreateDbContextOptions(fx.Schema.ConnectionString));
-        await new AgentTaskLandMonitorService(monitorDb, TimeProvider.System, Options.Create(new DelegationSettings()), new MockEventBus())
+        await CreateLandMonitor(monitorDb, TimeProvider.System, Options.Create(new DelegationSettings()), new MockEventBus())
             .SweepAsync(CancellationToken.None);
         await using var observed = new AppDbContext(TestDbFixture.CreateDbContextOptions(fx.Schema.ConnectionString));
         var after = await observed.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == fx.Note.Id);

@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -69,7 +70,7 @@ public sealed class WindowsGrokRoutingPolicyTests
             await seed.SaveChangesAsync();
         }
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         await defaults.EnsureInitializedAsync(CancellationToken.None);
         var service = kit.Service(db, defaults, withRouting: true);
         Task<AgentTaskCreatedDto> CreateAsync() => service.CreateAsync(

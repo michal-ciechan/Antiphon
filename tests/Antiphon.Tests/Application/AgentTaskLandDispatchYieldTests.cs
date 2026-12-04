@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -312,7 +313,7 @@ public sealed class AgentTaskLandDispatchYieldTests
         public async Task SweepMonitorAsync(DateTime at)
         {
             await using var db = Harness.CreateContext();
-            await new AgentTaskLandMonitorService(db,
+            await CreateLandMonitor(db,
                     new FakeTimeProvider(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc))),
                     Options.Create(new DelegationSettings()), new MockEventBus())
                 .SweepAsync(CancellationToken.None);

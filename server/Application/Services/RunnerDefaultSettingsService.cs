@@ -5,11 +5,8 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -30,7 +27,7 @@ public sealed class RunnerDefaultSettingsService
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private readonly AppDbContext _db;
+    private readonly IRunnerDefaultSettingsStore _store;
     private readonly DelegationSettings _settings;
     private readonly TimeProvider _clock;
     private readonly IEventBus? _events;
@@ -38,14 +35,14 @@ public sealed class RunnerDefaultSettingsService
     private readonly IServiceProvider? _services;
 
     public RunnerDefaultSettingsService(
-        AppDbContext db,
+        IRunnerDefaultSettingsStore store,
         IOptions<DelegationSettings> settings,
         TimeProvider clock,
         IEventBus? events = null,
         ISessionRunnerDirectory? runners = null,
         IServiceProvider? services = null)
     {
-        _db = db;
+        _store = store;
         _settings = settings.Value;
         _clock = clock;
         _events = events;
@@ -71,8 +68,8 @@ public sealed class RunnerDefaultSettingsService
             LastProvenance = "Migration",
         };
         var snapshot = new SnapshotBody(global, []);
-        _db.RunnerRoutingSettings.Add(row);
-        _db.RunnerRoutingRevisions.Add(new RunnerRoutingRevision
+        _store.AddSettings(row);
+        _store.AddRevision(new RunnerRoutingRevision
         {
             Id = Guid.NewGuid(),
             SettingsId = row.Id,
@@ -82,13 +79,8 @@ public sealed class RunnerDefaultSettingsService
             Reason = MigrationReason,
             Provenance = "Migration",
         });
-        try
+        if (!await _store.TrySaveInitializationAsync(ct))
         {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            _db.ChangeTracker.Clear();
             return await ReadSnapshotAsync(ct)
                 ?? throw new ConflictException("Runner defaults could not be initialized.", RunnerPlatformProblems.DefaultsRevision);
         }
@@ -98,9 +90,7 @@ public sealed class RunnerDefaultSettingsService
 
     public async Task<RunnerDefaultSnapshot?> ReadSnapshotAsync(CancellationToken ct)
     {
-        var row = await _db.RunnerRoutingSettings.AsNoTracking()
-            .Include(s => s.KindDefaults)
-            .SingleOrDefaultAsync(s => s.Id == RunnerRoutingSettings.SingletonKey, ct);
+        var row = await _store.FindSnapshotAsync(ct);
         if (row is null)
             return null;
         return new RunnerDefaultSnapshot(
@@ -128,9 +118,7 @@ public sealed class RunnerDefaultSettingsService
     {
         ValidatePut(request);
         await EnsureInitializedAsync(ct);
-        var row = await _db.RunnerRoutingSettings
-            .Include(s => s.KindDefaults)
-            .SingleAsync(s => s.Id == RunnerRoutingSettings.SingletonKey, ct);
+        var row = await _store.LoadSettingsAsync(ct);
         if (request.ExpectedRevision != row.Revision)
             throw new ConflictException(
                 $"Runner defaults revision {row.Revision} does not match expected {request.ExpectedRevision}.",
@@ -162,10 +150,10 @@ public sealed class RunnerDefaultSettingsService
         row.LastReason = request.Reason.Trim();
         row.LastProvenance = request.Provenance;
         row.LastCallerTaskId = callerTaskId;
-        _db.RunnerKindDefaults.RemoveRange(row.KindDefaults);
+        _store.RemoveKindDefaults(row);
         foreach (var kind in kinds)
         {
-            _db.RunnerKindDefaults.Add(new RunnerKindDefault
+            _store.AddKindDefault(new RunnerKindDefault
             {
                 Id = Guid.NewGuid(),
                 SettingsId = row.Id,
@@ -174,7 +162,7 @@ public sealed class RunnerDefaultSettingsService
             });
         }
 
-        _db.RunnerRoutingRevisions.Add(new RunnerRoutingRevision
+        _store.AddRevision(new RunnerRoutingRevision
         {
             Id = Guid.NewGuid(),
             SettingsId = row.Id,
@@ -186,15 +174,11 @@ public sealed class RunnerDefaultSettingsService
             Provenance = request.Provenance,
             CallerTaskId = callerTaskId,
         });
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (IsDefaultsConflict(ex))
+        if (await _store.SaveRevisionAsync(ct) is { } conflict)
         {
             throw new ConflictException(
                 "Runner defaults were updated by someone else.",
-                ex,
+                conflict,
                 RunnerPlatformProblems.DefaultsRevision);
         }
 
@@ -218,11 +202,7 @@ public sealed class RunnerDefaultSettingsService
     {
         await EnsureInitializedAsync(ct);
         limit = Math.Clamp(limit, 1, 100);
-        var query = _db.RunnerRoutingRevisions.AsNoTracking()
-            .Where(r => r.SettingsId == RunnerRoutingSettings.SingletonKey);
-        if (beforeRevision is long before)
-            query = query.Where(r => r.Revision < before);
-        var rows = await query.OrderByDescending(r => r.Revision).Take(limit + 1).ToListAsync(ct);
+        var rows = await _store.ListRevisionsAsync(beforeRevision, limit + 1, ct);
         var page = rows.Take(limit).Select(ToRevision).ToList();
         long? next = rows.Count > limit ? page[^1].Revision : null;
         return new RunnerDefaultsRevisionPageDto(page, next);
@@ -240,9 +220,7 @@ public sealed class RunnerDefaultSettingsService
 
     private async Task<RunnerDefaultsDto> ProjectAsync(CancellationToken ct)
     {
-        var row = await _db.RunnerRoutingSettings.AsNoTracking()
-            .Include(s => s.KindDefaults)
-            .SingleAsync(s => s.Id == RunnerRoutingSettings.SingletonKey, ct);
+        var row = await _store.ReadSettingsAsync(ct);
         var kinds = row.KindDefaults.OrderBy(k => k.AgentKind).Select(k => new RunnerKindDefaultDto(
             k.AgentKind, k.RunnerId, row.GlobalRunnerId, "KindDefault")).ToList();
         var unresolved = new List<string>();
@@ -350,20 +328,6 @@ public sealed class RunnerDefaultSettingsService
         if (RunnerRequestIntent.IsDesktopAlias(trimmed))
             return RunnerPlatformWire.DesktopId;
         return trimmed;
-    }
-
-    private static bool IsDefaultsConflict(DbUpdateException ex)
-    {
-        if (ex is DbUpdateConcurrencyException)
-            return true;
-        for (var current = ex.InnerException; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException pg
-                && pg.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.SerializationFailure)
-                return true;
-        }
-
-        return false;
     }
 
     private static bool Same(RunnerRoutingSettings row, string? global, List<(AgentKind AgentKind, string RunnerId)> kinds)

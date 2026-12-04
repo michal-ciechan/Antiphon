@@ -485,7 +485,7 @@ public sealed class RoutingExhaustedPlacementTests
         public async Task DefaultsAsync(string? global, string? kind = null)
         {
             await using var db = Context();
-            var defaults = new RunnerDefaultSettingsService(db, Options.Create(Kit.Settings), Clock, runners: Directory);
+            var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(Kit.Settings), Clock, runners: Directory);
             var snapshot = await defaults.EnsureInitializedAsync(CancellationToken.None);
             Revision = (await defaults.PutAsync(new(snapshot.Revision, global,
                 kind is null ? [] : [new(head, kind)], "CARD-1021 isolated defaults", "Human"), null, CancellationToken.None)).Revision;
@@ -495,7 +495,7 @@ public sealed class RoutingExhaustedPlacementTests
             Guid? parentSession = null, CutFault? fault = null, AgentRegistrySettings? registry = null)
         {
             await using var db = Context(fault);
-            var defaults = new RunnerDefaultSettingsService(db, Options.Create(Kit.Settings), Clock, runners: Directory);
+            var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(Kit.Settings), Clock, runners: Directory);
             return await Kit.Service(db, defaults, withRouting: true, eventBus: fault, registry: registry).CreateAsync(
                 request ?? Request, new AgentTaskService.Caller(null, parentSession, Kit.RepoRoot), CancellationToken.None);
         }

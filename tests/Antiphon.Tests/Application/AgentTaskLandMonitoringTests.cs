@@ -1,3 +1,5 @@
+using Antiphon.Tests.TestHelpers.Ports;
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -93,10 +95,11 @@ public sealed class AgentTaskLandMonitoringTests
     [Arguments(false, LandPublicationOutcome.AlreadyPresent, LandCleanupStatus.Pending)]
     [Arguments(true, LandPublicationOutcome.Landed, LandCleanupStatus.Refused)]
     [Arguments(true, LandPublicationOutcome.AlreadyPresent, LandCleanupStatus.Pending)]
-    public async Task C467_V15_AgedPayloadPreservesLandingEvidence(bool heldCleanup, LandPublicationOutcome publication, LandCleanupStatus cleanup)
+    public Task C467_V15_AgedPayloadPreservesLandingEvidence(bool heldCleanup, LandPublicationOutcome publication, LandCleanupStatus cleanup) =>
+        AgedPayloadPreservesLandingEvidenceAsync(heldCleanup, publication, cleanup);
+
+    internal static async Task AgedPayloadPreservesLandingEvidenceAsync(bool heldCleanup, LandPublicationOutcome publication, LandCleanupStatus cleanup)
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var now = new DateTime(2026, 9, 10, 0, 0, 0, DateTimeKind.Utc);
         var clock = new FakeTimeProvider(now);
         var taskId = Guid.NewGuid();
@@ -113,29 +116,25 @@ public sealed class AgentTaskLandMonitoringTests
         var task = new AgentTask { Id = taskId, RootTaskId = taskId, Title = "C467 aged evidence", Goal = "monitor fixture",
             WorkingDirectory = Path.GetTempPath(), Status = AgentTaskStatus.Succeeded, CreatedAt = now,
             CurrentLandRequestId = request.Id, LandRequestedAt = heldCleanup ? now : null };
-        db.AgentTasks.Add(task);
-        db.AgentTaskLandings.Add(operation);
-        db.AgentTaskLandRequests.Add(request);
         if (!heldCleanup)
         {
             request.TerminalEventId = original.Id;
             request.LandingOperationId = operation.Id;
-            db.AgentTaskEvents.Add(original);
-            db.AgentTaskLandNotifications.Add(outcome);
             // Receipt aging must use the outcome's immutable evidence, even after later cleanup changes.
             operation.Cleanup = cleanup == LandCleanupStatus.Complete ? LandCleanupStatus.Pending : LandCleanupStatus.Complete;
         }
-        await db.SaveChangesAsync();
         task.ActiveLandingId = operation.Id;
-        await db.SaveChangesAsync();
+        var store = new InMemoryAgentTaskLandMonitorStore(task, operation, request,
+            heldCleanup ? null : original, heldCleanup ? null : outcome);
+        var monitor = new AgentTaskLandMonitorService(store, store.UnitOfWork, store.RowLocks, clock,
+            Options.Create(new DelegationSettings()), new MockEventBus());
         foreach (var minutes in new[] { 5, 10 })
         {
             clock.Advance(TimeSpan.FromMinutes(minutes));
-            await using var fresh = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            await new AgentTaskLandMonitorService(fresh, clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
+            await monitor.SweepAsync(CancellationToken.None);
         }
-        var notes = await db.AgentTaskLandNotifications.AsNoTracking().Where(n => n.RequestId == request.Id && n.Kind == LandNotificationKind.Aged)
-            .OrderBy(n => n.CreatedAt).ToListAsync();
+        var notes = store.Notifications.Snapshot().Where(n => n.RequestId == request.Id && n.Kind == LandNotificationKind.Aged)
+            .OrderBy(n => n.CreatedAt).ToList();
         notes.Count.ShouldBe(2);
         foreach (var note in notes)
         {
@@ -146,7 +145,7 @@ public sealed class AgentTaskLandMonitoringTests
                 : $"{severity}: outcome receipt unconfirmed; notification={outcome.Id:N}; outcome committed={now:O}; destination=; queue=; state=DestinationUnavailable; error=.";
             note.Body.ShouldBe($"[land {note.Id:N} request={request.Id:N} task={taskId:N} outcome=LandAged]\npublication={publication}; cleanup={cleanup}\nexpected=null; local=null; remote=null; candidate=null\n{detail}");
             note.LandingOperationId.ShouldBe(operation.Id);
-            var source = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.Id == note.SourceEventId);
+            var source = store.Events.Snapshot().Single(e => e.Id == note.SourceEventId);
             source.LandingOperationId.ShouldBe(operation.Id); source.LandingPublication.ShouldBe(publication);
             source.LandingCleanup.ShouldBe(cleanup); source.LandingMode.ShouldBe(LandOperationMode.CleanupRetry);
         }
@@ -170,13 +169,13 @@ public sealed class AgentTaskLandMonitoringTests
             CreatedAt = now, LandRequestedAt = now, CurrentLandRequestId = request.Id });
         db.AgentTaskLandRequests.Add(request);
         await db.SaveChangesAsync();
-        var service = new AgentTaskLandMonitorService(db, clock, Options.Create(new DelegationSettings()), new MockEventBus());
+        var service = CreateLandMonitor(db, clock, Options.Create(new DelegationSettings()), new MockEventBus());
         clock.Advance(TimeSpan.FromSeconds(299.999));
         await service.SweepAsync(CancellationToken.None);
         (await db.AgentTaskLandNotifications.CountAsync(n => n.RequestId == request.Id)).ShouldBe(0);
         clock.Advance(TimeSpan.FromMilliseconds(1));
         await using (var competing = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-            await Task.WhenAll(service.SweepAsync(CancellationToken.None), new AgentTaskLandMonitorService(competing, clock,
+            await Task.WhenAll(service.SweepAsync(CancellationToken.None), CreateLandMonitor(competing, clock,
                 Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None));
         (await db.AgentTaskLandNotifications.CountAsync(n => n.RequestId == request.Id)).ShouldBe(1);
         clock.Advance(TimeSpan.FromSeconds(599.999));
@@ -186,7 +185,7 @@ public sealed class AgentTaskLandMonitoringTests
         await service.SweepAsync(CancellationToken.None);
         (await db.AgentTaskLandNotifications.CountAsync(n => n.RequestId == request.Id)).ShouldBe(2);
         await using var restarted = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        await new AgentTaskLandMonitorService(restarted, clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
+        await CreateLandMonitor(restarted, clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
         (await restarted.AgentTaskLandNotifications.CountAsync(n => n.RequestId == request.Id)).ShouldBe(2);
         var saved = await restarted.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
         saved.LastProgressAt.ShouldBe(now);
@@ -216,7 +215,7 @@ public sealed class AgentTaskLandMonitoringTests
         });
         db.AgentTaskLandRequests.Add(request);
         await db.SaveChangesAsync();
-        await new AgentTaskLandMonitorService(db, clock, Options.Create(new DelegationSettings()), new MockEventBus())
+        await CreateLandMonitor(db, clock, Options.Create(new DelegationSettings()), new MockEventBus())
             .SweepAsync(CancellationToken.None);
         var after = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
         after.ConcurrencyToken.ShouldNotBe(before);
@@ -255,7 +254,7 @@ public sealed class AgentTaskLandMonitoringTests
         clock.Advance(TimeSpan.FromMinutes(5));
         var observed = now.AddMinutes(5);
 
-        await new AgentTaskLandMonitorService(db, clock, Options.Create(new DelegationSettings()), new MockEventBus(),
+        await CreateLandMonitor(db, clock, Options.Create(new DelegationSettings()), new MockEventBus(),
             verificationWaits: waits).SweepAsync(CancellationToken.None);
 
         var aged = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e =>
@@ -333,7 +332,7 @@ public sealed class AgentTaskLandMonitoringTests
         ((int)AttentionKind.DispatchWarningUnconfirmed).ShouldBe(40);
 
         // The land monitor owns land REQUESTS. A requestless dispatch note must not age through it.
-        await new AgentTaskLandMonitorService(db, TimeProvider.System,
+        await CreateLandMonitor(db, TimeProvider.System,
             Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
         db.ChangeTracker.Clear();
         (await db.AgentTaskLandNotifications.CountAsync(n => n.TaskId == seeded.Task.Id)).ShouldBe(1);

@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -543,7 +544,7 @@ public sealed class AgentTaskLandSourcePersistenceTests
     private static async Task SweepMonitorAsync(LandingProtocolHarness h)
     {
         await using var db = h.CreateContext();
-        await new AgentTaskLandMonitorService(db, h.Clock, Options.Create(new DelegationSettings()), h.Events)
+        await CreateLandMonitor(db, h.Clock, Options.Create(new DelegationSettings()), h.Events)
             .SweepAsync(CancellationToken.None);
     }
 

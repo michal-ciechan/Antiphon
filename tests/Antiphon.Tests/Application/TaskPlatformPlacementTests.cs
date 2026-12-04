@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -79,7 +80,7 @@ public sealed class TaskPlatformPlacementTests
         var directory = Matrix();
         runtimeKit.RealDirectory = directory;
         await using var defaultsDb = runtimeKit.Context();
-        var defaults = new RunnerDefaultSettingsService(defaultsDb, Options.Create(runtimeKit.Settings),
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(defaultsDb), Options.Create(runtimeKit.Settings),
             TimeProvider.System, new MockEventBus());
         var snapshot = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(snapshot.Revision, "server2",
@@ -296,7 +297,7 @@ public sealed class TaskPlatformPlacementTests
         var kit = DefaultRunnerKit.Create(schema.ConnectionString, defaultRunnerId: null, allowedRunnerId: "server2");
         kit.RealDirectory = Matrix();
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         var current = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2",
@@ -351,7 +352,7 @@ public sealed class TaskPlatformPlacementTests
         var kit = DefaultRunnerKit.Create(schema.ConnectionString, defaultRunnerId: "server2", allowedRunnerId: "server2");
         kit.RealDirectory = Matrix();
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         await defaults.EnsureInitializedAsync(CancellationToken.None);
         await using var createDb = kit.Context();
 
@@ -377,7 +378,7 @@ public sealed class TaskPlatformPlacementTests
         var kit = DefaultRunnerKit.Create(schema.ConnectionString, defaultRunnerId: null, allowedRunnerId: "server2");
         kit.RealDirectory = Matrix();
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         var current = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2",
@@ -425,7 +426,7 @@ public sealed class TaskPlatformPlacementTests
         directory.Rows["server2"] = Describe("server2", null, eligible: true);
         kit.RealDirectory = directory;
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         var current = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2", [], "Unknown platform is still the named default.", "Human"), null, CancellationToken.None);
@@ -460,7 +461,7 @@ public sealed class TaskPlatformPlacementTests
         var kit = DefaultRunnerKit.Create(schema.ConnectionString, defaultRunnerId: null, allowedRunnerId: "server2");
         kit.RealDirectory = Matrix();
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         var current = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2", [], "Supported workers inherit server2.", "Human"), null, CancellationToken.None);
@@ -509,7 +510,7 @@ public sealed class TaskPlatformPlacementTests
         directory.Rows["runner-b"] = Describe("runner-b", "linux", eligible: true, capacity: 4);
         kit.RealDirectory = directory;
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         var current = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2", [], "A full default still wins.", "Human"), null, CancellationToken.None);
@@ -596,7 +597,7 @@ public sealed class TaskPlatformPlacementTests
         }
 
         await using var db = kit.Context();
-        var defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
+        var defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus());
         var current = await defaults.GetAsync(CancellationToken.None);
         await defaults.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "desktop", [], "A later desktop preference must not move the live process.", "Human"), null, CancellationToken.None);

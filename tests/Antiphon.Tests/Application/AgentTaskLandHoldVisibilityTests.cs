@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -192,7 +193,7 @@ public sealed class AgentTaskLandHoldVisibilityTests
             {
                 await using var db = h.CreateContext();
                 var request = await db.AgentTaskLandRequests.SingleAsync(r => r.TaskId == h.Fixture.TaskId);
-                await new AgentTaskLandMonitorService(db, new FakeTimeProvider(request.LastProgressAt.AddSeconds(301)),
+                await CreateLandMonitor(db, new FakeTimeProvider(request.LastProgressAt.AddSeconds(301)),
                     Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
             }
         }

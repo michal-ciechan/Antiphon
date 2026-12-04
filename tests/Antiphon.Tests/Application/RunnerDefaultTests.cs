@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers.Ports;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -254,12 +255,12 @@ public sealed class RunnerDefaultSettingsTests
     }
 
     [Test]
-    public async Task Invalid_targets_kinds_and_missing_fields_leave_state_unchanged()
+    public Task Invalid_targets_kinds_and_missing_fields_leave_state_unchanged() => Invalid_targets_kinds_and_missing_fields_leave_state_unchangedAsync();
+
+    internal static async Task Invalid_targets_kinds_and_missing_fields_leave_state_unchangedAsync()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var kit = RunnerDefaultTestSupport.Kit(schema.ConnectionString, null);
-        await using var db = kit.Context();
-        var service = RunnerDefaultTestSupport.Service(db, kit, directory: true);
+        var service = new RunnerDefaultSettingsService(new InMemoryRunnerDefaultSettingsStore(),
+            Options.Create(new DelegationSettings()), TimeProvider.System, runners: new DefaultsHost.MatrixDirectory());
         var before = await service.GetAsync(CancellationToken.None);
         await Should.ThrowAsync<ValidationException>(() => service.PutAsync(new PutRunnerDefaultsRequest(
             before.Revision, "not a runner", [], "bad id", "Human"), null, CancellationToken.None));
@@ -273,12 +274,12 @@ public sealed class RunnerDefaultSettingsTests
     }
 
     [Test]
-    public async Task Aliases_clears_and_noop_have_distinct_semantics()
+    public Task Aliases_clears_and_noop_have_distinct_semantics() => Aliases_clears_and_noop_have_distinct_semanticsAsync();
+
+    internal static async Task Aliases_clears_and_noop_have_distinct_semanticsAsync()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var kit = RunnerDefaultTestSupport.Kit(schema.ConnectionString, null);
-        await using var db = kit.Context();
-        var service = RunnerDefaultTestSupport.Service(db, kit, directory: true);
+        var service = new RunnerDefaultSettingsService(new InMemoryRunnerDefaultSettingsStore(),
+            Options.Create(new DelegationSettings()), TimeProvider.System, runners: new DefaultsHost.MatrixDirectory());
         var current = await service.GetAsync(CancellationToken.None);
         var aliased = await service.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "local", [], "Local means desktop.", "Human"), null, CancellationToken.None);
@@ -295,13 +296,13 @@ public sealed class RunnerDefaultSettingsTests
     }
 
     [Test]
-    public async Task Human_protection_and_caller_attribution_are_enforced()
+    public Task Human_protection_and_caller_attribution_are_enforced() => Human_protection_and_caller_attribution_are_enforcedAsync();
+
+    internal static async Task Human_protection_and_caller_attribution_are_enforcedAsync()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var kit = RunnerDefaultTestSupport.Kit(schema.ConnectionString, null);
-        await using var db = kit.Context();
         var caller = Guid.NewGuid();
-        var service = RunnerDefaultTestSupport.Service(db, kit, directory: true);
+        var service = new RunnerDefaultSettingsService(new InMemoryRunnerDefaultSettingsStore(),
+            Options.Create(new DelegationSettings()), TimeProvider.System, runners: new DefaultsHost.MatrixDirectory());
         var current = await service.GetAsync(CancellationToken.None);
         var human = await service.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2", [], "An operator chose this.", "Human"), caller, CancellationToken.None);
@@ -320,7 +321,7 @@ public sealed class RunnerDefaultSettingsTests
         var kit = RunnerDefaultTestSupport.Kit(schema.ConnectionString, null);
         await using var db = kit.Context();
         var bus = new ThrowingBus();
-        var service = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, bus, new DefaultsHost.MatrixDirectory());
+        var service = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, bus, new DefaultsHost.MatrixDirectory());
         var current = await service.GetAsync(CancellationToken.None);
         var saved = await service.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "server2", [], "The event may fail.", "Human"), null, CancellationToken.None);
@@ -444,7 +445,7 @@ public sealed class RunnerDefaultPlacementTests
         var current = await world.Defaults.GetAsync(CancellationToken.None);
         await using var editDb = world.Kit.Context();
         var editor = new RunnerDefaultSettingsService(
-            editDb, Options.Create(world.Kit.Settings), TimeProvider.System, new MockEventBus(), world.Directory);
+            new RunnerDefaultSettingsStore(editDb), Options.Create(world.Kit.Settings), TimeProvider.System, new MockEventBus(), world.Directory);
         var create = world.Create(new CreateAgentTaskRequest(
             "one snapshot", Role: AgentTaskRole.Code, AgentKind: AgentKind.Grok, Workspace: WorkspaceMode.Worktree));
         var edit = editor.PutAsync(new PutRunnerDefaultsRequest(
@@ -529,7 +530,7 @@ public sealed class RunnerDefaultMigrationTests
         imported.Revision.ShouldBe(1);
         imported.KindDefaults.ShouldBeEmpty();
         var again = await new RunnerDefaultSettingsService(
-            db, Options.Create(new DelegationSettings { DefaultRunnerId = "desktop" }), TimeProvider.System)
+            new RunnerDefaultSettingsStore(db), Options.Create(new DelegationSettings { DefaultRunnerId = "desktop" }), TimeProvider.System)
             .EnsureInitializedAsync(CancellationToken.None);
         again.GlobalRunnerId.ShouldBe("server2");
         again.Revision.ShouldBe(1);
@@ -571,7 +572,7 @@ public sealed class RunnerDefaultMigrationTests
             "Clear the global preference.", "Human"), null, CancellationToken.None);
         await using var restarted = kit.Context();
         var legacy = new RunnerDefaultSettingsService(
-            restarted, Options.Create(new DelegationSettings { DefaultRunnerId = "desktop", AllowedRoots = [kit.RepoRoot] }),
+            new RunnerDefaultSettingsStore(restarted), Options.Create(new DelegationSettings { DefaultRunnerId = "desktop", AllowedRoots = [kit.RepoRoot] }),
             TimeProvider.System);
         var snapshot = await legacy.EnsureInitializedAsync(CancellationToken.None);
         snapshot.GlobalRunnerId.ShouldBeNull();
@@ -591,7 +592,7 @@ public sealed class RunnerDefaultMigrationTests
         await service.PutAsync(new PutRunnerDefaultsRequest(
             current.Revision, "desktop", [], "Human choice.", "Human"), null, CancellationToken.None);
         var kept = await new RunnerDefaultSettingsService(
-            db, Options.Create(new DelegationSettings { DefaultRunnerId = "server2" }), TimeProvider.System)
+            new RunnerDefaultSettingsStore(db), Options.Create(new DelegationSettings { DefaultRunnerId = "server2" }), TimeProvider.System)
             .EnsureInitializedAsync(CancellationToken.None);
         kept.GlobalRunnerId.ShouldBe("desktop");
         kept.KindDefaults.ShouldNotContainKey(AgentKind.Codex);
@@ -613,7 +614,7 @@ file static class RunnerDefaultTestSupport
         DefaultRunnerKit.Create(connectionString, legacy, allowedRunnerId: "server2");
 
     public static RunnerDefaultSettingsService Service(AppDbContext db, DefaultRunnerKit kit, bool directory = false) =>
-        new(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus(),
+        new(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus(),
             directory ? new DefaultsHost.MatrixDirectory() : null);
 
     public static RunnerDescriptor Describe(string id, string? platform, bool eligible, int? capacity = 4) => new(
@@ -644,7 +645,7 @@ file sealed class World : IAsyncDisposable
         {
             Kit = kit,
             Directory = directory,
-            Defaults = new RunnerDefaultSettingsService(db, Options.Create(kit.Settings), TimeProvider.System, new MockEventBus(), directory),
+            Defaults = new RunnerDefaultSettingsService(new RunnerDefaultSettingsStore(db), Options.Create(kit.Settings), TimeProvider.System, new MockEventBus(), directory),
         };
     }
 
@@ -724,6 +725,7 @@ file sealed class DefaultsHost : IAsyncDisposable
         builder.Services.AddSingleton<PhoneHomeLaunchPolicy>();
         builder.Services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         builder.Services.AddSingleton<DelegationWorkspaceResolver>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
         builder.Services.AddScoped<RunnerDefaultSettingsService>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.AddLogging();

@@ -596,6 +596,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<DelegationOpenGate>();
         builder.Services.AddScoped<WorktreeHealthService>();
         builder.Services.AddScoped<InterimVerificationPolicy>();
+        builder.Services.AddScoped<IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
         builder.Services.AddScoped<RunnerDefaultSettingsService>();
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
         builder.Services.AddScoped<AgentTaskService>();
@@ -680,6 +681,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<LandNoteExpirySweepService>();
         // CARD-1121: process-local negative receipt-scan proofs; a restart starts empty.
         builder.Services.AddSingleton<LandReceiptScanCache>();
+        builder.Services.AddScoped<IAgentTaskLandMonitorStore, AgentTaskLandMonitorStore>();
         builder.Services.AddScoped<AgentTaskLandMonitorService>();
         builder.Services.AddSingleton<LandDeliveryBoundary>();
         builder.Services.AddScoped<AgentTaskLandingProtocol>();

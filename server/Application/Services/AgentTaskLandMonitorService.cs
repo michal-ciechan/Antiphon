@@ -2,13 +2,12 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider clock,
+public sealed class AgentTaskLandMonitorService(IAgentTaskLandMonitorStore store, IUnitOfWork unitOfWork,
+    IRowLocks rowLocks, TimeProvider clock,
     IOptions<DelegationSettings> settings, IEventBus events, AgentTaskLandQueue? queue = null,
     IRepositoryMutationLease? leases = null,
     // CARD-1467: optional. Absent, an aged land still says "no progress".
@@ -17,18 +16,17 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
     private readonly LandVerificationWaits? _verificationWaits = verificationWaits;
     public async Task SweepAsync(CancellationToken ct)
     {
-        var ids = await db.AgentTaskLandRequests.AsNoTracking().Where(r => r.IsPending)
-            .Select(r => r.Id).ToListAsync(ct);
+        var ids = await store.ListPendingRequestIdsAsync(ct);
         foreach (var id in ids)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == id, ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {request.TaskId} FOR UPDATE", ct);
-            await db.Entry(request).ReloadAsync(ct);
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            var request = await store.LoadRequestAsync(id, ct);
+            await rowLocks.LockAsync<AgentTask>(request.TaskId, ct);
+            await store.ReloadRequestAsync(request, ct);
             if (!request.IsPending) continue;
             var now = clock.GetUtcNow().UtcDateTime;
             request.LastEvaluatedAt = now;
-            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == request.TaskId, ct);
+            var task = await store.ReadTaskAsync(request.TaskId, ct);
             request.ReconciliationError = task.CurrentLandRequestId != request.Id || task.LandRequestedAt != request.RequestedAt
                 || task.LandAttempt != request.Attempt ? "land_request_mirror_disagreement" : null;
             var age = (now - request.LastProgressAt).TotalSeconds;
@@ -37,7 +35,7 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
             if (request.State == LandRequestState.Held && request.HoldReasonCode == AgentTaskLandService.LeaseYieldedToDispatchCode)
                 age = Math.Min(age, (now - (request.HeldSince ?? request.LastProgressAt)).TotalSeconds);
             var operation = age >= settings.Value.LandWarningSeconds && task.ActiveLandingId is Guid operationId
-                ? await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == operationId && o.TaskId == task.Id, ct)
+                ? await store.ReadOperationAsync(operationId, task.Id, ct)
                 : null;
             var changed = false;
             if (age >= settings.Value.LandWarningSeconds && request.WarningAt is null)
@@ -45,26 +43,24 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
             if (age >= settings.Value.LandErrorSeconds && request.ErrorAt is null)
             { request.ErrorAt = now; await AddAgedAsync(request, operation, "Error", now, ct); changed = true; }
             LandRequestWriteProvenance.Stamp(request, "monitor-sweep", clock);
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             if (changed) await events.PublishToAllAsync("AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
         }
         // Publication is terminal, receipt is not. Its clock starts at the outcome commit.
-        var outcomes = await db.AgentTaskLandNotifications.AsNoTracking().Where(n => !n.IsLegacy && n.Kind == LandNotificationKind.Outcome
-            && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired && n.ErrorAt == null)
-            .Select(n => new { n.Id, n.TaskId }).ToListAsync(ct);
+        var outcomes = await store.ListUnconfirmedOutcomesAsync(ct);
         foreach (var outcome in outcomes)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {outcome.TaskId} FOR UPDATE", ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTaskLandNotifications\" WHERE \"Id\" = {outcome.Id} FOR UPDATE", ct);
-            var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == outcome.Id, ct);
-            await db.Entry(note).ReloadAsync(ct);
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            await rowLocks.LockAsync<AgentTask>(outcome.TaskId, ct);
+            await rowLocks.LockAsync<AgentTaskLandNotification>(outcome.Id, ct);
+            var note = await store.LoadOutcomeAsync(outcome.Id, ct);
+            await store.ReloadOutcomeAsync(note, ct);
             if (note.ConfirmedAt is not null || note.State == LandNotificationState.NotRequired) continue;
             var now = clock.GetUtcNow().UtcDateTime;
             var age = (now - note.CreatedAt).TotalSeconds;
-            var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == note.RequestId, ct);
-            var original = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.Id == note.SourceEventId, ct);
+            var request = await store.LoadRequestAsync(note.RequestId, ct);
+            var original = await store.ReadEventAsync(note.SourceEventId, ct);
             var changed = false;
             if (age >= settings.Value.LandWarningSeconds && note.WarningAt is null)
             { note.WarningAt = now; AddReceiptAged(request, note, original, "Warning", now); changed = true; }
@@ -72,9 +68,9 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
             { note.ErrorAt = now; AddReceiptAged(request, note, original, "Error", now); changed = true; }
             if (!changed) continue;
             note.ConcurrencyToken = Guid.NewGuid();
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
-            var rootId = await db.AgentTasks.Where(t => t.Id == outcome.TaskId).Select(t => t.RootTaskId).SingleAsync(ct);
+            var rootId = await store.ReadRootIdAsync(outcome.TaskId, ct);
             await events.PublishToAllAsync("AgentTaskChanged", new { taskId = outcome.TaskId, rootId }, ct);
         }
     }
@@ -86,8 +82,7 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
             LandingOperationId = original.LandingOperationId, LandingPublication = original.LandingPublication,
             LandingCleanup = original.LandingCleanup, LandingMode = original.LandingMode,
             Detail = $"{severity}: outcome receipt unconfirmed; notification={note.Id:N}; outcome committed={note.CreatedAt:O}; destination={note.ParentSessionId:N}; queue={note.QueueMessageId:N}; state={note.State}; error={note.LastErrorCode}." };
-        db.AgentTaskEvents.Add(source);
-        db.AgentTaskLandNotifications.Add(LandNotificationPayload.Create(request, source, LandNotificationKind.Aged));
+        store.AddAgedNotification(source, LandNotificationPayload.Create(request, source, LandNotificationKind.Aged));
     }
 
     private async Task AddAgedAsync(AgentTaskLandRequest request, AgentTaskLanding? operation, string severity, DateTime now, CancellationToken ct)
@@ -100,8 +95,7 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
             LandingCleanup = operation?.Cleanup, LandingMode = operation?.Mode,
             Detail = $"{severity}: Land {await DescribeWaitingAsync(request, now, ct)}",
         };
-        db.AgentTaskEvents.Add(source);
-        db.AgentTaskLandNotifications.Add(LandNotificationPayload.Create(request, source, LandNotificationKind.Aged));
+        store.AddAgedNotification(source, LandNotificationPayload.Create(request, source, LandNotificationKind.Aged));
     }
 
     private async Task<string> DescribeWaitingAsync(AgentTaskLandRequest request, DateTime now, CancellationToken ct)
@@ -165,9 +159,9 @@ public sealed class AgentTaskLandMonitorService(AppDbContext db, TimeProvider cl
     {
         var executing = snapshot.Executing ?? throw new InvalidOperationException("queue predecessor requires an executing entry");
         var predecessor = executing.RequestId is Guid requestId
-            ? await db.AgentTaskLandRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct)
+            ? await store.FindRequestAsync(requestId, ct)
             : null;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == executing.TaskId, ct);
+        var task = await store.FindTaskAsync(executing.TaskId, ct);
         var status = task?.Status.ToString() ?? "unknown";
         var state = predecessor?.State.ToString() ?? "unknown";
         var requestLabel = executing.RequestId is Guid id ? id.ToString("N") : "unknown";

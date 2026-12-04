@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -225,7 +226,7 @@ public sealed class AgentTaskLandTargetRaceFakeTests
     }
 
     private static Task SweepAsync(LandingProtocolHarness h, TimeProvider clock) =>
-        new AgentTaskLandMonitorService(h.CreateContext(), clock, Options.Create(h.LandSettings), new MockEventBus())
+        CreateLandMonitor(h.CreateContext(), clock, Options.Create(h.LandSettings), new MockEventBus())
             .SweepAsync(CancellationToken.None);
 
     private static async Task<int> AgedAsync(LandingProtocolHarness h, Guid requestId)

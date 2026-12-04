@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -94,7 +95,7 @@ public sealed class AgentTaskLandAdoptionConcurrencyTests
             var row = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);
             before = row.ConcurrencyToken;
             time.Advance(TimeSpan.FromSeconds(2));
-            var monitor = new AgentTaskLandMonitorService(db, h.Clock,
+            var monitor = CreateLandMonitor(db, h.Clock,
                 Options.Create(new DelegationSettings()), h.Events);
             await monitor.SweepAsync(CancellationToken.None);
             await using var fresh = h.CreateContext();
@@ -228,7 +229,7 @@ public sealed class AgentTaskLandAdoptionConcurrencyTests
             before = request.ConcurrencyToken;
             await using (var other = h.CreateContext())
             {
-                var monitor = new AgentTaskLandMonitorService(other, h.Clock,
+                var monitor = CreateLandMonitor(other, h.Clock,
                     Options.Create(new DelegationSettings()), h.Events);
                 await monitor.SweepAsync(CancellationToken.None);
             }

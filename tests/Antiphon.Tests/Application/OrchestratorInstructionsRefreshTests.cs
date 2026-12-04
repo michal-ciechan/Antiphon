@@ -878,6 +878,7 @@ public class OrchestratorInstructionsRefreshTests
                 services.AddScoped<KeepSixShortfall>();
                 services.AddScoped<KeepSixService>();
                 services.AddScoped<OrchestratorInstructionsSnapshotBuilder>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
                 services.AddScoped<RunnerDefaultSettingsService>();
                 services.AddScoped<DispatchConcurrencySettingsService>();
                 services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();

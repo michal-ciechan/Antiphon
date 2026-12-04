@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -381,7 +382,7 @@ public class AgentTaskLandRequestTests
         else if (state == "mirror")
         {
             task.LandAttempt = 7; await db.SaveChangesAsync();
-            await new AgentTaskLandMonitorService(db, clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
+            await CreateLandMonitor(db, clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(CancellationToken.None);
             (await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id)).ReconciliationError.ShouldBe("land_request_mirror_disagreement");
         }
         else await land.RunRequestAsync(task.Id, state == "stale" ? Guid.NewGuid() : request.Id, null, CancellationToken.None);

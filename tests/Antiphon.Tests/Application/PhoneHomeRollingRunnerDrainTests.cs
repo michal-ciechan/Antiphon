@@ -983,7 +983,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         {
             await using var db = NewDb();
             var defaults = new RunnerDefaultSettingsService(
-                db, Options.Create(Harness.Delegation), TimeProvider.System, Harness.EventBus, RunnerDirectory);
+                new RunnerDefaultSettingsStore(db), Options.Create(Harness.Delegation), TimeProvider.System, Harness.EventBus, RunnerDirectory);
             await defaults.EnsureInitializedAsync(CancellationToken.None);
             var current = await defaults.GetAsync(CancellationToken.None);
             await defaults.PutAsync(new PutRunnerDefaultsRequest(

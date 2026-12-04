@@ -1,3 +1,4 @@
+using static Antiphon.Tests.TestHelpers.LandMonitorTestServices;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -195,7 +196,7 @@ public sealed class AgentTaskLandQueueAgingTests
         queue.TryDequeue(out _).ShouldBeTrue();
         queue.TryEnqueue(waiting.TaskId, null, waiting.RequestId).ShouldBeTrue();
 
-        var monitor = new AgentTaskLandMonitorService(db, clock, Options.Create(new DelegationSettings()), new MockEventBus(), queue);
+        var monitor = CreateLandMonitor(db, clock, Options.Create(new DelegationSettings()), new MockEventBus(), queue);
         clock.Advance(TimeSpan.FromSeconds(299.999));
         await monitor.SweepAsync(CancellationToken.None);
         (await AgedCountAsync(schema.ConnectionString, waiting.RequestId)).ShouldBe(0);
@@ -262,7 +263,7 @@ public sealed class AgentTaskLandQueueAgingTests
             queue.TryEnqueue(holder.TaskId, null, holder.RequestId).ShouldBeTrue();
             queue.TryDequeue(out _).ShouldBeTrue();
             queue.TryEnqueue(waiting.TaskId, null, waiting.RequestId).ShouldBeTrue();
-            await new AgentTaskLandMonitorService(db, new FakeTimeProvider(now), Options.Create(new DelegationSettings()), new MockEventBus(), queue)
+            await CreateLandMonitor(db, new FakeTimeProvider(now), Options.Create(new DelegationSettings()), new MockEventBus(), queue)
                 .SweepAsync(CancellationToken.None);
             var note = await db.AgentTaskLandNotifications.AsNoTracking()
                 .SingleAsync(n => n.RequestId == waiting.RequestId && n.Kind == LandNotificationKind.Aged);
@@ -340,7 +341,7 @@ public sealed class AgentTaskLandQueueAgingTests
     private static async Task<string> SweepAgedBodyAsync(string connectionString, AgentTaskLandQueue queue, DateTime now, Guid requestId)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
-        await new AgentTaskLandMonitorService(db, new FakeTimeProvider(now), Options.Create(new DelegationSettings()), new MockEventBus(), queue)
+        await CreateLandMonitor(db, new FakeTimeProvider(now), Options.Create(new DelegationSettings()), new MockEventBus(), queue)
             .SweepAsync(CancellationToken.None);
         return await AgedBodyAsync(connectionString, requestId);
     }
