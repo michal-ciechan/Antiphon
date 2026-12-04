@@ -24044,6 +24044,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTaskTranscriptService.cs",
+      "classes": [
+        "HostedPumpCancellationGuardTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTextUnitSplitter.cs",
       "classes": [
         "ReviewVerifyUnitsTests"
@@ -24076,6 +24082,7 @@
     {
       "path": "server/Application/Review/ReviewTraceOtlpExport.cs",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "ReviewTraceOtlpExporterTests"
       ]
     },
