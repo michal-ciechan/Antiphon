@@ -7,9 +7,11 @@ namespace Antiphon.SessionRunner.Tests;
 /// <summary>
 /// Herdr/Codex extraction slice 17b: the <see cref="FakeHerdrServer"/> quirks that were modelled from one-off
 /// measurements (CARD-0162 E2/E5, CARD-0164) and never checked against real herdr since, as contract rows over
-/// <see cref="IHerdrContractTarget"/>: the <c>pane_closed</c> replay buffer, revision stickiness, the error codes of
-/// the failures the fake models from its own state, and the <c>pane.process_info</c> shape. Each row asserts the
-/// fake's model on both targets, so the first real run either confirms the model or fails naming the drift.
+/// <see cref="IHerdrContractTarget"/>: the <c>pane_closed</c> replay buffer, the visible-text behaviour production's
+/// contentSequence is built on, the missing-pane codes production reads, the subscribe rejection of an unknown pane,
+/// and the <c>pane.process_info</c> shape. The fake models each of these from its own state (no per-row scripting),
+/// and each row asserts only what production depends on, on both targets, so the first real run either confirms the
+/// model or fails naming the drift.
 /// Run the real rows the way <see cref="HerdrContractTests"/> says (on a herdr upgrade).
 /// <para>
 /// Not here, because real herdr cannot be made to produce them on demand: <c>FailMethod(..., "unavailable")</c>
@@ -26,7 +28,8 @@ public class HerdrWireContractTests
 
     /// <summary>
     /// E5 (CARD-0162): every new <c>events.subscribe</c> that asks for <c>pane.closed</c> first receives the
-    /// historical <c>pane_closed</c> of a pane closed before it subscribed, and so does the next subscriber.
+    /// historical <c>pane_closed</c> of a pane closed before it subscribed, and so does the next subscriber. Both
+    /// targets record the close themselves: the fake's <c>pane.close</c> appends it to its replay buffer.
     /// </summary>
     [Test]
     [Arguments("fake")]
@@ -40,7 +43,6 @@ public class HerdrWireContractTests
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-replay-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var doomed = await client.TabCreateAsync(created.WorkspaceId, herdr.Root, env: null, "doomed", cancellationToken);
         await client.PaneCloseAsync(doomed.InitialPaneId, cancellationToken);
-        herdr.ArrangePaneClosedHistory(doomed.InitialPaneId, created.WorkspaceId);
         (await client.PaneListAsync(created.WorkspaceId, cancellationToken))
             .ShouldNotContain(p => p.PaneId == doomed.InitialPaneId, $"[{target}] pane.close removed the pane");
 
@@ -58,27 +60,25 @@ public class HerdrWireContractTests
     }
 
     /// <summary>
-    /// CARD-0164: herdr's <c>revision</c> is sticky. Two reads of an idle pane agree on text and revision, pane.get and
-    /// pane.read report the same revision, and visible text typed into the composer changes the text but not the
-    /// revision (the fake never bumps it on its own). Production must never require revision to move.
+    /// CARD-0164: herdr's <c>revision</c> is sticky, so production never relies on it moving. It advances its own
+    /// contentSequence (HerdrPaneChild.ObserveVisibleText) when the visible text changes. What that needs from herdr:
+    /// consecutive visible reads of an idle pane are byte-identical (no spurious advance), and text typed into the
+    /// pane reaches the visible screen (the advance happens). Revision itself is not asserted.
     /// </summary>
     [Test]
     [Arguments("fake")]
     [Arguments("real")]
     [Timeout(60_000)]
-    public async Task Pane_revision_is_sticky_across_reads_and_visible_text_changes(string target, CancellationToken cancellationToken)
+    public async Task Pane_visible_text_is_stable_when_idle_and_changes_when_typed(string target, CancellationToken cancellationToken)
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
         var client = herdr.Client;
-        var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-revision-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
+        var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-content-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var paneId = created.RootPane.PaneId;
         var first = await ReadSettledAsync(client, paneId, requireText: herdr.IsReal, cancellationToken);
         var second = await client.PaneReadAsync(paneId, "visible", stripAnsi: true, lines: null, cancellationToken);
         second.Text.ShouldBe(first.Text, $"[{target}] identical consecutive reads of an idle pane are byte-identical");
-        second.Revision.ShouldBe(first.Revision, $"[{target}] identical consecutive reads report the same revision");
-        (await client.PaneGetAsync(paneId, cancellationToken)).Revision
-            .ShouldBe(first.Revision, $"[{target}] pane.get and pane.read report the same revision");
 
         var marker = "c17b" + Guid.NewGuid().ToString("N")[..10];
         await client.PaneSendTextAsync(paneId, marker, cancellationToken);
@@ -90,15 +90,15 @@ public class HerdrWireContractTests
         }
 
         typed.Text.ShouldContain(marker, Case.Sensitive, $"[{target}] typed text reaches the visible screen");
-        typed.Revision.ShouldBe(first.Revision,
-            $"[{target}] revision stays flat when only the visible text changes (CARD-0164 sticky revision)");
+        typed.Text.ShouldNotBe(first.Text, $"[{target}] typed text changes the visible text production sequences");
     }
 
     /// <summary>
-    /// The failures the fake models from its own state (not FailMethod injections), with the codes it answers. Real
-    /// rows report every mismatch at once. Production treats <c>pane_not_found</c> and <c>not_found</c> alike as a
-    /// missing pane (HerdrPaneChild, HerdrPaneDisposalService), so a pane row checks that set first and the exact
-    /// fake code second.
+    /// The failures the fake models from its own state (not FailMethod injections). Every row reports its mismatch at
+    /// once. Only the codes production reads are asserted: <c>pane.get</c>, <c>pane.process_info</c> and
+    /// <c>pane.close</c> on a missing pane must answer <c>pane_not_found</c> or <c>not_found</c>, the set
+    /// HerdrPaneChild.IsPaneNotFound and HerdrPaneDisposalService.IsMissing treat as a missing pane. Production reads no
+    /// code from the other calls, so those rows assert only that the call fails with a Herdr API error.
     /// </summary>
     [Test]
     [Arguments("fake")]
@@ -114,37 +114,36 @@ public class HerdrWireContractTests
         var tab = HerdrContractTargets.Unknown(created.Tab.TabId);
         var workspace = HerdrContractTargets.Unknown(created.WorkspaceId);
         string[] missingPane = ["pane_not_found", "not_found"];
-        var cases = new (string Name, string Code, bool PaneMissing, Func<Task> Call)[]
+        // ProductionReadsCode: production branches on this call's code (IsPaneNotFound / IsMissing).
+        var cases = new (string Name, bool ProductionReadsCode, Func<Task> Call)[]
         {
-            ("pane.get unknown pane", "not_found", true, () => client.PaneGetAsync(pane, cancellationToken)),
-            ("pane.process_info unknown pane", "not_found", true, () => client.PaneProcessInfoAsync(pane, cancellationToken)),
-            ("pane.read unknown pane", "not_found", true,
+            ("pane.get unknown pane", true, () => client.PaneGetAsync(pane, cancellationToken)),
+            ("pane.process_info unknown pane", true, () => client.PaneProcessInfoAsync(pane, cancellationToken)),
+            ("pane.close unknown pane", true, () => client.PaneCloseAsync(pane, cancellationToken)),
+            ("pane.read unknown pane", false,
                 () => client.PaneReadAsync(pane, "visible", stripAnsi: true, lines: null, cancellationToken)),
-            ("pane.send_text unknown pane", "not_found", true, () => client.PaneSendTextAsync(pane, "x", cancellationToken)),
-            ("pane.close unknown pane", "not_found", true, () => client.PaneCloseAsync(pane, cancellationToken)),
-            ("tab.get unknown tab", "tab_not_found", false, () => client.TabGetAsync(tab, cancellationToken)),
-            ("tab.rename unknown tab", "not_found", false, () => client.TabRenameAsync(tab, "x", cancellationToken)),
-            ("tab.close unknown tab", "not_found", false, () => client.TabCloseAsync(tab, cancellationToken)),
-            ("tab.list unknown workspace", "not_found", false, () => client.TabListAsync(workspace, cancellationToken)),
-            ("workspace.get unknown workspace", "not_found", false, () => client.WorkspaceGetAsync(workspace, cancellationToken)),
-            ("agent.rename pane without a live agent", "not_found", false,
+            ("pane.send_text unknown pane", false, () => client.PaneSendTextAsync(pane, "x", cancellationToken)),
+            ("tab.get unknown tab", false, () => client.TabGetAsync(tab, cancellationToken)),
+            ("tab.rename unknown tab", false, () => client.TabRenameAsync(tab, "x", cancellationToken)),
+            ("tab.close unknown tab", false, () => client.TabCloseAsync(tab, cancellationToken)),
+            ("tab.list unknown workspace", false, () => client.TabListAsync(workspace, cancellationToken)),
+            ("workspace.get unknown workspace", false, () => client.WorkspaceGetAsync(workspace, cancellationToken)),
+            ("agent.rename pane without a live agent", false,
                 () => client.AgentRenameAsync(created.RootPane.PaneId, "c17b-name", cancellationToken)),
         };
 
         var drift = new List<string>();
-        foreach (var (name, code, paneMissing, call) in cases)
+        foreach (var (name, productionReadsCode, call) in cases)
         {
             try
             {
                 await call();
-                drift.Add($"{name}: succeeded, the fake answers '{code}'");
+                drift.Add($"{name}: succeeded, expected a Herdr API error");
             }
             catch (HerdrApiException ex)
             {
-                if (paneMissing && !missingPane.Contains(ex.Code))
+                if (productionReadsCode && !missingPane.Contains(ex.Code))
                     drift.Add($"{name}: '{ex.Code}' is not a code production reads as a missing pane ({string.Join("/", missingPane)})");
-                else if (ex.Code != code)
-                    drift.Add($"{name}: '{ex.Code}', the fake answers '{code}'");
             }
         }
 
@@ -154,7 +153,8 @@ public class HerdrWireContractTests
     /// <summary>
     /// E2 (CARD-0162): an <c>events.subscribe</c> whose status entry names an unknown pane fails the whole call with
     /// <c>pane_not_found</c> under a suffixed request id (<c>&lt;id&gt;:sub:N:probe</c>), which HerdrClient surfaces as
-    /// <see cref="HerdrApiException"/>. The fake rejects only a pane it is told to (RejectSubscribePaneId).
+    /// <see cref="HerdrApiException"/>, and which HerdrEventPumpService answers with a baseline sweep. The fake rejects
+    /// any pane it does not hold, as real herdr does; nothing is scripted (RejectSubscribePaneId is not used here).
     /// </summary>
     [Test]
     [Arguments("fake")]
@@ -167,7 +167,6 @@ public class HerdrWireContractTests
         var client = herdr.Client;
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-subscribe-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var unknown = HerdrContractTargets.Unknown(created.RootPane.PaneId);
-        herdr.ArrangeUnknownSubscribePane(unknown);
 
         var ex = await Should.ThrowAsync<HerdrApiException>(() => CollectAsync(client,
             [
@@ -208,10 +207,30 @@ public class HerdrWireContractTests
         (idle.ForegroundProcesses ?? []).Where(p => p.Pid != idle.ShellPid)
             .ShouldBeEmpty($"[{target}] an idle shell has no non-shell foreground process");
 
+        // The busy half: the real row is the meaningful one. On the fake, ArrangeForegroundChildAsync scripts the very
+        // process_info read back here, so the fake row asserts only the response shape production parses; the values
+        // (a stable shell pid, a non-shell child with a pid, a name and an argv) are asserted on the real row only.
         await herdr.ArrangeForegroundChildAsync(paneId, cancellationToken);
+        var busyRaw = await client.SendRequestAsync("pane.process_info", new { pane_id = paneId }, cancellationToken);
+        Console.WriteLine($"[{target}] busy pane.process_info {busyRaw.GetRawText()}");
+        busyRaw.GetProperty("type").GetString().ShouldBe("pane_process_info", $"[{target}] busy result type");
+        var busyInfo = busyRaw.GetProperty("process_info");
+        busyInfo.GetProperty("pane_id").ValueKind.ShouldBe(JsonValueKind.String, $"[{target}] busy process_info.pane_id");
+        busyInfo.GetProperty("shell_pid").ValueKind.ShouldBe(JsonValueKind.Number, $"[{target}] busy process_info.shell_pid");
+        var foreground = busyInfo.GetProperty("foreground_processes");
+        foreground.ValueKind.ShouldBe(JsonValueKind.Array, $"[{target}] busy process_info.foreground_processes");
+        foreach (var entry in foreground.EnumerateArray())
+        {
+            entry.GetProperty("pid").ValueKind.ShouldBe(JsonValueKind.Number, $"[{target}] foreground_processes[].pid");
+            entry.GetProperty("name").ValueKind.ShouldBe(JsonValueKind.String, $"[{target}] foreground_processes[].name");
+            entry.GetProperty("argv").ValueKind.ShouldBe(JsonValueKind.Array, $"[{target}] foreground_processes[].argv");
+        }
+
         var busy = await client.PaneProcessInfoAsync(paneId, cancellationToken);
-        Console.WriteLine($"[{target}] busy pane.process_info {(await client.SendRequestAsync("pane.process_info", new { pane_id = paneId }, cancellationToken)).GetRawText()}");
-        busy.PaneId.ShouldBe(paneId);
+        busy.PaneId.ShouldBe(paneId, $"[{target}] the typed parse of the busy result");
+        if (!herdr.IsReal)
+            return;
+
         busy.ShellPid.ShouldBe(idle.ShellPid, $"[{target}] the shell pid is stable while a child runs");
         var children = (busy.ForegroundProcesses ?? []).Where(p => p.Pid != busy.ShellPid).ToList();
         children.ShouldNotBeEmpty($"[{target}] a running child is a non-shell foreground process");

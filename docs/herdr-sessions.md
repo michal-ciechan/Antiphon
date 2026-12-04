@@ -290,12 +290,21 @@ released at the same points.
 
 Our own Herdr code is tested against `FakeHerdrServer` (owner direction 2026-12-04). What proves the fake still
 behaves like real herdr is one shared contract suite in `tests/Antiphon.Herdr.Tests`, `HerdrContractTests`
-(named-tab placement, label-follow getters) and `HerdrWireContractTests` (`pane_closed` replay, sticky revision,
-error codes, `pane.process_info` shape). Every row runs the same body twice, `("fake")` and `("real")`, through
-`IHerdrContractTarget`. The fake rows need no herdr and run with the rest of the manual `herdr` suite. The real rows
-start their own `herdr --session <unique> server` with an isolated home (never the operator's herdr) and skip unless
-`ANTIPHON_HEADED_TESTS=1` and stock herdr is installed (`%LOCALAPPDATA%\Programs\Herdr\bin\herdr.exe`, or
-`ANTIPHON_HERDR_EXE` naming a candidate build).
+(named-tab placement, label-follow getters) and `HerdrWireContractTests` (`pane_closed` replay, idle-stable and
+typed-changing visible text, the missing-pane codes production reads, the subscribe rejection of an unknown pane,
+`pane.process_info` shape). Every row runs the same body twice, `("fake")` and `("real")`, through
+`IHerdrContractTarget`, and asserts only what our production code depends on. The fake models these behaviours from
+its own state rather than per-row scripting: `pane.close` appends the closed pane's `pane_closed` to the replay
+buffer every new subscriber receives, and an `events.subscribe` entry naming a pane it does not hold fails with
+`pane_not_found`. The one scripted step is a foreground child in a pane (the fake has no shell), so that half of the
+`pane.process_info` row checks only the response shape on the fake; the real row is the meaningful one.
+
+The fake rows need no herdr and run with the rest of the manual `herdr` suite. The real rows start their own
+`herdr --session <unique> server` with an isolated home (never the operator's herdr) and skip unless
+`ANTIPHON_HEADED_TESTS=1` and stock herdr is installed (`%LOCALAPPDATA%\Programs\Herdr\bin\herdr.exe`). When
+`ANTIPHON_HERDR_EXE` names a candidate build, the opted-in real rows use it, and fail (not skip) if that file does
+not exist. On dispose a real target kills only the pane children it observed whose pid still has the start time it
+recorded, then its own server process tree.
 
 Run the real rows rarely: on every herdr upgrade, before the new version reaches a runner, and when a fake-only
 Herdr test starts to look wrong. A red real row means the fake models a herdr that no longer exists: fix the fake

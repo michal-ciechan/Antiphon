@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Shouldly;
 using TUnit.Core.Exceptions;
@@ -11,11 +12,11 @@ namespace Antiphon.SessionRunner.Tests;
 /// <see cref="FakeHerdrServer"/>. Both hand out a <see cref="HerdrClient"/> bound only to that endpoint, so a
 /// contract row never touches the operator's default herdr.
 /// <para>
-/// Real herdr does some things by itself that the fake only does when scripted (a foreground child after a typed
-/// command, the <c>pane_closed</c> history, the subscribe rejection for an unknown pane). The <c>Arrange*</c>
-/// members carry that difference: on the real target they wait for herdr's own behaviour (or do nothing); on the
-/// fake they script the model. A row then asserts the same expectation on both, so the real run fails loudly where
-/// the fake's model is wrong.
+/// The fake models the <c>pane_closed</c> history and the subscribe rejection of an unknown pane from its own
+/// state, as real herdr does, so no row scripts them. The one remaining difference is a foreground child after a
+/// typed command, which the fake has no shell to run: <see cref="ArrangeForegroundChildAsync"/> waits for herdr's
+/// own behaviour on the real target and scripts it on the fake, and a row that uses it asserts only the response
+/// shape on the fake.
 /// </para>
 /// </summary>
 internal interface IHerdrContractTarget : IAsyncDisposable
@@ -44,18 +45,6 @@ internal interface IHerdrContractTarget : IAsyncDisposable
     /// <c>pane.process_info</c> lists a non-shell foreground process. Fake: scripts that process_info.
     /// </summary>
     Task ArrangeForegroundChildAsync(string paneId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Records that <paramref name="paneId"/> was closed, for the <c>pane_closed</c> replay row. Real herdr keeps the
-    /// history itself (measured E5, CARD-0162); the fake replays only what it is told.
-    /// </summary>
-    void ArrangePaneClosedHistory(string paneId, string workspaceId);
-
-    /// <summary>
-    /// Prepares an <c>events.subscribe</c> that names an unknown pane. Real herdr rejects it by itself (measured E2);
-    /// the fake rejects only the pane it is told to.
-    /// </summary>
-    void ArrangeUnknownSubscribePane(string paneId);
 }
 
 /// <summary>The two contract targets and their gate (slice 17b).</summary>
@@ -67,7 +56,9 @@ internal static class HerdrContractTargets
     /// <summary>
     /// The fake target always runs. The real target needs exactly what the isolated installed-Herdr live classes
     /// need today (<see cref="HerdrPaneDisposalGuardedLiveTests.LiveFixture.EnsureEligible"/>): the headed opt-in
-    /// flag and an installed stock herdr.exe. Decided before any directory or process exists.
+    /// flag and an installed stock herdr.exe, and skips without them. A candidate named by
+    /// <see cref="RealHerdrContractTarget.ExeOverrideEnv"/> that does not exist is an operator error, so the opted-in
+    /// real row fails naming it rather than skipping. Decided before any directory or process exists.
     /// </summary>
     public static void SkipIfNotEligible(string target)
     {
@@ -77,8 +68,15 @@ internal static class HerdrContractTargets
             throw new ArgumentOutOfRangeException(nameof(target), target, "unknown Herdr contract target");
         if (!OperatingSystem.IsWindows())
             throw new SkipTestException("The real Herdr contract target is the installed Windows herdr.exe");
-        HerdrPaneDisposalGuardedLiveTests.LiveFixture.EnsureEligible(
-            Environment.GetEnvironmentVariable(HerdrLiveSession.EnvFlag), RealHerdrContractTarget.ExecutablePath);
+        var optIn = Environment.GetEnvironmentVariable(HerdrLiveSession.EnvFlag);
+        if (optIn == "1" && RealHerdrContractTarget.ExeOverride is { } candidate && !File.Exists(candidate))
+        {
+            throw new InvalidOperationException(
+                $"{RealHerdrContractTarget.ExeOverrideEnv} names a Herdr candidate that does not exist: '{candidate}'. "
+                + $"Fix or unset {RealHerdrContractTarget.ExeOverrideEnv}; the real contract rows do not fall back to the installed herdr.");
+        }
+
+        HerdrPaneDisposalGuardedLiveTests.LiveFixture.EnsureEligible(optIn, RealHerdrContractTarget.ExecutablePath);
     }
 
     public static async Task<IHerdrContractTarget> StartAsync(string target, CancellationToken cancellationToken)
@@ -133,11 +131,6 @@ internal sealed class FakeHerdrContractTarget : IHerdrContractTarget
         return Task.CompletedTask;
     }
 
-    public void ArrangePaneClosedHistory(string paneId, string workspaceId) =>
-        Fake.AddReplayPaneClosed(paneId, workspaceId);
-
-    public void ArrangeUnknownSubscribePane(string paneId) => Fake.RejectSubscribePaneId = paneId;
-
     public async ValueTask DisposeAsync()
     {
         await Fake.DisposeAsync();
@@ -154,22 +147,25 @@ internal sealed class FakeHerdrContractTarget : IHerdrContractTarget
 /// it is installed) as <c>herdr --session &lt;unique&gt; server</c>, with APPDATA, LOCALAPPDATA, USERPROFILE and
 /// HOME pointed at the owned root and the provider and socket variables removed, the shape
 /// <see cref="HerdrPaneDisposalGuardedLiveTests.LiveFixture"/> measured. Its pipe is unique, so the operator's
-/// herdr is never dialled. Dispose kills this exact server process tree and any child pid this target itself
-/// observed in its own panes; the root (with server-output.txt) is kept as evidence, as the live fixture does.
+/// herdr is never dialled. Dispose kills any child this target itself observed in its own panes (only while its pid
+/// still has the StartTime recorded at observation) and this exact server process tree; the root (with
+/// server-output.txt) is kept as evidence, as the live fixture does.
 /// </summary>
 internal sealed class RealHerdrContractTarget : IHerdrContractTarget
 {
     public const string ExeOverrideEnv = "ANTIPHON_HERDR_EXE";
 
     private readonly string _session = "c17b-" + Guid.NewGuid().ToString("N");
-    private readonly List<int> _observedChildren = [];
+    private readonly List<(int Pid, DateTime StartTime)> _observedChildren = [];
     private Process? _server;
     private Task<string>? _stdout, _stderr;
 
+    /// <summary>The candidate herdr.exe named by <see cref="ExeOverrideEnv"/>, or null when it is unset.</summary>
+    public static string? ExeOverride =>
+        Environment.GetEnvironmentVariable(ExeOverrideEnv) is { Length: > 0 } candidate ? candidate : null;
+
     public static string ExecutablePath =>
-        Environment.GetEnvironmentVariable(ExeOverrideEnv) is { Length: > 0 } candidate
-            ? candidate
-            : HerdrPaneDisposalGuardedLiveTests.LiveFixture.InstalledExecutablePath;
+        ExeOverride ?? HerdrPaneDisposalGuardedLiveTests.LiveFixture.InstalledExecutablePath;
 
     public string Name => HerdrContractTargets.Real;
     public bool IsReal => true;
@@ -180,9 +176,9 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // The same gate as the row's own call: a missing ANTIPHON_HERDR_EXE candidate fails, a missing install skips.
+        HerdrContractTargets.SkipIfNotEligible(HerdrContractTargets.Real);
         var executable = ExecutablePath;
-        HerdrPaneDisposalGuardedLiveTests.LiveFixture.EnsureEligible(
-            Environment.GetEnvironmentVariable(HerdrLiveSession.EnvFlag), executable);
         Directory.CreateDirectory(Root);
         var config = Path.Combine(Root, "config.toml");
         await File.WriteAllTextAsync(config,
@@ -240,8 +236,8 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
             var children = (info.ForegroundProcesses ?? []).Where(p => p.Pid != (info.ShellPid ?? shell)).ToList();
             if (children.Count > 0)
             {
-                lock (_observedChildren)
-                    _observedChildren.AddRange(children.Select(p => p.Pid));
+                foreach (var child in children)
+                    ObserveChild(child.Pid);
                 return;
             }
 
@@ -251,37 +247,55 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         throw new InvalidOperationException($"The typed pwsh never became a foreground child of pane {paneId}.");
     }
 
-    public void ArrangePaneClosedHistory(string paneId, string workspaceId)
+    /// <summary>
+    /// Records a child pid with its process StartTime, read now while the pane still lists it, so dispose can tell
+    /// this process from a later one that reuses the pid. A pid whose StartTime cannot be read is not recorded: the
+    /// server tree kill in <see cref="DisposeAsync"/> already covers the pane's descendants.
+    /// </summary>
+    private void ObserveChild(int pid)
     {
-        // Real herdr keeps its own pane_closed history.
-    }
-
-    public void ArrangeUnknownSubscribePane(string paneId)
-    {
-        // Real herdr rejects an unknown pane by itself.
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            var started = process.StartTime;
+            lock (_observedChildren)
+                _observedChildren.Add((pid, started));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception
+                                       or NotSupportedException)
+        {
+            Console.WriteLine($"Herdr contract real target {_session}: child pid {pid} not recorded ({ex.GetType().Name}: {ex.Message})");
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        int[] observed;
+        (int Pid, DateTime StartTime)[] observed;
         lock (_observedChildren)
             observed = [.. _observedChildren];
-        foreach (var pid in observed)
+        foreach (var (pid, startTime) in observed)
         {
-            // Only a pid this target saw in its own isolated herdr's pane.
+            // Only a pid this target saw in its own isolated herdr's pane, and only while it is still that process:
+            // a reused pid has a different StartTime and is left alone.
             try
             {
                 using var child = Process.GetProcessById(pid);
-                if (!child.HasExited)
-                    child.Kill(entireProcessTree: true);
+                if (child.HasExited)
+                    continue;
+                if (child.StartTime != startTime)
+                {
+                    Console.WriteLine(
+                        $"Herdr contract real target {_session}: pid {pid} now started {child.StartTime:O}, observed {startTime:O}; not killed (pid reuse)");
+                    continue;
+                }
+
+                child.Kill(entireProcessTree: true);
             }
-            catch (ArgumentException)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception
+                                           or NotSupportedException)
             {
-                // already gone
-            }
-            catch (InvalidOperationException)
-            {
-                // already gone
+                // Already gone, or no longer readable: the server tree kill below still covers the pane's descendants.
+                Console.WriteLine($"Herdr contract real target {_session}: pid {pid} not killed ({ex.GetType().Name}: {ex.Message})");
             }
         }
 

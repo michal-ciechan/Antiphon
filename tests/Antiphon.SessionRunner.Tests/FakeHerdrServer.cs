@@ -12,7 +12,10 @@ namespace Antiphon.SessionRunner.Tests;
 /// normal connection (herdr's normal-request contract); <c>events.subscribe</c> keeps the pipe
 /// open and pushes events (CARD-0162). Holds a small scripted state model so the typed wrappers
 /// can round-trip without a live herdr. Emulates herdr's historical <c>pane_closed</c> REPLAY
-/// buffer (measured E5): every new subscription receives <see cref="ReplayBuffer"/> first.
+/// buffer (measured E5): every new subscription receives <see cref="ReplayBuffer"/> first, and
+/// <c>pane.close</c> appends the closed pane's <c>pane_closed</c> to it, as real herdr does (slice 17b).
+/// An <c>events.subscribe</c> entry that names a pane the fake does not hold fails the call with
+/// <c>pane_not_found</c> (measured E2).
 /// </summary>
 internal sealed class FakeHerdrServer : IAsyncDisposable
 {
@@ -46,8 +49,9 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
 
     /// <summary>
     /// When set, the next <c>events.subscribe</c> that names this pane_id on a status entry fails
-    /// the WHOLE call with <c>pane_not_found</c> and a SUFFIXED error id (CARD-0162 E2 shape).
-    /// Cleared after one rejection.
+    /// the WHOLE call with <c>pane_not_found</c> and a SUFFIXED error id (CARD-0162 E2 shape), even
+    /// when the fake holds that pane. Cleared after one rejection. A pane the fake does not hold is
+    /// rejected without this (slice 17b).
     /// </summary>
     public string? RejectSubscribePaneId { get; set; }
 
@@ -204,7 +208,8 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
             @event = HerdrEventTypes.PaneClosedWire,
             data = new { pane_id = paneId, workspace_id = workspaceId }
         });
-        _replayBuffer.Add(json);
+        lock (_replayBuffer)
+            _replayBuffer.Add(json);
     }
 
     public void Start()
@@ -400,9 +405,26 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
             if (hit)
             {
                 RejectSubscribePaneId = null;
-                var suffixedId = $"{id}:sub:1:probe";
-                var err = $"{{\"id\":\"{suffixedId}\",\"error\":{{\"code\":\"pane_not_found\",\"message\":{JsonSerializer.Serialize($"pane '{rejectPane}' not found")}}}}}";
-                await WriteLineAsync(writer, err, ct);
+                await WriteSubscribePaneNotFoundAsync(writer, id, rejectPane, ct);
+                return;
+            }
+        }
+
+        // Slice 17b: like real herdr, any entry naming a pane the fake does not hold is rejected.
+        var knownPanes = Workspaces.ToArray()
+            .SelectMany(w => w.Tabs.ToArray())
+            .SelectMany(t => t.Panes.ToArray())
+            .Select(p => p.PaneId)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var sub in subs)
+        {
+            if (sub.ValueKind == JsonValueKind.Object
+                && sub.TryGetProperty("pane_id", out var named)
+                && named.ValueKind == JsonValueKind.String
+                && named.GetString() is { } namedPane
+                && !knownPanes.Contains(namedPane))
+            {
+                await WriteSubscribePaneNotFoundAsync(writer, id, namedPane, ct);
                 return;
             }
         }
@@ -412,7 +434,10 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
             ct);
 
         // E5: replay historical pane_closed (and any other buffered events) to every new subscriber.
-        foreach (var replay in _replayBuffer.ToArray())
+        string[] replays;
+        lock (_replayBuffer)
+            replays = _replayBuffer.ToArray();
+        foreach (var replay in replays)
             await WriteLineAsync(writer, replay, ct);
 
         while (!ct.IsCancellationRequested)
@@ -1215,6 +1240,8 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
                 // P3: tabs auto-remove when last pane closes.
                 if (tab.Panes.Count == 0)
                     ws.Tabs.Remove(tab);
+                // E5 (slice 17b): herdr keeps the close in its history and replays it to every new subscriber.
+                AddReplayPaneClosed(paneId, ws.WorkspaceId);
                 return OkJson();
             }
         }
@@ -1431,6 +1458,12 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
 
     private static Task WriteLineAsync(StreamWriter writer, string text, CancellationToken ct) =>
         writer.WriteLineAsync(text.AsMemory(), ct);
+
+    /// <summary>CARD-0162 E2: the whole subscribe call fails with <c>pane_not_found</c> under a SUFFIXED error id.</summary>
+    private static Task WriteSubscribePaneNotFoundAsync(StreamWriter writer, string id, string paneId, CancellationToken ct) =>
+        WriteLineAsync(writer,
+            $"{{\"id\":\"{id}:sub:1:probe\",\"error\":{{\"code\":\"pane_not_found\",\"message\":{JsonSerializer.Serialize($"pane '{paneId}' not found")}}}}}",
+            ct);
 
     internal sealed class WorkspaceState(
         string workspaceId,

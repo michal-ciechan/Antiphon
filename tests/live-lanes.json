@@ -1645,7 +1645,7 @@
       "project": "Antiphon.Herdr.Tests",
       "namespace": "Antiphon.SessionRunner.Tests",
       "class": "HerdrWireContractTests",
-      "method": "Pane_revision_is_sticky_across_reads_and_visible_text_changes",
+      "method": "Pane_visible_text_is_stable_when_idle_and_changes_when_typed",
       "arguments": [
         "fake"
       ],
@@ -1660,7 +1660,7 @@
       "project": "Antiphon.Herdr.Tests",
       "namespace": "Antiphon.SessionRunner.Tests",
       "class": "HerdrWireContractTests",
-      "method": "Pane_revision_is_sticky_across_reads_and_visible_text_changes",
+      "method": "Pane_visible_text_is_stable_when_idle_and_changes_when_typed",
       "arguments": [
         "real"
       ],
