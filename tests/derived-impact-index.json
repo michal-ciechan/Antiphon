@@ -20968,6 +20968,7 @@
     {
       "path": "server/Application/Core/CodexAgentKindIntegration.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "CodexAgentKindIntegrationTests"
       ]
     },
@@ -26457,6 +26458,7 @@
     {
       "path": "server/Application/Services/CodexCliProbeDescriptor.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "CodexCliObservationTests"
       ]
     },
@@ -33380,6 +33382,7 @@
     {
       "path": "server/Infrastructure/Agents/Pty/CodexAdapter.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "CodexAdapterLocalShellTests",
         "CodexAdapterRawResponseTests"
       ]
@@ -33387,6 +33390,7 @@
     {
       "path": "server/Infrastructure/Agents/Pty/CodexRunnerAgentKindIntegration.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "CodexAgentKindIntegrationTests"
       ]
     },
@@ -33451,6 +33455,7 @@
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "SubscriptionUsageMonitorTests"
       ]
     },
@@ -35871,16 +35876,12 @@
     {
       "path": "src/Antiphon.Agents.Pty/CodexDetectors.cs",
       "classes": [
-        "CodexAgentKindIntegrationTests",
         "CodexBootWedgeProbeTests",
-        "CodexDoneDetectionCanaryTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
         "CodexMcpBootProbeTests",
         "CodexMcpBootTests",
         "CodexResponseAnalyzerTests",
         "CodexV0156StartupPromptTests",
-        "CodexV0160FixtureTests",
-        "CodexV0160StartupTests",
         "CodexWorkingIndicatorTests",
         "GrokTrustPromptDetectorTests",
         "RunnerCodexAdapterSubmitConfirmTests"
@@ -35893,6 +35894,17 @@
         "CodexAgentKindIntegrationTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Agents.Pty/CodexScreenSignals.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests",
+        "CodexBootWedgeProbeTests",
+        "CodexDoneDetectionCanaryTests",
+        "CodexV0160FixtureTests",
+        "CodexV0160StartupTests",
+        "CodexWorkingIndicatorTests"
       ]
     },
     {
