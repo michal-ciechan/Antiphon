@@ -1085,9 +1085,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 376,
+      "classes": 377,
       "reason": "cap",
-      "owed": 351,
+      "owed": 352,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1238,6 +1238,7 @@
         "DelegateBranchDeliveryTests",
         "DelegateBundleLaunchTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
@@ -3758,9 +3759,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -3808,6 +3809,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -3886,9 +3888,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -3936,6 +3938,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4014,9 +4017,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4064,6 +4067,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4142,9 +4146,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4192,6 +4196,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4270,9 +4275,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4320,6 +4325,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4398,9 +4404,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4448,6 +4454,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4526,9 +4533,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4576,6 +4583,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4654,9 +4662,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 137,
+      "classes": 138,
       "reason": "cap",
-      "owed": 112,
+      "owed": 113,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4705,6 +4713,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -4974,18 +4983,18 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 213,
+      "classes": 214,
       "reason": "cap",
-      "owed": 188,
+      "owed": 189,
       "first": [
         "DefaultRunnerRerouteTests",
+        "DelegateWatchDeliveryTests",
         "HeldStandingAgentChainTests",
         "ModelAvailabilityManualTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCallerResolutionTests",
-        "ChannelOutboundIsolatedTests",
-        "ComplexityCreateTests"
+        "ChannelOutboundIsolatedTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -5075,6 +5084,7 @@
         "DelegateLaunchArgvIntegrityTests",
         "DelegateScriptKindTests",
         "DelegateScriptWorktreeBaseTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityApiTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -5788,9 +5798,9 @@
     },
     {
       "path": "server/Application/Services/DelegationWorkspaceResolver.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "AdvisoryChangePolicyTests",
         "AgentNamePinTests",
@@ -5856,6 +5866,7 @@
         "ComplexityCreateTests",
         "DelegateBundleLaunchTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -7883,9 +7894,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 375,
+      "classes": 376,
       "reason": "cap",
-      "owed": 350,
+      "owed": 351,
       "first": [
         "UnixDeliveryCeilingTests",
         "DispatchHoldVisibilityTests",
@@ -8047,6 +8058,7 @@
         "DelegateBranchDeliveryTests",
         "DelegateBundleLaunchTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
@@ -8434,9 +8446,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowOverlayTests",
@@ -8451,6 +8463,7 @@
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
         "ClaudeCliLiveTests",
+        "DelegateWatchDeliveryTests",
         "ReviewArtifactPrunerTests",
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
@@ -10828,9 +10841,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 669,
+      "classes": 670,
       "reason": "cap",
-      "owed": 644,
+      "owed": 645,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -11118,6 +11131,7 @@
         "DelegateBundleLaunchTests",
         "DelegateCheckProbeTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
@@ -11490,9 +11504,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 668,
+      "classes": 669,
       "reason": "cap",
-      "owed": 643,
+      "owed": 644,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -11780,6 +11794,7 @@
         "DelegateBundleLaunchTests",
         "DelegateCheckProbeTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
@@ -12348,9 +12363,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 668,
+      "classes": 669,
       "reason": "cap",
-      "owed": 643,
+      "owed": 644,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -12638,6 +12653,7 @@
         "DelegateBundleLaunchTests",
         "DelegateCheckProbeTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
@@ -13054,9 +13070,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 669,
+      "classes": 670,
       "reason": "cap",
-      "owed": 644,
+      "owed": 645,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -13344,6 +13360,7 @@
         "DelegateBundleLaunchTests",
         "DelegateCheckProbeTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
@@ -16097,20 +16114,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeGit.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "LandAuditToolResolverTests",
         "LinuxCompilerMeasureTests",
         "MeasureSessionStateCacheScriptTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
-        "RcStoppedRunSeedTests",
-        "ReleaseStatusTests"
+        "RcStoppedRunSeedTests"
       ],
       "owedClasses": [
+        "LandAuditToolResolverTests",
         "LinuxCompilerMeasureTests",
         "MeasureSessionStateCacheScriptTests",
         "PgQpsTests",
@@ -16129,24 +16147,25 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
+        "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcRunEvidenceTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
-        "ReleaseGateRunTests",
-        "RepositoryChildRecoveryCommandTests"
+        "ReleaseGateRunTests"
       ],
       "owedClasses": [
         "BuildSlotScriptTests",
         "LandGraphCommandTests",
         "NightlyTestHelpersTests",
         "NightlyTestsParityTests",
+        "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
@@ -16169,9 +16188,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 72,
+      "classes": 73,
       "reason": "cap",
-      "owed": 47,
+      "owed": 48,
       "first": [
         "CliEntryTests",
         "NightlyHostTests",
@@ -16195,6 +16214,7 @@
         "CliLauncherTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
+        "DelegateWatchScriptTests",
         "ExpectedPlatformSkipRosterInvariantTests",
         "IncrementalSelectionSoundnessTests",
         "LinuxCompilerMeasureTests",
@@ -16290,9 +16310,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "BootstrapCheckTests",
         "CheckpointToolCommandTests",
@@ -16301,7 +16321,7 @@
         "ClientChecksTests",
         "ClientModeTests",
         "DaemonBuildCheckTests",
-        "DesktopPostgresTests"
+        "DelegateWatchScriptTests"
       ],
       "owedClasses": [
         "BootstrapCheckTests",
@@ -16311,6 +16331,7 @@
         "ClientChecksTests",
         "ClientModeTests",
         "DaemonBuildCheckTests",
+        "DelegateWatchScriptTests",
         "DesktopPostgresTests",
         "ExpectedDurationSyncTests",
         "ImpactIndexRegenerationTests",
@@ -16896,9 +16917,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 647,
+      "classes": 648,
       "reason": "cap",
-      "owed": 622,
+      "owed": 623,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -17157,6 +17178,7 @@
         "DelegateBundleLaunchTests",
         "DelegateCheckProbeTests",
         "DelegateLaunchArgvIntegrityTests",
+        "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationCapabilityTests",
         "DelegationCostBackfillTests",
@@ -21183,6 +21205,7 @@
         "AdvisoryChangePolicyTests",
         "AgentTaskInputFallbackTests",
         "BlockedTaskParkDeliveryTests",
+        "DelegateWatchDeliveryTests",
         "ExpectationHoldReleaseEndpointTests",
         "PipelineHandoffPilotTests",
         "ProjectCascadeForeignKeyTests",
@@ -23862,6 +23885,7 @@
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "DelegateWatchDeliveryTests",
         "ReviewCheckLayersTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
@@ -24354,6 +24378,7 @@
       "path": "server/Application/Review/ReviewReadScope.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "DelegateWatchDeliveryTests",
         "ReviewEvalsTests",
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
@@ -24537,6 +24562,7 @@
       "classes": [
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
+        "DelegateWatchDeliveryTests",
         "ReviewEndToEndApiTests",
         "ReviewGateSummaryTests",
         "ReviewIdentityMapperTests",
@@ -25390,6 +25416,7 @@
         "AgentTaskInputFallbackTests",
         "ClaudeComposerCaptureProbeTests",
         "ClaudePasteLossCanaryTests",
+        "DelegateWatchDeliveryTests",
         "FakeVsRealClipParityTests",
         "RegisteredCallerScriptTests"
       ]
@@ -26274,7 +26301,8 @@
       "path": "server/Application/Services/CallerWakeService.cs",
       "classes": [
         "BlockedReplyReportRetentionTests",
-        "CallerWakeTests"
+        "CallerWakeTests",
+        "DelegateWatchDeliveryTests"
       ]
     },
     {
@@ -30120,6 +30148,7 @@
         "C0824RefOnlyReceiptTests",
         "CompletionWarningDeliveryTests",
         "ContinuationSettlementTests",
+        "DelegateWatchDeliveryTests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "RemoteCompletionSpillTests",
@@ -35213,6 +35242,7 @@
       "path": "server/Infrastructure/Data/ReviewStore.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "DelegateWatchDeliveryTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewStoreTests"
@@ -43131,6 +43161,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Scripts/DelegateWatchScriptTests.InputFiles.cs",
+      "classes": [
+        "LandingSourceOptionalLockTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Scripts/Scripts/C590BridgeCaptures.cs",
       "classes": [
         "C590BridgeCaptureTests"
@@ -46637,10 +46673,10 @@
         "ClientModeTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
+        "DelegateWatchScriptTests",
         "DeployLocalTests",
         "DesktopPostgresTests",
         "KeepSixCommandTests",
-        "LandAuditToolResolverTests",
         "NightlyRunTests",
         "NightlyTestHelpersTests",
         "NightlyVerificationContractTests",
@@ -46666,6 +46702,7 @@
         "ClientModeTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
+        "DelegateWatchScriptTests",
         "DeployLocalTests",
         "DesktopPostgresTests",
         "KeepSixCommandTests",
@@ -46677,7 +46714,6 @@
         "NightlyScriptsTests",
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
-        "PgQpsTests",
         "ReviewEngineScriptsTests"
       ]
     },
@@ -47658,6 +47694,7 @@
         "CallerWakeTests",
         "CompletionWarningDeliveryTests",
         "ContinuationSettlementTests",
+        "DelegateWatchDeliveryTests",
         "LandEvidenceWarningDeliveryTests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
