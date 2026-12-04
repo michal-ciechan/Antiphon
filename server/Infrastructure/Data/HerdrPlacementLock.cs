@@ -1,13 +1,13 @@
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Services;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>Common serialization for manual placement and automatic following. Caller owns transaction.</summary>
-internal static class HerdrPlacementLock
+public static class HerdrPlacementLock
 {
-    internal static async Task<Agent?> LoadAsync(AppDbContext db, Guid id, CancellationToken ct)
+    public static async Task<Agent?> LoadAsync(AppDbContext db, Guid id, CancellationToken ct)
     {
         var snapshot = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct);
         if (snapshot is null) return null;

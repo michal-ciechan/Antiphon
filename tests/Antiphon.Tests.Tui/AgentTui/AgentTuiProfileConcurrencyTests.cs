@@ -179,9 +179,7 @@ public sealed class AgentTuiProfileConcurrencyTests
 
     private static AgentTuiProfileService CreateService(AppDbContext db)
     {
-        var audit = new AuditService(
-            db,
-            Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
+        var audit = new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
         return new AgentTuiProfileService(
             new AgentTuiProfileStore(db),
             new EfUnitOfWork(db),

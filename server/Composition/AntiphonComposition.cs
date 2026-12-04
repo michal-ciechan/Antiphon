@@ -1184,6 +1184,7 @@ internal static class AntiphonComposition
             builder.Services.AddHostedService<ChannelBridgeService>();
             builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Messaging.InboundUnconsumedEventConsumer>();
         }
+        builder.Services.AddScoped<IAuditStore, AuditStore>();
         builder.Services.AddScoped<AuditService>();
         builder.Services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
         builder.Services.AddSingleton<AgentTuiRunnerCatalog>();
@@ -1224,6 +1225,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<HerdrPaneDisposalService>();
         builder.Services.AddOptions<HerdrLabelFollowSettings>().Bind(builder.Configuration.GetSection("HerdrLabelFollow"))
             .Validate(s => s.SweepPeriodSeconds > 0, "SweepPeriodSeconds must be positive").ValidateOnStart();
+        builder.Services.AddScoped<IHerdrLabelFollowStore, HerdrLabelFollowStore>();
         builder.Services.AddScoped<HerdrLabelFollowService>();
         builder.Services.AddHostedService<HerdrLabelFollowHostedService>();
         builder.Services.AddScoped<IHerdrPaneDisposalOwnership, HerdrPaneDisposalOwnership>();

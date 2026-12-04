@@ -2,16 +2,14 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Pull replayable runner snapshots; only this transaction may follow existing pins.</summary>
-public sealed class HerdrLabelFollowService(AppDbContext db, ISessionRunnerClient runner,
+public sealed class HerdrLabelFollowService(IHerdrLabelFollowStore store, IUnitOfWork work, ISessionRunnerClient runner,
     IEventBus events, TimeProvider clock, IOptions<HerdrLabelFollowSettings> options, ILogger<HerdrLabelFollowService> logger)
 {
     internal Func<string, CancellationToken, Task>? Boundary { get; set; }
@@ -21,12 +19,7 @@ public sealed class HerdrLabelFollowService(AppDbContext db, ISessionRunnerClien
     {
         options.Value.Validate();
         if (!options.Value.Enabled) return 0;
-        var ids = await db.Agents.AsNoTracking().Where(a => !a.IsPoolDelegate && a.SessionBackend == SessionBackend.Herdr
-            && a.PersistentSessionId != null && (a.HerdrTabLabel != null || a.HerdrWorkspaceLabel != null)
-            && db.AgentSessions.Any(s => s.Id.ToString() == a.PersistentSessionId && s.StandingAgentId == a.Id
-                && s.CardId == null && s.SessionBackend == SessionBackend.Herdr && s.EndedAt == null
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running)))
-            .OrderBy(a => a.Id).Select(a => a.Id).ToListAsync(ct);
+        var ids = await store.ListCandidatesAsync(ct);
         var changed = 0;
         foreach (var id in ids)
         {
@@ -40,7 +33,7 @@ public sealed class HerdrLabelFollowService(AppDbContext db, ISessionRunnerClien
 
     public async Task<bool> FollowAsync(Guid agentId, CancellationToken ct)
     {
-        var pointer = await db.Agents.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.PersistentSessionId).SingleOrDefaultAsync(ct);
+        var pointer = await store.ReadPointerAsync(agentId, ct);
         if (!Guid.TryParse(pointer, out var sessionId)) return false;
         var dto = await runner.GetAsync(sessionId, ct); // No transaction or row lock during network I/O.
         if (Boundary is not null) await Boundary("after-response", ct);
@@ -59,14 +52,14 @@ public sealed class HerdrLabelFollowService(AppDbContext db, ISessionRunnerClien
             || o.ResultCode == "in-progress" || string.IsNullOrWhiteSpace(o.PaneId)
             || string.IsNullOrWhiteSpace(o.TabId) || string.IsNullOrWhiteSpace(o.WorkspaceId)) return false;
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         if (Boundary is not null) await Boundary("before-lock", ct);
-        var agent = await HerdrPlacementLock.LoadAsync(db, agentId, ct);
+        var agent = await store.LockPlacementAsync(agentId, ct);
         if (Boundary is not null) await Boundary("after-reload", ct);
         if (agent is null || agent.IsPoolDelegate || agent.SessionBackend != SessionBackend.Herdr
             || !Guid.TryParse(agent.PersistentSessionId, out var currentId) || currentId != o.SessionId
             || o.Intent.StandingAgentId != agent.Id || o.Intent.PlacementEditToken != agent.HerdrPlacementEditToken) return false;
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == o.SessionId, ct);
+        var session = await store.ReadSessionAsync(o.SessionId, ct);
         if (session is null || session.StandingAgentId != agent.Id || session.CardId is not null
             || session.SessionBackend != SessionBackend.Herdr || session.EndedAt is not null
             || session.Status is not (SessionStatus.Starting or SessionStatus.Running)
@@ -87,20 +80,12 @@ public sealed class HerdrLabelFollowService(AppDbContext db, ISessionRunnerClien
         var pointer = agent.PersistentSessionId;
         if (Boundary is not null) await Boundary("before-write", ct);
         ConditionalWrites++;
-        var rows = await db.Agents.Where(a => a.Id == agentId && a.PersistentSessionId == pointer
-            && a.HerdrPlacementEditToken == o.Intent.PlacementEditToken
-            && db.AgentSessions.Any(s => s.Id == o.SessionId && s.StartedAt == generation && s.StandingAgentId == agentId
-                && s.CardId == null && s.SessionBackend == SessionBackend.Herdr && s.EndedAt == null
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running)))
-            .ExecuteUpdateAsync(u => u.SetProperty(a => a.HerdrTabLabel, tab)
-                .SetProperty(a => a.HerdrWorkspaceLabel, workspace).SetProperty(a => a.UpdatedAt, updatedAt)
-                .SetProperty(a => a.HerdrLabelFollowSessionId, o.SessionId)
-                .SetProperty(a => a.HerdrLabelFollowStartedAt, generation)
-                .SetProperty(a => a.HerdrLabelFollowSequence, o.Sequence), ct);
+        var rows = await store.TryFollowAsync(agentId, pointer, o.Intent.PlacementEditToken,
+            o.SessionId, generation, o.Sequence, tab, workspace, updatedAt, ct);
         if (rows != 1) return false;
         if (Boundary is not null) await Boundary("before-commit", ct);
         await transaction.CommitAsync(ct);
-        await db.Entry(agent).ReloadAsync(ct);
+        await store.ReloadAsync(agent, ct);
         if (changed)
         {
             if (Boundary is not null) await Boundary("after-commit", ct);
