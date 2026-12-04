@@ -440,7 +440,7 @@ internal sealed class LandRefusalDeliveryHarness : IAsyncDisposable
         services.AddSingleton(Caller.Runtime);
         services.AddSingleton<LandDeliveryBoundary>(Fault.Boundary);
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(Land.Schema.ConnectionString)));
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         _notifier = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 

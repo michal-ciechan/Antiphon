@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
@@ -123,6 +124,8 @@ internal sealed record LandDeliveryOptions(
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandService>(p, clock));
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandingProtocol>(p, clock));
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandMonitorService>(p, clock));
+        services.TryAddScoped<ILandNotificationStore, LandNotificationStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandNotificationService>(p, clock));
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AttentionService>(p, clock));
         // CARD-1759 pages due notices on the scan scope's TimeProvider, and the monitor stamps

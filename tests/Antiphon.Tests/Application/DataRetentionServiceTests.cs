@@ -2446,7 +2446,9 @@ public class DataRetentionServiceTests
             kept.ConfirmedAt.ShouldNotBeNull("receipt identity retained");
             kept.ConfirmingPromptSequence.ShouldBe(41);
 
-            await new AgentTaskLandNotificationService(db, caller.Queue, new CompletionNoteFlushQueue(), caller.Runtime, TimeProvider.System)
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db), caller.Queue, new CompletionNoteFlushQueue(),
+                caller.Runtime, TimeProvider.System)
                 .ReconcileAsync(confirmed.NoteId, CancellationToken.None);
         }
 

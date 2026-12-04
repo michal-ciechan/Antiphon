@@ -510,7 +510,7 @@ public sealed class RolePolicyToolBundleDispatchTests
         services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTuiProfileReader, Antiphon.Server.Infrastructure.Data.AgentTuiProfileReader>();
         services.AddScoped<AgentTuiLaunchResolver>();
         services.AddSingleton<CompletionNoteFlushQueue>();
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }

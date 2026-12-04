@@ -119,7 +119,9 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
         // The fault sits after Commands: ReaderExecuting records the statement, then the armed hook can throw.
         Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString))
             .AddInterceptors(Commands, SessionProjectionFault, Receipts).Options);
-        Service = new AgentTaskLandNotificationService(Db, Bridge.Queue, new CompletionNoteFlushQueue(), Bridge.Runtime,
+        Service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(Db), new EfUnitOfWork(Db), Bridge.Queue, new CompletionNoteFlushQueue(),
+            Bridge.Runtime,
             TimeProvider.System, _options.Boundary, scanCache: Cache);
         // A submission becomes a committed transcript prompt the way the live stream lands one.
         Bridge.Adapter.OnSubmitted = async submitted =>

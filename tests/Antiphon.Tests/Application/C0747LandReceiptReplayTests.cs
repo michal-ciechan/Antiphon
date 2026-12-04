@@ -284,7 +284,9 @@ public sealed class C0747LandReceiptReplayTests
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)));
         // Debug 3b0adade: the sweep also applies the aged queue-row rule through the queue.
         services.AddSingleton(h.Bridge.Queue);
-        services.AddScoped(sp => new AgentTaskLandNotificationService(sp.GetRequiredService<AppDbContext>(), h.Bridge.Queue,
+        services.AddScoped(sp => new AgentTaskLandNotificationService(
+            new LandNotificationStore(sp.GetRequiredService<AppDbContext>()), new EfUnitOfWork(sp.GetRequiredService<AppDbContext>()),
+            h.Bridge.Queue,
             new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System));
         await using var provider = services.BuildServiceProvider();
         await using var sweepDb = h.Fixture();

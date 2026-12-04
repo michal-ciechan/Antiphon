@@ -350,7 +350,9 @@ public sealed class VerificationRoundDeliveryTests
             await using var rig = await RefusalRig.CreateAsync(busy);
             var note = await rig.RefuseAsync(row);
             await using var db = rig.CreateContext();
-            var service = new AgentTaskLandNotificationService(db, rig.Caller.Queue, new CompletionNoteFlushQueue(), rig.Caller.Runtime,
+            var service = new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db), rig.Caller.Queue, new CompletionNoteFlushQueue(),
+                rig.Caller.Runtime,
                 TimeProvider.System);
             await service.ReconcileAsync(note.Id, CancellationToken.None);
             await rig.DeliverAsync(service, note, row);
@@ -378,7 +380,9 @@ public sealed class VerificationRoundDeliveryTests
             {
                 try
                 {
-                    await new AgentTaskLandNotificationService(crashed, rig.Caller.Queue, new CompletionNoteFlushQueue(), rig.Caller.Runtime,
+                    await new AgentTaskLandNotificationService(
+                        new LandNotificationStore(crashed), new EfUnitOfWork(crashed), rig.Caller.Queue, new CompletionNoteFlushQueue(),
+                        rig.Caller.Runtime,
                         TimeProvider.System, boundary).ReconcileAsync(note.Id, CancellationToken.None);
                 }
                 catch (IOException e) when (e.Message.StartsWith("c544 boundary cut", StringComparison.Ordinal)) { }
@@ -397,7 +401,9 @@ public sealed class VerificationRoundDeliveryTests
             await using var db = rig.CreateContext();
             var restartClock = new C544Clock();
             restartClock.Advance(TimeSpan.FromMinutes(30)); // past any retry backoff the cut recorded
-            var recovered = new AgentTaskLandNotificationService(db, rig.Caller.Queue, new CompletionNoteFlushQueue(), rig.Caller.Runtime,
+            var recovered = new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db), rig.Caller.Queue, new CompletionNoteFlushQueue(),
+                rig.Caller.Runtime,
                 restartClock);
             await recovered.ReconcileAsync(note.Id, CancellationToken.None);
             await rig.DeliverAsync(recovered, note, row);
@@ -734,7 +740,9 @@ public sealed class VerificationRoundDeliveryTests
                     await db.AgentTaskLandNotifications.Where(n => n.Id == note.Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.Kind, kind));
                     note.Kind = kind;
                 }
-                await new AgentTaskLandNotificationService(db, rig.Queue, new CompletionNoteFlushQueue(),
+                await new AgentTaskLandNotificationService(
+                    new LandNotificationStore(db), new EfUnitOfWork(db),
+                    rig.Queue, new CompletionNoteFlushQueue(),
                     rig.World.Services.GetRequiredService<AgentSessionRuntime>(), rig.World.Clock).ReconcileAsync(note.Id, CancellationToken.None);
             }
             var keyed = await rig.RowAsync(note.TaskId);
@@ -745,7 +753,9 @@ public sealed class VerificationRoundDeliveryTests
             (await rig.RowAsync(note.TaskId)).Body.ShouldBe(note.Body, kind + ": immutable body");
             await using (var db = rig.World.CreateContext())
             {
-                await new AgentTaskLandNotificationService(db, rig.Queue, new CompletionNoteFlushQueue(),
+                await new AgentTaskLandNotificationService(
+                    new LandNotificationStore(db), new EfUnitOfWork(db),
+                    rig.Queue, new CompletionNoteFlushQueue(),
                     rig.World.Services.GetRequiredService<AgentSessionRuntime>(), rig.World.Clock).ReconcileAsync(note.Id, CancellationToken.None);
                 var saved = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
                 saved.LastErrorCode.ShouldNotBe("queue_payload_changed_unconfirmed", kind.ToString());

@@ -37,7 +37,9 @@ internal static class PostLandMutationDeliveryWorker
             ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(new Hang(settings.Ready)),
         });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(settings.Connection));
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime,
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime,
             TimeProvider.System, new Hang(settings.Ready));
         await service.ReconcileAsync(settings.Note, CancellationToken.None);
     }

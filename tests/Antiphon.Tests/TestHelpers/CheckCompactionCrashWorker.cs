@@ -163,7 +163,7 @@ internal static class CheckCompactionCrashWorker
         services.AddSingleton(Options.Create(new SupervisionSettings()));
         services.AddSingleton(boundary);
         services.AddSingleton<CheckCompactionContinuationGate>();
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<LegacyCheckNotePublicationService>();
@@ -190,7 +190,7 @@ internal static class CheckCompactionCrashWorker
                 services.AddSingleton<CompletionNoteFlushQueue>();
                 services.AddSingleton<SpecialistFailureQueue>();
                 services.AddSingleton<LandDeliveryBoundary>(new ScanBoundary(request));
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<LegacyCheckNotePublicationService>();

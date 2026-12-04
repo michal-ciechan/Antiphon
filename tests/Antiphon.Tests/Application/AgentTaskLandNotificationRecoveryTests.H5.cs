@@ -110,7 +110,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         };
         db.SessionQueuedMessages.Add(row);
         await db.SaveChangesAsync();
-        await new AgentTaskLandNotificationService(db, harness.Queue, wakes, harness.Runtime, TimeProvider.System)
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db),
+            harness.Queue, wakes, harness.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, CancellationToken.None);
         wakes.Count.ShouldBe(0);
     }
@@ -131,7 +133,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConversationKey = $"check:{note.TaskId:N}",
         });
         await db.SaveChangesAsync();
-        await new AgentTaskLandNotificationService(db, harness.Queue, wakes, harness.Runtime, TimeProvider.System)
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db),
+            harness.Queue, wakes, harness.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, CancellationToken.None);
         wakes.Count.ShouldBe(1);
     }
@@ -143,7 +147,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await SeedNotificationAsync(db, harness.SessionId, harness.AgentId);
-        var service = new AgentTaskLandNotificationService(db, harness.Queue, new CompletionNoteFlushQueue(), harness.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, new CompletionNoteFlushQueue(),
+            harness.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var first = await db.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
         first.SourceLandNotificationId.ShouldBe(note.Id);
@@ -167,7 +173,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Stopped));
         await db.AgentTasks.Where(t => t.Id == note.TaskId)
             .ExecuteUpdateAsync(t => t.SetProperty(x => x.ParentSessionId, replacement.SessionId));
-        await new AgentTaskLandNotificationService(db, original.Queue, new CompletionNoteFlushQueue(), original.Runtime, TimeProvider.System)
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), original.Queue, new CompletionNoteFlushQueue(),
+            original.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, CancellationToken.None);
         (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == replacement.SessionId)).ShouldBe(0);
         (await db.AgentTaskLandNotifications.SingleAsync()).ParentSessionId.ShouldBe(original.SessionId);
@@ -184,7 +192,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         note.QueueMessageId = rowId;
         note.State = LandNotificationState.AwaitingReceipt;
         await db.SaveChangesAsync();
-        var service = new AgentTaskLandNotificationService(db, harness.Queue, new CompletionNoteFlushQueue(), harness.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, new CompletionNoteFlushQueue(),
+            harness.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         (await db.SessionQueuedMessages.CountAsync(m => m.SourceLandNotificationId == note.Id)).ShouldBe(0);
@@ -211,7 +221,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await SeedNotificationAsync(db, harness.SessionId, harness.AgentId, childOfRoot: true);
-        await new AgentTaskLandNotificationService(db, harness.Queue, new CompletionNoteFlushQueue(), harness.Runtime, TimeProvider.System)
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, new CompletionNoteFlushQueue(),
+            harness.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
         var task = await db.AgentTasks.SingleAsync(t => t.Id == note.TaskId);
@@ -231,7 +243,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(boundary);
         services.AddSingleton<CompletionNoteFlushQueue>();
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<LegacyCheckNotePublicationService>();

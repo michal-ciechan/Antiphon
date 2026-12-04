@@ -610,6 +610,7 @@ internal static class AntiphonComposition
             builder.Configuration.GetSection(BlockedTaskParkingOptions.SectionName));
         builder.Services.AddScoped<BlockedTaskParkingService>();
         builder.Services.AddScoped<LocalTaskParkPublisher>();
+        builder.Services.AddScoped<ITaskParkPublicationStore, TaskParkPublicationPersistence>();
         builder.Services.AddScoped<TaskParkPublicationService>();
         builder.Services.AddScoped<IBlockedTaskSyncRecoveryStore, BlockedTaskSyncRecoveryStore>();
         builder.Services.AddScoped<BlockedTaskSyncRecoveryService>();
@@ -678,6 +679,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<RepositoryLeaseWaiters>();
         builder.Services.AddScoped<AgentTaskLandingState>();
         builder.Services.AddScoped<AgentTaskLandService>();
+        builder.Services.AddScoped<ILandNotificationStore, LandNotificationStore>();
         builder.Services.AddScoped<AgentTaskLandNotificationService>();
         // CARD-0747: operator sweep that settles aged terminal notes (dry run unless apply).
         builder.Services.AddScoped<LandNoteExpirySweepService>();

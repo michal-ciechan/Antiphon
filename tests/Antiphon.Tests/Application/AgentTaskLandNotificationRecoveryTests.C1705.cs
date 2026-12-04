@@ -30,7 +30,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton<LandDeliveryBoundary>(scans);
             } });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -105,7 +105,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<LegacyCheckNotePublicationService>();
@@ -169,7 +169,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton<LandDeliveryBoundary>(scans);
             } });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -241,7 +241,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton<LandDeliveryBoundary>(scans);
             } });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -309,7 +309,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<LegacyCheckNotePublicationService>();
@@ -400,7 +400,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var boundary = new ScanSignal { BeforeEnqueue = _ => waiting.TrySetResult() };
         var publisher = new LegacyCheckNotePublicationService(new LegacyCheckNotePublicationStore(db), new EfUnitOfWork(db), TimeProvider.System,
-            new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, boundary));
+            new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+                h.Runtime, TimeProvider.System, boundary));
         var subject = await db.AgentTasks.SingleAsync(t => t.Id == checkedId);
 
         var queueLock = h.Queue.GetLock(h.SessionId);

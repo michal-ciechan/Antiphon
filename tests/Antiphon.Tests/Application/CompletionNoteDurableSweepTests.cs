@@ -57,7 +57,9 @@ public sealed class CompletionNoteDurableSweepTests
             // advancing that clock or changing the empty startup sweep's deadline.
             note.NextAttemptAt = clock.GetUtcNow().UtcDateTime;
             await db.SaveChangesAsync();
-            await new AgentTaskLandNotificationService(db, h.Queue, flushes, h.Runtime, clock, boundary)
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db),
+                h.Queue, flushes, h.Runtime, clock, boundary)
                 .ReconcileAsync(note.Id, default);
             await db.Entry(note).ReloadAsync();
             note.QueueMessageId.ShouldNotBeNull();
@@ -102,7 +104,9 @@ public sealed class CompletionNoteDurableSweepTests
                 return true;
             }, "complete UserPrompt receipt did not arrive");
             await using var freshDb = new AppDbContext(options);
-            await new AgentTaskLandNotificationService(freshDb, h.Queue, flushes, h.Runtime, clock, boundary)
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(freshDb), new EfUnitOfWork(freshDb),
+                h.Queue, flushes, h.Runtime, clock, boundary)
                 .ReconcileAsync(note.Id, default);
             var confirmed = await freshDb.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
             confirmed.State.ShouldBe(LandNotificationState.Confirmed);

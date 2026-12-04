@@ -830,7 +830,7 @@ public sealed class RunnerTaskSettlementTests
         async Task ReconcileAsync()
         {
             await using var db = world.CreateContext();
-            await new AgentTaskLandNotificationService(db, queue,
+            await new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db), queue,
                 world.Services.GetRequiredService<CompletionNoteFlushQueue>(), runtime, recoveryClock)
                 .ReconcileAsync(obligation.Id, ct);
         }

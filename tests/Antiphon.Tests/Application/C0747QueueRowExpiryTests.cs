@@ -563,7 +563,7 @@ public sealed class C0747QueueRowExpiryTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton(scans);
             },
         });

@@ -62,7 +62,8 @@ public partial class LegacyCheckNotePublicationTests
         var publisher = new LegacyCheckNotePublicationService(
             new LegacyCheckNotePublicationStore(db), new EfUnitOfWork(db), TimeProvider.System,
             new AgentTaskLandNotificationService(
-                db, harness.Queue, new CompletionNoteFlushQueue(), harness.Runtime, TimeProvider.System));
+                new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, new CompletionNoteFlushQueue(),
+                harness.Runtime, TimeProvider.System));
         var subject = await db.AgentTasks.SingleAsync(t => t.Id == checkedId);
         var first = await publisher.TryPublishAsync(
             subject, 1, "Original check note\r\nline", "event", runId, false, null, CancellationToken.None, episodeId);

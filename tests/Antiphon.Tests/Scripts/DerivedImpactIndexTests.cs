@@ -665,9 +665,8 @@ public sealed class DerivedImpactIndexTests
         using (var json = JsonDocument.Parse(service.Stdout))
         {
             Strings(json.RootElement, "classes").ShouldContain("PreDispatchFailureDeliveryTests");
-            // RunnerTaskSettlementTests took a direct-reader slot, which moved
-            // AgentTaskWorktreeLockOutcomeTests into the capped remainder.
-            OwedCount(json.RootElement, NotificationServicePath).ShouldBe(17);
+            // The database-free destination class takes a direct-reader slot.
+            OwedCount(json.RootElement, NotificationServicePath).ShouldBe(18);
         }
 
         var sweep = await SelectAsync(root, "--path", LeakSweepPath, "--json");

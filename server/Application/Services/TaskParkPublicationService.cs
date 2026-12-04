@@ -4,10 +4,8 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,7 +14,8 @@ namespace Antiphon.Server.Application.Services;
 /// Dormant S4 source policy. Short task-before-session transactions surround external I/O.
 /// Publication is evidence, not permission to release, autosave, launch a child or settle a task.
 /// </summary>
-public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPublisher local,
+public sealed class TaskParkPublicationService(ITaskParkPublicationStore store, IUnitOfWork uow, IRowLocks locks,
+    LocalTaskParkPublisher local,
     ISessionRunnerDirectory runners, IWorkspaceReservationJournal reservations, TimeProvider clock,
     IOptions<BlockedTaskParkingOptions> options)
 {
@@ -187,9 +186,9 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
     // coordinate into one null. Claim recovery needs the first two named separately.
     private async Task<TaskParkEvidenceRead> RefuseUnloadedAsync(Guid parkId, CancellationToken ct)
     {
-        var park = await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.Id == parkId, ct);
+        var park = await store.ReadParkAsync(parkId, ct);
         if (park is null) return TaskParkEvidenceRead.Refused("park_episode_changed");
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == park.TaskId, ct);
+        var task = await store.ReadTaskAsync(park.TaskId, ct);
         if (task is null) return TaskParkEvidenceRead.Refused("park_task_missing");
         return TaskParkEvidenceRead.Refused(SameEpisode(task, park) ? "park_sync_episode_changed" : "park_episode_changed");
     }
@@ -211,7 +210,7 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
         var fresh = await InspectAsync(c.Task, c.Park, c.Baseline, evidence.Request, remote, evidence, ct);
         if (fresh.Evidence != evidence) return false;
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await uow.BeginAsync(ct, joinExisting: false);
         var current = await LockAndLoadAsync(parkId, ct);
         if (current is null || current.Park.Revision != c.Park.Revision || !SameEpisode(current.Task, current.Park)
             || Request(current.Park, remote) != evidence.Request
@@ -225,18 +224,7 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
         // Published remote proof is desktop sync debt. NoSourceChanges has a null remote
         // SHA: the desktop baseline is already the source, so there is nothing to fast-forward.
         var syncRequired = remote && evidence.Outcome != TaskParkPublicationOutcome.NoSourceChanges;
-        var changed = await db.AgentTaskParks.Where(p => p.Id == parkId && p.Revision == c.Park.Revision
-                && p.State == AgentTaskParkState.Requested && p.PublicationReceiptId == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.PublicationReceiptId, evidence.ReceiptId)
-                .SetProperty(p => p.PublicationReceiptDigest, Digest(evidence))
-                .SetProperty(p => p.SourceSha, evidence.SourceSha).SetProperty(p => p.VerifiedRemoteSha, evidence.RemoteSha)
-                .SetProperty(p => p.SyncState, syncRequired ? AgentTaskParkSyncState.Pending : AgentTaskParkSyncState.NotRequired)
-                .SetProperty(p => p.SyncSourceSha, syncRequired ? evidence.SourceSha : null)
-                .SetProperty(p => p.SyncReasonCode, syncRequired ? "park_sync_pending" : null)
-                .SetProperty(p => p.SyncNextAttemptAt, syncRequired ? now : (DateTime?)null)
-                .SetProperty(p => p.State, AgentTaskParkState.Published).SetProperty(p => p.ReasonCode, fresh.Reason)
-                .SetProperty(p => p.PublishedAt, now).SetProperty(p => p.UpdatedAt, now)
-                .SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+        var changed = await store.PublishAsync(parkId, c.Park.Revision, evidence, Digest(evidence), syncRequired, fresh.Reason, now, ct);
         await tx.CommitAsync(ct);
         return changed == 1;
     }
@@ -275,13 +263,11 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
     {
         if (!SameEpisode(task, park)) return "park_episode_changed";
         if (task.Result is not null && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null
-            && !await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == task.Id
-                && n.SourceEventId == park.BlockEventId && n.Kind == LandNotificationKind.TaskCompletion
-                && n.ParentSessionId == task.ParentSessionId && n.ContentDigest == DelegationNoteDigest.Compute(task.Result), ct))
+            && !await store.HasHandoffAsync(task.Id, park.BlockEventId, task.ParentSessionId.Value, DelegationNoteDigest.Compute(task.Result), ct))
             return "park_handoff_missing";
         if (task.SourceLandingOperationId is not null || task.Role == AgentTaskRole.Mutation) return "park_source_landing";
         if (task.CommitOnSettle == CommitOnSettlePolicy.Never) return "park_no_commit";
-        if (await CommitRecoveryObligations.LoadUnresolvedAsync(db, task.Id, ct) is { Count: > 0 }) return "park_commit_recovery";
+        if (await store.HasUnresolvedCommitAsync(task.Id, ct)) return "park_commit_recovery";
         if (string.IsNullOrWhiteSpace(baseline.CanonicalRepository) || string.IsNullOrWhiteSpace(baseline.CanonicalCommonDirectory)
             || !Antiphon.Server.Domain.GitObjectId.IsFull(park.BaselineSha)
             || park.FullRef?.StartsWith("refs/heads/", StringComparison.Ordinal) != true
@@ -294,13 +280,10 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
         var key = WorkspaceReservationKey.For(park.WorktreePath, park.FullRef, baseline.CanonicalRepository);
         if ((await reservations.ReadActiveAsync(key, ct)).Any(r => r.Kind != WorkspaceReservationKind.Launch
             || r.TaskId != task.Id || r.SessionId != park.SessionId)) return "park_other_writer";
-        var others = await db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id
-            && t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed && t.Status != AgentTaskStatus.Canceled)
-            .ToListAsync(ct);
+        var others = await store.ReadOtherActiveTasksAsync(task.Id, ct);
         if (others.Any(t => t.AgentSessionId == park.SessionId || WorkspaceReservationKey.PathsEqual(
             t.WorktreePath ?? t.WorkingDirectory ?? t.RepoPath ?? "", park.WorktreePath ?? ""))) return "park_other_writer";
-        var sessions = await db.AgentSessions.AsNoTracking().Where(s => s.Id != park.SessionId
-            && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed).ToListAsync(ct);
+        var sessions = await store.ReadOtherActiveSessionsAsync(park.SessionId, ct);
         if (sessions.Any(s => WorkspaceReservationKey.PathsEqual(s.Cwd, park.WorktreePath ?? "")
             || park.RemoteWorktreePath is not null && s.RunnerId == park.RunnerId
                 && s.RunnerCwd == park.RemoteWorktreePath)) return "park_other_writer";
@@ -325,7 +308,7 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
     private async Task<string?> PersistIntentAsync(Candidate candidate, string identity, string endpoint, CancellationToken ct)
     {
         var (task, park, _) = candidate;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await uow.BeginAsync(ct, joinExisting: false);
         var current = await LockAndLoadAsync(park.Id, ct);
         if (current is null || current.Park.Revision != park.Revision || !SameEpisode(current.Task, current.Park))
             return "park_episode_changed";
@@ -339,15 +322,7 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
             && (current.Park.RepositoryIdentity != identity || current.Park.EndpointFingerprint != endpoint))
             return "park_source_intent_changed";
         var now = clock.GetUtcNow().UtcDateTime;
-        var changed = await db.AgentTaskParks.Where(p => p.Id == park.Id && p.Revision == park.Revision)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.RepositoryIdentity, identity)
-                .SetProperty(p => p.EndpointFingerprint, endpoint)
-                .SetProperty(p => p.State, AgentTaskParkState.Requested)
-                .SetProperty(p => p.HeldFromState, (AgentTaskParkState?)null)
-                .SetProperty(p => p.ReasonCode, "park_publication_requested")
-                .SetProperty(p => p.NextAttemptAt, (DateTime?)null)
-                .SetProperty(p => p.UpdatedAt, now)
-                .SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+        var changed = await store.RequestAsync(park.Id, park.Revision, identity, endpoint, now, ct);
         if (changed != 1) return "park_episode_changed";
         await tx.CommitAsync(ct);
         return null;
@@ -355,18 +330,17 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
 
     // Read-only: proof verification, receipt reads and locked CAS reloads never write here.
     private async Task<Candidate?> LoadAsync(Guid id, CancellationToken ct) =>
-        await LoadAsync(await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct), ct);
+        await LoadAsync(await store.ReadParkAsync(id, ct), ct);
 
     // CARD-1143: preparation only. The park snapshot already read is retained, so an
     // unloadable episode on a due Held row records park_episode_changed with the ordinary
     // Held backoff and no further SELECT. Nothing is released, retired or reclassified.
     private async Task<Candidate?> LoadForPreparationAsync(Guid id, CancellationToken ct)
     {
-        var park = await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct);
+        var park = await store.ReadParkAsync(id, ct);
         var candidate = await LoadAsync(park, ct);
         if (candidate is null && park is { State: AgentTaskParkState.Held })
-            await new BlockedTaskParkingService(db, clock, options)
-                .StampUnloadedHeldAttemptAsync(park.Id, park.Revision, park.NextAttemptAt, ct);
+            await store.StampUnloadedHeldAsync(park, ct);
         return candidate;
     }
 
@@ -374,28 +348,28 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
     {
         if (park is null || park.AgentId is null || park.SessionId is null || park.RunnerStoreId is null
             || park.AcceptedStartedAt is null || park.RunnerId is null || park.ReportDigest is null) return null;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == park.TaskId, ct);
+        var task = await store.ReadTaskAsync(park.TaskId, ct);
         var baseline = TaskProgressJson.TryReadBaseline(task?.ProgressBaselineJson);
         if (task is null || baseline is null
             || (task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout ? baseline.SchemaVersion != 1 : baseline.SchemaVersion != 2)
-            || !await SettlementSyncWorkspaceSnapshot.MatchesParkAsync(new TaskWorkspaceContextResolver(db), task, park, resumed: false, ct)) return null;
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == park.SessionId, ct);
-        var block = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == park.TaskId && e.Type == AgentTaskEventType.Blocked)
-            .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Select(e => e.Id).FirstOrDefaultAsync(ct);
+            || !await store.MatchesWorkspaceAsync(task, park, ct)) return null;
+        var session = await store.ReadSessionAsync(park.SessionId, ct);
+        var block = await store.ReadLatestBlockAsync(park.TaskId, ct);
         return session is not null && session.RunnerId == park.RunnerId && session.RunnerStoreId == park.RunnerStoreId
             && session.StartedAt == park.AcceptedStartedAt
             && (park.RemoteWorktreePath is null || session.RunnerCwd == park.RemoteWorktreePath)
             && block == park.BlockEventId && SameEpisode(task, park)
-            && await BlockedTaskParkingService.HandoffDigestAsync(db, task, park.TranscriptSequence, ct) == park.ReportDigest
+            && await store.ReadHandoffDigestAsync(task, park.TranscriptSequence, ct) == park.ReportDigest
             ? new(task, park, baseline.Primary) : null;
     }
 
     private async Task<Candidate?> LockAndLoadAsync(Guid id, CancellationToken ct)
     {
-        var park = await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct);
+        var park = await store.ReadParkAsync(id, ct);
         if (park is null) return null;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""SELECT "Id" FROM "AgentTasks" WHERE "Id" = {park.TaskId} FOR UPDATE""", ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""SELECT "Id" FROM "AgentSessions" WHERE "Id" = {park.SessionId} FOR UPDATE""", ct);
+        await locks.LockAsync<AgentTask>(park.TaskId, ct);
+        if (park.SessionId is Guid sessionId)
+            await locks.LockAsync<AgentSession>(sessionId, ct);
         return await LoadAsync(id, ct);
     }
 
@@ -403,11 +377,7 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
         TaskParkPublicationOutcome outcome = TaskParkPublicationOutcome.Held)
     {
         var backoff = BlockedTaskParkingService.HeldBackoff(options.Value, clock, reason);
-        var parks = new BlockedTaskParkingService(db, clock, options);
-        if (park.State == AgentTaskParkState.Held)
-            await parks.StampHeldAttemptAsync(park.Id, park.Revision, backoff, reason, ct);
-        else
-            await parks.PersistStateAsync(park.Id, park.Revision, park.State, AgentTaskParkState.Held, reason, ct, backoff);
+        await store.HoldAsync(park, reason, backoff, ct);
         return new(outcome, reason);
     }
 
@@ -423,8 +393,8 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
             p.AgentId!.Value, p.RunnerId!, p.RunnerStoreId!.Value, p.SessionId!.Value, p.AcceptedStartedAt!.Value,
             p.TaskConcurrencyToken, p.ReportDigest!, p.RepositoryIdentity!, p.EndpointFingerprint!, p.FullRef!, p.BaselineSha!));
     private static string Digest(TaskParkPublicationEvidence evidence) => BlockedTaskParkingService.Digest(JsonSerializer.Serialize(evidence))!;
-    private bool CanOwnTransaction() => db.Database.CurrentTransaction is null
-        && System.Transactions.Transaction.Current is null && !db.ChangeTracker.HasChanges();
+    private bool CanOwnTransaction() => !uow.InTransaction
+        && System.Transactions.Transaction.Current is null && !store.HasPendingChanges;
     private static TaskParkPublicationResult Held(string reason) => new(TaskParkPublicationOutcome.Held, reason);
 }
 

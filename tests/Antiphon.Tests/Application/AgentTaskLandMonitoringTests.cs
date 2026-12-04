@@ -51,7 +51,9 @@ public sealed class AgentTaskLandMonitoringTests
         request.HoldReasonCode = "repository_or_source_writer"; request.HeldSince = old; request.LastProgressAt = old; request.RequestedAt = old;
         note.CreatedAt = old;
         await db.SaveChangesAsync();
-        var notifier = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var notifier = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await notifier.ReconcileAsync(note.Id, CancellationToken.None);
         var unrelated = Guid.NewGuid();
         db.SessionQueuedMessages.Add(new SessionQueuedMessage { Id = unrelated, AgentSessionId = h.SessionId,
@@ -304,7 +306,7 @@ public sealed class AgentTaskLandMonitoringTests
         note.SourceEventId.ShouldBe(seeded.Intent.Id);
 
         var notifier = new AgentTaskLandNotificationService(
-            db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await notifier.ReconcileAsync(note.Id, CancellationToken.None);
         db.ChangeTracker.Clear();
         // Re-read: the queue identity is written by the reconcile, not by materialization.

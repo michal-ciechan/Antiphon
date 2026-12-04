@@ -33,7 +33,9 @@ public sealed partial class AgentTaskLandReceiptTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         if (cut == "spilled")
@@ -54,11 +56,15 @@ public sealed partial class AgentTaskLandReceiptTests
         (await db.TranscriptEntries.CountAsync(p => p.AgentSessionId == h.SessionId && p.Kind == TranscriptKinds.UserPrompt)).ShouldBe(0);
         if (cut == "receipt-save")
         {
-            await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, new ReceiptSaveFailure()).ReconcileAsync(note.Id, CancellationToken.None);
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+                h.Runtime, TimeProvider.System, new ReceiptSaveFailure()).ReconcileAsync(note.Id, CancellationToken.None);
             (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).ConfirmedAt.ShouldBeNull();
         }
         await using var restarted = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var recovery = new AgentTaskLandNotificationService(restarted, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var recovery = new AgentTaskLandNotificationService(
+            new LandNotificationStore(restarted), new EfUnitOfWork(restarted), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await recovery.ReconcileAsync(note.Id, CancellationToken.None); await recovery.ReconcileAsync(note.Id, CancellationToken.None);
         var saved = await restarted.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
         if (cut == "spilled")
@@ -97,7 +103,9 @@ public sealed partial class AgentTaskLandReceiptTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await SeedAsync(db, h.SessionId);
-        var notifier = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var notifier = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await notifier.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         row.CreatedAt = DateTime.UtcNow.AddDays(-1000); row.DeliveryAttempts = state is "parked" or "truncated" ? 20 : 1;
@@ -168,7 +176,9 @@ public sealed partial class AgentTaskLandReceiptTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         await db.Entry(note).ReloadAsync();
         note.QueueMessageId.ShouldNotBeNull();

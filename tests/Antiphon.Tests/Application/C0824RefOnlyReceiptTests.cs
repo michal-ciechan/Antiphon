@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -187,7 +188,7 @@ public sealed class C0824RefOnlyReceiptTests
     {
         await using var db = w.CreateContext();
         await db.AgentTaskLandNotifications.Where(n => n.Id == id).ExecuteUpdateAsync(u => u.SetProperty(n => n.NextAttemptAt, DateTime.UtcNow.AddMinutes(-1)));
-        var notifications = new AgentTaskLandNotificationService(db, recipient.Queue,
+        var notifications = new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db), recipient.Queue,
             recipient.Provider.GetRequiredService<CompletionNoteFlushQueue>(), recipient.Runtime, TimeProvider.System, boundary);
         await notifications.ReconcileAsync(id, default);
     }

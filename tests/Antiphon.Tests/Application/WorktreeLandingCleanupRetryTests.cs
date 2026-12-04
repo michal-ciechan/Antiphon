@@ -315,7 +315,9 @@ public sealed class WorktreeLandingCleanupRetryTests
             noteId = note.Id;
             body = note.Body;
             var cut = new LostLinkCut();
-            await new AgentTaskLandNotificationService(produced, caller.Queue, new CompletionNoteFlushQueue(),
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(produced), new EfUnitOfWork(produced),
+                caller.Queue, new CompletionNoteFlushQueue(),
                 caller.Runtime, TimeProvider.System, cut).ReconcileAsync(note.Id, CancellationToken.None);
             originalQueueId = cut.QueueId.ShouldNotBeNull();
             var unlinked = await produced.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == noteId);
@@ -330,7 +332,9 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var restarted = h.CreateContext();
         await restarted.AgentTaskLandNotifications.Where(n => n.Id == noteId)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.NextAttemptAt, DateTime.UtcNow.AddMinutes(-1)));
-        var recovery = new AgentTaskLandNotificationService(restarted, caller.Queue, new CompletionNoteFlushQueue(),
+        var recovery = new AgentTaskLandNotificationService(
+            new LandNotificationStore(restarted), new EfUnitOfWork(restarted),
+            caller.Queue, new CompletionNoteFlushQueue(),
             caller.Runtime, TimeProvider.System);
         await recovery.ReconcileAsync(noteId, CancellationToken.None);
 
@@ -366,7 +370,9 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         row.Status = QueuedMessageStatus.Sent;
@@ -414,7 +420,9 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var drop = new DropFlushWakeup();
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, drop);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System, drop);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         await db.Entry(note).ReloadAsync();
         note.QueueMessageId.ShouldNotBeNull();
@@ -440,7 +448,9 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         row.Status = QueuedMessageStatus.Sent;
@@ -449,11 +459,15 @@ public sealed class WorktreeLandingCleanupRetryTests
         await db.SaveChangesAsync();
         db.TranscriptEntries.Add(PrefixPrompt(h.SessionId, 11, row.Body));
         await db.SaveChangesAsync();
-        await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, new ReceiptSaveFailure())
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System, new ReceiptSaveFailure())
             .ReconcileAsync(note.Id, CancellationToken.None);
         (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).ConfirmedAt.ShouldBeNull();
         await using var restarted = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var recovery = new AgentTaskLandNotificationService(restarted, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var recovery = new AgentTaskLandNotificationService(
+            new LandNotificationStore(restarted), new EfUnitOfWork(restarted), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await recovery.ReconcileAsync(note.Id, CancellationToken.None);
         await recovery.ReconcileAsync(note.Id, CancellationToken.None);
         var saved = await restarted.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
@@ -474,7 +488,9 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var cut = new EnqueueCut { Fail = true };
-        var failing = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, cut);
+        var failing = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System, cut);
         await failing.ReconcileAsync(note.Id, CancellationToken.None);
         db.ChangeTracker.Clear();
         var afterFail = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
@@ -484,7 +500,9 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var restored = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         await restored.AgentTaskLandNotifications.Where(n => n.Id == note.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.NextAttemptAt, DateTime.UtcNow.AddMinutes(-1)));
-        var recovery = new AgentTaskLandNotificationService(restored, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var recovery = new AgentTaskLandNotificationService(
+            new LandNotificationStore(restored), new EfUnitOfWork(restored), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await recovery.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await restored.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
         row.Status = QueuedMessageStatus.Sent;

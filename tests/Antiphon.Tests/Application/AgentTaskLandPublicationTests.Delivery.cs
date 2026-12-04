@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Antiphon.Server.Application.Interfaces;
@@ -171,7 +172,9 @@ public sealed partial class AgentTaskLandPublicationTests
         async Task ReconcileAsync(LandDeliveryBoundary? fault)
         {
             await using var db = h.CreateContext();
-            await new AgentTaskLandNotificationService(db, caller.Queue, flushes, caller.Runtime, TimeProvider.System, fault)
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db),
+                caller.Queue, flushes, caller.Runtime, TimeProvider.System, fault)
                 .ReconcileAsync(note.Id, default);
         }
     }

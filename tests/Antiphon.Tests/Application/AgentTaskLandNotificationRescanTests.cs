@@ -71,7 +71,7 @@ public sealed class AgentTaskLandNotificationRescanTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton<LandDeliveryBoundary>(_boundary);
             },
         });

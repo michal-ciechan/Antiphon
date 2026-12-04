@@ -213,7 +213,9 @@ public sealed class LandEvidenceWarningDeliveryTests
             await using var db = Land.CreateContext();
             var clock = recovered ? new C544Clock() : null;
             clock?.Advance(TimeSpan.FromMinutes(30));
-            var service = new AgentTaskLandNotificationService(db, Caller.Queue, new CompletionNoteFlushQueue(),
+            var service = new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db),
+                Caller.Queue, new CompletionNoteFlushQueue(),
                 Caller.Runtime, clock ?? TimeProvider.System, Boundary);
             try { await service.ReconcileAsync(noteId, CancellationToken.None); }
             catch (IOException e) when (e.Message.StartsWith("c544 boundary cut", StringComparison.Ordinal)) { }

@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -565,7 +566,9 @@ public sealed class ReceiptScanDestinationIntegrationTests
             [h.Event(controlDestination, PromptAt, TranscriptKinds.UserPrompt, control.Body)])).Single().ShouldBe(PromptAt);
         var controlRow = await h.MarkSentAsync(control, destination: controlDestination);
         await using var db = h.Fixture();
-        var today = new AgentTaskLandNotificationService(db, h.Bridge.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var today = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Bridge.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         for (var i = 0; i < 3; i++) await today.ReconcileAsync(control.Id, ct);
         var a = await h.NoteAsync(fx.Note.Id);
         var b = await h.NoteAsync(control.Id);

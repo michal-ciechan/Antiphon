@@ -56,7 +56,7 @@ public sealed class AgentTaskLandNotificationParkFollowUpTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
             },
         });
         _options = TestDbFixture.CreateDbContextOptions(_schema.ConnectionString, _stamps);

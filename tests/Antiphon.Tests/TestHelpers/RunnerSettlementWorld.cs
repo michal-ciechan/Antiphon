@@ -198,7 +198,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddSingleton<RecordingSessionStopper>();
         services.AddSingleton<IDelegateSessionStopper>(sp => sp.GetRequiredService<RecordingSessionStopper>());
         services.AddSingleton<DelegationWorkspaceResolver>();

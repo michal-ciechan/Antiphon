@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -98,7 +99,9 @@ public sealed partial class C0824RefOnlyLandingTests
         async Task ReconcileAsync()
         {
             await using var db = h.CreateContext();
-            await new AgentTaskLandNotificationService(db, caller.Queue, flushes, caller.Runtime, clock).ReconcileAsync(note.Id, default);
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db),
+                caller.Queue, flushes, caller.Runtime, clock).ReconcileAsync(note.Id, default);
         }
     }
 }

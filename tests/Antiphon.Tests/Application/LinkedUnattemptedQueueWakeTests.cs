@@ -76,7 +76,7 @@ public sealed class LinkedUnattemptedQueueWakeTests
 
         var flushes = new RecordingFlush();
         var service = new AgentTaskLandNotificationService(
-            db, harness.Queue, flushes, harness.Runtime, TimeProvider.System,
+            new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, flushes, harness.Runtime, TimeProvider.System,
             shape == "drop-wakeup" ? new DropCompletionWakeup() : null);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
 

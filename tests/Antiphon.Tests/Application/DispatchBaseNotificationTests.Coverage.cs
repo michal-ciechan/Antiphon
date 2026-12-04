@@ -181,7 +181,9 @@ public partial class DispatchBaseNotificationTests
         await db.SaveChangesAsync(ct);
         await CreateDispatchWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], ct);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == ids[0], ct);
-        await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System)
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, ct);
 
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId, ct);
@@ -214,7 +216,9 @@ public partial class DispatchBaseNotificationTests
         await db.SaveChangesAsync(ct);
         await CreateDispatchWarningIntentService(db, TimeProvider.System).MaterializeAsync(ids[0], ct);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == ids[0], ct);
-        await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System)
+        await new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System)
             .ReconcileAsync(note.Id, ct);
 
         await Should.ThrowAsync<ConflictException>(() => h.Queue.EnqueueAsync(
@@ -460,7 +464,8 @@ public partial class DispatchBaseNotificationTests
         if (busy) await caller.MarkWorkingAsync();
         await using var deliver = CreateContext(schema);
         var notifier = new AgentTaskLandNotificationService(
-            deliver, caller.Queue, new CompletionNoteFlushQueue(), caller.Runtime, TimeProvider.System);
+            new LandNotificationStore(deliver), new EfUnitOfWork(deliver), caller.Queue, new CompletionNoteFlushQueue(),
+            caller.Runtime, TimeProvider.System);
         foreach (var note in notes)
             await notifier.ReconcileAsync(note.Id, ct);
 
