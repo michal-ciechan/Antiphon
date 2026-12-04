@@ -1277,6 +1277,20 @@ values:
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or
   `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
 
+### Publishing dry runs (GitHub #145)
+
+A dry run (`dryRun: true`, or `Review:Policy:DryRun` for a repo) holds every write it would have made
+in `dryRunWrites`. GitHub #145 makes "review without posting, publish later" a whole flow.
+
+**From the run page.** A settled dry run with something left to post shows **Publish dry run** in its
+run header. The dialog lists what will be sent, exactly as recorded: the last recorded review (its
+summary body and each inline comment with its `path:line`) and, when the run recorded one, the
+approval. **Publish review** posts the review (`POST /api/review-runs/{id}/publish-dry-run`).
+**Publish and approve** also posts the approval (`?approve=true`). Nothing is re-run. When the PR
+head has moved since the dry run (409 `review_dry_run_stale`) the dialog says "PR moved since this
+dry run: re-run live" and offers **Start a live review** on the PR. The button is gone once
+everything recorded is published.
+
 ### Simple changes
 
 Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule

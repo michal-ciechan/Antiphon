@@ -936,6 +936,12 @@ export interface ReviewApi {
    * closed run comes back unchanged.
    */
   closeRun(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
+  /**
+   * GitHub #88/#145: `POST /api/review-runs/{id}/publish-dry-run[?approve=true]`: posts a dry run's recorded review (and
+   * with `approve` its recorded approval) to the code host. 409 `review_dry_run_stale` once the PR head has moved,
+   * `review_dry_run_published`, `review_dry_run_nothing_recorded`, `review_dry_run_in_progress`, `review_not_a_dry_run`.
+   */
+  publishDryRun(runId: string, approve: boolean): Promise<ReviewRunDetailDto>
   /** GitHub #100: the Kafka webhook trigger source's health (instance-wide access). */
   getTriggers(): Promise<ReviewTriggerStatusDto>
   /** Code host polling: the settings and the last pass. */
@@ -1013,6 +1019,7 @@ export const httpReviewApi: ReviewApi = {
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
+  publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   getTriggers: () => apiGet('/review-triggers'),
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),

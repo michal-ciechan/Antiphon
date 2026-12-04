@@ -1,5 +1,6 @@
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
-import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
+import { useState } from 'react'
+import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbSend, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -25,6 +26,22 @@ function ReconcileButton({ runId }: { runId: string }) {
   )
 }
 import { failedExecution } from './workflow/overlay'
+import { canPublishDryRun, PublishDryRunModal } from './PublishDryRunModal'
+
+/** GitHub #145 item 1: "Publish" on a settled dry run with writes left to post; the modal lists them and offers approve. */
+function PublishDryRunButton({ run }: { run: ReviewRunDetailDto }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <PublishDryRunModal run={run} opened={open} onClose={() => setOpen(false)} />
+      <Tooltip label="Post the review (and approval) this dry run recorded to the pull request" withArrow openDelay={300}>
+        <Button size="xs" variant="default" leftSection={<TbSend size={14} />} onClick={() => setOpen(true)} data-testid="review-run-publish-dry-run">
+          Publish dry run
+        </Button>
+      </Tooltip>
+    </>
+  )
+}
 
 /**
  * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
@@ -166,6 +183,7 @@ export function RunHeader({
               Download artifacts
             </Button>
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
+            {canPublishDryRun(run) && <PublishDryRunButton run={run} />}
             {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (
               <Button size="xs" variant="default" leftSection={<TbMessagePlus size={14} />} onClick={onRequestRound} data-testid="review-run-request-round">
                 Request review round

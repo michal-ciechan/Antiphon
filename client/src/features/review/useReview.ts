@@ -270,6 +270,19 @@ export function useCloseReviewRun(runId: string) {
   })
 }
 
+/**
+ * GitHub #88/#145: publish a dry run's recorded review (`approve`: and its recorded approval). No notification on failure:
+ * the publish modal shows the refusal, a stale head (`review_dry_run_stale`) as "PR moved since this dry run".
+ */
+export function usePublishDryRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (approve: boolean) => reviewApi().publishDryRun(runId, approve),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 /** Code host polling: the settings and the last pass (`GET /api/review-polling`), refetched every minute. */
 export function useReviewPolling() {
   return useQuery({

@@ -853,6 +853,30 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return viewRun(run)
       }),
 
+    // GitHub #88/#145: the fake never sees a push, so a recorded review is never stale here.
+    publishDryRun: (runId, approve) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (!run.dryRun || run.subject.prNumber === null)
+          throw problem(409, 'Only a dry run of a pull request can be published.', undefined, 'review_not_a_dry_run')
+        const writes = run.dryRunWrites ?? []
+        const review = [...writes].reverse().find((w) => w.kind === 'review')
+        const approval = approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval')
+        if (!review && !approval) throw problem(409, 'The dry run recorded no review to publish.', undefined, 'review_dry_run_nothing_recorded')
+        const reviewPosted = !review || writes.some((w) => w.kind === 'published')
+        if (reviewPosted && !approval) throw problem(409, 'The recorded review was already published.', undefined, 'review_dry_run_published')
+        const at = isoNow()
+        const sha = review?.sha ?? run.subject.headSha
+        run.dryRunWrites = [
+          ...writes,
+          ...(reviewPosted ? [] : [{ at, kind: 'published', sha, summary: `published review fake with ${review?.comments?.length ?? 0} comments (by ${actor()})` }]),
+          ...(approval ? [{ at, kind: 'published-approval', sha, summary: `published the approval (by ${actor()})` }] : []),
+        ]
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
     getTriggers: () =>
       respond(() => ({
         enabled: false, healthy: false, state: 'off' as const, lastMessageAt: null, lastConsumeAt: null, lag: 0, lastError: null,
