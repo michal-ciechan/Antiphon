@@ -30,6 +30,23 @@ Windows-specific custody cases retain their native placement. The estimated
 serial cost is 25 minutes across three project builds. No positive-control pack
 was commissioned in this slice.
 
+S2 updates standing checkpoint instructions and adds a guard to the existing
+server-free agent context contract. The invariant is that task guidance uses
+the assigned worktree with head-mode proof. Merge and release qualification
+retain strict proof.
+
+- V-6 runs the new guard against the pre-fix instruction tree, then runs its
+  owning class and the touched documentation contracts on committed S2.
+- V-7 runs the named checkpoint-selection, test-lane, fixture-cleanup and
+  live-lane catalog contracts once on S2.
+- R-2 audits the standing instructions, help and task-end reporting path,
+  checks the live-lane registry and Git evidence, and records fresh test counts
+  and build provenance from S2.
+
+S2 selects only the named classes. Its provisional estimate is 15 minutes
+across the small guard build and two final project builds. S2 adds no native
+production branch or positive-control pack.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
@@ -37,3 +54,6 @@ was commissioned in this slice.
 | CP-1 | S1 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-v2-tool/ | checkpoint | `/*/*/(CheckpointCleanSourceTests*)\|(CheckpointSourceStateTests*)\|(OutputCleanupTests*)\|(CheckpointLargeStampTests*)\|(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)\|(RowVerbTests*)\|(CheckpointShapeConflictTests*)\|(CheckpointTrackedBaselineTests*)/*` | V-1, V-2, V-3 | all listed, 0 failed | 9 | 12 | true |
 | CP-2 | S1 | tests/Antiphon.Tests.Invariants -> bin-c2274-v2-inv/ | contracts | `/*/*/(CheckpointToolProjectContractTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-3, V-4 | all listed, 0 failed | 2 | 3 | true |
 | CP-3 | S1 | tests/Antiphon.Tests -> bin-c2274-v2-server/ | guards | `/*/*/(HostCleanupCheckpointReceiptTests*)\|(NightlyPrerequisiteTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(ProcessSpawnLimitTests*)\|(TestLaneCategoryGuardTests*)\|(MergeHighRadiusSubsetTests*)/*` | V-3, V-4, V-5 | all listed, 0 failed | 8 | 10 | true |
+| CP-4 | S2-red | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-red/ | guidance red | `/*/*/AgentContextContractTests/task_checkpoint_guides_use_the_assigned_worktree` | V-6 | guard fails on pre-fix guidance | 1 | 3 | true |
+| CP-5 | S2 | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-6, V-7 | all listed, 0 failed | 2 | 3 | true |
+| CP-6 | S2 | tests/Antiphon.Tests -> bin-c2274-s2-server/ | documentation and lane contracts | `/*/*/(CheckpointManifestDocumentationTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(TestLaneCategoryGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | V-6, V-7 | all listed, 0 failed | 5 | 9 | true |
