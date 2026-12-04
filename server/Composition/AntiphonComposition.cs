@@ -1200,6 +1200,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentTuiOperationCoordinator>();
         builder.Services.AddScoped<IAgentTuiProfileStore, AgentTuiProfileStore>();
         builder.Services.AddScoped<AgentTuiProfileService>();
+        builder.Services.AddScoped<IAgentTuiProfileImportStore, AgentTuiProfileImportStore>();
         builder.Services.AddScoped<AgentTuiProfileImporter>();
         builder.Services.AddScoped<IAgentTuiSecretMigrationStore, AgentTuiSecretMigrationStore>();
         builder.Services.AddScoped<AgentTuiSecretMigrator>();

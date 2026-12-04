@@ -221,8 +221,8 @@ public sealed class BootReplyWatchdogService
         // and derives the Overdue attention row; it never fails, stops, retries or releases the
         // session, and holds no alias. Raising here as well would be a second row for the same
         // silence. The watch stays armed so the sweep's own re-read is the one that judges it.
-        var owners = await StandingBootWatchObservation.ReadOwnersAsync(db, session.Id, ct);
-        var taskOwner = await StandingBootWatchObservation.ReadTaskOwnerAsync(db, session.Id, ct);
+        var owners = await StandingBootWarningStore.ReadOwnersAsync(db, session.Id, ct);
+        var taskOwner = await StandingBootWarningStore.ReadTaskOwnerAsync(db, session.Id, ct);
         if (taskOwner is StandingBootTaskOwner.Dispatched or StandingBootTaskOwner.Working)
         {
             _logger.LogDebug(
@@ -277,8 +277,14 @@ public sealed class BootReplyWatchdogService
 
         // The watch stays armed: a later operator stage can follow, and a model reply disarms it.
         var writer = new StandingBootWarningWriter(
-            WriterContextFactory ?? (() => new AppDbContext(
-                (DbContextOptions<AppDbContext>)db.GetService<IDbContextOptions>())),
+            () => new StandingBootWarningStore(
+                WriterContextFactory?.Invoke() ?? new AppDbContext(
+                    (DbContextOptions<AppDbContext>)db.GetService<IDbContextOptions>()),
+                async (writerDb, lockedSession, launchClock, token) =>
+                {
+                    var turn = await BootReplyWatch.LoadBootTurnAsync(writerDb, lockedSession, launchClock, token);
+                    return turn is null ? null : (turn.PromptSequence, turn.PromptAt);
+                }),
             _events,
             _logger);
         var outcome = await writer.RecordAsync(

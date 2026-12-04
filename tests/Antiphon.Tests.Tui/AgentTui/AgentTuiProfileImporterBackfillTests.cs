@@ -82,7 +82,8 @@ public class AgentTuiProfileImporterBackfillTests
         await DbContext.SaveChangesAsync();
 
         var importer = new AgentTuiProfileImporter(
-            DbContext,
+            new AgentTuiProfileImportStore(DbContext),
+            new EfUnitOfWork(DbContext),
             Options.Create(new AgentRegistrySettings
             {
                 DefaultDefinition = "claude-main",

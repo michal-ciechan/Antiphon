@@ -2,9 +2,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -26,7 +23,7 @@ namespace Antiphon.Server.Application.Services;
 /// held row reads as no row, logged at Debug, and the next tick decides again. No runner call is
 /// made while the lock is held.</para>
 /// </summary>
-internal sealed class StandingBootWarningWriter(Func<AppDbContext> contexts, IEventBus? events, ILogger logger)
+internal sealed class StandingBootWarningWriter(Func<IStandingBootWarningStore> stores, IEventBus? events, ILogger logger)
 {
     internal enum Outcome
     {
@@ -50,13 +47,10 @@ internal sealed class StandingBootWarningWriter(Func<AppDbContext> contexts, IEv
         var key = StandingBootWatchPolicy.Key(episode.Prefix, stage);
         try
         {
-            await using (var db = contexts())
+            await using (var store = stores())
             {
-                await using var tx = await db.Database.BeginTransactionAsync(ct);
-                var session = await db.AgentSessions
-                    .FromSqlInterpolated($"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {episode.SessionId} FOR UPDATE SKIP LOCKED")
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync(ct);
+                await using var tx = await store.UnitOfWork.BeginAsync(ct, joinExisting: false);
+                var session = await store.TryLockSessionAsync(episode.SessionId, ct);
                 if (session is null)
                 {
                     logger.LogDebug(
@@ -65,32 +59,26 @@ internal sealed class StandingBootWarningWriter(Func<AppDbContext> contexts, IEv
                     return Outcome.Contended;
                 }
 
-                var owners = await StandingBootWatchObservation.ReadOwnersAsync(db, episode.SessionId, ct);
-                var taskOwner = await StandingBootWatchObservation.ReadTaskOwnerAsync(db, episode.SessionId, ct);
+                var owners = await store.ReadOwnersAsync(episode.SessionId, ct);
+                var taskOwner = await store.ReadTaskOwnerAsync(episode.SessionId, ct);
                 var current = StandingBootWatchObservation.FromRow(
                     session, owners, taskOwner, bootWaitMinutes, modelWaitMinutes, now);
                 if (!SameOwnerAndSession(current, episode))
                     return Outcome.IdentityChanged;
 
-                var recorded = await db.AgentIncidents.AsNoTracking()
-                    .Where(i => i.SessionId == episode.SessionId
-                        && i.Kind == AgentIncidentKind.LivenessProbeFailed
-                        && i.FailureReason != null
-                        && i.FailureReason.StartsWith(StandingBootWatchPolicy.KeyPrefix))
-                    .Select(i => i.FailureReason)
-                    .ToListAsync(ct);
+                var recorded = await store.ReadWarningKeysAsync(episode.SessionId, StandingBootWatchPolicy.KeyPrefix, ct);
                 if (StandingBootWatchPolicy.IsRecorded(recorded, episode.Prefix, stage))
                     return Outcome.Duplicate;
 
-                var turn = await BootReplyWatch.LoadBootTurnAsync(db, session, episode.Facts.LaunchClock, ct);
+                var turn = await store.ReadBootPromptAsync(session, episode.Facts.LaunchClock, ct);
                 if (turn is null
-                    || turn.PromptSequence != episode.Facts.PromptSequence
-                    || turn.PromptAt != episode.Facts.PromptAt)
+                    || turn.Value.PromptSequence != episode.Facts.PromptSequence
+                    || turn.Value.PromptAt != episode.Facts.PromptAt)
                 {
                     return Outcome.IdentityChanged;
                 }
 
-                db.AgentIncidents.Add(new AgentIncident
+                store.AddWarning(new AgentIncident
                 {
                     Id = Guid.NewGuid(),
                     AgentId = episode.AgentId,
@@ -105,7 +93,7 @@ internal sealed class StandingBootWarningWriter(Func<AppDbContext> contexts, IEv
                     FailureReason = key,
                     CreatedAt = now,
                 });
-                await db.SaveChangesAsync(ct);
+                await store.UnitOfWork.SaveAsync(ct);
                 await tx.CommitAsync(ct);
             }
         }

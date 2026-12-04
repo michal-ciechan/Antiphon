@@ -2,19 +2,8 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
-
-/// <summary>The open task that owns a session, if any (CARD-1156 D-3 item 4).</summary>
-internal enum StandingBootTaskOwner
-{
-    None = 0,
-    Queued = 1,
-    Dispatched = 2,
-    Working = 3,
-    Blocked = 4,
-}
 
 /// <summary>
 /// What the standing boot sweep knows when it decides (CARD-1156 D-3). Every nullable field is
@@ -56,41 +45,6 @@ internal sealed record StandingBootWatchObservation(
     internal static readonly SessionStatus[] LiveStatuses =
         [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
-    private static readonly AgentTaskStatus[] OpenTaskStatuses =
-        [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
-
-    /// <summary>The agent rows whose persistent pointer names this session. One read.</summary>
-    internal static async Task<IReadOnlyList<StandingBootOwner>> ReadOwnersAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        var id = sessionId.ToString("D");
-        return await db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId == id)
-            .Select(a => new StandingBootOwner(a.Id, a.AlwaysOn))
-            .ToListAsync(ct);
-    }
-
-    /// <summary>
-    /// The open task owning this session, strongest first: an active (Working, Dispatched) owner
-    /// before a waiting (Blocked, Queued) one. One read. Terminal history is not an owner.
-    /// </summary>
-    internal static async Task<StandingBootTaskOwner> ReadTaskOwnerAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        var statuses = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && OpenTaskStatuses.Contains(t.Status))
-            .Select(t => t.Status)
-            .Distinct()
-            .ToListAsync(ct);
-        if (statuses.Count == 0)
-            return StandingBootTaskOwner.None;
-        if (statuses.Contains(AgentTaskStatus.Working))
-            return StandingBootTaskOwner.Working;
-        if (statuses.Contains(AgentTaskStatus.Dispatched))
-            return StandingBootTaskOwner.Dispatched;
-        return statuses.Contains(AgentTaskStatus.Blocked) ? StandingBootTaskOwner.Blocked : StandingBootTaskOwner.Queued;
-    }
-
     /// <summary>
     /// The session-level facts that need no query: provider, rules, liveness, generation, launch
     /// clock and owner shape. <paramref name="session"/> null is a missing row (every field unknown).
@@ -126,8 +80,8 @@ internal sealed record StandingBootWatchObservation(
 
     /// <summary>
     /// The full observation for one overdue standing candidate (CARD-1156 S2), over the owner
-    /// pointers and open-task owner the caller read (<see cref="ReadOwnersAsync"/>,
-    /// <see cref="ReadTaskOwnerAsync"/>): then the boot predicate on this launch (the model-reply
+    /// pointers and open-task owner the caller read (<see cref="StandingBootWarningStore.ReadOwnersAsync"/>,
+    /// <see cref="StandingBootWarningStore.ReadTaskOwnerAsync"/>): then the boot predicate on this launch (the model-reply
     /// EXISTS and the prompt rows). A task-owned session stops before any prompt work: no open task
     /// owner is ever admitted, so its prompt fields stay unknown.
     /// </summary>
@@ -156,6 +110,3 @@ internal sealed record StandingBootWatchObservation(
         };
     }
 }
-
-/// <summary>An agent whose persistent pointer names the session.</summary>
-internal sealed record StandingBootOwner(Guid AgentId, bool AlwaysOn);

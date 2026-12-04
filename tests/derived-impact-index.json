@@ -2995,9 +2995,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 110,
+      "classes": 111,
       "reason": "cap",
-      "owed": 85,
+      "owed": 86,
       "first": [
         "RoutingPinServiceTests",
         "StartRefAvailabilityTests",
@@ -3023,6 +3023,7 @@
         "AgentTaskReviewEvidenceTests",
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTuiLaunchResolverTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfilePolicyTests",
         "ApiKeyStoreTests",
         "BlockedTaskParkDeliveryTests",
@@ -7606,22 +7607,23 @@
     },
     {
       "path": "server/Application/Settings/AgentRegistrySettings.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
+        "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
         "AgentTuiProfileConcurrencyTests",
         "BoardServiceIntegrationTests",
         "Card0168InteractiveProbeTests",
         "CardCorrectionIntegrationTests",
         "CardReviewServiceIntegrationTests",
-        "CardVerificationPolicyTests",
-        "CardWorkTransitionServiceTests"
+        "CardVerificationPolicyTests"
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
         "AgentSessionServiceIntegrationTests",
+        "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
@@ -8710,9 +8712,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 221,
+      "classes": 222,
       "reason": "cap",
-      "owed": 196,
+      "owed": 197,
       "first": [
         "CodexPhoneHomeProjectionTests",
         "PhoneHomeTaskRoutingTests",
@@ -8757,6 +8759,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiPersistenceTests",
         "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfileServiceTests",
         "AgentWorkspaceProvisionerTests",
@@ -8924,18 +8927,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
+        "StandingSpecialistHealthServiceUnitTests",
         "ChannelOutboundFailurePolicyTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "StandingSessionSwitchConcurrencyTests",
         "TaskProgressStallSweepTests",
         "TranscriptBindingIncidentTests",
-        "AgentSessionServiceIntegrationTests",
-        "AgentTaskAutoTitleTests"
+        "AgentSessionServiceIntegrationTests"
       ],
       "owedClasses": [
         "AgentSessionServiceIntegrationTests",
@@ -8953,6 +8956,7 @@
         "SpecialistTaskRunnerDecisionTests",
         "StandingRestartEscalationTests",
         "StandingSessionSwitchConcurrencyTests",
+        "StandingSpecialistHealthServiceUnitTests",
         "TaskProgressStallSweepTests",
         "TranscriptBindingIncidentTests",
         "VerificationCleanupPostgresTests",
@@ -8961,9 +8965,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 301,
+      "classes": 302,
       "reason": "cap",
-      "owed": 276,
+      "owed": 277,
       "first": [
         "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -9148,6 +9152,7 @@
         "Phase9ProviderWaitWarningStoreTests",
         "Phase9SessionReconciliationStoreTests",
         "Phase9SessionRuntimeActionStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
         "Phase9WorkspaceSlotReleaseStoreTests",
         "PhoneHomeDeferredKillTests",
@@ -9851,17 +9856,21 @@
     },
     {
       "path": "server/Domain/Entities/AgentTuiProfile.cs",
-      "classes": 28,
+      "classes": 30,
       "reason": "cap",
-      "owed": 3,
+      "owed": 5,
       "first": [
         "AgentTuiPersistenceTests",
         "AgentTuiProfilePolicyTests",
+        "AgentTuiProfileImportValidationTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "WholeMigrationHistoryTests"
       ],
       "owedClasses": [
         "AgentTuiPersistenceTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfilePolicyTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -10933,9 +10942,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 685,
+      "classes": 687,
       "reason": "cap",
-      "owed": 660,
+      "owed": 662,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -11341,6 +11350,7 @@
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
         "Phase9AgentTaskLandRequestStoreTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AuditStoreTests",
@@ -11384,6 +11394,7 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -11611,9 +11622,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 684,
+      "classes": 686,
       "reason": "cap",
-      "owed": 659,
+      "owed": 661,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -12018,6 +12029,7 @@
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
         "Phase9AgentTaskLandRequestStoreTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AuditStoreTests",
@@ -12061,6 +12073,7 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -12288,11 +12301,11 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 267,
+      "classes": 270,
       "reason": "cap",
-      "owed": 242,
+      "owed": 245,
       "first": [
-        "AgentTuiProfileServiceTests",
+        "SeatOccupancySamplerPostgresTests",
         "ExpectationEscalationTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "ProjectCascadeForeignKeyTests",
@@ -12332,7 +12345,7 @@
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTuiDiscoveryTests",
         "AgentTuiProfileConcurrencyTests",
-        "AgentTuiProfileServiceTests",
+        "AgentTuiProfileImporterBackfillTests",
         "AgentTuiSecretMigratorTests",
         "AlertPersistencePostgresTests",
         "AlertRoutingTests",
@@ -12442,6 +12455,7 @@
         "OutputDistillationTests",
         "PendingSettlementDeliveryTests",
         "Phase9AgentTaskLandRequestStoreTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AuditStoreTests",
@@ -12483,6 +12497,7 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -12518,6 +12533,7 @@
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
         "ScheduleSweepTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionHealthTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionRecoveryTests",
@@ -12548,9 +12564,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 684,
+      "classes": 686,
       "reason": "cap",
-      "owed": 659,
+      "owed": 661,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -12955,6 +12971,7 @@
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
         "Phase9AgentTaskLandRequestStoreTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AuditStoreTests",
@@ -12998,6 +13015,7 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -13270,9 +13288,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 685,
+      "classes": 687,
       "reason": "cap",
-      "owed": 660,
+      "owed": 662,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -13678,6 +13696,7 @@
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
         "Phase9AgentTaskLandRequestStoreTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AuditStoreTests",
@@ -13721,6 +13740,7 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -15752,9 +15772,9 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "Phase9RecoveryAndSupervisionStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
@@ -15777,6 +15797,7 @@
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "ReviewStoreTests",
@@ -17136,9 +17157,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 653,
+      "classes": 654,
       "reason": "cap",
-      "owed": 628,
+      "owed": 629,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -17218,6 +17239,7 @@
         "AgentTaskWorktreeBaseSyncDebtTests",
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfileServiceTests",
         "AgentWorkspaceProvisionerTests",
@@ -18189,9 +18211,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "SettlementSyncRecoveryUnitTests",
         "SpecialistTaskRunnerDecisionTests",
@@ -18199,12 +18221,13 @@
         "TaskWorktreeRetirementPolicyTests",
         "VerificationExecutionUnitTests",
         "AgentPinnedInstructionValidationTests",
-        "AlertPersistenceTests",
-        "BoardServiceDefaultsTests"
+        "AgentTuiProfileImportValidationTests",
+        "AlertPersistenceTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
         "AgentPinnedInstructionValidationTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfilePolicyTests",
         "AgentTuiSecretMigrationPolicyTests",
         "AlertPersistenceTests",
@@ -18460,9 +18483,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 589,
+      "classes": 591,
       "reason": "cap",
-      "owed": 564,
+      "owed": 566,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -18805,6 +18828,7 @@
         "ParkedMessageSweepServiceTests",
         "PendingNoteWithholdTests",
         "Phase9AgentTaskLandRequestStoreTests",
+        "Phase9AgentTuiProfileImportStoreTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AuditStoreTests",
@@ -18848,6 +18872,7 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9SetupAndGrokStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -26017,6 +26042,7 @@
       "path": "server/Application/Services/AgentTuiProfileImporter.cs",
       "classes": [
         "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfileServiceTests"
       ]
@@ -26037,6 +26063,7 @@
         "AgentTuiDiscoveryTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfilePolicyTests",
         "AgentTuiProfileServiceTests",
@@ -30944,7 +30971,7 @@
         "AgentRegistryTests",
         "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
-        "AgentSupervisionTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileServiceTests",
         "ApiKeyLaunchPathTests",
         "ClaudeAdapterLocalShellTests",
@@ -32335,6 +32362,7 @@
         "GrokSignInIncidentTests",
         "HerdrSupervisionAttentionTests",
         "IncidentPageNotifierTests",
+        "Phase9StandingBootWarningStoreTests",
         "PhoneHomeDeferredKillTests",
         "RemoteControlModalAttentionTests",
         "RemoteControlModalPersistenceTests",
@@ -32343,8 +32371,7 @@
         "SessionMessageQueueInterruptedAttemptTests",
         "StandingBootAttentionTests",
         "StandingBootWatchdogTests",
-        "StandingSessionSelectionTests",
-        "StandingSpecialistHealthServiceUnitTests"
+        "StandingSessionSelectionTests"
       ]
     },
     {
@@ -32708,6 +32735,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfilePolicyTests",
         "AgentTuiProfileReaderTests",
         "AgentTuiSecretMigrationPolicyTests",
@@ -32788,6 +32816,7 @@
       "path": "server/Domain/Entities/ApiKey.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigrationPolicyTests",
         "ApiKeyEnvResolverTests",
@@ -34764,6 +34793,15 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/AgentTuiProfileImportStore.cs",
+      "classes": [
+        "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileServiceTests",
+        "Phase9AgentTuiProfileImportStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/AgentTuiProfileReader.cs",
       "classes": [
         "AgentTaskStandingAgentDispatchTests",
@@ -35266,6 +35304,7 @@
         "AgentTaskPipelineStatusTests",
         "AgentTaskReplyIntegrationTests",
         "AgentTaskReviewEvidenceTests",
+        "AgentTuiProfileServiceTests",
         "CallerWakeTests",
         "CardFileBoardLookupTests",
         "ChannelInboundRecoveryTests",
@@ -35278,7 +35317,6 @@
         "PostLandMutationDeliveryTests",
         "ProjectSetupServiceTests",
         "ReviewEvidenceRebindingTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionTests",
         "SessionStateWarmupTests",
@@ -36007,6 +36045,12 @@
         "StageOutcomeSummaryTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/StandingBootWarningStore.cs",
+      "classes": [
+        "Phase9StandingBootWarningStoreTests"
       ]
     },
     {
@@ -43912,6 +43956,7 @@
       "path": "tests/Antiphon.Tests.Tui/AgentTui/ReversibleApiKeyProtector.cs",
       "classes": [
         "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfileServiceTests"
       ]

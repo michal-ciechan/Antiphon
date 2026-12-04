@@ -907,84 +907,6 @@ public class AgentTuiProfileServiceTests
     }
 
     [Test]
-    public async Task Import_rejects_unclassified_environment_without_exposing_its_value()
-    {
-        const string canary = "synthetic-import-unclassified-canary";
-        var settings = new AgentRegistrySettings
-        {
-            DefaultDefinition = "claude",
-            Definitions =
-            {
-                ["claude"] = new AgentDefinition
-                {
-                    Kind = "ClaudeCode",
-                    Exe = "synthetic-wrapper",
-                    Env = new Dictionary<string, string> { ["NORMAL_SETTING"] = canary }
-                }
-            }
-        };
-
-        var exception = await Should.ThrowAsync<ValidationException>(() =>
-            CreateImporter(settings, new FakeTimeProvider(FixedNow))
-                .ImportAsync(CancellationToken.None));
-
-        var validationText = string.Join(
-            "\n",
-            exception.Errors.SelectMany(error => error.Value));
-        validationText.ShouldContain("NORMAL_SETTING");
-        validationText.ShouldNotContain(canary);
-        exception.Message.ShouldNotContain(canary);
-        (await DbContext.AgentTuiProfiles.CountAsync()).ShouldBe(0);
-
-        var maximumDefinitionName = new string('n', 200);
-        var boundedSettings = new AgentRegistrySettings
-        {
-            DefaultDefinition = maximumDefinitionName,
-            Definitions =
-            {
-                [maximumDefinitionName] = new AgentDefinition
-                {
-                    Kind = "ClaudeCode",
-                    Exe = "synthetic-wrapper"
-                }
-            }
-        };
-        var boundedResult = await CreateImporter(
-                boundedSettings,
-                new FakeTimeProvider(FixedNow))
-            .ImportAsync(CancellationToken.None);
-        boundedResult.ProfilesCreated.ShouldBe(1);
-        (await DbContext.AgentTuiProfiles.AsNoTracking().ToListAsync()).ShouldHaveSingleItem()
-            .SourceDefinitionName.ShouldBe(maximumDefinitionName);
-
-        var overlongDefinitionName = new string('x', 201);
-        var overlongSettings = new AgentRegistrySettings
-        {
-            DefaultDefinition = overlongDefinitionName,
-            Definitions =
-            {
-                [overlongDefinitionName] = new AgentDefinition
-                {
-                    Kind = "ClaudeCode",
-                    Exe = "synthetic-wrapper"
-                }
-            }
-        };
-        var overlongException = await Should.ThrowAsync<ValidationException>(() =>
-            CreateImporter(
-                    overlongSettings,
-                    new FakeTimeProvider(FixedNow))
-                .ImportAsync(CancellationToken.None));
-        var overlongValidationText = string.Join(
-            "\n",
-            overlongException.Errors.SelectMany(error => error.Value));
-        overlongValidationText.ShouldContain("200");
-        overlongValidationText.ShouldNotContain(overlongDefinitionName);
-        overlongException.Message.ShouldNotContain(overlongDefinitionName);
-        (await DbContext.AgentTuiProfiles.CountAsync()).ShouldBe(1);
-    }
-
-    [Test]
     public async Task Import_shares_one_global_key_per_secret_name_and_refuses_conflicting_values()
     {
         // CARD-0114: definitions that declare the same secret share one global API key; a different value for the
@@ -1146,7 +1068,8 @@ public class AgentTuiProfileServiceTests
         AgentRegistrySettings settings,
         TimeProvider timeProvider) =>
         new(
-            DbContext,
+            new AgentTuiProfileImportStore(DbContext),
+            new EfUnitOfWork(DbContext),
             Options.Create(settings),
             new ReversibleApiKeyProtector(),
             new AgentTuiRunnerCatalog(),
