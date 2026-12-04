@@ -4789,9 +4789,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 39,
+      "classes": 38,
       "reason": "cap",
-      "owed": 14,
+      "owed": 13,
       "first": [
         "C0824RefOnlyProducerLifecycleTests",
         "CheckpointSourceApprovalTests",
@@ -4804,7 +4804,6 @@
       ],
       "owedClasses": [
         "C0824RefOnlyProducerLifecycleTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -13834,6 +13833,22 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerEventHub.cs",
+      "classes": 28,
+      "reason": "cap",
+      "owed": 3,
+      "first": [
+        "RunnerTaskConversationTests",
+        "TranscriptSinceReadTests",
+        "TranscriptTailerBoundPollTests"
+      ],
+      "owedClasses": [
+        "RunnerTaskConversationTests",
+        "TranscriptSinceReadTests",
+        "TranscriptTailerBoundPollTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Contracts/ConditionalInput.cs",
       "classes": 37,
       "reason": "cap",
@@ -15058,9 +15073,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
-      "classes": 88,
+      "classes": 87,
       "reason": "cap",
-      "owed": 63,
+      "owed": 62,
       "first": [
         "C1022BackendLaunchTests",
         "GrokRulesRunnerRefusalTests",
@@ -15073,7 +15088,6 @@
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1022BackendCapabilitiesTests",
         "C1022BackendLaunchTests",
         "C1677TempFamilyRegistryTests",
@@ -15214,23 +15228,22 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 94,
+      "classes": 83,
       "reason": "cap",
-      "owed": 69,
+      "owed": 58,
       "first": [
-        "SessionBufferBoundsTests",
-        "SessionRunnerEventHubTests",
+        "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
-        "C1022BackendLaunchTests",
-        "GrokRulesRunnerRefusalTests",
-        "HerdrAttachTests",
-        "PtyConditionalReadTests",
-        "RunnerPlatformLaunchTests"
+        "CompactionContinuationStopTests",
+        "DelegateBranchDeliveryTests",
+        "GrokHerdrRealCliStubProxyCanaryTests",
+        "GrokRulesHttpAcceptanceTests",
+        "HerdrPaneChildKillTests",
+        "HerdrStatusPushTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
         "C1022BackendCapabilitiesTests",
-        "C1022BackendLaunchTests",
         "C1677TempSweepDispatchTests",
         "C1677TempSweepNativeTests",
         "C1793SessionPwshCacheTests",
@@ -15239,10 +15252,10 @@
         "Card1636AdoptionIdentityTests",
         "Card1653FreshLaunchIdentityTests",
         "Card1653PeerCheckTests",
+        "Card1653RefusalRetainsHostTests",
         "ClaudeDialogInputGuardTests",
         "CodexRealCliStubProxyCanaryTests",
         "CodexRunnerBoundaryGuardTests",
-        "CodexTranscriptTailerTests",
         "CompactionContinuationStopTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
@@ -15250,12 +15263,8 @@
         "GrokHerdrRealCliStubProxyCanaryTests",
         "GrokLaunchArgsValidationTests",
         "GrokRulesAdoptionTests",
-        "GrokRulesCompactionRecoveryTests",
         "GrokRulesHttpAcceptanceTests",
-        "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
-        "GrokRulesTransactionTests",
-        "HerdrAttachTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrLabelFollowLiveTests",
         "HerdrNamedTabPlacementLiveTests",
@@ -15266,7 +15275,6 @@
         "HerdrSnapshotBoundedReadTests",
         "HerdrStatusPushTests",
         "LinuxRunnerCustodyLifecycleTests",
-        "LiveLaneIsolationTests",
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeEpochAgreementTests",
         "PhoneHomeMirrorJoinTests",
@@ -15274,7 +15282,6 @@
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
         "RemoteControlConditionalInputTests",
-        "ResumeReceiptReadinessTests",
         "RunnerCapabilitiesTests",
         "RunnerChildClaudeTokenInheritanceTests",
         "RunnerCodexCliEvidenceTests",
@@ -15285,17 +15292,13 @@
         "RunnerPlatformLaunchTests",
         "RunnerTaskConversationTests",
         "RunnerWorkspaceServiceTests",
-        "SessionBufferBoundsTests",
         "SessionCpuWatchdogTests",
         "SessionGenerationExitTests",
         "SessionLivenessTests",
-        "SessionRunnerEventHubTests",
+        "SessionRunnerCpuTests",
+        "TerminalSeatReleaseTests",
         "TestSessionTeardownTests",
-        "TranscriptIngestionLatencyProbeTests",
         "TranscriptSinceReadTests",
-        "TranscriptTailerBoundPollTests",
-        "TranscriptTailerCompactionTests",
-        "TranscriptTailerObservationTests",
         "UnixPtyArgvAdmissionTests"
       ]
     },
@@ -15335,21 +15338,20 @@
     },
     {
       "path": "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs",
-      "classes": 36,
+      "classes": 35,
       "reason": "cap",
-      "owed": 11,
+      "owed": 10,
       "first": [
         "RunnerPlatformLaunchTests",
         "RunnerStartupReadinessTests",
         "SessionLivenessTests",
         "DerivedImpactIndexTests",
         "ImpactedClassesSelectorTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepServerTests"
+        "C1677TempSweepServerTests",
+        "C1677TempSweepTests"
       ],
       "owedClasses": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -16233,9 +16235,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 156,
+      "classes": 155,
       "reason": "cap",
-      "owed": 131,
+      "owed": 130,
       "first": [
         "ContextCompactionSweepTests",
         "PhoneHomeRollingRunnerTests",
@@ -16273,7 +16275,6 @@
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
         "C0824RefOnlyReceiptTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -16382,17 +16383,15 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
-      "classes": 28,
+      "classes": 27,
       "reason": "cap",
-      "owed": 3,
+      "owed": 2,
       "first": [
-        "C1677TempSweepTests",
         "C2126EvidenceRetentionTests",
         "C1677TempFamilyRegistryTests"
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
-        "C1677TempSweepTests",
         "C2126EvidenceRetentionTests"
       ]
     },
@@ -17315,9 +17314,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
-      "classes": 57,
+      "classes": 56,
       "reason": "cap",
-      "owed": 32,
+      "owed": 31,
       "first": [
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
@@ -17339,7 +17338,6 @@
         "AgentTaskLandRemovalMatrixTests",
         "C0824PublishedBranchDeletionTests",
         "C0824RefOnlyLandingTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C0824WorkspaceSlotServerTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
@@ -20390,7 +20388,6 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/ReviewScratch.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -38120,6 +38117,27 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Abstractions/PhoneHomeAdoptionGate.cs",
+      "classes": [
+        "Card1619RunnerExitTests",
+        "CodexCliVersionProbeTests",
+        "PhoneHomeBackpressureTests",
+        "PhoneHomeCompletedCardTransportTests",
+        "PhoneHomeConnectionServiceTests",
+        "PhoneHomeEpochAgreementTests",
+        "PhoneHomeMirrorJoinTests",
+        "RunnerCodexCliEvidenceTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/PhoneHomeProcessIdentity.cs",
+      "classes": [
+        "C1022BackendCapabilitiesTests",
+        "PhoneHomeCompletedCardTransportTests",
+        "RunnerCodexCliEvidenceTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Abstractions/ProcessLivenessProbe.cs",
       "classes": [
         "BuildSlotEndToEndTests",
@@ -38166,9 +38184,105 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Abstractions/RunnerWorkspaceNoFollowDelete.cs",
+      "classes": [
+        "CodexSubscriptionUsageProbeTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/SessionInputLog.cs",
+      "classes": [
+        "CodexTranscriptTailerTests",
+        "PromptSubmissionMatchTests",
+        "ResumeReceiptReadinessTests",
+        "SessionRunnerCpuTests",
+        "TranscriptAdoptionSafetyTests",
+        "TranscriptTailerCompactionTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerEventHub.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "C1677TempSweepNativeTests",
+        "Card1619LinuxStopIntentTests",
+        "Card1653RefusalRetainsHostTests",
+        "ClaudeDialogInputGuardTests",
+        "CodexTranscriptTailerTests",
+        "GrokRulesCompactionRecoveryTests",
+        "GrokRulesTransactionTests",
+        "GrokTranscriptTailerTests",
+        "HerdrSnapshotBoundedReadTests",
+        "LiveLaneIsolationTests",
+        "PhoneHomeBackpressureTests",
+        "PhoneHomeConnectionServiceTests",
+        "PtyConditionalReadTests",
+        "ResumeReceiptReadinessTests",
+        "RunnerCapacityCountTests",
+        "RunnerCustodyReleaseTests",
+        "RunnerSessionGenerationTests",
+        "SessionRunnerCpuTests",
+        "SessionRunnerEventHubTests",
+        "TerminalSeatReleaseTests",
+        "TranscriptAdoptionSafetyTests",
+        "TranscriptIngestionLatencyProbeTests",
+        "TranscriptTailerCompactionTests",
+        "TranscriptTailerObservationTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerSettings.cs",
       "classes": [
         "SessionRunnerAbsenceEvidenceDocumentationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/TempSweepNative.cs",
+      "classes": [
+        "C0824WorkspaceSlotNativeRehomeTests",
+        "C1677TempSweepNativeTests",
+        "C1677TempSweepServerTests",
+        "C2126EvidenceRetentionTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/TerminalSeatReleaseObservation.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "TerminalSeatReleaseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/TerminalTranscriptCompletion.cs",
+      "classes": [
+        "TerminalSeatReleaseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/TranscriptClaimRegistry.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "CodexTranscriptTailerTests",
+        "TerminalSeatReleaseTests",
+        "TranscriptAdoptionSafetyTests",
+        "TranscriptClaimRegistryTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/TranscriptEntries.cs",
+      "classes": [
+        "ClaudeDialogInputGuardTests",
+        "TranscriptSinceReadTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Abstractions/TranscriptNormalizer.cs",
+      "classes": [
+        "Card1277PtyHostFixtureTests",
+        "ChannelPromptCorrelationUnitTests",
+        "HerdrAlwaysOnChannelParityTests",
+        "ImpactedClassesSelectorTests",
+        "TranscriptNormalizerTests"
       ]
     },
     {
@@ -38178,6 +38292,136 @@
         "SessionRunnerCpuTests",
         "TerminalSeatReleaseTests",
         "TranscriptWorkingStateTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/CodexA2AAgent.cs",
+      "classes": [
+        "CodexA2AEndpointTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/CodexExecEvents.cs",
+      "classes": [
+        "CodexExecUnitTests",
+        "HerdrPaneDisposalIdentityTests",
+        "LinuxServerRestartTests",
+        "TranscriptSinceClientTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/CodexTurnRunner.cs",
+      "classes": [
+        "CodexA2AEndpointTests",
+        "CodexExecUnitTests",
+        "CodexRunnerBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/RunnerA2ARegistration.cs",
+      "classes": [
+        "CodexExecUnitTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/RunnerA2ASettings.cs",
+      "classes": [
+        "CodexExecUnitTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexAuthProbe.cs",
+      "classes": [
+        "CodexAuthProbeTests",
+        "CodexRunnerBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexCliVersionProbe.cs",
+      "classes": [
+        "C1022BackendCapabilitiesTests",
+        "CodexCliVersionProbeTests",
+        "CodexCliVersionWindowsTests",
+        "CodexLaunchRefusalTests",
+        "RunnerCodexCliEvidenceTests",
+        "TaskParkPublicationTests",
+        "VerificationCleanupServiceTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexCliVersionRefreshService.cs",
+      "classes": [
+        "CodexCliVersionProbeTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexCliVersionSettings.cs",
+      "classes": [
+        "C1022BackendCapabilitiesTests",
+        "CodexCliVersionProbeTests",
+        "CodexCliVersionWindowsTests",
+        "CodexLaunchRefusalTests",
+        "RunnerCodexCliEvidenceTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexLaunchException.cs",
+      "classes": [
+        "CodexLaunchRefusalTests",
+        "CodexWindowsLaunchPolicyTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexLaunchProblemMapper.cs",
+      "classes": [
+        "CodexLaunchRefusalTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexSubscriptionUsageProbe.cs",
+      "classes": [
+        "CodexSubscriptionUsageProbeTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexTranscriptNormalizer.cs",
+      "classes": [
+        "ChannelPromptCorrelationUnitTests",
+        "CodexQuotaEvidenceTests",
+        "CodexTranscriptNormalizerTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexTranscriptTailer.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "CodexTranscriptTailerTests",
+        "TerminalSeatReleaseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexWindowsLaunchPolicy.cs",
+      "classes": [
+        "CodexCliVersionWindowsTests",
+        "CodexWindowsLaunchPolicyTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/ICodexPhoneHomeSettings.cs",
+      "classes": [
+        "CodexRunnerBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/ICodexQuotaProbe.cs",
+      "classes": [
+        "CodexRunnerBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/ICodexRunnerBackend.cs",
+      "classes": [
+        "CodexRunnerBoundaryGuardTests"
       ]
     },
     {
@@ -39121,42 +39365,6 @@
       ]
     },
     {
-      "path": "src/Antiphon.SessionRunner/A2A/CodexA2AAgent.cs",
-      "classes": [
-        "CodexA2AEndpointTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/A2A/CodexExecEvents.cs",
-      "classes": [
-        "CodexExecUnitTests",
-        "HerdrPaneDisposalIdentityTests",
-        "LinuxServerRestartTests",
-        "TranscriptSinceClientTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/A2A/CodexTurnRunner.cs",
-      "classes": [
-        "CodexA2AEndpointTests",
-        "CodexExecUnitTests",
-        "CodexRunnerBoundaryGuardTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/A2A/RunnerA2ARegistration.cs",
-      "classes": [
-        "CodexExecUnitTests",
-        "CodexRunnerBoundaryGuardTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/A2A/RunnerA2ASettings.cs",
-      "classes": [
-        "CodexExecUnitTests"
-      ]
-    },
-    {
       "path": "src/Antiphon.SessionRunner/AbsenceEvidenceRoutes.cs",
       "classes": [
         "DelegationDispatchRecoveryBoundaryTests",
@@ -39227,83 +39435,6 @@
       "path": "src/Antiphon.SessionRunner/ClaudeLaunchTrustSeed.cs",
       "classes": [
         "ClaudeLaunchTrustSeedTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexAuthProbe.cs",
-      "classes": [
-        "CodexAuthProbeTests",
-        "CodexRunnerBoundaryGuardTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexCliVersionProbe.cs",
-      "classes": [
-        "C1022BackendCapabilitiesTests",
-        "CodexCliVersionProbeTests",
-        "CodexCliVersionWindowsTests",
-        "CodexLaunchRefusalTests",
-        "RunnerCodexCliEvidenceTests",
-        "TaskParkPublicationTests",
-        "VerificationCleanupServiceTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexCliVersionRefreshService.cs",
-      "classes": [
-        "CodexCliVersionProbeTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexCliVersionSettings.cs",
-      "classes": [
-        "C1022BackendCapabilitiesTests",
-        "CodexCliVersionProbeTests",
-        "CodexCliVersionWindowsTests",
-        "CodexLaunchRefusalTests",
-        "RunnerCodexCliEvidenceTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexLaunchException.cs",
-      "classes": [
-        "CodexLaunchRefusalTests",
-        "CodexWindowsLaunchPolicyTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexLaunchProblemMapper.cs",
-      "classes": [
-        "CodexLaunchRefusalTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexSubscriptionUsageProbe.cs",
-      "classes": [
-        "CodexSubscriptionUsageProbeTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexTranscriptNormalizer.cs",
-      "classes": [
-        "ChannelPromptCorrelationUnitTests",
-        "CodexQuotaEvidenceTests",
-        "CodexTranscriptNormalizerTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexTranscriptTailer.cs",
-      "classes": [
-        "BlockedParkWireTests",
-        "CodexTranscriptTailerTests",
-        "TerminalSeatReleaseTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/CodexWindowsLaunchPolicy.cs",
-      "classes": [
-        "CodexCliVersionWindowsTests",
-        "CodexWindowsLaunchPolicyTests"
       ]
     },
     {
@@ -39483,12 +39614,6 @@
       ]
     },
     {
-      "path": "src/Antiphon.SessionRunner/ICodexRunnerBackend.cs",
-      "classes": [
-        "CodexRunnerBoundaryGuardTests"
-      ]
-    },
-    {
       "path": "src/Antiphon.SessionRunner/IKnownSessionProbe.cs",
       "classes": [
         "TranscriptAdoptionSafetyTests"
@@ -39514,19 +39639,6 @@
       "path": "src/Antiphon.SessionRunner/NativeTranscriptRanges.cs",
       "classes": [
         "RunnerTaskConversationTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/PhoneHomeAdoptionGate.cs",
-      "classes": [
-        "Card1619RunnerExitTests",
-        "CodexCliVersionProbeTests",
-        "PhoneHomeBackpressureTests",
-        "PhoneHomeCompletedCardTransportTests",
-        "PhoneHomeConnectionServiceTests",
-        "PhoneHomeEpochAgreementTests",
-        "PhoneHomeMirrorJoinTests",
-        "RunnerCodexCliEvidenceTests"
       ]
     },
     {
@@ -39585,14 +39697,6 @@
         "BlockedParkWireTests",
         "TerminalSeatReleaseTests",
         "UnixPtyArgvAdmissionTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/PhoneHomeProcessIdentity.cs",
-      "classes": [
-        "C1022BackendCapabilitiesTests",
-        "PhoneHomeCompletedCardTransportTests",
-        "RunnerCodexCliEvidenceTests"
       ]
     },
     {
@@ -39826,7 +39930,6 @@
     {
       "path": "src/Antiphon.SessionRunner/RunnerTempSweep.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -39927,12 +40030,6 @@
         "RunnerWorkspaceServiceTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/RunnerWorkspaceNoFollowDelete.cs",
-      "classes": [
-        "CodexSubscriptionUsageProbeTests"
       ]
     },
     {
@@ -40130,17 +40227,6 @@
       ]
     },
     {
-      "path": "src/Antiphon.SessionRunner/SessionInputLog.cs",
-      "classes": [
-        "CodexTranscriptTailerTests",
-        "PromptSubmissionMatchTests",
-        "ResumeReceiptReadinessTests",
-        "SessionRunnerCpuTests",
-        "TranscriptAdoptionSafetyTests",
-        "TranscriptTailerCompactionTests"
-      ]
-    },
-    {
       "path": "src/Antiphon.SessionRunner/SessionReadLaunchRoutes.cs",
       "classes": [
         "RunnerReadJsonTests"
@@ -40270,17 +40356,18 @@
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
       "classes": [
         "BlockedParkWireTests",
+        "C1022BackendLaunchTests",
         "Card1619LinuxStopIntentTests",
         "Card1619RunnerExitTests",
-        "Card1653RefusalRetainsHostTests",
         "Card1653SocketDirTests",
         "CodexBootWedgeProbeTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
         "CodexLaunchRefusalTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "GrokRulesFileLaunchTests",
-        "GrokTranscriptTailerTests",
+        "GrokRulesRunnerRefusalTests",
         "HerdrAdoptionSweepTests",
+        "HerdrAttachTests",
         "HerdrEventPumpTests",
         "HerdrLaunchShapeTests",
         "HerdrRunnerSessionTests",
@@ -40290,9 +40377,8 @@
         "RunnerCapacityCountTests",
         "RunnerSessionGenerationTests",
         "RunnerStartupDiagnosticsTests",
-        "SessionRunnerCpuTests",
+        "SessionBufferBoundsTests",
         "SessionRunnerRuntimeTests",
-        "TerminalSeatReleaseTests",
         "TranscriptAdoptionSafetyTests"
       ]
     },
@@ -40303,49 +40389,9 @@
       ]
     },
     {
-      "path": "src/Antiphon.SessionRunner/TerminalSeatReleaseObservation.cs",
-      "classes": [
-        "BlockedParkWireTests",
-        "TerminalSeatReleaseTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/TerminalTranscriptCompletion.cs",
-      "classes": [
-        "TerminalSeatReleaseTests"
-      ]
-    },
-    {
       "path": "src/Antiphon.SessionRunner/TranscriptCandidateProbe.cs",
       "classes": [
         "TranscriptAdoptionSafetyTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/TranscriptClaimRegistry.cs",
-      "classes": [
-        "BlockedParkWireTests",
-        "CodexTranscriptTailerTests",
-        "TerminalSeatReleaseTests",
-        "TranscriptAdoptionSafetyTests",
-        "TranscriptClaimRegistryTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/TranscriptEntries.cs",
-      "classes": [
-        "ClaudeDialogInputGuardTests",
-        "TranscriptSinceReadTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/TranscriptNormalizer.cs",
-      "classes": [
-        "Card1277PtyHostFixtureTests",
-        "ChannelPromptCorrelationUnitTests",
-        "HerdrAlwaysOnChannelParityTests",
-        "ImpactedClassesSelectorTests",
-        "TranscriptNormalizerTests"
       ]
     },
     {
@@ -43850,7 +43896,6 @@
       "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.BriefIdentity.cs",
       "classes": [
         "BootStallDocumentationTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -44662,7 +44707,6 @@
     {
       "path": "tests/Antiphon.Tests/Application/SessionGenerationExitTests.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -44856,7 +44900,6 @@
     {
       "path": "tests/Antiphon.Tests/Application/TaskWorktreeRetirementTests.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -46312,7 +46355,6 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/RcFullTimingContractTests.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -46329,7 +46371,6 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/RcHistoricalEvidenceTests.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -46915,10 +46956,10 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677RetentionSettingsTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
+        "C1677TempSweepTests",
         "CallerWakeTests",
         "NativeLinuxPolicyExecutionTests",
         "NightlyPolicyTests",
@@ -48176,7 +48217,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
       "classes": [
         "AgentTaskDeliveryWatchdogTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -48681,7 +48721,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RemoteControlPtyLane.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -48727,7 +48766,6 @@
       "classes": [
         "C0824RefOnlyProducerLifecycleTests",
         "C0824RefOnlyProvisionTests",
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
         "C1677TempFamilyRegistryTests",
@@ -49160,7 +49198,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestClassificationPolicyTests.cs",
       "classes": [
-        "C0824WorkspaceSlotNativeRehomeTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
