@@ -77,6 +77,8 @@ public sealed class CodexBoundaryGuardTests
         ("server/Application/Services/HerdrAgentKindMap.cs", "kind-to-Herdr-kind enum map at the Herdr boundary"),
         ("server/Application/Services/AgentTuiMetrics.cs", "display: the metric label for a kind"),
         ("server/Application/Services/ProviderCapacityNotice.cs", "display: the provider name in a capacity notice"),
+        ("server/Application/Review/ReviewTraceProviders.cs", "catalog data: the kind-to-model-vendor map for trace display"),
+        ("server/Application/Review/ReviewTraceSessions.cs", "catalog data: the kind-to-vendor fallback for a session's trace provider"),
     ];
 
     [Test]

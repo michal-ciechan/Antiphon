@@ -12,6 +12,7 @@ namespace Antiphon.Tests.Review;
 /// link; a set value must be an absolute http(s) URL template with exactly the <c>{traceId}</c> placeholder, without user
 /// information, and the startup error never repeats the value.
 /// </summary>
+[Category("Unit")]
 public sealed class ReviewTraceViewerSettingsTests
 {
     private const string Phoenix = "https://phoenix.example/projects/review/traces/{traceId}";

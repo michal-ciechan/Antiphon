@@ -23998,6 +23998,7 @@
     {
       "path": "server/Application/Review/ReviewTraceProviders.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests"
       ]
@@ -24005,6 +24006,7 @@
     {
       "path": "server/Application/Review/ReviewTraceSessions.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTracePropagationTests",
