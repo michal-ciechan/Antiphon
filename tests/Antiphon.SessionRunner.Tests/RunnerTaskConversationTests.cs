@@ -87,7 +87,7 @@ public sealed class RunnerTaskConversationTests
             }
 
             await using var recovered = SessionRunnerRuntime.RunnerSession.CreateAdoptedHerdrExited(
-                new HerdrPaneSidecar
+                HerdrSessionState.Retired(new HerdrPaneSidecar
                 {
                     SessionId = sessionId,
                     WorkspaceKey = "test",
@@ -95,7 +95,7 @@ public sealed class RunnerTaskConversationTests
                     TabId = "tab",
                     PaneId = "pane",
                     AcceptedStartedAt = resumedAt,
-                }, settings, events, NullLogger.Instance, "test exit");
+                }), settings, events, NullLogger.Instance, "test exit");
             var conversations = recovered.ToDto().TaskConversations!;
             conversations.Select(row => row.RangeId).Distinct().Count().ShouldBe(2);
             conversations.Select(row => row with { RangeId = null, StartOffset = null, EndOffset = null, ShutdownOffset = null }).ShouldBe(new[]

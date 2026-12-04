@@ -203,11 +203,12 @@ through the internal `IHerdrRunnerBackend` (`IHerdrRunnerBackend.cs`), implement
 The session registry, launch gates, workspace admission, custody and absence evidence stay in the
 runtime; the backend reaches them through the runtime's internal members (`SessionTable`,
 `NewRunnerSession`, `CreationEffectAsync`, `RecordCreationAttemptUnderGate`, `RecordAdoptedAttempt`)
-in the same order and under the same locks. What stays, and why: the Herdr state of each session (the
+in the same order and under the same locks. What stayed, and why: the Herdr state of each session (the
 pane child behind `ISessionChild`, the pending and retired sidecars, the placement claim) on
 `RunnerSession`, now in its own partial file `SessionRunnerRuntime.RunnerSession.cs`, because it is
-read and written under the session's lock and the pane lease alongside its pty-host state; and the
-runtime constructor's `HerdrClient?` parameter, which DI and the hand-built runtimes use.
+read and written under the session's lock and the pane lease alongside its pty-host state (moved behind
+a port in slice 16, below); and the runtime constructor's `HerdrClient?` parameter, which DI and the
+hand-built runtimes use.
 
 `HerdrRunnerBoundaryGuardTests` (tests/Antiphon.Tests.Invariants, syntax tokens only) fails on a
 reference to a runner Herdr type (every `Herdr*`/`IHerdr*` type a runner `Herdr*.cs` file declares,
@@ -239,7 +240,8 @@ The cycle is broken by two ports the Herdr project declares and the runner imple
   (`AddHerdrRunner<SessionRunnerRuntime>`).
 - `IHerdrRunnerSession`: the existing `RunnerSession` members the backend and the event pump call (launch,
   attach, adopt, pending completion, verify, stamp, surface refresh, agent status, the Herdr state
-  accessors). The calls and the locks they take are unchanged.
+  accessors). The calls and the locks they take are unchanged. Since slice 16 the Herdr-typed members
+  are default members that reach `RunnerSession` through neutral callbacks (below).
 
 `Antiphon.SessionRunner.Abstractions` holds what both sides need and names no Herdr type: `ISessionChild`
 and its records, `IProcessLivenessProbe`, `SessionRunnerSettings`, `RunnerStartupDiagnostics`,
@@ -250,14 +252,39 @@ normalisation, from `RunnerWorkspaceService` and `RunnerWorkspaceUseGate`) and `
 (`GROK_HOME` with its test pin, Claude's projects root, the Grok session locator, from the transcript
 tailers).
 
-What stays in the runner, and why: the Herdr state of each session on `RunnerSession` (its critical
-sections also write the session's non-Herdr state, so an opaque Herdr session-state object needs a
-callback port into each section; a later slice), and the runtime constructor's `HerdrClient?`
-parameter (DI and the hand-built runtimes). The Herdr project grants `InternalsVisibleTo` to the runner
-for those references. `HerdrRunnerBoundaryGuardTests` now takes the Herdr types from the Herdr project,
-scans the runner and the abstractions with no file-name exemption (a runner `Herdr*.cs` file fails),
-exempts only the three ports, and checks the project references (abstractions and the Herdr project
-never reference the runner). The allow-list keeps its ten rows.
+What stays in the runner, and why: the runtime constructor's `HerdrClient?` parameter (DI and the
+hand-built runtimes). Until slice 16 the Herdr state of each session also stayed on `RunnerSession`
+(see below). The Herdr project grants `InternalsVisibleTo` to the runner for those references.
+`HerdrRunnerBoundaryGuardTests` takes the Herdr types from the Herdr project, scans the runner and the
+abstractions with no file-name exemption (a runner `Herdr*.cs` file fails), exempts only the ports, and
+checks the project references (abstractions and the Herdr project never reference the runner). Since
+slice 16 the allow-list holds one row (R1, the runtime constructor's `HerdrClient?`).
+
+### Herdr per-session state (slice 16)
+
+A runner session's Herdr state is backend-owned: `HerdrSessionState` (Herdr project) behind the fourth
+port, `IHerdrRunnerSessionState`, which `RunnerSession` holds opaquely in one field (`_herdrState`). It
+replaced the session's `_pendingSidecar`, `_retiredHerdrSidecar`, `_herdrPlacement` and
+`_onHerdrPaneSetChanged` fields and carries the inputs of the pane child (client, live-pane census,
+binding lookup, attach checkout, sidecar being adopted). The object is immutable; the session assigns the
+reference exactly where it used to write those fields: at the top of a launch or attach (no lock, as
+before), in the adoption publish under the session's `_gate` (a pending row's state is replaced by one
+with no pending sidecar, in the same section that cleared `_pendingSidecar`), and in the pending and
+exited-row factories. The pane child itself stays in the session's generic child slot as an
+`ISessionChild`; every Herdr-typed read of it (label child, locator, pane id, origin after launch, stop
+intents, label-snapshot retirement) is a static member of the port or of `HerdrSessionState`.
+
+The Herdr operations that used to sit inline in `RunnerSession` moved verbatim to `HerdrSessionState`:
+the surface refresh, the liveness bar, the verified stamp, the orphan close after a failed bar, and the
+pending kill. Where one of them read or wrote session state under the session's lock, it now calls the
+session's callback for that section on `IHerdrRunnerSession` (`FoldPaneSequence`, `StampHerdrVerified`,
+`CompletePendingAsExited`), which runs the same statements under the same `_gate`. The pane lease is
+taken by the Herdr code, on the same coordinator, before the callback, as before. The launch, attach and
+adoption bodies stay in `RunnerSession` (`StartPaneAsync`, `AttachPaneAsync`, `AdoptPaneAsync`) because
+nearly every statement in them is session state; the backend's `StartHerdrAsync`, `AttachHerdrAsync` and
+`AdoptHerdrAsync` are default members of `IHerdrRunnerSession` that build the state and call them. No
+lock was added, none moved, and no read moved inside or outside a lock; the pane lease is taken and
+released at the same points.
 
 ## Pwsh cache (CARD-1813)
 

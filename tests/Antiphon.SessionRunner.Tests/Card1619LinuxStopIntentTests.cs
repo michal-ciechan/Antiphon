@@ -141,7 +141,7 @@ public class Card1619LinuxStopIntentTests
         File.WriteAllText(path, json.ToJsonString());
         var persisted = HerdrPaneSidecar.TryLoad(path)!;
         await using var pending = f.NewRuntime();
-        pending.AdoptSessionForTests(SessionRunnerRuntime.RunnerSession.CreatePendingHerdr(persisted,
+        pending.AdoptSessionForTests(SessionRunnerRuntime.RunnerSession.CreatePendingHerdr(HerdrSessionState.Pending(persisted),
             new SessionRunnerSettings { SessionLogPath = f.Root, CpuWatchdogEnabled = false },
             new SessionRunnerEventHub(), NullLogger.Instance, new SystemProcessLivenessProbe()));
         var result = await pending.KillAsync(f.Id, TimeSpan.FromSeconds(5), default);
@@ -189,7 +189,7 @@ public class Card1619LinuxStopIntentTests
                 AcceptedStartedAt = f.Generation, Cwd = f.Root };
             var sidecarPath = HerdrPaneSidecar.PathFor(f.Root, f.Id);
             sidecar.SaveAtomic(sidecarPath);
-            pending.AdoptSessionForTests(SessionRunnerRuntime.RunnerSession.CreatePendingHerdr(sidecar,
+            pending.AdoptSessionForTests(SessionRunnerRuntime.RunnerSession.CreatePendingHerdr(HerdrSessionState.Pending(sidecar),
                 settings, new SessionRunnerEventHub(), NullLogger.Instance, new SystemProcessLivenessProbe()));
             var requested = await pending.KillAsync(f.Id, TimeSpan.FromSeconds(5), default);
             requested.Status.ShouldBe("Starting", "an unobserved/refused PID stop must retain the pending owner");

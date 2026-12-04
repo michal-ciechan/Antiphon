@@ -1,10 +1,10 @@
-# Herdr boundary allow-list for the session runner (owner decision 2026-12-01, Herdr extraction slices 7 and 8;
+# Herdr boundary allow-list for the session runner (owner decision 2026-12-01, Herdr extraction slices 7, 8 and 16;
 # HerdrRunnerBoundaryGuardTests; docs/herdr-sessions.md "Herdr boundary in the session runner" and "Herdr
 # project in the session runner"). Since slice 8 the runner's Herdr backend is the Antiphon.SessionRunner.Herdr
 # assembly. Runner files (src/Antiphon.SessionRunner and src/Antiphon.SessionRunner.Abstractions) that still name
 # a Herdr type: any Herdr*/IHerdr* type the Herdr project declares, except the ports IHerdrRunnerBackend,
-# IHerdrRunnerHost and IHerdrRunnerSession. Do not add rows to make a new reference pass: move it behind a
-# port. The list only shrinks; a stale row fails.
+# IHerdrRunnerHost, IHerdrRunnerSession and IHerdrRunnerSessionState. Do not add rows to make a new reference
+# pass: move it behind a port. The list only shrinks; a stale row fails.
 # R-groups: R1 enabled/capabilities, R2 launch a pane, R3 attach/inspect/placement check, R4 adopt after
 # restart, R5 pane alive / verified stamp, R6 kill/dispose + retire sidecar, R7 labels, R8 hosted
 # services, R9 unavailable -> 503, R10 absence evidence / temp sweep paths.
@@ -15,21 +15,8 @@
 # IHerdrRunnerBackend.Create as the IHerdrRunnerHost).
 R1 | src/Antiphon.SessionRunner/SessionRunnerRuntime.cs | HerdrClient
 #
-# RunnerSession (nested in SessionRunnerRuntime; its own partial file since slice 7) keeps the Herdr
-# state of a session: the pane child behind ISessionChild, the pending/retired sidecars and the
-# placement claim, read and written under the session's _gate lock and the pane lease on the same
-# paths as its pty-host state (launch, attach, adopt, verify, write/resize/kill while Pending, kill of
-# a Pending pane, label snapshot retirement). Slice 8 left it in place: the Herdr branches of those
-# critical sections also write the session's non-Herdr state (child, backend, screen, tailer, status,
-# events), so an opaque Herdr session-state object needs a callback port into each section; that is its
-# own slice. The backend reaches these members through IHerdrRunnerSession, which RunnerSession
-# implements, and the two IHerdrRunnerHost session factories sit in this file beside the RunnerSession
-# factories they wrap (HerdrPaneSidecar, HerdrPlacementCoordinator: no new names).
-R2+R3+R4+R5 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrClient
-R2+R3+R4+R5+R6+R7 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrPaneChild
-R2+R3+R4 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrPaneAllocator
-R2+R3+R4+R6 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrPlacementCoordinator
-R4+R6 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrPaneSidecar
-R3 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrAttachResult
-R5 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrApiException
-R5+R9 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrBackendUnavailableException
+# Slice 16 closed the eight RunnerSession rows (HerdrClient, HerdrPaneChild, HerdrPaneAllocator,
+# HerdrPlacementCoordinator, HerdrPaneSidecar, HerdrAttachResult, HerdrApiException,
+# HerdrBackendUnavailableException): the session's Herdr state is a backend-owned IHerdrRunnerSessionState
+# (HerdrSessionState) it holds opaquely, and the Herdr code reaches its locked sections through
+# IHerdrRunnerSession callbacks (docs/herdr-sessions.md "Herdr per-session state").

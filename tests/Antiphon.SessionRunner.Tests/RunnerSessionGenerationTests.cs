@@ -179,12 +179,12 @@ public class RunnerSessionGenerationTests
             var producerSettings = new SessionRunnerSettings { SessionLogPath = logRoot };
 
             _ = SessionRunnerRuntime.RunnerSession.CreateAdoptedHerdrExited(
-                sidecar, producerSettings, hub, NullLogger<SessionRunnerRuntime>.Instance,
+                HerdrSessionState.Retired(sidecar), producerSettings, hub, NullLogger<SessionRunnerRuntime>.Instance,
                 HerdrExitReasons.RestartPresumedDead);
             (await ReadExitAsync(producerEvents, cts.Token)).AcceptedStartedAt.ShouldBe(generationA);
 
             var pending = SessionRunnerRuntime.RunnerSession.CreatePendingHerdr(
-                sidecar, producerSettings, hub, NullLogger<SessionRunnerRuntime>.Instance, new StubProbe(true));
+                HerdrSessionState.Pending(sidecar), producerSettings, hub, NullLogger<SessionRunnerRuntime>.Instance, new StubProbe(true));
             pending.CompletePendingAsExited(HerdrExitReasons.RestartPresumedDead, 1);
             (await ReadExitAsync(producerEvents, cts.Token)).AcceptedStartedAt.ShouldBe(generationA);
 
