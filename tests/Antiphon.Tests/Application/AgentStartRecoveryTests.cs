@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -212,6 +213,8 @@ public class AgentStartRecoveryTests
         // this harness's copy of that registration was missed at the time.
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<AgentService>();

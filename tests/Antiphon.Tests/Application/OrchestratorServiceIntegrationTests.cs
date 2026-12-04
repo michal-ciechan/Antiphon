@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -652,66 +653,6 @@ public class OrchestratorServiceIntegrationTests
             unblockedCard.BoardColumnId.ShouldBe(graph.ReviewColumn.Id);
             unblockedCard.Status.ShouldBe(CardStatus.Review);
             (await verifyUnblocked.AgentSessions.CountAsync(s => s.CardId == unblockedCard.Id)).ShouldBe(1);
-        }
-        finally
-        {
-            await CleanupProjectsByTempRootAsync(tempRoot);
-            DeleteDirectoryBestEffort(tempRoot);
-        }
-    }
-
-    [Test]
-    public async Task Orchestrator_skips_card_when_global_concurrency_full()
-    {
-        await using var db = CreateContext();
-        var tempRoot = NewTempRoot();
-        try
-        {
-            var graph = CreateGraph(tempRoot, boardMaxConcurrent: 1);
-            var occupied = AddCard(graph, "OCCUPIED", graph.ActiveColumn);
-            db.Add(graph.Project);
-            await db.SaveChangesAsync();
-            db.AgentSessions.Add(NewSession(occupied.Id, SessionStatus.Running));
-            await db.SaveChangesAsync();
-
-            await using var harness = BuildHarness(tempRoot, []);
-
-            var result = await harness.Orchestrator.PollTickAsync(CancellationToken.None);
-
-            result.Dispatched.ShouldBe(0);
-            result.SkippedGlobalConcurrency.ShouldBe(1);
-            await using var verify = CreateContext();
-            (await verify.AgentSessions.CountAsync(s => s.CardId == graph.Card.Id)).ShouldBe(0);
-        }
-        finally
-        {
-            await CleanupProjectsByTempRootAsync(tempRoot);
-            DeleteDirectoryBestEffort(tempRoot);
-        }
-    }
-
-    [Test]
-    public async Task Orchestrator_respects_max_concurrent_by_column()
-    {
-        await using var db = CreateContext();
-        var tempRoot = NewTempRoot();
-        try
-        {
-            var graph = CreateGraph(tempRoot, boardMaxConcurrent: 5, columnMaxConcurrent: 1);
-            var occupied = AddCard(graph, "OCCUPIED", graph.ActiveColumn);
-            db.Add(graph.Project);
-            await db.SaveChangesAsync();
-            db.AgentSessions.Add(NewSession(occupied.Id, SessionStatus.Running));
-            await db.SaveChangesAsync();
-
-            await using var harness = BuildHarness(tempRoot, []);
-
-            var result = await harness.Orchestrator.PollTickAsync(CancellationToken.None);
-
-            result.Dispatched.ShouldBe(0);
-            result.SkippedColumnConcurrency.ShouldBe(1);
-            await using var verify = CreateContext();
-            (await verify.AgentSessions.CountAsync(s => s.CardId == graph.Card.Id)).ShouldBe(0);
         }
         finally
         {
@@ -1398,6 +1339,8 @@ public class OrchestratorServiceIntegrationTests
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddLogging();
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Review.Artifacts.S3;
 using Antiphon.Review.Artifacts.Postgres;
 using Microsoft.Extensions.Logging;
@@ -582,6 +583,7 @@ internal static class AntiphonComposition
         // Cancel/escalate on a delegated task must actually stop the delegate, not just relabel the row.
         builder.Services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
         builder.Services.AddScoped<RunAttemptStallDetector>();
+        builder.Services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         builder.Services.AddScoped<OrchestratorService>();
         builder.Services.AddScoped<ExternalTrackerSyncService>();
         // Delegated agent tasks (feature 007). The reply service is a SINGLETON because the runtime's
@@ -598,6 +600,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<CardSiblingInspectionHostedService>();
         builder.Services.AddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
         builder.Services.AddScoped<DispatchBaseWarningIntentService>();
+        builder.Services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
         builder.Services.AddScoped<DelegationOpenGate>();
         builder.Services.AddScoped<WorktreeHealthService>();
         builder.Services.AddScoped<InterimVerificationPolicy>();

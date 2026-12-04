@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -15,7 +13,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed class OrchestratorService
 {
 
-    private readonly AppDbContext _db;
+    private readonly IOrchestratorStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentTuiLaunchResolver? _launchResolver;
     private readonly AgentSessionLaunchComposer _launchComposer;
@@ -35,7 +34,8 @@ public sealed class OrchestratorService
     private readonly DelegationSettings _delegationSettings;
 
     public OrchestratorService(
-        AppDbContext db,
+        IOrchestratorStore store,
+        IUnitOfWork unitOfWork,
         AgentRegistry agentRegistry,
         AgentSessionLaunchComposer launchComposer,
         AgentSessionService sessionService,
@@ -52,7 +52,8 @@ public sealed class OrchestratorService
         AgentTuiLaunchResolver? launchResolver = null,
         ApiKeyEnvResolver? apiKeyEnvResolver = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _agentRegistry = agentRegistry;
         _launchResolver = launchResolver;
         _launchComposer = launchComposer;
@@ -88,8 +89,8 @@ public sealed class OrchestratorService
         }
 
         var candidates = await LoadEligibleCandidatesAsync(now, ct);
-        var activeByBoard = await CountActiveSessionsByBoardAsync(ct);
-        var activeByColumn = await CountActiveSessionsByColumnAsync(ct);
+        var activeByBoard = await _store.CountActiveSessionsByBoardAsync(ActiveSessionStatuses(), ct);
+        var activeByColumn = await _store.CountActiveSessionsByColumnAsync(ActiveSessionStatuses(), ct);
 
         var dispatched = 0;
         var skippedGlobal = 0;
@@ -145,8 +146,8 @@ public sealed class OrchestratorService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Failed to resolve agent launch for card {CardId}", candidate.CardId);
-                await _retryScheduler.ScheduleFailureAsync(_db, candidate.CardId, ex.Message, now, ct);
-                await _db.SaveChangesAsync(ct);
+                await ScheduleFailureAsync(candidate.CardId, ex.Message, now, ct);
+                await _unitOfWork.SaveAsync(ct);
                 failures++;
                 continue;
             }
@@ -194,26 +195,7 @@ public sealed class OrchestratorService
         var activeStatuses = ActiveSessionStatuses();
         var now = UtcNow();
 
-        var openTasks = await _db.AgentTasks
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId != null
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Select(t => new OpenRunningTask(
-                t.Id,
-                t.Title,
-                t.Role,
-                t.Status,
-                t.Kind,
-                t.RootTaskId,
-                t.ParentTaskId,
-                t.AgentName,
-                t.CardId,
-                t.TokensIn,
-                t.TokensOut,
-                t.CostUsd,
-                t.AgentSessionId!.Value))
-            .ToListAsync(ct);
+        var openTasks = await _store.ReadOpenTasksAsync(ct);
 
         var sessionIds = openTasks.Select(t => t.AgentSessionId).Distinct().ToList();
         var tasksBySession = openTasks
@@ -227,77 +209,25 @@ public sealed class OrchestratorService
             .ToList();
         var taskCards = cardIds.Count == 0
             ? new Dictionary<Guid, RunningTaskCard>()
-            : await _db.Cards
-                .AsNoTracking()
-                .Where(c => cardIds.Contains(c.Id))
-                .Select(c => new RunningTaskCard(
-                    c.Id,
-                    c.Identifier,
-                    c.Title,
-                    c.BoardId,
-                    c.Board.Name,
-                    c.Board.TrackerKind,
-                    c.Board.Project.LocalRepositoryPath))
-                .ToDictionaryAsync(c => c.Id, ct);
+            : await _store.ReadTaskCardsAsync(cardIds, ct);
 
         var parentByTaskId = new Dictionary<Guid, Guid?>();
         var rootIds = openTasks.Select(t => t.RootTaskId).Distinct().ToList();
         if (rootIds.Count > 0)
         {
-            var links = await _db.AgentTasks
-                .AsNoTracking()
-                .Where(t => rootIds.Contains(t.RootTaskId))
-                .Select(t => new { t.Id, t.ParentTaskId })
-                .ToListAsync(ct);
+            var links = await _store.ReadTaskLinksAsync(rootIds, ct);
             foreach (var link in links)
                 parentByTaskId[link.Id] = link.ParentTaskId;
         }
 
-        var scopedSessions = ApplyScope(_db.AgentSessions
-            .AsNoTracking()
-            .Include(s => s.Card).ThenInclude(c => c.Board).ThenInclude(b => b.Project)
-            .Include(s => s.RunAttempts).ThenInclude(a => a.TokenUsage)
-            .AsSplitQuery());
-        // Card-spawn sessions (CardId set) plus the current session of every open non-Check
-        // task. A cardless interactive terminal with no such task stays out.
-        var activeSessions = await scopedSessions
-            .Where(s => activeStatuses.Contains(s.Status)
-                && (s.CardId != null || sessionIds.Contains(s.Id)))
-            .ToListAsync(ct);
+        // Include card-spawn sessions and sessions that own open non-Check tasks.
+        var activeSessions = await _store.ReadActiveSessionsAsync(sessionIds, activeStatuses, ct);
 
-        var retryQueue = await ApplyScope(_db.RetrySchedules
-                .AsNoTracking()
-                .Include(r => r.Card).ThenInclude(c => c.Board).ThenInclude(b => b.Project)
-                .AsSplitQuery())
-            .Where(r => r.AttemptCount < r.MaxAttempts
-                && r.NextRetryAt != null
-                && r.NextRetryAt <= now)
-            .OrderBy(r => r.NextRetryAt)
-            .ThenBy(r => r.Card.Identifier)
-            .ToListAsync(ct);
+        var retryQueue = await _store.ReadRetryQueueAsync(now, ct);
 
-        var retryTaskRows = await ApplyScope(_db.AgentTasks
-                .AsNoTracking())
-            .Where(t => t.Status == AgentTaskStatus.Queued && t.Attempt > 1)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .OrderBy(t => t.CreatedAt)
-            .ThenBy(t => t.Id)
-            .Select(t => new
-            {
-                t.Id,
-                t.Title,
-                t.Attempt,
-                t.MaxAttempts,
-                t.FailureReason,
-                t.CardId,
-                CardIdentifier = t.Card != null ? t.Card.Identifier : null,
-                CardTitle = t.Card != null ? t.Card.Title : null,
-                BoardId = t.Card != null ? (Guid?)t.Card.BoardId : null,
-                BoardName = t.Card != null ? t.Card.Board.Name : null,
-            })
-            .ToListAsync(ct);
+        var retryTaskRows = await _store.ReadRetryTasksAsync(ct);
 
-        var usage = await GetCombinedUsageAsync(ct);
+        var usage = await _store.GetCombinedUsageAsync(ct);
 
         var candidates = new List<RunningFamilyRow>();
         foreach (var session in activeSessions)
@@ -449,16 +379,6 @@ public sealed class OrchestratorService
 
     public OrchestratorPauseResult Resume() => new(_controlState.Resume());
 
-    private IQueryable<AgentSession> ApplyScope(IQueryable<AgentSession> query)
-    {
-        return string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix)
-            ? query
-            : query.Where(s => s.CardId == null
-                || s.Card.Board.TrackerKind != TrackerKind.Internal
-                || (s.Card.Board.Project.LocalRepositoryPath != null
-                    && s.Card.Board.Project.LocalRepositoryPath.StartsWith(_settings.InternalTrackerRepositoryPathPrefix)));
-    }
-
     private bool CardInScope(TrackerKind trackerKind, string? localRepositoryPath)
     {
         if (string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix))
@@ -550,104 +470,11 @@ public sealed class OrchestratorService
         return ordered;
     }
 
-    private sealed record OpenRunningTask(
-        Guid Id,
-        string Title,
-        AgentTaskRole Role,
-        AgentTaskStatus Status,
-        AgentTaskKind Kind,
-        Guid RootTaskId,
-        Guid? ParentTaskId,
-        string? AgentName,
-        Guid? CardId,
-        long TokensIn,
-        long TokensOut,
-        decimal CostUsd,
-        Guid AgentSessionId);
-
-    private sealed record RunningTaskCard(
-        Guid Id,
-        string Identifier,
-        string Title,
-        Guid BoardId,
-        string BoardName,
-        TrackerKind TrackerKind,
-        string? ProjectPath);
-
     private sealed record RunningFamilyRow(
         OrchestratorRunningSessionDto Dto,
         DateTime StartedAt,
         Guid? TaskId,
         Guid? ParentTaskId);
-
-    private sealed record UsageSum(long TokensIn, long TokensOut, decimal CostUsd)
-    {
-        public static UsageSum Zero { get; } = new(0, 0, 0);
-
-        public UsageSum Add(UsageSum other) =>
-            new(TokensIn + other.TokensIn, TokensOut + other.TokensOut, CostUsd + other.CostUsd);
-    }
-
-    private IQueryable<RetrySchedule> ApplyScope(IQueryable<RetrySchedule> query)
-    {
-        return string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix)
-            ? query
-            : query.Where(r => r.Card.Board.TrackerKind != TrackerKind.Internal
-                || (r.Card.Board.Project.LocalRepositoryPath != null
-                    && r.Card.Board.Project.LocalRepositoryPath.StartsWith(_settings.InternalTrackerRepositoryPathPrefix)));
-    }
-
-    private IQueryable<RunAttempt> ApplyScope(IQueryable<RunAttempt> query)
-    {
-        return string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix)
-            ? query
-            : query.Where(a => a.Card.Board.TrackerKind != TrackerKind.Internal
-                || (a.Card.Board.Project.LocalRepositoryPath != null
-                    && a.Card.Board.Project.LocalRepositoryPath.StartsWith(_settings.InternalTrackerRepositoryPathPrefix)));
-    }
-
-    private IQueryable<AgentTask> ApplyScope(IQueryable<AgentTask> query)
-    {
-        return string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix)
-            ? query
-            : query.Where(t => t.CardId == null
-                || t.Card!.Board.TrackerKind != TrackerKind.Internal
-                || (t.Card.Board.Project.LocalRepositoryPath != null
-                    && t.Card.Board.Project.LocalRepositoryPath.StartsWith(_settings.InternalTrackerRepositoryPathPrefix)));
-    }
-
-    /// <summary>
-    /// Historical spend inside the current tracker scope: card-spawn <c>RunAttempt.TokenUsage</c>
-    /// plus every <c>AgentTask</c> row. Task rows are summed directly — not via
-    /// <c>AgentTaskCostWalk</c>, which would double-count a parent/child family.
-    /// </summary>
-    private async Task<UsageSum> GetCombinedUsageAsync(CancellationToken ct)
-    {
-        var run = await ApplyScope(_db.RunAttempts.AsNoTracking())
-            .Where(a => a.TokenUsage != null)
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                TokensIn = g.Sum(a => (long?)a.TokenUsage!.TokensIn) ?? 0,
-                TokensOut = g.Sum(a => (long?)a.TokenUsage!.TokensOut) ?? 0,
-                CostUsd = g.Sum(a => (decimal?)a.TokenUsage!.CostUsd) ?? 0
-            })
-            .FirstOrDefaultAsync(ct);
-
-        var tasks = await ApplyScope(_db.AgentTasks.AsNoTracking())
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                TokensIn = g.Sum(t => (long?)t.TokensIn) ?? 0,
-                TokensOut = g.Sum(t => (long?)t.TokensOut) ?? 0,
-                CostUsd = g.Sum(t => (decimal?)t.CostUsd) ?? 0
-            })
-            .FirstOrDefaultAsync(ct);
-
-        var runSum = run is null ? UsageSum.Zero : new UsageSum(run.TokensIn, run.TokensOut, run.CostUsd);
-        var taskSum = tasks is null ? UsageSum.Zero : new UsageSum(tasks.TokensIn, tasks.TokensOut, tasks.CostUsd);
-        return runSum.Add(taskSum);
-    }
 
     internal async Task<Guid?> TryClaimCardAsync(
         Guid cardId,
@@ -663,9 +490,9 @@ public sealed class OrchestratorService
         string? delegationTokenHash = null,
         string? composedStamp = null)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        var card = await _db.Cards
-            .FirstOrDefaultAsync(c => c.Id == cardId && c.OwnerSessionId == null, ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
+        var card = await _store.FindUnclaimedCardAsync(cardId, ct);
+
         if (card is null || card.ConcurrencyToken != concurrencyToken)
             return null;
 
@@ -687,40 +514,27 @@ public sealed class OrchestratorService
             DelegationTokenHash = delegationTokenHash,
             ComposedBundleStamp = composedStamp,
         };
-        _db.AgentSessions.Add(session);
-        await _db.SaveChangesAsync(ct);
+        _store.AddSession(session);
+        await _unitOfWork.SaveAsync(ct);
 
         card.OwnerSessionId = session.Id;
         card.ConcurrencyToken = Guid.NewGuid();
         card.UpdatedAt = utcNow;
 
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            return session.Id;
-        }
-        catch (DbUpdateConcurrencyException)
+        if (!await _store.SaveClaimAsync(ct))
         {
             await transaction.RollbackAsync(ct);
             return null;
         }
+
+        await transaction.CommitAsync(ct);
+        return session.Id;
     }
 
     private async Task<int> ReconcileAsync(DateTime utcNow, CancellationToken ct)
     {
         var activeStatuses = ActiveSessionStatuses();
-        var claimedCards = await _db.Cards
-            .Include(c => c.BoardColumn)
-            .Include(c => c.Board).ThenInclude(b => b.Columns)
-            .Include(c => c.OwnerSession)
-            .Include(c => c.RunAttempts)
-            .Where(c => string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix)
-                || c.Board.TrackerKind != TrackerKind.Internal
-                || (c.Board.Project.LocalRepositoryPath != null
-                    && c.Board.Project.LocalRepositoryPath.StartsWith(_settings.InternalTrackerRepositoryPathPrefix)))
-            .Where(c => c.OwnerSessionId != null)
-            .ToListAsync(ct);
+        var claimedCards = await _store.ReadClaimedCardsAsync(ct);
 
         var reconciled = 0;
         var changedCards = new List<CardChangedNotification>();
@@ -747,7 +561,7 @@ public sealed class OrchestratorService
                 changedCards.Add(new CardChangedNotification(card.BoardId, card.Id));
                 // Review ends the card's stay in its agent's queue — a finished card left
                 // enqueued re-spawns a session on the next agent start (CARD-0001 respawn loop).
-                var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_db, card, utcNow, ct);
+                var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, utcNow, ct);
                 if (queueRemoval is not null)
                     queueRemovals.Add(queueRemoval);
                 if (!activeStatuses.Contains(card.OwnerSession.Status))
@@ -789,7 +603,7 @@ public sealed class OrchestratorService
 
         if (reconciled > 0)
         {
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
             foreach (var changedCard in changedCards.Distinct())
             {
                 await _eventBus.PublishToAllAsync(
@@ -810,84 +624,11 @@ public sealed class OrchestratorService
         CancellationToken ct)
     {
         var activeStatuses = ActiveSessionStatuses();
-        var rows = await _db.Cards
-            .AsNoTracking()
-            .Where(c => string.IsNullOrWhiteSpace(_settings.InternalTrackerRepositoryPathPrefix)
-                || c.Board.TrackerKind != TrackerKind.Internal
-                || (c.Board.Project.LocalRepositoryPath != null
-                    && c.Board.Project.LocalRepositoryPath.StartsWith(_settings.InternalTrackerRepositoryPathPrefix)))
-            .Where(c => c.BoardColumn.IsActive && !c.BoardColumn.IsTerminal)
-            // An archived card is off the board; auto-dispatch must not pick it back up.
-            .Where(c => c.ArchivedAt == null)
-            // A declined spawn is a hold, not a race against the next tick (CARD-0087).
-            .Where(c => c.AutoDispatchHeldAt == null)
-            // A card with an open BlockedBy row waits for its blocker (CARD-0100).
-            .Where(CardBlockers.NotBlocked)
-            .Where(c => c.OwnerSessionId == null)
-            .Where(c => !c.AgentSessions.Any(s => activeStatuses.Contains(s.Status)))
-            .Where(c => c.RetrySchedule == null
-                || (c.RetrySchedule.AttemptCount < c.RetrySchedule.MaxAttempts
-                    && (c.RetrySchedule.NextRetryAt == null || c.RetrySchedule.NextRetryAt <= utcNow)))
-            .Select(c => new DispatchCandidate(
-                c.Id,
-                c.Identifier,
-                c.Title,
-                c.Description,
-                c.Importance,
-                c.Urgency,
-                c.DueAt,
-                c.Position,
-                c.CreatedAt,
-                c.BoardId,
-                c.Board.MaxConcurrentSessions,
-                c.BoardColumnId,
-                c.BoardColumn.MaxConcurrentSessions,
-                c.ConcurrencyToken,
-                c.AssignedAgentId,
-                c.Board.WorkflowDefinitions
-                    .Where(d => d.IsActive)
-                    .OrderByDescending(d => d.Version)
-                    .Select(d => (Guid?)d.Id)
-                    .FirstOrDefault(),
-                c.Board.WorkflowDefinitions
-                    .Where(d => d.IsActive)
-                    .OrderByDescending(d => d.Version)
-                    .Select(d => d.Content)
-                    .FirstOrDefault()))
-            .ToListAsync(ct);
+        var rows = await _store.ReadEligibleCandidatesAsync(utcNow, activeStatuses, ct);
+
         return rows
             .OrderBy(c => CardRanking.OrderKey(c.Importance, c.Urgency, c.DueAt, c.Position, c.CreatedAt, utcNow))
             .ToList();
-    }
-
-    private async Task<Dictionary<Guid, int>> CountActiveSessionsByBoardAsync(CancellationToken ct)
-    {
-        var activeStatuses = ActiveSessionStatuses();
-        return await _db.AgentSessions
-            .Where(s => activeStatuses.Contains(s.Status))
-            .Join(
-                _db.Cards,
-                session => session.CardId,
-                card => card.Id,
-                (session, card) => card.BoardId)
-            .GroupBy(boardId => boardId)
-            .Select(g => new { BoardId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.BoardId, x => x.Count, ct);
-    }
-
-    private async Task<Dictionary<Guid, int>> CountActiveSessionsByColumnAsync(CancellationToken ct)
-    {
-        var activeStatuses = ActiveSessionStatuses();
-        return await _db.AgentSessions
-            .Where(s => activeStatuses.Contains(s.Status))
-            .Join(
-                _db.Cards,
-                session => session.CardId,
-                card => card.Id,
-                (session, card) => card.BoardColumnId)
-            .GroupBy(columnId => columnId)
-            .Select(g => new { ColumnId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
     }
 
     private async Task<StartAgentSessionRequest?> PrepareStartRequestAsync(
@@ -910,8 +651,8 @@ public sealed class OrchestratorService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to prepare card {CardId} for dispatch", candidate.CardId);
-            await _retryScheduler.ScheduleFailureAsync(_db, candidate.CardId, ex.Message, utcNow, ct);
-            await _db.SaveChangesAsync(ct);
+            await ScheduleFailureAsync(candidate.CardId, ex.Message, utcNow, ct);
+            await _unitOfWork.SaveAsync(ct);
             return null;
         }
     }
@@ -923,8 +664,7 @@ public sealed class OrchestratorService
     {
         if (candidate.AssignedAgentId is { } assignedAgentId)
         {
-            var agent = await _db.Agents.AsNoTracking()
-                .SingleOrDefaultAsync(a => a.Id == assignedAgentId, ct);
+            var agent = await _store.FindAgentAsync(assignedAgentId, ct);
             if (agent is not null)
             {
                 var composition = await _launchComposer.ComposeForAgentAsync(agent, ct);
@@ -1069,54 +809,33 @@ public sealed class OrchestratorService
         }
     }
 
-    private sealed record DispatchCandidate(
-        Guid CardId,
-        string Identifier,
-        string Title,
-        string Description,
-        CardImportance Importance,
-        CardUrgency Urgency,
-        DateTime? DueAt,
-        int? Position,
-        DateTime CreatedAt,
-        Guid BoardId,
-        int BoardMaxConcurrentSessions,
-        Guid BoardColumnId,
-        int? ColumnMaxConcurrentSessions,
-        Guid ConcurrencyToken,
-        Guid? AssignedAgentId,
-        Guid? WorkflowDefinitionId,
-        string? WorkflowContent);
-
     private sealed record CardChangedNotification(Guid BoardId, Guid CardId);
+
+    private async Task ScheduleFailureAsync(Guid cardId, string error, DateTime utcNow, CancellationToken ct)
+    {
+        var schedule = await _store.GetOrCreateRetryScheduleAsync(cardId, ct);
+        _retryScheduler.ApplyFailure(schedule, error, utcNow);
+    }
 
     private async Task<bool> TryReconcileMissingRuntimeAsync(
         Card card, SessionStatus expectedStatus, SessionStatus outcome, DateTime utcNow, bool scheduleRetry, CancellationToken ct)
     {
         var owner = card.OwnerSession!;
         var failed = outcome == SessionStatus.Failed;
-        await using var transaction = _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct) : null;
+        await using var transaction = await _unitOfWork.BeginAsync(ct);
         // The runner call runs outside the transaction. Its generation and expected status
         // must still hold before moving the session, canceling its attempt or releasing the card.
-        var changed = await _db.AgentSessions
-            .Where(s => s.Id == owner.Id && s.StartedAt == owner.StartedAt && s.Status == expectedStatus
-                && s.FailureReason != DirectResumeCancellation.PendingReason)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(s => s.Status, outcome)
-                .SetProperty(s => s.EndedAt, failed ? utcNow : owner.EndedAt ?? utcNow)
-                .SetProperty(s => s.LastSeenAt, utcNow)
-                .SetProperty(s => s.FailureReason, failed ? AgentSessionService.MissingRuntimeReason : null)
-                .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
-                    ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
+        var changed = await _store.ReconcileRuntimeAsync(owner.Id, owner.StartedAt, expectedStatus, outcome,
+            failed ? utcNow : owner.EndedAt ?? utcNow, utcNow,
+            failed ? AgentSessionService.MissingRuntimeReason : null, ct);
+
         if (changed != 1)
             return false;
 
         if (failed)
         {
-            var attempt = await _db.RunAttempts.Where(a => a.AgentSessionId == owner.Id && a.CompletedAt == null)
-                .OrderByDescending(a => a.AttemptNumber)
-                .FirstOrDefaultAsync(ct);
+            var attempt = await _store.FindActiveAttemptAsync(owner.Id, ct);
+
             if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))
             {
                 RunAttemptStateMachine.Transition(attempt, RunPhase.Canceled, utcNow);
@@ -1124,11 +843,10 @@ public sealed class OrchestratorService
             }
         }
         if (scheduleRetry)
-            await _retryScheduler.ScheduleFailureAsync(_db, card.Id, AgentSessionService.MissingRuntimeReason, utcNow, ct);
+            await ScheduleFailureAsync(card.Id, AgentSessionService.MissingRuntimeReason, utcNow, ct);
         ClearCardClaim(card, utcNow);
-        await _db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
 }

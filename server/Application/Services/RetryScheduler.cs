@@ -1,7 +1,6 @@
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -37,10 +36,11 @@ public sealed class RetryScheduler
         Guid cardId,
         string error,
         DateTime utcNow,
-        CancellationToken ct)
-    {
-        var schedule = await GetOrCreateScheduleAsync(db, cardId, ct);
+        CancellationToken ct) =>
+        ApplyFailure(await OrchestratorStore.GetOrCreateRetryScheduleAsync(db, cardId, ct), error, utcNow);
 
+    internal RetrySchedule ApplyFailure(RetrySchedule schedule, string error, DateTime utcNow)
+    {
         schedule.AttemptCount++;
         schedule.LastAttemptAt = utcNow;
         schedule.LastError = error;
@@ -56,39 +56,11 @@ public sealed class RetryScheduler
         DateTime utcNow,
         CancellationToken ct)
     {
-        var schedule = await GetOrCreateScheduleAsync(db, cardId, ct);
+        var schedule = await OrchestratorStore.GetOrCreateRetryScheduleAsync(db, cardId, ct);
 
         schedule.LastAttemptAt = utcNow;
         schedule.LastError = null;
         schedule.NextRetryAt = utcNow + GetContinuationDelay();
         return schedule;
-    }
-
-    private static async Task<RetrySchedule> GetOrCreateScheduleAsync(
-        AppDbContext db,
-        Guid cardId,
-        CancellationToken ct)
-    {
-        var schedule = await db.RetrySchedules
-            .FirstOrDefaultAsync(r => r.CardId == cardId, ct);
-        if (schedule is not null)
-            return schedule;
-
-        schedule = new RetrySchedule
-        {
-            Id = Guid.NewGuid(),
-            CardId = cardId
-        };
-        db.RetrySchedules.Add(schedule);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-            return schedule;
-        }
-        catch (DbUpdateException)
-        {
-            db.Entry(schedule).State = EntityState.Detached;
-            return await db.RetrySchedules.SingleAsync(r => r.CardId == cardId, ct);
-        }
     }
 }

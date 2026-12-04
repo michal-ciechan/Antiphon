@@ -1822,7 +1822,7 @@ public sealed class AgentTaskService
                     throw new ConflictException("The caller has not recorded eligibility.", "handoff_not_eligible");
                 await RequireHandoffHostCapacityAsync(task, ct);
                 if (_openGate is null)
-                    await new DelegationOpenGate(_db, Options.Create(_settings))
+                    await new DelegationOpenGate(new DelegationOpenGateStore(_db), new EfAdvisoryLocks(_db), Options.Create(_settings))
                         .EnsureCanCreateAsync(projectId, task.Role, false, ct);
                 if (_quotaGate is not null)
                     await _quotaGate.EnforceAsync(task.AgentKind, SubscriptionUsageKey.For(subscriptionOwner, task.AgentKind),
