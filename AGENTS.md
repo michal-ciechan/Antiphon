@@ -1,6 +1,6 @@
 # Antiphon agent context
 
-AGENTS.md is the universal index and mandatory safety core for this repository. Each linked living document owns its detailed behaviour; read the owner before changing that area. CLAUDE.md is the one-line Claude Code import pointer to this file. Its supported-import and portability contract is in [docs/agent-instruction-file-contract.md](docs/agent-instruction-file-contract.md).
+AGENTS.md is the universal repository index and mandatory safety core. Read the linked owner before changing an area. CLAUDE.md is Claude Code's one-line import of this file as defined in [docs/agent-instruction-file-contract.md](docs/agent-instruction-file-contract.md).
 
 ## Read before changing
 
@@ -40,20 +40,17 @@ AGENTS.md is the universal index and mandatory safety core for this repository. 
 - [Staged server2 rollout](docs/docker-stack.md#staged-server2-rolling-rollout-card-0934): deploy temp beside old, smoke and canary, drain old, upgrade and test it, then drain temp; use only named phases and their stop gates, including [volume recycling and disk reclaim](docs/docker-stack.md#volume-recycling-and-disk-reclaim-card-1008). Keep dispatching through the rollout: [continuous dispatch](docs/docker-stack.md#continuous-dispatch-during-rollout).
 - [rc run-group repairs](docs/orchestration-loop.md#rc-qualification-run-group-repair-loop-card-1514): dispatch server2 Debug tasks per failing group while the detached Windows qualification continues; integrate repairs onto rc separately.
 - Verify the standard local stack with scripts/antiphon verify-dev-stack --skip-browser. Aspire uses server 17202, built client 17203, runner 17204, and dashboard 17205. Port 17204 is the production runner; E2E owns an isolated random runner instead.
-- Under Aspire, 17203 serves the built bundle. Wait for its watcher to rebuild (scripts/antiphon client-mode --status) before treating a browser observation as current; use scripts/antiphon client-mode --mode dev only when HMR is required.
+- Aspire serves the built bundle on 17203. Confirm the watcher rebuilt with `scripts/antiphon client-mode --status` before trusting browser observations. Use `scripts/antiphon client-mode --mode dev` only for HMR.
 - For a new local stack, follow [docs/bootstrap.md](docs/bootstrap.md). Use only docker compose -f docker-compose.dev.yml up -d; do not delete antiphon_pgdata unless the database is deliberately being recreated.
-- Use scripts/antiphon card for board work (scripts\antiphon.cmd card on Windows); see [Working cards from a shell](#working-cards-from-a-shell). A move starts no agent unless --spawn is supplied.
+- For board work, use `scripts/antiphon card` (`scripts\antiphon.cmd card` on Windows). A move starts an agent only with `--spawn`. [Working cards from a shell](#working-cards-from-a-shell)
 - Follow delegate state changes with `scripts/antiphon delegate watch <id> <id> --heartbeat-minutes 2`. Reuse the same `--state-file` across Monitor runs to catch transitions between them. Read a full report with `scripts/antiphon delegate status <id>`.
-- To list or inspect agents, boards and live sessions, read [docs/ops-http.md](docs/ops-http.md) instead of grepping MapGet. The server is 17202 /api/...; the runner is 17204 /sessions/... with no /api. There is no GET /api/sessions and no /api/board, and GET /api/cards needs one of boardId, status, or updatedSince.
+- Use [docs/ops-http.md](docs/ops-http.md) to list or inspect agents, boards and live sessions. Skip MapGet searches. Server routes use 17202 `/api/...`. Runner routes use 17204 `/sessions/...` without `/api`. `GET /api/sessions` and `/api/board` are absent. `GET /api/cards` requires `boardId`, `status` or `updatedSince`.
 
 ### Working cards from a shell
 
-Use `scripts/antiphon card search '<distinctive phrase>' --board <name> --all`
-before filing a possible duplicate, then `scripts/antiphon card get <hit> --board <name>` to inspect full text.
-`list` and `search` follow every page or fail; a capped list, preview, or failed enumeration cannot
-establish absence. See [the HTTP guide](docs/ops-http.md) and the header of `scripts/lib/Antiphon.Nightly/CardCli.cs`.
-Give long write text through `--description-file` or `--reason-file`; the command reads a fresh
-concurrency token by default.
+Before filing a possible duplicate, use `scripts/antiphon card search '<distinctive phrase>' --board <name> --all`, then `scripts/antiphon card get <hit> --board <name>` for full text.
+`list` and `search` follow every page or fail. Establish absence only with a complete enumeration. See [the HTTP guide](docs/ops-http.md) and the header of `scripts/lib/Antiphon.Nightly/CardCli.cs`.
+Pass long write text via `--description-file` or `--reason-file`. The command reads a fresh concurrency token by default.
 
 ## Immediate safety triggers
 
@@ -62,9 +59,9 @@ concurrency token by default.
 ### Local stack
 
 - **Orchestrator operational autonomy:** An orchestrator may pull the canonical checkout, restart/upgrade AppHost or session runners, and run the approved server2 rolling phases without human confirmation, including the `retire-temp` preview and token apply at every rollout end (stop only on `RecycleUnpublishedWork`/`RecycleWorktreeDirty`, or on `RecycleGitAuditUnknown reason=registry-missing`, which only the operator can fix), subject to the checks and human-only exclusions in [the owner policy](docs/orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout); never use `-AllowWorktree`. For a desktop runner restart use `scripts/antiphon restart-session-runner` (`--hard` only for a planned supervisor refresh; `--kill-sessions` is human-only); check `logs/apphost.restart.lock` and `logs/apphost.launch.lock` first, and inspect AppHost exit 3 before retrying. During a server2 rolling rollout keep dispatching under [continuous dispatch](docs/docker-stack.md#continuous-dispatch-during-rollout).
-- Before killing a process or changing a port, establish ownership. A stale foreign dcpctrl.exe on 17202, a racing AppHost restart, and HNS/Docker failure have different recoveries; use the bootstrap operations guide rather than guessing from a podman-looking error.
-- Restart and deploy scripts refuse by default when run from a linked Git worktree instead of the main checkout (exit 3) — they control the shared local ports and would otherwise silently replace the canonical stack. Re-run from the main checkout; `-AllowWorktree` is an explicit, rarely-needed override.
-- `scripts/antiphon restart-apphost` builds from whatever is on disk in the main checkout; it does not fetch or pull. Pushing straight to `origin/master` from a worktree (a `land` workaround) never advances the main checkout's own `master` — the next restart then silently serves stale code while reporting healthy (CARD-0358; see the bootstrap doc's last gotcha). After any out-of-band push, `git pull --rebase` in the main checkout before restarting. Exit 0 now requires dashboard + `/health` + `/api/version` SHA equal to source-root HEAD (or `--expected-server-sha`); a mismatch is exit 5 with the restart lock retained. After a restart that matters, confirm `GET /api/version` (SHA and `land-v2`) rather than trusting a passing health check. A land confirms publication, not activation — see the Post-land server activation check in [docs/orchestration-loop.md](docs/orchestration-loop.md). Antiphon product hosts (AppHost and server2) track the current `rc/YYYY-MM-DD` rc tip, never master. A master-only land is not a restart. More generally: check an assumption about running state directly and immediately — checkout HEAD, whether a restart picked up a change, whether a service is authenticated — never infer it from a downstream signal like "healthy" or "no errors logged."
+- Establish ownership before killing a process or changing a port. Use the bootstrap operations guide to distinguish a foreign `dcpctrl.exe` on 17202, an AppHost restart race and HNS/Docker failure. A podman-looking error alone cannot distinguish them.
+- Restart and deploy scripts control shared ports and exit 3 by default in linked worktrees to protect the canonical stack. Re-run in the main checkout. `-AllowWorktree` is an explicit, rare override.
+- `scripts/antiphon restart-apphost` builds the main checkout without fetching or pulling. A direct `origin/master` push from a worktree (`land` workaround) leaves the main checkout's `master` stale even if the restart reports healthy (CARD-0358, bootstrap doc's last gotcha). After any out-of-band push, `git pull --rebase` there before restarting. Exit 0 requires the dashboard, `/health`, and `/api/version` SHA matching source-root HEAD (or `--expected-server-sha`). A mismatch exits 5 and retains the restart lock. After a restart that matters, verify SHA and `land-v2` via `GET /api/version`. AppHost and server2 track only the current `rc/YYYY-MM-DD` tip. Landing proves publication. Check activation separately via the Post-land server activation check in [docs/orchestration-loop.md](docs/orchestration-loop.md). A master-only land never restarts the hosts. Verify running state directly and immediately, including checkout HEAD, whether a restart picked up a change, and service authentication. Health and quiet logs alone are insufficient.
 - Keep filesystem paths in Windows configuration in backslash form. Do not hard-code the live messaging broker in AppHost code or send fake-gateway traffic to a live broker.
 - Daemon and auto-start PowerShell scripts must stay ASCII-only for Windows PowerShell 5.1 fallback.
 
