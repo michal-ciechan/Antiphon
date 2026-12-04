@@ -464,6 +464,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         files.ShouldContain(file => file!["path"]!.GetValue<string>().EndsWith("Sdk.props", StringComparison.Ordinal));
         files.ShouldContain(file => file!["path"]!.GetValue<string>().Contains("tunit", StringComparison.OrdinalIgnoreCase));
         ReceiptQualification.Validate(raw, sha, [], 1, repo).ShouldBeNull();
+        var validation = await ValidateRow(repo, sha);
+        validation.Exit.ShouldBe(0, validation.Output);
+        validation.Output.ShouldContain("sourceMode=strict");
         source.Remove("externalInputs").ShouldBeTrue();
         ReceiptQualification.Validate(json.ToJsonString(), sha, [], 1, repo).ShouldNotBeNull();
         source["externalInputs"] = inputs;

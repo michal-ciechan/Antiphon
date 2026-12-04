@@ -719,10 +719,7 @@ public sealed class RunScheduler
             if (!headSource)
                 OutputCleanup.RecordCreatedOutputs(request.State, request.WorkingDirectory, build.Id, before);
             else if (createdOutput is not null)
-            {
-                lock (request.State)
-                    (request.State.CreatedOutputPaths ??= []).Add(createdOutput);
-            }
+                request.State.CreatedOutputPaths = [.. request.State.CreatedOutputPaths, createdOutput];
             if (observation is not null)
                 request.BuildObservation!.Complete(observation, progress.State, progress.Source.BuildSource);
         }

@@ -2,6 +2,7 @@ using Antiphon.HostCleanup.Checkpoints;
 using System.Collections;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace Antiphon.Checkpoints;
@@ -23,8 +24,14 @@ public static class CheckpointReceiptJson
         {
             if (info.Kind != JsonTypeInfoKind.Object) return;
             foreach (var property in info.Properties)
-                if (property.Set is not null && !property.PropertyType.IsValueType)
+            {
+                if (property.Set is null || property.PropertyType.IsValueType) continue;
+                // A field the writer intentionally omits when null may also be absent in an older receipt.
+                var omittedWhenNull = property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), false)
+                    .OfType<JsonIgnoreAttribute>().Any(attribute => attribute.Condition == JsonIgnoreCondition.WhenWritingNull) == true;
+                if (!omittedWhenNull)
                     property.IsRequired = true;
+            }
         });
         var strict = new JsonSerializerOptions(options)
         { RespectNullableAnnotations = true, TypeInfoResolver = resolver };

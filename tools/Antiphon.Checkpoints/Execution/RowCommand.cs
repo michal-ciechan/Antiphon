@@ -359,7 +359,9 @@ internal static class RowCommand
                 {
                     var clean = new CheckpointOutputCleanup(context).CleanOwnedOutputs(repo, [Path.GetFileName(owned)],
                         result.ExitCode, input.CleanOnRed, dryRun: false, createdPaths: [owned]);
-                    row.CleanupRefusal = clean.Refusals.FirstOrDefault();
+                    row.CleanupRefusal = clean.Refusals.FirstOrDefault()
+                        ?? (!clean.KeptBecauseRed && (context.Io.DirectoryExists(owned) || context.Io.FileExists(owned))
+                            ? "still-present" : null);
                     row.CleanedOutputs = clean.Deleted.Count == 1;
                     if (row.CleanupRefusal is { } refusal)
                     {
