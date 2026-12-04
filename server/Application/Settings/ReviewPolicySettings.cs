@@ -454,6 +454,13 @@ public sealed class ReviewSimpleChangeRule
     public string OnPatternMismatch { get; set; } = "review";
 
     /// <summary>
+    /// GitHub #141: when false (the default), every raw line that changes (line endings, whitespace, comments and order
+    /// included) must be a line of a changed allowed key, and a line-ending change is named in the reason. True compares the
+    /// parsed YAML only, as before: formatting, comment and line-ending changes beside an allowed change stay simple.
+    /// </summary>
+    public bool AllowFormattingChanges { get; set; }
+
+    /// <summary>
     /// GitHub #117: the business-terms reason recorded when this rule lets a PR through without a person, with <c>{{slot}}</c>
     /// substitution (<c>env</c>, <c>app.*</c>, <c>old</c>, <c>new</c>, <c>policy.ref</c>, <c>rule.id</c>, <c>change.ticket</c>
     /// and every other fact). A slot with no value renders as <c>{{name?}}</c>.

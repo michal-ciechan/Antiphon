@@ -1195,8 +1195,21 @@ every changed file. Its run then skips categorise, select and review and goes st
   deleted or renamed file is never simple.
 - `AllowedKeys` are dotted YAML paths. `*` is one segment and `**` is any number of segments,
   including none. Sequence items are numbered, as in `containers.0.image`. Every YAML value that
-  differs between base and head must sit under an allowed key. Comment and formatting changes don't
-  count. A value whose YAML tag or quoting changes (`!Sub "x"` to `"x"`, `3` to `"3"`) has changed.
+  differs between base and head must sit under an allowed key. A value whose YAML tag or quoting
+  changes (`!Sub "x"` to `"x"`, `3` to `"3"`) has changed.
+- The raw text must agree too (GitHub #141). Once the changed keys are allowed and their values pass
+  `ValuePattern`, every raw line that differs between base and head, with line endings significant,
+  must be a line of a changed allowed key: from the key's line to the last line of its value, so a
+  block scalar's own lines count but a parent key's line does not. A line-ending, whitespace,
+  comment, final-newline or reorder edit anywhere else makes the file not simple, with a reason such
+  as `line endings changed LF -> CRLF; raw diff changes 38 lines but only 1 allowed key changed (head
+  line 1 is not a line of a changed key)`. Line endings are named as `LF`, `CRLF`, `CR` or
+  `mixed (n CRLF, m LF)`. A file with a Unicode line separator (U+0085, U+2028 or U+2029) is not
+  simple. Before GitHub #141 only the parsed YAML was compared, so a whole-file LF to CRLF rewrite
+  plus one tag bump was bot-approved as simple.
+- `AllowFormattingChanges` (default `false`) skips the raw-text check for that rule and compares the
+  parsed YAML only, as before GitHub #141: comment, whitespace, order and line-ending changes beside
+  an allowed change stay simple. Set it only for a repository that wants that.
 - A file is never simple when two of its values print as the same dotted path (a literal
   `"image.repository"` key beside a nested `image: {repository: ...}`), when a key changes from a
   mapping to a sequence or a value (or its container's tag changes), or when it nests deeper than 64
