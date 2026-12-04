@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -105,7 +106,7 @@ public sealed class TaskPlatformDispatchTests
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
             var pump = new ChannelOutboundDeliveryPump(db,
-                new OutboundConversionTaskRunner(db, tasks), store, producer,
+                new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, producer,
                 Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 TimeProvider.System, NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);
@@ -277,7 +278,7 @@ public sealed class TaskPlatformDispatchTests
                     var refresh = new GrokRulesRefreshService(
                         desktop.Provider.GetRequiredService<IServiceScopeFactory>(),
                         TimeProvider.System, Options.Create(new GrokRulesSettings()));
-                    await refresh.QueueLaunchBriefAsync(read, session,
+                    await refresh.QueueLaunchBriefAsync(new GrokRulesStore(read), new EfUnitOfWork(read), session,
                         desktop.Provider.GetRequiredService<SessionMessageQueueService>(), CancellationToken.None);
                 }
                 var briefCount = kind == AgentKind.Grok
@@ -727,6 +728,8 @@ public sealed class TaskPlatformDispatchTests
         services.AddSingleton<ILandingGit, NoGit>();
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        services.TryAddScoped<RemoteWorkspaceReadiness>();
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);

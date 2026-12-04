@@ -37,6 +37,9 @@ try
     var services = new ServiceCollection(); services.AddLogging(); services.AddSingleton<TimeProvider>(clock); services.AddSingleton(Options.Create(settings));
     services.AddSingleton<ISessionRunnerDirectory>(new DirectoryClient(client)); services.AddSingleton<HostLoadCounterCache>();
     services.AddDbContext<AppDbContext>(o => o.UseNpgsql(config.ConnectionString).AddInterceptors(new SaveBoundary(boundary), new TransactionBoundary(boundary)));
+    services.AddScoped<IHostLoadIngestStore, HostLoadIngestStore>();
+    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+    services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
     services.AddScoped<HostLoadIngestService>(); services.AddScoped<HostLoadTaskWindowObserver>(); services.AddScoped<HostLoadDerivedService>(); services.AddSingleton<HostLoadIngestPump>();
     using var provider = services.BuildServiceProvider(); var pump = provider.GetRequiredService<HostLoadIngestPump>();
     using (var warmup = provider.CreateScope())

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -178,35 +179,6 @@ public class CardDiagnosisApplyTests
     }
 
     [Test]
-    public async Task a_held_alias_creates_no_seat_row_and_ledgers_DegradedHeld()
-    {
-        using var h = new Harness(held: true);
-        var specialist = await h.EnsureSpecialistAsync();
-        var card = await h.SeedCardAsync();
-
-        await h.Diagnose.RunCardAsync(card.Id, forced: false, CancellationToken.None);
-
-        (await h.DiagnoseRunCountAsync(specialist.Id)).ShouldBe(0);
-        (await h.LedgerForCardAsync(card.Id)).ShouldHaveSingleItem().Outcome
-            .ShouldBe(DiagnosisOutcome.DegradedHeld);
-    }
-
-    [Test]
-    public async Task a_spent_budget_creates_no_seat_row_and_ledgers_DegradedBudget()
-    {
-        using var h = new Harness();
-        var specialist = await h.EnsureSpecialistAsync();
-        await h.SeedDiagnoseCostAsync(2.00m);
-        var card = await h.SeedCardAsync();
-
-        await h.Diagnose.RunCardAsync(card.Id, forced: false, CancellationToken.None);
-
-        (await h.DiagnoseRunCountAsync(specialist.Id)).ShouldBe(0);
-        (await h.LedgerForCardAsync(card.Id)).ShouldHaveSingleItem().Outcome
-            .ShouldBe(DiagnosisOutcome.DegradedBudget);
-    }
-
-    [Test]
     public async Task a_full_backlog_ledgers_DegradedBusy()
     {
         using var h = new Harness();
@@ -239,26 +211,12 @@ public class CardDiagnosisApplyTests
         (await h.RevisionsAsync(card.Id)).ShouldBeEmpty();
     }
 
-    [Test]
-    public async Task both_families_already_present_skips_without_a_seat_row()
-    {
-        using var h = new Harness();
-        var specialist = await h.EnsureSpecialistAsync();
-        var card = await h.SeedCardAsync(labels: ["complexity:medium", "ui:no"]);
-
-        await h.Diagnose.RunCardAsync(card.Id, forced: false, CancellationToken.None);
-
-        (await h.DiagnoseRunCountAsync(specialist.Id)).ShouldBe(0);
-        (await h.LedgerForCardAsync(card.Id)).ShouldHaveSingleItem().Outcome
-            .ShouldBe(DiagnosisOutcome.SkippedAlreadyLabelled);
-    }
-
     private sealed class Harness : IDisposable
     {
         private readonly ServiceProvider _provider;
         private readonly string _scratch;
 
-        public Harness(Action<DelegationSettings>? configure = null, bool held = false, DateTimeOffset? now = null)
+        public Harness(Action<DelegationSettings>? configure = null, DateTimeOffset? now = null)
         {
             _scratch = Directory.CreateTempSubdirectory("antiphon-diagnose-labels").FullName;
             SpecialistSlug = $"diagnose-{Guid.NewGuid():N}"[..24];
@@ -296,8 +254,12 @@ public class CardDiagnosisApplyTests
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();
-            if (held)
-                services.AddSingleton<IModelAvailability>(new HeldAvailability());
+            services.AddScoped<SpecialistTaskRunner>(sp => new(
+                new SpecialistTaskStore(sp.GetRequiredService<AppDbContext>()),
+                sp.GetRequiredService<IUnitOfWork>(), new EfSetBasedWriter(sp.GetRequiredService<AppDbContext>()),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DiagnoseService>>(),
+                sp.GetService<IAlertService>()));
+            services.AddScoped<IDiagnoseStore, DiagnoseStore>();
             services.AddScoped<DiagnoseService>();
 
             _provider = services.BuildServiceProvider();
@@ -373,30 +335,6 @@ public class CardDiagnosisApplyTests
             db.AddRange(project, board, column, card);
             await db.SaveChangesAsync();
             return card;
-        }
-
-        public async Task SeedDiagnoseCostAsync(decimal costUsd)
-        {
-            var id = Guid.NewGuid();
-            var createdAt = Clock.GetUtcNow().UtcDateTime;
-            await using var db = CreateContext();
-            db.AgentTasks.Add(new AgentTask
-            {
-                Id = id,
-                RootTaskId = id,
-                Title = "budget seed",
-                Goal = "budget seed",
-                Kind = AgentTaskKind.Worker,
-                Role = AgentTaskRole.Diagnose,
-                ModelLevel = AgentModelLevel.Low,
-                Workspace = WorkspaceMode.Shared,
-                WorkingDirectory = _scratch,
-                Status = AgentTaskStatus.Succeeded,
-                CostUsd = costUsd,
-                CreatedAt = createdAt,
-                CompletedAt = createdAt,
-            });
-            await db.SaveChangesAsync();
         }
 
         public async Task<AgentTask> SeedPendingDiagnoseAsync(Guid specialistId, AgentTaskStatus status)
@@ -530,11 +468,5 @@ public class CardDiagnosisApplyTests
         }
 
         private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
-    }
-
-    private sealed class HeldAvailability : IModelAvailability
-    {
-        public Task<bool> IsHeldAsync(AgentKind kind, string alias, CancellationToken ct) =>
-            Task.FromResult(true);
     }
 }

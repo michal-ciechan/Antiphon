@@ -130,7 +130,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly PhoneHomeSettings _settings;
     private readonly RunnerCapacityState _capacity;
     private readonly IProviderAuthProbe? _authProbe;
-    private readonly CodexSubscriptionUsageProbe? _codexQuota;
+    private readonly ICodexQuotaProbe? _codexQuota;
     private readonly IHostStatsSource? _hostStats;
     private readonly IHostLoadHistorySource? _hostLoad;
     private readonly IHostApplicationLifetime? _lifetime;
@@ -151,7 +151,7 @@ public sealed class PhoneHomeCommandDispatcher
         IHostApplicationLifetime? lifetime = null, TimeProvider? time = null,
         PhoneHomeProcessIdentity? identity = null, RunnerCapacityState? capacity = null,
         IHostLoadHistorySource? hostLoad = null, RunnerRepositoryActivity? activity = null,
-        CodexSubscriptionUsageProbe? codexQuota = null)
+        ICodexQuotaProbe? codexQuota = null)
     {
         _runtime = runtime;
         _settings = settings;

@@ -11,18 +11,13 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Antiphon.Tests.Application;
 
-internal sealed class HostCleanupServerFixture(IsolatedTestSchema schema) : IAsyncDisposable
+internal class HostCleanupReceiptFixture
 {
     public const long GiB = 1024L * 1024 * 1024;
     public Guid BoardId { get; } = Guid.NewGuid();
     public HostCleanupClock Clock { get; } = new();
     public HostCleanupSettings Settings { get; } = new();
     public HostCleanupRecordingEvents Events { get; } = new();
-    public AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-    public AppDbContext Db(IInterceptor interceptor) => new(new DbContextOptionsBuilder<AppDbContext>(
-        TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(interceptor).Options);
-    public static async Task<HostCleanupServerFixture> CreateAsync() =>
-        new(await TestDbFixture.CreateIsolatedSchemaAsync());
 
     public HostCleanupReceiptDto Receipt(int day = 1, long worktreeBytes = 20 * GiB,
         bool complete = true, bool daily = true)
@@ -40,11 +35,23 @@ internal sealed class HostCleanupServerFixture(IsolatedTestSchema schema) : IAsy
         new(path, "storage-a", "file-a", "generation-a", "worktree", true, "would-remove",
             "eligible_existing_owner_only", "Disposable", "CARD-0692", "owner_unavailable",
             Clock.UtcNow.UtcDateTime.AddDays(-2), true, bytes, bytes, null, "inventory_only", 0);
+}
+
+internal sealed class HostCleanupServerFixture(IsolatedTestSchema schema) : HostCleanupReceiptFixture, IAsyncDisposable
+{
+    public AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+    public AppDbContext Db(IInterceptor interceptor) => new(new DbContextOptionsBuilder<AppDbContext>(
+        TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(interceptor).Options);
+    public static async Task<HostCleanupServerFixture> CreateAsync() =>
+        new(await TestDbFixture.CreateIsolatedSchemaAsync());
+
+    public HostCleanupService Service(AppDbContext db) => new(new HostCleanupStore(db), new EfUnitOfWork(db),
+        new EfSetBasedWriter(db), Events, Clock);
 
     public async Task<Guid?> IngestAsync(HostCleanupReceiptDto receipt)
     {
         await using var db = Db();
-        return await new HostCleanupService(db, Events, Clock).IngestAsync(receipt, default);
+        return await Service(db).IngestAsync(receipt, default);
     }
 
     public async Task<IReadOnlyList<AttentionItemDto>> AttentionAsync(Guid? boardId = null)

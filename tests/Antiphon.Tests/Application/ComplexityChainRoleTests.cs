@@ -402,9 +402,9 @@ public class ComplexityChainRoleTests
         var options = Options.Create(settings);
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(
-            db, options, TimeProvider.System, availability);
+            new ComplexityChainStore(db, new EfUnitOfWork(db)), options, TimeProvider.System, availability);
         return new ComplexityChainService(
-            db, TimeProvider.System, routing, options, NullLogger<ComplexityChainService>.Instance);
+            new ComplexityChainStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), TimeProvider.System, routing, options, NullLogger<ComplexityChainService>.Instance);
     }
 
     private static ComplexityRoutingService Routing(AppDbContext db, DelegationSettings? settings = null)
@@ -412,7 +412,7 @@ public class ComplexityChainRoleTests
         settings ??= new DelegationSettings();
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new ComplexityRoutingService(
-            db, Options.Create(settings), TimeProvider.System, availability);
+            new ComplexityChainStore(db, new EfUnitOfWork(db)), Options.Create(settings), TimeProvider.System, availability);
     }
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>

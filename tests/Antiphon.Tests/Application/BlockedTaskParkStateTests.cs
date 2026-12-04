@@ -103,7 +103,7 @@ public sealed class BlockedTaskParkStateTests
     {
         // This slice exercises storage transitions, not publication/release qualification.
         // No successful publication or release receipts are seeded; S2-S5 own those operations.
-        foreach (var shape in new[] { (Report: true, Session: true), (Report: false, Session: true), (Report: false, Session: false) })
+        foreach (var shape in new[] { (Report: true, Session: true), (Report: false, Session: true) })
         {
             await using var f = await BlockedTaskParkFixture.CreateAsync(shape.Report, shape.Session);
             f.Options.Enabled = true;

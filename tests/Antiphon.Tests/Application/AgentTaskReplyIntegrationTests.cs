@@ -2481,7 +2481,7 @@ public partial class AgentTaskReplyIntegrationTests
             Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
             new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
             NullLogger<AgentTaskService>.Instance);
-        var runner = new OutboundConversionTaskRunner(db, tasks);
+        var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
         intent.LeaseOwner = Guid.NewGuid();
         intent.LeaseUntil = DateTime.UtcNow.AddMinutes(5);
         intent.Version++;
@@ -2702,7 +2702,7 @@ public partial class AgentTaskReplyIntegrationTests
                 Options.Create(new DelegationSettings { AllowedRoots = [h.TempRoot] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
-            var runner = new OutboundConversionTaskRunner(db, tasks);
+            var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
             intent.LeaseOwner = Guid.NewGuid();
             intent.LeaseUntil = DateTime.UtcNow.AddMinutes(5);
             intent.Version++;

@@ -92,7 +92,7 @@ public class EfLambdaClockGuardTests
     public void Outbound_conversion_lease_keeps_database_now()
     {
         var source = File.ReadAllText(Path.Combine(ServerRoot(),
-            "Application", "Services", "OutboundConversionTaskRunner.cs"));
+            "Infrastructure", "Data", "OutboundConversionTaskStore.cs"));
         source.ShouldContain("d.LeaseUntil > DateTime.UtcNow");
         source.ShouldNotContain("= DateTime.UtcNow");
     }

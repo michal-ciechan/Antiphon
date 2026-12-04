@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
@@ -7,28 +8,38 @@ using TUnit.Core;
 namespace Antiphon.Tests.Invariants;
 
 /// <summary>
-/// Codex boundary in the session runner (owner decision 2026-12-01, Herdr/Codex extraction slice 14;
-/// docs/agent-kinds.md §6 "Codex boundary", runner part). Runner code reaches the runner's Codex code only
-/// through the port <c>ICodexRunnerBackend</c>. The Codex code is every file in
-/// <c>src/Antiphon.SessionRunner</c> named <c>Codex*.cs</c> or <c>ICodex*.cs</c>, plus the <c>A2A/</c> folder
-/// (the headless <c>codex exec</c> endpoint, Codex-only; slice 15 moves it whole). A reference is an
-/// identifier naming a runner Codex type: every type the runner declares whose name starts with
-/// <c>Codex</c> or <c>ICodex</c>, except the port. Codex-named types declared in
+/// Codex boundary in the session runner (owner decision 2026-12-01, Herdr/Codex extraction slices 14 and 15;
+/// docs/agent-kinds.md §6 "Codex boundary", runner part). Since slice 15 the runner's Codex code is its own
+/// assembly, <c>src/Antiphon.SessionRunner.Codex</c> (the former runner <c>Codex*.cs</c> and <c>ICodex*.cs</c>
+/// files and the <c>A2A/</c> folder, the headless <c>codex exec</c> endpoint), which references
+/// <c>src/Antiphon.SessionRunner.Abstractions</c> and never the runner; the runner references both. Runner code
+/// (<c>src/Antiphon.SessionRunner</c> and the abstractions) reaches Codex only through the ports:
+/// <c>ICodexRunnerBackend</c> (what the runner calls), <c>ICodexQuotaProbe</c> (the dispatcher's quota read) and
+/// <c>ICodexPhoneHomeSettings</c> (what the probes read from the runner's phone-home settings, implemented by
+/// the runner). A reference is an identifier naming a runner Codex type: every type the Codex project declares
+/// whose name starts with <c>Codex</c> or <c>ICodex</c>, except the ports. Codex-named types declared in
 /// <c>Antiphon.SessionRunner.Contracts</c> (wire DTOs, problem types) are the wire boundary and not counted.
-/// Any reference from a non-Codex runner file must have a row in <c>codex-runner-boundary-allowlist.txt</c>;
-/// a row whose reference has gone fails too, so the list only shrinks. A Codex-named type may be declared
-/// only in a Codex file. Comments, doc comments, strings and declarations of the same name are not
-/// references (the same syntax scan as <see cref="HerdrRunnerBoundaryGuardTests"/>).
+/// Any reference from runner code must have a row in <c>codex-runner-boundary-allowlist.txt</c>; a row whose
+/// reference has gone fails too, so the list only shrinks. Runner code may not declare a Codex-named type, hold a
+/// <c>Codex*.cs</c> or <c>ICodex*.cs</c> file or an <c>A2A/</c> folder. Comments, doc comments, strings and
+/// declarations of the same name are not references (the same syntax scan as
+/// <see cref="HerdrRunnerBoundaryGuardTests"/>).
 /// </summary>
 [Category("RepositoryInvariant")]
 [Category("Unit")]
 public sealed class CodexRunnerBoundaryGuardTests
 {
     private const string AllowlistPath = "tests/Antiphon.Tests.Invariants/codex-runner-boundary-allowlist.txt";
-    private const string RunnerDirectory = "src/Antiphon.SessionRunner";
+    private const string CodexProjectDirectory = "src/Antiphon.SessionRunner.Codex";
+    private const string CodexProject = CodexProjectDirectory + "/Antiphon.SessionRunner.Codex.csproj";
+    private const string AbstractionsProject = "src/Antiphon.SessionRunner.Abstractions/Antiphon.SessionRunner.Abstractions.csproj";
+    private const string RunnerProject = "src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj";
 
-    /// <summary>The port: runner code may name it.</summary>
-    internal static readonly string[] Ports = ["ICodexRunnerBackend"];
+    /// <summary>The runner code the guard scans: the runner and the abstractions it shares with the backend.</summary>
+    private static readonly string[] RunnerDirectories = ["src/Antiphon.SessionRunner", "src/Antiphon.SessionRunner.Abstractions"];
+
+    /// <summary>The ports: runner code may name these.</summary>
+    internal static readonly string[] Ports = ["ICodexRunnerBackend", "ICodexQuotaProbe", "ICodexPhoneHomeSettings"];
 
     /// <summary>The names the slice-14 brief lists, plus the backend; the declared census must still contain each one.</summary>
     internal static readonly string[] NamedCodexTypes =
@@ -37,6 +48,7 @@ public sealed class CodexRunnerBoundaryGuardTests
         "CodexAuthProbe", "CodexCliVersionProbe", "CodexCliVersionRoutes", "CodexCliVersionRefreshService",
         "CodexCliVersionSettings", "CodexLaunchException", "CodexLaunchProblemMapper",
         "CodexSubscriptionUsageProbe", "CodexQuotaProbeSettings", "CodexRunnerBackend", "CodexRunnerComposition",
+        "CodexA2AAgent", "CodexTurnRunner",
     ];
 
     private static readonly Regex GroupPattern = new(@"^R[1-8](?:\+R[1-8])*$", RegexOptions.CultureInvariant);
@@ -45,24 +57,24 @@ public sealed class CodexRunnerBoundaryGuardTests
     public void Non_codex_runner_code_names_codex_types_only_from_the_allowlist()
     {
         var root = RepoRoot();
-        var sources = ReadSources(root, RunnerDirectory).ToList();
-        var codexSources = sources.Where(source => IsCodexFile(source.Path)).ToList();
-        var otherSources = sources.Where(source => !IsCodexFile(source.Path)).ToList();
+        var codexSources = ReadSources(root, CodexProjectDirectory).ToList();
+        var runnerSources = RunnerDirectories.SelectMany(directory => ReadSources(root, directory)).ToList();
         var codexTypes = DeclaredCodexTypes(codexSources);
         NamedCodexTypes.Except(codexTypes).ShouldBeEmpty(
-            "a named runner Codex type is no longer declared in a runner Codex file; the census has lost it");
-        DeclaredCodexTypes(otherSources).ShouldBeEmpty(
-            "declare Codex types in a Codex*.cs file (or A2A/) so slice 15 can move them with the rest");
+            "a named runner Codex type is no longer declared in the Codex project; the census has lost it");
+        DeclaredCodexTypes(runnerSources).ShouldBeEmpty("declare Codex types in " + CodexProjectDirectory);
+        runnerSources.Select(source => source.Path).Where(IsCodexFile)
+            .ShouldBeEmpty("Codex*.cs, ICodex*.cs and A2A/ files belong in " + CodexProjectDirectory);
 
         var (allowed, errors) = ParseAllowlist(File.ReadAllLines(Path.Combine(root, AllowlistPath)), codexTypes);
         errors.ShouldBeEmpty(string.Join(Environment.NewLine, errors));
 
-        // Arm the census on the Codex files too: they must still name Codex types, or the scan has stopped
+        // Arm the census on the Codex project too: it must still name Codex types, or the scan has stopped
         // seeing references.
         HerdrRunnerBoundaryGuardTests.Scan(codexSources, codexTypes).Count.ShouldBeGreaterThan(0,
-            "census found no Codex references even in the Codex files; the scan is broken");
+            "census found no Codex references even in the Codex project; the scan is broken");
 
-        var actual = HerdrRunnerBoundaryGuardTests.Scan(otherSources, codexTypes);
+        var actual = HerdrRunnerBoundaryGuardTests.Scan(runnerSources, codexTypes);
 
         var unlisted = actual.Except(allowed).Order(StringComparer.Ordinal).ToList();
         unlisted.ShouldBeEmpty("reach Codex through ICodexRunnerBackend instead; unlisted references:"
@@ -72,25 +84,44 @@ public sealed class CodexRunnerBoundaryGuardTests
     }
 
     [Test]
-    public void Codex_files_are_the_codex_named_files_and_the_a2a_folder()
+    public void Codex_project_and_abstractions_never_reference_the_runner()
+    {
+        var root = RepoRoot();
+        ProjectReferences(root, AbstractionsProject).ShouldNotContain(name =>
+            name.StartsWith("Antiphon.SessionRunner", StringComparison.Ordinal) && name != "Antiphon.SessionRunner.Contracts",
+            "the abstractions sit below the runner and its Codex backend");
+        var codex = ProjectReferences(root, CodexProject);
+        codex.ShouldNotContain("Antiphon.SessionRunner", "the Codex backend reaches the runner through its ports");
+        codex.ShouldNotContain("Antiphon.SessionRunner.Herdr", "the Codex backend names no Herdr type");
+        codex.ShouldContain("Antiphon.SessionRunner.Abstractions");
+        var runner = ProjectReferences(root, RunnerProject);
+        runner.ShouldContain("Antiphon.SessionRunner.Codex");
+        runner.ShouldContain("Antiphon.SessionRunner.Abstractions");
+    }
+
+    [Test]
+    public void Runner_codex_files_are_the_codex_named_files_and_the_a2a_folder()
     {
         IsCodexFile("src/Antiphon.SessionRunner/CodexAuthProbe.cs").ShouldBeTrue();
         IsCodexFile("src/Antiphon.SessionRunner/ICodexRunnerBackend.cs").ShouldBeTrue();
         IsCodexFile("src/Antiphon.SessionRunner/A2A/RunnerA2ARegistration.cs").ShouldBeTrue();
+        IsCodexFile("src/Antiphon.SessionRunner.Abstractions/CodexThing.cs").ShouldBeTrue();
         IsCodexFile("src/Antiphon.SessionRunner/SessionRunnerRuntime.cs").ShouldBeFalse();
         IsCodexFile("src/Antiphon.SessionRunner/RunnerCodexThing.cs").ShouldBeFalse();
         IsCodexFile("src/Antiphon.SessionRunner/Nested/A2A.cs").ShouldBeFalse();
     }
 
     [Test]
-    public void Census_declares_codex_types_except_the_port()
+    public void Census_declares_codex_types_except_the_ports()
     {
         (string Path, string Source)[] sources =
         [
-            ("src/Antiphon.SessionRunner/CodexAuthProbe.cs",
+            ("src/Antiphon.SessionRunner.Codex/CodexAuthProbe.cs",
                 "class CodexAuthProbe { } record struct Probe(int A); class CodexOuter { enum CodexInner { A } }"),
-            ("src/Antiphon.SessionRunner/ICodexRunnerBackend.cs", "interface ICodexRunnerBackend { } interface ICodexOther { }"),
-            ("src/Antiphon.SessionRunner/A2A/CodexTurnRunner.cs", "class CodexTurnRunner { } class RunningTurn { }"),
+            ("src/Antiphon.SessionRunner.Codex/ICodexRunnerBackend.cs", "interface ICodexRunnerBackend { } interface ICodexOther { }"),
+            ("src/Antiphon.SessionRunner.Codex/ICodexQuotaProbe.cs", "interface ICodexQuotaProbe { }"),
+            ("src/Antiphon.SessionRunner.Codex/ICodexPhoneHomeSettings.cs", "interface ICodexPhoneHomeSettings { }"),
+            ("src/Antiphon.SessionRunner.Codex/A2A/CodexTurnRunner.cs", "class CodexTurnRunner { } class RunningTurn { }"),
         ];
 
         DeclaredCodexTypes(sources).Order(StringComparer.Ordinal).ShouldBe(
@@ -123,15 +154,18 @@ public sealed class CodexRunnerBoundaryGuardTests
         ]);
     }
 
-    /// <summary>A runner file that holds Codex code: <c>Codex*.cs</c>, <c>ICodex*.cs</c>, or anything under the runner's <c>A2A/</c>.</summary>
+    /// <summary>
+    /// A runner-side file that would hold Codex code: <c>Codex*.cs</c>, <c>ICodex*.cs</c>, or anything under the
+    /// runner's <c>A2A/</c>.
+    /// </summary>
     internal static bool IsCodexFile(string path)
     {
         var name = Path.GetFileName(path);
         return name.StartsWith("Codex", StringComparison.Ordinal) || name.StartsWith("ICodex", StringComparison.Ordinal)
-            || path.StartsWith(RunnerDirectory + "/A2A/", StringComparison.Ordinal);
+            || path.StartsWith("src/Antiphon.SessionRunner/A2A/", StringComparison.Ordinal);
     }
 
-    /// <summary>Codex-prefixed types declared (at any nesting) in the given sources, except the port.</summary>
+    /// <summary>Codex-prefixed types declared (at any nesting) in the given sources, except the ports.</summary>
     internal static HashSet<string> DeclaredCodexTypes(IEnumerable<(string Path, string Source)> sources)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -186,6 +220,12 @@ public sealed class CodexRunnerBoundaryGuardTests
             .Where(file => !file.Path[(directory.Length + 1)..].Split('/').Any(part =>
                 part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal) || part.StartsWith('.')))
             .Select(file => (file.Path, File.ReadAllText(file.File)));
+
+    /// <summary>The project names (file names without extension) <paramref name="project"/> references.</summary>
+    private static List<string> ProjectReferences(string root, string project) =>
+        XDocument.Load(Path.Combine(root, project)).Descendants("ProjectReference")
+            .Select(reference => Path.GetFileNameWithoutExtension(reference.Attribute("Include")!.Value.Replace('\\', '/')))
+            .ToList();
 
     private static string RepoRoot()
     {

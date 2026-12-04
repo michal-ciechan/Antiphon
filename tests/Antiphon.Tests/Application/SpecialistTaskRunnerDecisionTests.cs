@@ -67,12 +67,17 @@ public sealed class SpecialistTaskRunnerDecisionTests
             NullLogger.Instance, modelAvailability: availability), store);
     }
 
-    private sealed class DecisionStore : ISpecialistTaskStore
+    internal sealed class DecisionStore : ISpecialistTaskStore
     {
         private AgentTask? _pending;
 
-        public DecisionStore(InMemoryUnitOfWork unitOfWork)
+        public DecisionStore(InMemoryUnitOfWork unitOfWork, Agent? seat = null)
         {
+            Seat = seat ?? new Agent
+            {
+                Id = Guid.NewGuid(), Name = "Distill", Slug = Spec.Slug, Kind = AgentKind.ClaudeCode,
+                ModelLevel = AgentModelLevel.Low, WorkingDirectory = "",
+            };
             Tasks = unitOfWork.Database.Table(new InMemoryRows<AgentTask>(t => t.Id), t => t.Id);
             unitOfWork.Participate(() =>
             {
@@ -81,11 +86,7 @@ public sealed class SpecialistTaskRunnerDecisionTests
             }, () => _pending = null);
         }
 
-        public Agent Seat { get; } = new()
-        {
-            Id = Guid.NewGuid(), Name = "Distill", Slug = Spec.Slug, Kind = AgentKind.ClaudeCode,
-            ModelLevel = AgentModelLevel.Low, WorkingDirectory = "",
-        };
+        public Agent Seat { get; }
 
         public InMemoryRows<AgentTask> Tasks { get; }
 

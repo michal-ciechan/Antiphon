@@ -463,6 +463,9 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         builder.Services.AddSingleton<AgentRegistry>();
         // Codex boundary (docs/agent-kinds.md): one integration per kind with kind-specific behaviour.
+        // Slice 13b: the statics' default registries are filled here too (already done by the module
+        // initializer in AgentKindDefaultsRegistration; idempotent).
+        CodexAgentKindRegistration.RegisterDefaults();
         builder.Services.AddSingleton<IAgentKindIntegration, CodexRunnerAgentKindIntegration>();
         builder.Services.AddSingleton<IAgentKindIntegrations, AgentKindIntegrations>();
         builder.Services.AddSingleton<IAgentProtocolAdapterFactory, AgentProtocolAdapterFactory>();
@@ -488,6 +491,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TaskWorkspaceContextResolver>();
         builder.Services.AddScoped<ITaskWorkspaceContextReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
+        builder.Services.AddScoped<ICardWorktreeExecutorStore, CardWorktreeExecutorStore>();
+        builder.Services.AddScoped<IHostLoadIngestStore, HostLoadIngestStore>();
         builder.Services.AddScoped<CardWorktreeCleanupService>();
         builder.Services.AddScoped<IRefOnlyPreparationStore, RefOnlyPreparationStore>();
         builder.Services.AddScoped<RefOnlyDesktopProvisioner>();
@@ -608,6 +613,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TerminalRunnerSeatReleaseService>();
         builder.Services.Configure<BlockedTaskParkingOptions>(
             builder.Configuration.GetSection(BlockedTaskParkingOptions.SectionName));
+        builder.Services.AddScoped<IBlockedTaskParkingStore, BlockedTaskParkingStore>();
+        builder.Services.AddScoped<ICurrentTaskWorkspaceReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<BlockedTaskParkingService>();
         builder.Services.AddScoped<LocalTaskParkPublisher>();
         builder.Services.AddScoped<ITaskParkPublicationStore, TaskParkPublicationPersistence>();
@@ -636,6 +643,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         // CARD-1729 Phase 9, round (d): the transaction and locking ports over the scoped context.
         builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        builder.Services.AddScoped<IHostCleanupStore, HostCleanupStore>();
+        builder.Services.AddScoped<HostCleanupService>();
         builder.Services.AddScoped<IRowLocks, EfRowLocks>();
         builder.Services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
@@ -747,6 +756,7 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
             sp.GetService<IModelAvailability>()));
         builder.Services.AddScoped<OutputDistillationService>();
+        builder.Services.AddScoped<IDiagnoseStore, DiagnoseStore>();
         builder.Services.AddScoped<DiagnoseService>();
         builder.Services.AddScoped<CardDiagnosisSweep>();
         // The "what is stuck" projection (CARD-0035). Read-only — every verb it names is an endpoint
@@ -777,6 +787,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OrchestratorWorkspaceFactGatherer>();
         builder.Services.AddSingleton<IOrchestratorWorkspaceProbe>(sp => sp.GetRequiredService<OrchestratorWorkspaceFactGatherer>());
         builder.Services.AddScoped<OrchestratorWorkspaceWarningService>();
+        builder.Services.AddScoped<IProjectSetupStore, ProjectSetupStore>();
+        builder.Services.AddScoped<IGrokRulesStore, GrokRulesStore>();
         builder.Services.AddScoped<ProjectSetupService>();
         builder.Services.AddScoped<BoardService>();
         builder.Services.AddScoped<CardTaskSettlement>();
@@ -805,6 +817,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardWorkflowRunFactory>();
         builder.Services.AddScoped<AgentService>();
         builder.Services.AddScoped<IAgentPinnedInstructionReconciler, NoOpAgentPinnedInstructionReconciler>();
+        builder.Services.AddScoped<IAgentPinnedInstructionStore, AgentPinnedInstructionStore>();
         builder.Services.AddScoped<AgentPinnedInstructionService>();
         builder.Services.AddScoped<AgentControlService>();
         builder.Services.AddSingleton<CheckCompactionContinuationGate>();
@@ -900,6 +913,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<QueuedAdmissionAlertCursor>();
         // CARD-0633 D-4: runner-bound remote preparation runs here, off the serial dispatch tick.
         builder.Services.AddSingleton<RemoteWorkspacePreparer>();
+        builder.Services.AddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+        builder.Services.AddScoped<RemoteWorkspaceReadiness>();
         builder.Services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         // CARD-0824 S1: the workspace slot release reconciler (inert unless Delegation:WorkspaceSlotsEnabled).
         builder.Services.AddScoped<WorkspaceSlotReleaseService>();
@@ -989,6 +1004,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IExpectationPromptSender, SessionQueueExpectationPromptSender>();
         builder.Services.AddSingleton<IExpectationCatchUp, ExpectationTranscriptCatchUp>();
         builder.Services.AddScoped<ExpectationObservationAdapter>();
+        builder.Services.AddScoped<IExpectationLedgerStore, ExpectationLedgerStore>();
         builder.Services.AddScoped<ExpectationLedger>();
         builder.Services.AddScoped<IExpectationWatchdogStore, ExpectationWatchdogStore>();
         builder.Services.AddScoped<ExpectationWatchdogService>(sp => ExpectationWatchdogFactory.Create(
@@ -1046,6 +1062,7 @@ internal static class AntiphonComposition
     builder.Services.AddScoped<ISpecialistRequestStore, SpecialistRequestPersistence>();
     builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SpecialistRequestHostedService>();
         // CARD-0090: complexity chains. Scoped like the pin/availability readers the walker consumes.
+        builder.Services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         builder.Services.AddScoped<ComplexityRoutingService>();
         builder.Services.AddScoped<ComplexityChainService>();
         // CARD-0072 S5a: durable API-error retry. Singleton for the same reason as compaction —
@@ -1101,11 +1118,13 @@ internal static class AntiphonComposition
             builder.Services.AddScoped<ChannelReplyPreparation>();
             builder.Services.AddSingleton<ChannelOutboundDiscoveryService>();
         }
+        builder.Services.AddScoped<IOutboundConversionTaskStore, OutboundConversionTaskStore>();
         builder.Services.AddScoped<OutboundConversionTaskRunner>();
         builder.Services.AddScoped<IChannelOutboundMetadataStore, ChannelOutboundMetadataStore>();
         builder.Services.AddScoped<ChannelOutboundMetadataRepair>();
         builder.Services.AddScoped<ChannelOutboundDeliveryPump>();
         builder.Services.AddSingleton<ChannelOutboundWorkCursor>();
+        builder.Services.AddScoped<IChannelOutboundFailureStore, ChannelOutboundFailureStore>();
         builder.Services.AddScoped<ChannelOutboundFailureRecorder>();
         builder.Services.AddHostedService<ChannelOutboundHostedService>();
         builder.Services.AddSingleton<IChannelOutboundFileStore, Antiphon.Server.Infrastructure.Files.ChannelOutboundFileStore>();
@@ -1157,6 +1176,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentTuiOperationCoordinator>();
         builder.Services.AddScoped<AgentTuiProfileService>();
         builder.Services.AddScoped<AgentTuiProfileImporter>();
+        builder.Services.AddScoped<IAgentTuiSecretMigrationStore, AgentTuiSecretMigrationStore>();
         builder.Services.AddScoped<AgentTuiSecretMigrator>();
         builder.Services.AddScoped<IAgentTuiProfileReader, AgentTuiProfileReader>();
         builder.Services.AddScoped<AgentTuiLaunchResolver>();

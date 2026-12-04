@@ -55,7 +55,7 @@ public sealed class ChannelOutboundDeliveryPump
         _clock = clock;
         _logger = logger;
         _preparation = preparation;
-        _failures = failures ?? new ChannelOutboundFailureRecorder(db, clock);
+        _failures = failures ?? new ChannelOutboundFailureRecorder(new ChannelOutboundFailureStore(db), new EfUnitOfWork(db), clock);
         _cursor = cursor ?? new ChannelOutboundWorkCursor();
         _repair = repair ?? new ChannelOutboundMetadataRepair(new ChannelOutboundMetadataStore(db),
             new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db), files, clock);

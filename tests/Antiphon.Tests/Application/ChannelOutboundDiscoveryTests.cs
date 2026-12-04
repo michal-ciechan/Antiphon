@@ -516,7 +516,7 @@ public sealed class ChannelOutboundDiscoveryTests
             var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(w.H.ConnectionString))
                 .AddInterceptors(lockProbe).Options;
             await using var lossDb = new AppDbContext(options);
-            var recorder = new ChannelOutboundFailureRecorder(lossDb, w.Clock);
+            var recorder = new ChannelOutboundFailureRecorder(new ChannelOutboundFailureStore(lossDb), new EfUnitOfWork(lossDb), w.Clock);
             if (captureWins)
             {
                 var locked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

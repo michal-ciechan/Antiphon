@@ -66,8 +66,10 @@ public sealed class C1729LayeringGuardTests
             ("server/Infrastructure/Agents/Pty/CodexAdapter.cs", "Codex"),
             ("server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs", "Codex"),
             ("server/Application/Services/CodexCliProbeDescriptor.cs", "Codex"),
-            ("server/Infrastructure/Agents/Pty/CodexRunnerAgentKindIntegration.cs", "Runners"),
-            ("server/Application/Core/CodexAgentKindIntegration.cs", "Core"),
+            // Slice 13b moved the Codex integrations out of server/ (src/Antiphon.Server.Codex); the
+            // registry they register into stays in Core and the adapter factory in Runners.
+            ("server/Application/Core/AgentKindIntegrations.cs", "Core"),
+            ("server/Infrastructure/Agents/Pty/AgentProtocolAdapterFactory.cs", "Runners"),
             ("server/Application/Interfaces/ILandingGit.cs", "Core"),
             ("server/Domain/Entities/AgentTask.cs", "Core")
         ];

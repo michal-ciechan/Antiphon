@@ -223,6 +223,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Agents.Pty.Codex",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Codex", "src\Antiphon.Server.Codex\Antiphon.Server.Codex.csproj", "{7B85817D-044B-452A-BE6C-DE7A9EC91C0D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.SessionRunner.Codex", "src\Antiphon.SessionRunner.Codex\Antiphon.SessionRunner.Codex.csproj", "{6EE69D3A-80F8-4698-BF94-582B490B9506}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -1469,6 +1471,18 @@ Global
 		{7B85817D-044B-452A-BE6C-DE7A9EC91C0D}.Release|x64.Build.0 = Release|Any CPU
 		{7B85817D-044B-452A-BE6C-DE7A9EC91C0D}.Release|x86.ActiveCfg = Release|Any CPU
 		{7B85817D-044B-452A-BE6C-DE7A9EC91C0D}.Release|x86.Build.0 = Release|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Debug|x64.Build.0 = Debug|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Debug|x86.Build.0 = Debug|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x64.ActiveCfg = Release|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x64.Build.0 = Release|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x86.ActiveCfg = Release|Any CPU
+		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

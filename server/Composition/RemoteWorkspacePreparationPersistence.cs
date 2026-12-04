@@ -8,7 +8,7 @@ using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Composition;
 
-internal sealed class RemoteWorkspacePreparationPersistence(AppDbContext db, RemoteWorkspaceService remote)
+internal sealed class RemoteWorkspacePreparationPersistence(AppDbContext db, RemoteWorkspaceService remote, RemoteWorkspaceReadiness readiness)
     : EfRemoteWorkspacePreparationStore(db), IRemoteWorkspacePreparationStore
 {
     public Task<MirrorBindingExpectation?> BeginMirrorPreparationAsync(AgentTask task, string sha, string repository, CancellationToken ct) =>
@@ -21,10 +21,10 @@ internal sealed class RemoteWorkspacePreparationPersistence(AppDbContext db, Rem
         RemoteWorkspaceService.CaptureMirrorBindingAsync(Context, binding, ct, slotId, slotGeneration);
 
     public Task<bool> RecordPathAsync(Guid taskId, int attempt, string? runnerId, string? path, CancellationToken ct, string? slotId, int? slotGeneration) =>
-        RemoteWorkspaceReadiness.RecordPathAsync(Context, taskId, attempt, runnerId, path, ct, slotId, slotGeneration);
+        readiness.RecordPathAsync(taskId, attempt, runnerId, path, ct, slotId, slotGeneration);
 
     public Task PublishReadyAsync(Guid taskId, int attempt, string? runnerId, IEventBus events, ILogger logger, CancellationToken ct) =>
-        RemoteWorkspaceReadiness.PublishAsync(Context, taskId, attempt, runnerId, events, logger, ct);
+        readiness.PublishAsync(taskId, attempt, runnerId, events, logger, ct);
 
     public void RecordSlotDecisionCleared(Guid taskId, MirrorBindingExpectation expectation, WorkspaceSlotDecision decision, string refusal, DateTime now) =>
         RemoteWorkspaceService.RecordSlotDecisionCleared(Context, taskId, expectation, decision, refusal, now);

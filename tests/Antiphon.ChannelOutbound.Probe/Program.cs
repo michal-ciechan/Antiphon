@@ -157,7 +157,7 @@ try
                 Options.Create(new DelegationSettings { AllowedRoots = [config.WorkspaceRoot] }),
                 new ProbeEventBus(), new RefusingSessionStopper(), clock,
                 NullLogger<AgentTaskService>.Instance);
-            runner = new OutboundConversionTaskRunner(db, tasks);
+            runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks);
             if (config.Barrier is not null) runner.ProbeBarrierAsync = barrier;
         }
         using var kafka = config.Mode == "broker"

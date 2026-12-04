@@ -7,6 +7,11 @@
     native-session-home helpers. It names no Herdr type and references no runner project, so the runner can
     reference the Herdr project without a cycle. Namespace stays Antiphon.SessionRunner.
     Owner: docs/herdr-sessions.md "Herdr project in the session runner (slice 8)".
+    Slice 15 added what the runner shares with its Codex backend (src/Antiphon.SessionRunner.Codex): the
+    transcript tailer seam, normaliser, entries, claim registry, input log, terminal observations, event
+    hub, provider auth probe, adoption gate, process identity and the no-follow delete helpers. It names no
+    Codex type and references neither backend. Owner: docs/agent-kinds.md section 6 "Codex project in the
+    session runner (slice 15)".
   -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -23,6 +28,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.SessionRunner" />
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Herdr" />
+    <InternalsVisibleTo Include="Antiphon.SessionRunner.Codex" />
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
     <InternalsVisibleTo Include="Antiphon.Herdr.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />

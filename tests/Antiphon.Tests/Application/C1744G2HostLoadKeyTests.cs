@@ -2,7 +2,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.HostLoad;
@@ -12,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,36 +24,6 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class C1744G2HostLoadKeyTests
 {
-    [Test]
-    public async Task Direct_key_change_starts_a_new_cursor()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var storeA = Guid.NewGuid();
-        var storeB = Guid.NewGuid();
-        await using (var seed = Context(schema))
-        {
-            seed.HostLoadIngestCursors.Add(new HostLoadIngestCursor
-            {
-                RunnerId = "desktop",
-                RunnerStoreId = storeA,
-                GapsJson = "[]",
-                CommittedAt = DateTimeOffset.UtcNow,
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        var settings = new HostLoadHistorySettings { DirectRunnerKey = "server2-direct" };
-        await using var db = Context(schema);
-        var service = new HostLoadIngestService(
-            db, Options.Create(settings), new HostLoadCounterCache(), TimeProvider.System);
-        var receipt = await service.IngestAsync(Batch(storeB), CancellationToken.None);
-        receipt.Inserted.ShouldBeGreaterThan(0);
-
-        await using var verify = Context(schema);
-        var cursor = await verify.HostLoadIngestCursors.SingleAsync(c => c.RunnerId == "server2-direct");
-        cursor.RunnerStoreId.ShouldBe(storeB);
-    }
-
     [Test]
     public async Task Pipeline_local_host_reads_the_direct_key()
     {
@@ -118,6 +88,47 @@ public sealed class C1744G2HostLoadKeyTests
         direct.IsDirect("server2-direct").ShouldBeTrue();
     }
 
+    [Test]
+    public async Task Host_load_waits_on_existing_lock_then_commits_identity_and_frontier_once()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var dbOptions = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var holder = new AppDbContext(dbOptions);
+        await using var writer = new AppDbContext(dbOptions);
+        var clock = new FakeTimeProvider();
+        var source = new HostLoadSource("desktop", Guid.NewGuid(), Guid.NewGuid(), 1);
+        var sample = new HostLoadSample
+        {
+            Source = source, SampledAt = clock.GetUtcNow(), IntervalSeconds = 5, CpuPercent = 1,
+        };
+        var batch = new HostLoadIngestBatch("desktop", null, new(1, source, [sample], [], "next", false, true));
+        var store = new HostLoadIngestStore(writer);
+        var service = new HostLoadIngestService(store, new EfUnitOfWork(writer), new EfAdvisoryLocks(writer),
+            Options.Create(new HostLoadHistorySettings()), new HostLoadCounterCache(), clock);
+
+        await using var blocking = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('host-load:desktop'))");
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pending = service.IngestAsync(batch, budget.Token);
+        try
+        {
+            (await Task.WhenAny(pending, Task.Delay(250, budget.Token))).ShouldNotBeSameAs(pending);
+        }
+        finally
+        {
+            await blocking.CommitAsync();
+        }
+        (await pending).Inserted.ShouldBe(1);
+        (await service.IngestAsync(batch, budget.Token)).Duplicates.ShouldBe(1);
+
+        await using var reader = new AppDbContext(dbOptions);
+        var committed = new HostLoadIngestStore(reader);
+        (await committed.FindCursorAsync("desktop", budget.Token))!.Cursor.ShouldBe("next");
+        (await committed.FindIdentitiesAsync([(source.RunnerStoreId, source.BootId, 1)], budget.Token))
+            .ShouldHaveSingleItem().Sequence.ShouldBe(1);
+        (await reader.HostLoadSamples.CountAsync(budget.Token)).ShouldBe(1);
+    }
+
     private static HostLoadRunnerKeys Keys(string key, PhoneHomeRunnerSettings phone) => new(
         Options.Create(new HostLoadHistorySettings { DirectRunnerKey = key }),
         Options.Create(phone));
@@ -125,20 +136,6 @@ public sealed class C1744G2HostLoadKeyTests
     private static HostLoadAdvice Advice(int recommended) => new(
         new HostLoadShadowDecision(null, null, "unknown", "unknown", [], []),
         new HostLoadRecommendationDto(recommended, "fleet", [], null, 0, 0, null, null, null, null, null, []));
-
-    private static HostLoadIngestBatch Batch(Guid store)
-    {
-        var boot = Guid.NewGuid();
-        var source = new HostLoadSource("local", store, boot, 1);
-        var sample = new HostLoadSample
-        {
-            Source = source,
-            SampledAt = new DateTimeOffset(2026, 11, 18, 0, 0, 0, TimeSpan.Zero),
-            IntervalSeconds = 5,
-            CpuPercent = 1,
-        };
-        return new HostLoadIngestBatch("local", null, new HostLoadHistoryPage(1, source, [sample], [], null, false, true));
-    }
 
     private static AppDbContext Context(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));

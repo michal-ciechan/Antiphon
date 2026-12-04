@@ -1,0 +1,89 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace Antiphon.SessionRunner;
+
+// Moved verbatim from RunnerTempSweep.cs (Herdr/Codex extraction slice 15): RunnerWorkspaceNoFollowDelete,
+// which the Codex quota probe also uses, reads it.
+/// <summary>CARD-1677 S2. lstat-equivalent owner and type (statx with AT_SYMLINK_NOFOLLOW) and the effective uid; Linux only.</summary>
+internal static class TempSweepNative
+{
+    private const int AtFdCwd = -100;
+    private const int AtSymlinkNoFollow = 0x100;
+    private const uint TypeModeUid = 0x1 | 0x2 | 0x8;
+    private static int _useDescriptorMountId;
+
+    /// <summary>The owner uid of the path itself (never its link target); null when it cannot be read or off Linux.</summary>
+    internal static int? LstatUid(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+            return null;
+        if (Statx(AtFdCwd, path, AtSymlinkNoFollow, TypeModeUid, out var stat) != 0 || (stat.Mask & TypeModeUid) != TypeModeUid)
+            return null;
+        return stat.Uid > int.MaxValue ? null : (int)stat.Uid;
+    }
+
+    /// <summary>The file type bits (<c>S_IFMT</c>) of the path itself; -1 when unreadable or off Linux.</summary>
+    internal static int LstatKind(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+            return -1;
+        if (Statx(AtFdCwd, path, AtSymlinkNoFollow, TypeModeUid, out var stat) != 0 || (stat.Mask & 0x1) == 0)
+            return -1;
+        return stat.Mode & 0xF000;
+    }
+
+    internal static int EffectiveUid() => OperatingSystem.IsLinux() ? (int)GetEuid() : -1;
+
+    internal static ulong? MountId(int fd, string name)
+    {
+        const uint mountId = 0x1000;
+        const int atEmptyPath = 0x1000;
+        if (Volatile.Read(ref _useDescriptorMountId) == 0)
+        {
+            if (Statx(fd, name, AtSymlinkNoFollow | atEmptyPath, mountId, out var stat) != 0)
+                return null;
+            if ((stat.Mask & mountId) != 0)
+                return stat.MountId;
+            Volatile.Write(ref _useDescriptorMountId, 1);
+        }
+
+        // Linux 4.15 has statx without STATX_MNT_ID. O_PATH pins any kind
+        // of entry without reading it or following a symlink or opening a FIFO for I/O.
+        if (name.Length == 0)
+            return DescriptorMountId(fd);
+        using var entry = new SafeFileHandle((IntPtr)OpenAt(fd, name, 0x200000 | 0x20000 | 0x80000), ownsHandle: true);
+        return entry.IsInvalid ? null : DescriptorMountId(entry.DangerousGetHandle().ToInt32());
+    }
+
+    private static ulong? DescriptorMountId(int fd)
+    {
+        try
+        {
+            const string field = "mnt_id:";
+            foreach (var line in File.ReadLines($"/proc/self/fdinfo/{fd}"))
+                if (line.StartsWith(field, StringComparison.Ordinal))
+                    return ulong.TryParse(line.AsSpan(field.Length).Trim(), out var id) ? id : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    private struct LinuxStatx
+    {
+        [FieldOffset(0)] public uint Mask;
+        [FieldOffset(20)] public uint Uid;
+        [FieldOffset(28)] public ushort Mode;
+        [FieldOffset(144)] public ulong MountId;
+    }
+
+    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+    private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
+
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+    private static extern int OpenAt(int fd, string path, int flags);
+
+    [DllImport("libc", EntryPoint = "geteuid")]
+    private static extern uint GetEuid();
+}

@@ -142,7 +142,8 @@ public class ProjectReadinessCollationTests
 
     private static ProjectSetupService CreateSetupService(AppDbContext db) =>
         new(
-            db,
+            new ProjectSetupStore(db),
+            new EfUnitOfWork(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings()),
             NullLogger<ProjectSetupService>.Instance,

@@ -180,7 +180,7 @@ public sealed class RequiredSingleCandidateRefusalTests
                 quotaGate: gate,
                 modelAvailability: availability,
                 routingPins: Pins,
-                complexityRouting: new ComplexityRoutingService(Db, settings, TimeProvider.System, availability, gate));
+                complexityRouting: new ComplexityRoutingService(new ComplexityChainStore(Db, new EfUnitOfWork(Db)), settings, TimeProvider.System, availability, gate));
             return service.CreateAsync(
                 request ?? new("plan it", Role: AgentTaskRole.Plan, Workspace: WorkspaceMode.Shared),
                 new AgentTaskService.Caller(null, null, Path),

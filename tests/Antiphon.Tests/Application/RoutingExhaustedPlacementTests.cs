@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
@@ -644,12 +645,15 @@ public sealed class RoutingExhaustedPlacementTests
             services.AddSingleton<PhoneHomeLaunchPolicy>();
             services.AddSingleton<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
+            services.TryAddScoped<RemoteWorkspaceReadiness>();
             services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);
             services.AddScoped<AgentTaskService>();
             services.AddScoped<RoutingPinService>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+            services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
             services.AddScoped<ComplexityRoutingService>();
             services.AddScoped<AgentTaskDispatcher>();
             await using var provider = services.BuildServiceProvider();

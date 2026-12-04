@@ -6,12 +6,13 @@ namespace Antiphon.SessionRunner;
 /// Codex boundary in the session runner (owner decision 2026-12-01, Herdr/Codex extraction slice 14;
 /// docs/agent-kinds.md §6 "Codex boundary", runner part): non-Codex runner code reaches the runner's
 /// Codex code only through this interface. The sealed implementation is <see cref="CodexRunnerBackend"/>,
-/// one per <see cref="SessionRunnerRuntime"/>; its only state is the runtime's CLI-version probe. The
+/// one per <c>SessionRunnerRuntime</c>; its only state is the runtime's CLI-version probe. The
 /// R-groups name the operations (the runner map in docs/agent-kinds.md). Static members are the
 /// stateless parts every caller needs without a runtime: the Windows launch policy, refusal mapping,
 /// transcript tailing, the rollout id read, resume detection and the auth provider name. Each one
 /// forwards to the same Codex type the caller named before, with the same arguments.
-/// <c>CodexRunnerBoundaryGuardTests</c> keeps the rest of the runner from naming the Codex types.
+/// <c>CodexRunnerBoundaryGuardTests</c> keeps the rest of the runner from naming the Codex types. Since
+/// slice 15 this code is its own assembly, <c>src/Antiphon.SessionRunner.Codex</c>, which the runner references.
 /// </summary>
 internal interface ICodexRunnerBackend
 {
@@ -110,4 +111,12 @@ internal interface ICodexRunnerBackend
     /// Separate from the Claude predicate: Codex's <c>-c</c> is <c>--config</c>, not <c>--continue</c>.
     /// </summary>
     static bool IsResumeLaunch(IReadOnlyList<string> args) => CodexRunnerBackend.IsResumeLaunch(args);
+
+    // R7: the subscription quota probe (slice 15).
+
+    /// <summary>
+    /// The registered quota probe singleton (see <c>CodexRunnerComposition.AddCodexRunner</c>), which the
+    /// phone-home dispatcher takes as its <c>codexQuota</c> argument.
+    /// </summary>
+    static ICodexQuotaProbe QuotaProbe(IServiceProvider services) => services.GetRequiredService<CodexSubscriptionUsageProbe>();
 }

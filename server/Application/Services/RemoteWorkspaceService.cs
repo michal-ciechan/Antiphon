@@ -519,7 +519,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
         ApplyBinding(row, binding);
         await db.SaveChangesAsync(ct);
-        await RemoteWorkspaceReadiness.RecordPathAsync(db, binding.TaskId, binding.Attempt,
+        var readiness = new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db));
+        await readiness.RecordPathAsync(binding.TaskId, binding.Attempt,
             binding.RunnerId, binding.WorktreePath, ct, slotId, slotGeneration);
         if (owned is not null) await owned.CommitAsync(ct);
         return true;

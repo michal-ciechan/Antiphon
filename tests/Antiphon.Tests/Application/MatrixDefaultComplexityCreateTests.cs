@@ -474,7 +474,7 @@ public sealed class MatrixDefaultComplexityCreateTests
             return new(Db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), options,
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
                 modelAvailability: availability, routingPins: Pins,
-                complexityRouting: new ComplexityRoutingService(routingDb ?? Db, options, TimeProvider.System, availability));
+                complexityRouting: new ComplexityRoutingService(new ComplexityChainStore(routingDb ?? Db, new EfUnitOfWork(routingDb ?? Db)), options, TimeProvider.System, availability));
         }
         public Task<AgentTaskCreatedDto> Create(CreateAgentTaskRequest? request = null, Guid? parent = null) => Service().CreateAsync(
             request ?? new("plan it", Role: AgentTaskRole.Plan, Workspace: WorkspaceMode.Shared), new(null, parent, Path), default);

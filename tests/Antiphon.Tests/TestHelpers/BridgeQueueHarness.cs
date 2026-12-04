@@ -218,6 +218,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddSingleton<CapacityRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<ComplexityChainService>();
         services.AddSingleton<ChannelReplyDispatcher>();
@@ -235,7 +236,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [tempRoot] }), eventBus,
                 new RecordingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
-            return new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(db, tasks),
+            return new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks),
                 sp.GetRequiredService<IChannelOutboundFileStore>(), sp.GetRequiredService<IAntiphonMessagingProducer>(),
                 sp.GetRequiredService<IOptions<AntiphonMessagingOptions>>(), clock,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance,
@@ -247,6 +248,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<AgentSupervisorService>();
         services.AddScoped<IAlertStore, AlertStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IGrokRulesStore, GrokRulesStore>();
+        services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
         services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();

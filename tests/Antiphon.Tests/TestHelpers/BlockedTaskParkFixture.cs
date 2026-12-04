@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -111,6 +113,10 @@ internal sealed class BlockedTaskParkFixture : IAsyncDisposable
             {
                 services.AddDelegationWorktreeGraph();
                 services.AddSingleton(Microsoft.Extensions.Options.Options.Create(Options));
+                services.TryAddScoped<IBlockedTaskParkingStore, BlockedTaskParkingStore>();
+                services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+                services.TryAddScoped<IRowLocks, EfRowLocks>();
+                services.TryAddScoped<ICurrentTaskWorkspaceReader, TaskWorkspaceContextResolver>();
                 services.AddScoped<BlockedTaskParkingService>();
                 services.AddOptions<CardWorkTransitionSettings>();
                 services.AddScoped<CardWorkTransitionService>();

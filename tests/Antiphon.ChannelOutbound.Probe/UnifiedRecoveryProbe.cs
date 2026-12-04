@@ -85,7 +85,7 @@ internal static class UnifiedRecoveryProbe
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [config.WorkspaceRoot] }),
                 new ProbeEventBus(), new RefusingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
-            return new OutboundConversionTaskRunner(db, tasks) { ProbeBarrierAsync = BarrierAsync };
+            return new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks) { ProbeBarrierAsync = BarrierAsync };
         });
         services.AddScoped<ChannelOutboundService>(sp =>
         {

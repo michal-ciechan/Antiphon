@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -16,18 +14,24 @@ public sealed class AgentPinnedInstructionService
     public const string SourceConflict = "pin_source_conflict";
     public const string RequestConflict = "pin_request_conflict";
 
-    private readonly AppDbContext _db;
+    private readonly IAgentPinnedInstructionStore _store;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IRowLocks _rowLocks;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
     private readonly IAgentPinnedInstructionReconciler _reconciler;
 
     public AgentPinnedInstructionService(
-        AppDbContext db,
+        IAgentPinnedInstructionStore store,
+        IUnitOfWork unitOfWork,
+        IRowLocks rowLocks,
         IEventBus eventBus,
         TimeProvider timeProvider,
         IAgentPinnedInstructionReconciler reconciler)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
+        _rowLocks = rowLocks;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
         _reconciler = reconciler;
@@ -82,19 +86,15 @@ public sealed class AgentPinnedInstructionService
             return replay;
 
         var now = UtcNow();
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         await LockAgentAsync(agentId, ct);
-        agent = await _db.Agents.SingleAsync(a => a.Id == agentId, ct);
+        agent = await _store.GetAgentAsync(agentId, ct);
 
         var state = await GetOrCreateStateForUpdateAsync(agent, now, ct);
         if (state.Revision != request.ExpectedRevision)
             throw new ConflictException("Pinned instruction revision does not match.", RevisionConflict);
 
-        var active = await _db.AgentPinnedInstructions
-            .Where(p => p.AgentId == agentId && p.RevokedAt == null)
-            .OrderBy(p => p.CreatedAt)
-            .ThenBy(p => p.Id)
-            .ToListAsync(ct);
+        var active = await _store.ActivePinsAsync(agentId, ct);
 
         AgentPinnedInstruction? superseded = null;
         if (request.ReplacesPinId is { } replaceId)
@@ -112,8 +112,7 @@ public sealed class AgentPinnedInstructionService
         }
         else if (request.RepinsPinId is { } repinId)
         {
-            var revoked = await _db.AgentPinnedInstructions
-                .SingleOrDefaultAsync(p => p.Id == repinId && p.AgentId == agentId, ct)
+            var revoked = await _store.FindPinAsync(agentId, repinId, ct)
                 ?? throw NotFoundPin(repinId);
             if (revoked.RevokedAt is null)
                 throw new ConflictException("Only a revoked pin can be re-pinned.", SourceConflict);
@@ -141,13 +140,7 @@ public sealed class AgentPinnedInstructionService
                     SourceConflict);
             }
 
-            var revokedSource = await _db.AgentPinnedInstructions
-                .Where(p => p.AgentId == agentId
-                    && p.SourceNamespace == sourceNamespace
-                    && p.SourceKey == sourceKey
-                    && p.RevokedAt != null)
-                .OrderByDescending(p => p.RevokedAt)
-                .FirstOrDefaultAsync(ct);
+            var revokedSource = await _store.LatestRevokedSourceAsync(agentId, sourceNamespace, sourceKey, ct);
             if (revokedSource is not null)
             {
                 throw new ConflictException(
@@ -181,7 +174,7 @@ public sealed class AgentPinnedInstructionService
             CreatedBySessionId = principal.SessionId,
             SupersedesPinId = superseded?.Id
         };
-        _db.AgentPinnedInstructions.Add(pin);
+        _store.Add(pin);
         active.Add(pin);
 
         var firstUse = state.Revision == 0;
@@ -189,7 +182,7 @@ public sealed class AgentPinnedInstructionService
         await DirtyReconciliationAsync(agent, state, firstUse, now, ct);
         RecordOperation(agentId, request.RequestId, kind, fingerprint, pin.Id, superseded?.Id, state, createdNewRow: true, now);
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
 
         await PublishAsync(agentId, state, ct);
@@ -213,12 +206,11 @@ public sealed class AgentPinnedInstructionService
             return replay.Set;
 
         var now = UtcNow();
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         await LockAgentAsync(agentId, ct);
-        agent = await _db.Agents.SingleAsync(a => a.Id == agentId, ct);
+        agent = await _store.GetAgentAsync(agentId, ct);
 
-        var pin = await _db.AgentPinnedInstructions
-            .SingleOrDefaultAsync(p => p.Id == pinId && p.AgentId == agentId, ct)
+        var pin = await _store.FindPinAsync(agentId, pinId, ct)
             ?? throw NotFoundPin(pinId);
         AssertCanMutate(pin, principal);
 
@@ -236,16 +228,12 @@ public sealed class AgentPinnedInstructionService
         pin.RevokedByUserId = principal.UserId;
         pin.RevokedBySessionId = principal.SessionId;
 
-        var active = await _db.AgentPinnedInstructions
-            .Where(p => p.AgentId == agentId && p.RevokedAt == null && p.Id != pinId)
-            .OrderBy(p => p.CreatedAt)
-            .ThenBy(p => p.Id)
-            .ToListAsync(ct);
+        var active = await _store.OtherActivePinsAsync(agentId, pinId, ct);
         RotateState(state, active, now);
         await DirtyReconciliationAsync(agent, state, firstUse: false, now, ct);
         RecordOperation(agentId, request.RequestId, PinOperationKind.Revoke, fingerprint, pin.Id, pin.Id, state, createdNewRow: false, now);
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
 
         await PublishAsync(agentId, state, ct);
@@ -263,8 +251,7 @@ public sealed class AgentPinnedInstructionService
             throw new ForbiddenException("Only the operator can retry pin reconciliation.", "pin_caller_mismatch");
 
         var agent = await RequireNamedAgentAsync(agentId, ct);
-        var state = await _db.AgentPinnedInstructionStates.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.AgentId == agentId, ct);
+        var state = await _store.ReadStateAsync(agentId, ct);
         var revision = state?.Revision ?? 0;
         if (revision != request.ExpectedRevision)
             throw new ConflictException("Pinned instruction revision does not match.", RevisionConflict);
@@ -284,10 +271,9 @@ public sealed class AgentPinnedInstructionService
     {
         var agent = await RequireNamedAgentAsync(agentId, ct);
         var now = UtcNow();
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         await LockAgentAsync(agentId, ct);
-        var state = await _db.AgentPinnedInstructionStates
-            .SingleOrDefaultAsync(s => s.AgentId == agentId, ct)
+        var state = await _store.FindStateAsync(agentId, ct)
             ?? throw new ValidationException("pins", "Pins have not been used for this agent.");
 
         var projection = await EnsureLocationCoreAsync(
@@ -298,7 +284,7 @@ public sealed class AgentPinnedInstructionService
             state.Revision,
             now,
             ct);
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
         return projection;
     }
@@ -309,21 +295,19 @@ public sealed class AgentPinnedInstructionService
         string? byteHash,
         CancellationToken ct)
     {
-        var projection = await _db.AgentPinProjections
-            .SingleOrDefaultAsync(p => p.Id == projectionId, ct)
+        var projection = await _store.FindProjectionAsync(projectionId, ct)
             ?? throw new NotFoundException(nameof(AgentPinProjection), projectionId);
         projection.ProjectedRevision = revision;
         projection.LastWrittenByteHash = byteHash;
         projection.Status = PinProjectionStatus.Ready;
         projection.Error = null;
         projection.UpdatedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     public async Task OnWorkingDirectoryChangedAsync(Agent agent, string previousCwd, CancellationToken ct)
     {
-        var state = await _db.AgentPinnedInstructionStates
-            .SingleOrDefaultAsync(s => s.AgentId == agent.Id, ct);
+        var state = await _store.FindStateAsync(agent.Id, ct);
         if (state is null)
             return;
 
@@ -336,23 +320,21 @@ public sealed class AgentPinnedInstructionService
             state.Revision,
             now,
             ct);
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await _reconciler.ReconcileAfterCommitAsync(agent.Id, state.Revision, ct);
         _ = previousCwd;
     }
 
     public async Task PreserveCleanupOnDeleteAsync(Guid agentId, CancellationToken ct)
     {
-        var projections = await _db.AgentPinProjections
-            .Where(p => p.AgentId == agentId)
-            .ToListAsync(ct);
+        var projections = await _store.FindProjectionsAsync(agentId, ct);
         if (projections.Count == 0)
             return;
 
         var now = UtcNow();
         foreach (var projection in projections)
         {
-            _db.AgentPinCleanupRecords.Add(new AgentPinCleanupRecord
+            _store.Add(new AgentPinCleanupRecord
             {
                 Id = Guid.NewGuid(),
                 OriginalAgentId = projection.AgentId,
@@ -379,14 +361,13 @@ public sealed class AgentPinnedInstructionService
         PinPrincipal principal,
         CancellationToken ct)
     {
-        var existing = await _db.AgentPinOperations.AsNoTracking()
-            .SingleOrDefaultAsync(o => o.AgentId == agentId && o.RequestId == requestId, ct);
+        var existing = await _store.FindOperationAsync(agentId, requestId, ct);
         if (existing is null)
             return null;
         if (!string.Equals(existing.Fingerprint, fingerprint, StringComparison.Ordinal))
             throw new ConflictException("RequestId was reused with a different pin operation.", RequestConflict);
 
-        var agent = await _db.Agents.AsNoTracking().SingleAsync(a => a.Id == agentId, ct);
+        var agent = await _store.ReadAgentAsync(agentId, ct);
         return new PinnedInstructionMutationResult(
             await LoadSetAsync(agent, principal.SessionId, includeRevoked: true, ct),
             CreatedNewRow: false);
@@ -398,29 +379,16 @@ public sealed class AgentPinnedInstructionService
         bool includeRevoked,
         CancellationToken ct)
     {
-        var query = _db.AgentPinnedInstructions.AsNoTracking().Where(p => p.AgentId == agent.Id);
-        if (!includeRevoked)
-            query = query.Where(p => p.RevokedAt == null);
-        var pins = await query
-            .OrderBy(p => p.CreatedAt)
-            .ThenBy(p => p.Id)
-            .ToListAsync(ct);
-        var state = await _db.AgentPinnedInstructionStates.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.AgentId == agent.Id, ct);
-        var reconciliation = await _db.AgentPinReconciliations.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.AgentId == agent.Id, ct);
-        var projections = await _db.AgentPinProjections.AsNoTracking()
-            .Where(p => p.AgentId == agent.Id)
-            .OrderBy(p => p.CreatedAt)
-            .ToListAsync(ct);
-        var pendingCleanup = await _db.AgentPinCleanupRecords.AsNoTracking()
-            .CountAsync(c => c.OriginalAgentId == agent.Id && c.Status == PinCleanupStatus.Pending, ct);
+        var pins = await _store.ReadPinsAsync(agent.Id, includeRevoked, ct);
+        var state = await _store.ReadStateAsync(agent.Id, ct);
+        var reconciliation = await _store.ReadReconciliationAsync(agent.Id, ct);
+        var projections = await _store.ReadProjectionsAsync(agent.Id, ct);
+        var pendingCleanup = await _store.PendingCleanupCountAsync(agent.Id, ct);
 
         string? ownTarget = null;
         if (sessionId is { } sid)
         {
-            var session = await _db.AgentSessions.AsNoTracking()
-                .SingleOrDefaultAsync(s => s.Id == sid, ct);
+            var session = await _store.ReadSessionAsync(sid, ct);
             if (session is not null)
             {
                 ownTarget = session.PinLaunchAbsolutePath
@@ -451,7 +419,7 @@ public sealed class AgentPinnedInstructionService
 
     private async Task<Agent> RequireNamedAgentAsync(Guid agentId, CancellationToken ct)
     {
-        var agent = await _db.Agents.SingleOrDefaultAsync(a => a.Id == agentId, ct)
+        var agent = await _store.FindAgentAsync(agentId, ct)
             ?? throw new NotFoundException(nameof(Agent), agentId);
         if (agent.IsPoolDelegate)
             throw new ValidationException("agentId", "Pool delegates cannot carry pinned instructions.");
@@ -487,10 +455,8 @@ public sealed class AgentPinnedInstructionService
 
     private async Task LockAgentAsync(Guid agentId, CancellationToken ct)
     {
-        await _db.Agents
-            .FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {agentId} FOR UPDATE")
-            .AsNoTracking()
-            .SingleAsync(ct);
+        if (!await _rowLocks.LockAsync<Agent>(agentId, ct))
+            throw new InvalidOperationException("Sequence contains no elements.");
     }
 
     private async Task<AgentPinnedInstructionState> GetOrCreateStateForUpdateAsync(
@@ -498,12 +464,10 @@ public sealed class AgentPinnedInstructionService
         DateTime now,
         CancellationToken ct)
     {
-        var existing = await _db.AgentPinnedInstructionStates
-            .FromSqlInterpolated($"SELECT * FROM \"AgentPinnedInstructionStates\" WHERE \"AgentId\" = {agent.Id} FOR UPDATE")
-            .SingleOrDefaultAsync(ct);
+        var existing = await _store.LockStateAsync(agent.Id, ct);
         if (existing is not null)
         {
-            await _db.Entry(existing).ReloadAsync(ct);
+            await _store.ReloadStateAsync(existing, ct);
             return existing;
         }
 
@@ -516,7 +480,7 @@ public sealed class AgentPinnedInstructionService
             FirstUsedAt = now,
             UpdatedAt = now
         };
-        _db.AgentPinnedInstructionStates.Add(created);
+        _store.Add(created);
         return created;
     }
 
@@ -538,12 +502,11 @@ public sealed class AgentPinnedInstructionService
         DateTime now,
         CancellationToken ct)
     {
-        var reconciliation = await _db.AgentPinReconciliations
-            .SingleOrDefaultAsync(r => r.AgentId == agent.Id, ct);
+        var reconciliation = await _store.FindReconciliationAsync(agent.Id, ct);
         if (reconciliation is null)
         {
             reconciliation = new AgentPinReconciliation { AgentId = agent.Id };
-            _db.AgentPinReconciliations.Add(reconciliation);
+            _store.Add(reconciliation);
         }
 
         reconciliation.DesiredRevision = state.Revision;
@@ -552,9 +515,7 @@ public sealed class AgentPinnedInstructionService
         reconciliation.Error = null;
         reconciliation.UpdatedAt = now;
 
-        var locations = await _db.AgentPinProjections
-            .Where(p => p.AgentId == agent.Id)
-            .ToListAsync(ct);
+        var locations = await _store.FindProjectionsAsync(agent.Id, ct);
         if (firstUse && locations.Count == 0)
         {
             await EnsureLocationCoreAsync(
@@ -586,10 +547,7 @@ public sealed class AgentPinnedInstructionService
         DateTime now,
         CancellationToken ct)
     {
-        var existing = await _db.AgentPinProjections
-            .SingleOrDefaultAsync(
-                p => p.AgentId == agent.Id && p.CanonicalHost == host && p.CanonicalCwd == cwd,
-                ct);
+        var existing = await _store.FindLocationAsync(agent.Id, host, cwd, ct);
         if (existing is not null)
         {
             existing.HasConfiguredConsumer |= configuredConsumer;
@@ -600,10 +558,7 @@ public sealed class AgentPinnedInstructionService
             return existing;
         }
 
-        var maxGeneration = await _db.AgentPinProjections
-            .Where(p => p.AgentId == agent.Id)
-            .Select(p => (int?)p.LocationGeneration)
-            .MaxAsync(ct) ?? 0;
+        var maxGeneration = await _store.MaxLocationGenerationAsync(agent.Id, ct) ?? 0;
         var projection = new AgentPinProjection
         {
             Id = Guid.NewGuid(),
@@ -623,7 +578,7 @@ public sealed class AgentPinnedInstructionService
             CreatedAt = now,
             UpdatedAt = now
         };
-        _db.AgentPinProjections.Add(projection);
+        _store.Add(projection);
         return projection;
     }
 
@@ -638,7 +593,7 @@ public sealed class AgentPinnedInstructionService
         bool createdNewRow,
         DateTime now)
     {
-        _db.AgentPinOperations.Add(new AgentPinOperation
+        _store.Add(new AgentPinOperation
         {
             Id = Guid.NewGuid(),
             AgentId = agentId,

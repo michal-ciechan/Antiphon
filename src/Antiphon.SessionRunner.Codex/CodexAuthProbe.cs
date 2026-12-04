@@ -20,13 +20,13 @@ public sealed class CodexAuthProbe : IProviderAuthProbe
     public const string ProviderName = "codex";
     public const string AuthFileName = "auth.json";
 
-    private readonly PhoneHomeSettings _settings;
+    private readonly ICodexPhoneHomeSettings _settings;
     private readonly ILogger _logger;
     private readonly Func<string, FileAttributes> _getAttributes;
     private readonly TimeProvider _clock;
 
     public CodexAuthProbe(
-        PhoneHomeSettings settings,
+        ICodexPhoneHomeSettings settings,
         ILogger<CodexAuthProbe>? logger = null,
         Func<string, FileAttributes>? getAttributes = null,
         TimeProvider? clock = null)

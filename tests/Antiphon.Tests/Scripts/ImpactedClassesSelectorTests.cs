@@ -841,7 +841,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1819_pty_host_fixture_selects_the_fixture_class_on_windows()
     {
         await AssertFakeDiff(
-            "src/Antiphon.SessionRunner/TranscriptNormalizer.cs",
+            "src/Antiphon.SessionRunner.Abstractions/TranscriptNormalizer.cs",
             "pty-host-fixture",
             "Card1277PtyHostFixtureTests",
             windows: true);

@@ -1,15 +1,11 @@
-using System.Security.Cryptography;
-using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>The loss outcome, incident, alert and dedupe witness have one commit.</summary>
-public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider clock,
+public sealed class ChannelOutboundFailureRecorder(IChannelOutboundFailureStore store, IUnitOfWork unitOfWork, TimeProvider clock,
     IEventBus? events = null, IAlertRouter? router = null, ChatChannelService? channels = null,
     ILogger<ChannelOutboundFailureRecorder>? logger = null)
 {
@@ -19,13 +15,11 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
         if (state is not (ChannelOutboundDeliveryState.Failed or ChannelOutboundDeliveryState.PublishUncertain))
             throw new ArgumentOutOfRangeException(nameof(state));
         Alert? alert = null;
-        db.ChangeTracker.Clear();
+        unitOfWork.Discard();
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var current = await db.ChannelOutboundDeliveries.FromSqlInterpolated(
-                $"SELECT * FROM \"ChannelOutboundDeliveries\" WHERE \"Id\" = {expected.Id} FOR UPDATE")
-                .SingleAsync(ct);
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            var current = await store.LockDeliveryAsync(expected.Id, ct);
             if (current.Version != expected.Version || current.State != expected.State
                 || current.LeaseOwner != expected.LeaseOwner || current.LeaseOwner is null
                 || current.LeaseUntil is null || current.LeaseUntil <= clock.GetUtcNow().UtcDateTime)
@@ -33,7 +27,7 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
             if (current.State == state && current.FailureEpisode > 0
                 && current.FailureReportedEpisode == current.FailureEpisode)
                 return false;
-            var members = await db.SessionQueuedMessages.Where(m => m.ChannelOutboundDeliveryId == current.Id).ToListAsync(ct);
+            var members = await store.ReadMembersAsync(current.Id, ct);
             current.FailureEpisode = Math.Max(1, current.FailureEpisode);
             current.State = state;
             current.FailureReason = ColumnText.Clip(reason, 500);
@@ -42,7 +36,7 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
             current.Version++;
             if (state == ChannelOutboundDeliveryState.Failed)
                 foreach (var member in members) member.ChannelReplySettledAt = clock.GetUtcNow().UtcDateTime;
-            var owner = await db.Agents.Where(a => a.Id == current.InboundAgentId).Select(a => (Guid?)a.Id).SingleOrDefaultAsync(ct);
+            var owner = await store.FindOwnerAsync(current.InboundAgentId, ct);
             var outcome = state == ChannelOutboundDeliveryState.PublishUncertain
                 ? "Broker acceptance is unknown; the reply may have published."
                 : "The reply could not be published.";
@@ -50,12 +44,12 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
                 + $"sources {string.Join(", ", members.Select(m => m.Id))}; episode {current.FailureEpisode}. {reason}";
             alert = AddLoss(owner, current.SourceSessionId, message, state.ToString(),
                 $"channel-outbound:{current.Id}:{current.FailureEpisode}");
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
         }
         catch (Exception ex)
         {
-            db.ChangeTracker.Clear();
+            unitOfWork.Discard();
             throw new ChannelOutboundFailureRecordingException(ex);
         }
         await NotifyAsync(alert, expected.ChannelId, ct);
@@ -67,26 +61,21 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
         string reason, string message, DateTime? sentBefore, CancellationToken ct)
     {
         if (sources.Count == 0) return false;
-        db.ChangeTracker.Clear();
+        unitOfWork.Discard();
         Alert? alert = null;
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
             // Match capture's destination-before-member lock order. Lock all destinations
             // in a stable order for a batch spanning more than one conversation.
             var keys = sources.Select(s => s.ConversationKey).OfType<string>().Distinct().ToArray();
-            var destinations = await db.ChatChannels.Where(c => keys.Contains(c.Provider + ":" + c.ExternalId))
-                .OrderBy(c => c.Id).ToListAsync(ct);
+            var destinations = await store.ReadDestinationsAsync(keys, ct);
             foreach (var destination in destinations)
-            {
-                var key = BitConverter.ToInt64(SHA256.HashData(Encoding.UTF8.GetBytes("channel-outbound:" + destination.Id.ToString("N"))), 0);
-                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
-            }
+                await store.LockDestinationAsync(destination.Id, ct);
             var current = new List<SessionQueuedMessage>();
             foreach (var id in sources.Select(s => s.Id).Distinct().Order())
             {
-                var row = await db.SessionQueuedMessages.FromSqlInterpolated(
-                    $"SELECT * FROM \"SessionQueuedMessages\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
+                var row = await store.LockSourceAsync(id, ct);
                 if (row?.AgentSessionId == sessionId && row.ChannelOutboundDeliveryId is null
                     && row.Status == QueuedMessageStatus.Sent
                     && row.ChannelReplySettledAt is null && row.ChannelReplyDiscoveryClosedAt is null
@@ -95,19 +84,18 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
             }
             if (current.Count == 0) return false;
             var sessionText = sessionId.ToString("D");
-            var owner = await db.Agents.Where(a => a.PersistentSessionId == sessionText)
-                .Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct)
+            var owner = await store.FindSessionOwnerAsync(sessionText, ct)
                 ?? destinations.Select(c => c.AgentId).FirstOrDefault(id => id != null);
             foreach (var row in current) row.ChannelReplySettledAt = clock.GetUtcNow().UtcDateTime;
             alert = AddLoss(owner, sessionId,
                 $"Session {sessionId}; sources {string.Join(", ", current.Select(m => m.Id))}. {message}",
                 reason, $"channel-source:{current[0].Id}");
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
         }
         catch
         {
-            db.ChangeTracker.Clear();
+            unitOfWork.Discard();
             throw;
         }
         await NotifyAsync(alert, null, ct);
@@ -117,13 +105,13 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
     private Alert AddLoss(Guid? owner, Guid session, string message, string reason, string dedup)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        db.AgentIncidents.Add(new AgentIncident { Id = Guid.NewGuid(), AgentId = owner, SessionId = session,
+        var incident = new AgentIncident { Id = Guid.NewGuid(), AgentId = owner, SessionId = session,
             Kind = AgentIncidentKind.ChannelReplyLost, Severity = AlertSeverity.Critical,
-            Message = ColumnText.Clip(message, AgentIncident.MessageMaxLength), FailureReason = reason, CreatedAt = now });
+            Message = ColumnText.Clip(message, AgentIncident.MessageMaxLength), FailureReason = reason, CreatedAt = now };
         var alert = new Alert { Id = Guid.NewGuid(), AgentId = owner, SessionId = session,
             Severity = AlertSeverity.Critical, Source = "supervisor", Title = "ChannelReplyLost: outbound reply",
             Detail = ColumnText.Clip(message, Alert.DetailMaxLength), DedupKey = dedup, CreatedAt = now };
-        db.Alerts.Add(alert);
+        store.AddLoss(incident, alert);
         return alert;
     }
 

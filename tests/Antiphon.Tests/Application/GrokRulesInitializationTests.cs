@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
@@ -6,15 +7,18 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.TestHelpers.Ports;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-[Category("Integration")]
+[Category("Unit")]
 public sealed class GrokRulesInitializationTests
 {
     [Test]
@@ -22,12 +26,11 @@ public sealed class GrokRulesInitializationTests
     [Arguments(true)]
     public async Task Native_split_ack_and_late_owning_prompt_release_once_after_successful_turn(bool latePrompt)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = new MemoryFixture();
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        await using var db = fixture.Db();
-        var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == fixture.Id);
+        var row = fixture.Rows.Snapshot().Single();
         row.DeliveryAttempts = 1; row.LastDeliveryBaselineSequence = 0;
-        await db.SaveChangesAsync();
+        fixture.Rows.Update(row);
         var normalizer = new Antiphon.SessionRunner.GrokTranscriptNormalizer();
         var promptId = Guid.NewGuid().ToString("D");
         var ack = $"ANTIPHON_RULES_ACK id={row.Id:N} generation={fixture.Receipt.Generation:N} sha256={fixture.Receipt.Sha256}";
@@ -39,27 +42,26 @@ public sealed class GrokRulesInitializationTests
         final.Single(p => p.Kind == TranscriptKinds.AssistantText).Text.ShouldBe(ack);
         long sequence = 2;
         foreach (var part in final) Persist(sequence++, part);
-        await db.SaveChangesAsync();
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
         if (latePrompt)
         {
-            (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.Id)).GrokRulesState.ShouldBe(GrokRulesState.Pending);
-            Persist(1, user); await db.SaveChangesAsync();
+            fixture.Session.GrokRulesState.ShouldBe(GrokRulesState.Pending);
+            Persist(1, user);
             await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
         }
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        await db.Entry(row).ReloadAsync();
+        row = fixture.Rows.Snapshot().Single();
         row.RulesAcknowledgedAt.ShouldNotBeNull(); row.RulesPromptSequence.ShouldBe(1);
         row.DeliveryAttempts.ShouldBe(1);
-        (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == fixture.Id)).ShouldBe(1);
-        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.Id)).GrokRulesState.ShouldBe(GrokRulesState.Ready);
+        fixture.Rows.Snapshot().Count.ShouldBe(1);
+        fixture.Session.GrokRulesState.ShouldBe(GrokRulesState.Ready);
 
         string Native(object update) => JsonSerializer.Serialize(new { method = "session/update", @params = new
         { sessionId = fixture.Id.ToString("D"), update, _meta = new { eventId = Guid.NewGuid().ToString("D"), promptId } } });
-        void Persist(long seq, Antiphon.SessionRunner.TranscriptPart part) => db.TranscriptEntries.Add(new()
+        void Persist(long seq, Antiphon.SessionRunner.TranscriptPart part) => fixture.Transcript.Insert(new()
         {
             Id = Guid.NewGuid(), AgentSessionId = fixture.Id, Sequence = seq, Kind = part.Kind,
-            Text = part.Text, Uuid = part.Uuid, StopReason = part.StopReason, CreatedAt = DateTime.UtcNow, Timestamp = DateTime.UtcNow
+            Text = part.Text, Uuid = part.Uuid, StopReason = part.StopReason, CreatedAt = fixture.Now, Timestamp = fixture.Now
         });
     }
 
@@ -68,17 +70,16 @@ public sealed class GrokRulesInitializationTests
     [Arguments(true)]
     public async Task Exhausted_delivery_fails_only_after_a_persisted_unconfirmed_verdict(bool inFlight)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = new MemoryFixture();
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        await using var db = fixture.Db();
-        var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == fixture.Id);
+        var row = fixture.Rows.Snapshot().Single();
         row.RulesDeadlineAt.ShouldNotBeNull("startup deadline begins at ready eligibility even before typing");
         row.DeliveryAttempts = 3;
         row.Status = inFlight ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending;
         row.DeliveryVerdict = inFlight ? null : DeliveryVerdict.NoTranscriptRecord;
-        await db.SaveChangesAsync();
+        fixture.Rows.Update(row);
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.Id);
+        var session = fixture.Session;
         session.GrokRulesState.ShouldBe(inFlight ? GrokRulesState.Pending : GrokRulesState.Failed);
         if (!inFlight) session.GrokRulesFailure.ShouldBe("grok_rules_initialization_failed: delivery_failed");
     }
@@ -105,13 +106,12 @@ public sealed class GrokRulesInitializationTests
     [Arguments("wrong_hash_uppercase", false)]
     public async Task Only_current_refresh_assistant_ack_with_confirmed_prompt_releases_barrier(string variant, bool released)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = new MemoryFixture();
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        await using var db = fixture.Db();
-        var message = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == fixture.Id);
+        var message = fixture.Rows.Snapshot().Single();
         message.DeliveryAttempts = 1;
         message.LastDeliveryBaselineSequence = 0;
-        message.RulesDeadlineAt = DateTime.UtcNow.AddMinutes(1);
+        message.RulesDeadlineAt = fixture.Now.AddMinutes(1);
         var ack = $"ANTIPHON_RULES_ACK id={message.Id:N} generation={fixture.Receipt.Generation:N} sha256={fixture.Receipt.Sha256}";
         if (variant == "wrong_id") ack = ack.Replace(message.Id.ToString("N"), Guid.NewGuid().ToString("N"));
         if (variant == "wrong_hash") ack = ack.Replace(fixture.Receipt.Sha256, new string('0', 64));
@@ -148,10 +148,10 @@ public sealed class GrokRulesInitializationTests
         Add(variant == "before_prompt" ? 0 : 3,
             variant == "tool" ? TranscriptKinds.ToolResult : variant == "user" ? TranscriptKinds.UserPrompt : TranscriptKinds.AssistantText, ack);
         if (variant != "no_end") Add(4, TranscriptKinds.TurnEnd, null, variant == "provider_error");
-        await db.SaveChangesAsync();
+        fixture.Rows.Update(message);
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        await db.Entry(message).ReloadAsync();
-        var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.Id);
+        message = fixture.Rows.Snapshot().Single();
+        var session = fixture.Session;
         (session.GrokRulesState == GrokRulesState.Ready).ShouldBe(released, variant);
         (message.RulesAcknowledgedAt is not null).ShouldBe(released, variant);
         if (released)
@@ -159,16 +159,18 @@ public sealed class GrokRulesInitializationTests
             message.RulesPromptSequence.ShouldBe(1);
             message.RulesTurnEndSequence.ShouldBe(4);
             message.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
-            (await GrokRulesRefreshService.IsRefreshPromptAsync(db, fixture.Id, message.Body, CancellationToken.None)).ShouldBeTrue();
+            await using var scope = fixture.Provider.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IGrokRulesStore>();
+            (await GrokRulesRefreshService.IsRefreshPromptAsync(store, fixture.Id, message.Body, CancellationToken.None)).ShouldBeTrue();
             await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-            (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == fixture.Id)).ShouldBe(1);
+            fixture.Rows.Snapshot().Count.ShouldBe(1);
         }
         if (variant == "provider_error") session.GrokRulesFailure.ShouldBe("grok_rules_initialization_failed: provider_error");
 
-        void Add(long seq, string kind, string? text, bool error = false) => db.TranscriptEntries.Add(new()
+        void Add(long seq, string kind, string? text, bool error = false) => fixture.Transcript.Insert(new()
         {
             Id = Guid.NewGuid(), AgentSessionId = fixture.Id, Sequence = seq, Kind = kind,
-            Text = text, CreatedAt = DateTime.UtcNow, Timestamp = DateTime.UtcNow,
+            Text = text, CreatedAt = fixture.Now, Timestamp = fixture.Now,
             IsApiError = error, StopReason = kind == TranscriptKinds.TurnEnd ? "end_turn" : null,
         });
     }
@@ -176,22 +178,72 @@ public sealed class GrokRulesInitializationTests
     [Test]
     public async Task Deadline_is_persisted_and_recreation_does_not_reset_it()
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = new MemoryFixture();
         await fixture.Rules.ReconcileAsync(fixture.Id, CancellationToken.None);
-        await using var db = fixture.Db();
-        var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == fixture.Id);
-        row.RulesDeadlineAt = DateTime.UtcNow.AddSeconds(-1);
-        db.SessionQueuedMessages.Add(new() { Id = Guid.NewGuid(), AgentSessionId = fixture.Id,
-            Body = "original task goal", Sequence = 2, CreatedAt = DateTime.UtcNow });
-        await db.SaveChangesAsync();
-        var recreated = new GrokRulesRefreshService(fixture.Provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
+        var row = fixture.Rows.Snapshot().Single();
+        row.RulesDeadlineAt = fixture.Now.AddSeconds(-1);
+        fixture.Rows.Insert(new() { Id = Guid.NewGuid(), AgentSessionId = fixture.Id,
+            Body = "original task goal", Sequence = 2, CreatedAt = fixture.Now });
+        fixture.Rows.Update(row);
+        var recreated = new GrokRulesRefreshService(fixture.Provider.GetRequiredService<IServiceScopeFactory>(), fixture.Clock,
             Options.Create(new GrokRulesSettings()));
         await recreated.ReconcileAsync(fixture.Id, CancellationToken.None);
-        var state = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.Id);
+        var state = fixture.Session;
         state.GrokRulesState.ShouldBe(GrokRulesState.Failed);
         state.GrokRulesFailure.ShouldBe("grok_rules_initialization_failed: timeout");
-        (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == fixture.Id && m.RulesRefreshKey == null))
+        fixture.Rows.Snapshot().Single(m => m.RulesRefreshKey == null)
             .Status.ShouldBe(QueuedMessageStatus.Pending);
+    }
+
+
+    private static GrokRulesReceipt CreateReceipt(Guid id)
+    {
+        var bytes = Encoding.UTF8.GetBytes("rules\ncontent");
+        return new($"C:\\remote runner\\instructions\\grok\\{id:N}\\rules.md",
+            GrokRulesTransport.Hash(bytes), bytes.Length, 1, Guid.NewGuid());
+    }
+
+    private static AgentSession CreateSession(Guid id, GrokRulesReceipt receipt, DateTime now) => new()
+    {
+        Id = id, AgentKind = AgentKind.Grok, Status = SessionStatus.Running, Cwd = "C:\\test",
+        CreatedAt = now, StartedAt = now, LastSeenAt = now,
+        GrokRulesGeneration = receipt.Generation, GrokRulesExpectedSha256 = receipt.Sha256,
+        GrokRulesExpectedByteCount = receipt.ByteCount, GrokRulesReceiptJson = JsonSerializer.Serialize(receipt),
+        GrokRulesState = GrokRulesState.Pending,
+    };
+
+    private sealed class MemoryFixture : IAsyncDisposable
+    {
+        private readonly InMemoryRows<AgentSession> _sessions;
+        public Guid Id { get; } = Guid.NewGuid();
+        public FakeTimeProvider Clock { get; } = new();
+        public DateTime Now => Clock.GetUtcNow().UtcDateTime;
+        public GrokRulesReceipt Receipt { get; }
+        public InMemoryRows<SessionQueuedMessage> Rows { get; }
+        public InMemoryRows<TranscriptEntry> Transcript { get; }
+        public AgentSession Session => _sessions.Snapshot().Single();
+        public ServiceProvider Provider { get; }
+        public GrokRulesRefreshService Rules { get; }
+
+        public MemoryFixture()
+        {
+            var database = new InMemoryDatabase();
+            _sessions = database.Table(new InMemoryRows<AgentSession>(s => s.Id), s => s.Id);
+            Rows = database.Table(new InMemoryRows<SessionQueuedMessage>(m => m.Id), m => m.Id);
+            Transcript = database.Table(new InMemoryRows<TranscriptEntry>(e => e.Id), e => e.Id);
+            database.Table(new InMemoryRows<AgentIncident>(i => i.Id), i => i.Id);
+            Receipt = CreateReceipt(Id);
+            _sessions.Insert(CreateSession(Id, Receipt, Now));
+            var services = new ServiceCollection();
+            services.AddScoped(_ => database.OpenUnitOfWork());
+            services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<InMemoryUnitOfWork>());
+            services.AddScoped<IRowLocks, InMemoryRowLocks>();
+            services.AddScoped<IGrokRulesStore, InMemoryGrokRulesStore>();
+            Provider = services.BuildServiceProvider();
+            Rules = new(Provider.GetRequiredService<IServiceScopeFactory>(), Clock, Options.Create(new GrokRulesSettings()));
+        }
+
+        public ValueTask DisposeAsync() => Provider.DisposeAsync();
     }
 
     internal sealed class Fixture : IAsyncDisposable
@@ -205,23 +257,19 @@ public sealed class GrokRulesInitializationTests
         {
             var services = new ServiceCollection();
             services.AddScoped(_ => Db());
+            services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
+            services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
             Provider = services.BuildServiceProvider();
             Rules = new(Provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, Options.Create(new GrokRulesSettings()));
         }
         public static async Task<Fixture> CreateAsync()
         {
             var f = new Fixture();
-            var bytes = Encoding.UTF8.GetBytes("rules\ncontent");
-            f.Receipt = new($"C:\\remote runner\\instructions\\grok\\{f.Id:N}\\rules.md", GrokRulesTransport.Hash(bytes), bytes.Length, 1, Guid.NewGuid());
+            f.Receipt = CreateReceipt(f.Id);
             await using var db = f.Db();
-            db.AgentSessions.Add(new()
-            {
-                Id = f.Id, AgentKind = AgentKind.Grok, Status = SessionStatus.Running, Cwd = "C:\\test",
-                CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow,
-                GrokRulesGeneration = f.Receipt.Generation, GrokRulesExpectedSha256 = f.Receipt.Sha256,
-                GrokRulesExpectedByteCount = f.Receipt.ByteCount, GrokRulesReceiptJson = JsonSerializer.Serialize(f.Receipt),
-                GrokRulesState = GrokRulesState.Pending,
-            });
+            db.AgentSessions.Add(CreateSession(f.Id, f.Receipt, DateTime.UtcNow));
             await db.SaveChangesAsync();
             return f;
         }

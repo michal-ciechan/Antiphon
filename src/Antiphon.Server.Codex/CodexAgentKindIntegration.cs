@@ -14,7 +14,9 @@ namespace Antiphon.Server.Application.Services;
 /// behaviour change. This Core form composes launches; it creates no adapter, because the runner
 /// adapter lives in the Runners layer: <c>CodexRunnerAgentKindIntegration</c> adds that, and it is
 /// the form production composition registers. The launch-only form backs
-/// <see cref="AgentKindIntegrations.Default"/>, the fallback of hand-built services and statics.
+/// <see cref="AgentKindIntegrations.Default"/>, the fallback of hand-built services and statics,
+/// once <see cref="CodexAgentKindRegistration.RegisterDefaults"/> has run (slice 13b: this file moved
+/// from Core to <c>src/Antiphon.Server.Codex</c>, so Core can no longer construct it).
 /// </summary>
 public partial class CodexAgentKindIntegration : IAgentKindIntegration
 {

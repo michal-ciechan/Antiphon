@@ -56,6 +56,9 @@ internal static class DelegationTestServices
         services.TryAddSingleton<CompletionNoteFlushQueue>();
         services.TryAddScoped<ILandNotificationStore, LandNotificationStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<AgentTaskLandNotificationService>();
         services.AddOptions<DelegationSettings>();
         services.TryAddSingleton<IAgentReportStore, Antiphon.Server.Infrastructure.Files.AgentReportStore>();

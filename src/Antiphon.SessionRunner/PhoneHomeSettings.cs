@@ -2,7 +2,7 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
-public sealed class PhoneHomeSettings
+public sealed class PhoneHomeSettings : ICodexPhoneHomeSettings
 {
     public bool Enabled { get; set; }
     public string RunnerId { get; set; } = "grok-linux";

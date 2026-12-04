@@ -2,14 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -31,7 +29,8 @@ public sealed class ComplexityChainService
         Converters = { new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false) },
     };
 
-    private readonly AppDbContext _db;
+    private readonly IComplexityChainStore _store;
+    private readonly IUnitOfWork _work;
     private readonly TimeProvider _time;
     private readonly ComplexityRoutingService _routing;
     private readonly DelegationSettings _settings;
@@ -40,7 +39,8 @@ public sealed class ComplexityChainService
     private readonly IServiceProvider? _services;
 
     public ComplexityChainService(
-        AppDbContext db,
+        IComplexityChainStore store,
+        IUnitOfWork work,
         TimeProvider time,
         ComplexityRoutingService routing,
         IOptions<DelegationSettings> settings,
@@ -48,7 +48,8 @@ public sealed class ComplexityChainService
         RoutingPinService? pins = null,
         IServiceProvider? services = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _time = time;
         _routing = routing;
         _settings = settings.Value;
@@ -161,8 +162,7 @@ public sealed class ComplexityChainService
         string? agentLabel = null;
         if (decision.Applied && decision.Pin!.AgentId is { } agentId)
         {
-            var agent = await ReadPartAsync("standing agent", () => _db.Agents.AsNoTracking()
-                .Where(a => a.Id == agentId).Select(a => new { a.Name, a.Kind }).SingleOrDefaultAsync(ct),
+            var agent = await ReadPartAsync("standing agent", () => _store.FindAgentLabelAsync(agentId, ct),
                 null, failures, ct);
             // A missing/unreadable label cannot turn an agent-bound pin into a matrix target.
             agentLabel = agent is null ? $"{agentId} (unavailable)" : $"{agent.Name} ({agent.Kind})";
@@ -290,7 +290,7 @@ public sealed class ComplexityChainService
             if (lost is null)
                 break;
             if (!RetriesLostRace(request.ConcurrencyToken, attempt))
-                throw await StaleAsync(role, complexity, request.ConcurrencyToken, ct, lost);
+                throw await StaleAsync(role, complexity, request.ConcurrencyToken, ct, lost.Cause);
         }
 
         OrchestratorInstructionsSignal.Fire(_services, $"complexity-chain {role?.ToString() ?? "any"}/{complexity}");
@@ -355,7 +355,7 @@ public sealed class ComplexityChainService
                 Complexity = complexity,
                 CreatedAt = now,
             };
-            _db.ComplexityChains.Add(existing);
+            _store.Add(existing);
         }
 
         existing.CandidatesJson = ComplexityChain.SerializeCandidates(pairs);
@@ -405,7 +405,7 @@ public sealed class ComplexityChainService
             if (await _routing.FindActiveAsync(role, complexity, ct) is null)
                 return;
             if (!RetriesLostRace(expectedToken, attempt))
-                throw await StaleAsync(role, complexity, expectedToken, ct, lost);
+                throw await StaleAsync(role, complexity, expectedToken, ct, lost.Cause);
         }
 
         OrchestratorInstructionsSignal.Fire(_services, $"complexity-chain {role?.ToString() ?? "any"}/{complexity}");
@@ -439,18 +439,12 @@ public sealed class ComplexityChainService
     /// row breaks the unique index. Returns that failure with the tracker cleared, so the next
     /// read sees the committed row; null when the save landed.
     /// </summary>
-    private async Task<DbUpdateException?> TrySaveAsync(CancellationToken ct)
+    private async Task<ChainWriteConflict?> TrySaveAsync(CancellationToken ct)
     {
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-            return null;
-        }
-        catch (DbUpdateException ex) when (IsLostRace(ex))
-        {
-            _db.ChangeTracker.Clear();
-            return ex;
-        }
+        var conflict = await _store.TrySaveChainAsync(ct);
+        if (conflict is not null)
+            _work.Discard();
+        return conflict;
     }
 
     /// <summary>
@@ -458,7 +452,7 @@ public sealed class ComplexityChainService
     /// (CARD-1275 D1). Such a write has no version to keep, so it re-reads the row and applies
     /// the caller's values again (last writer wins, as before the token existed).
     /// </summary>
-    internal const int UnconditionalAttempts = 3;
+    internal const int UnconditionalAttempts = IComplexityChainStore.WriteAttempts;
 
     /// <summary>
     /// A write with a token is refused on its first lost race: the version it read is gone.
@@ -491,20 +485,6 @@ public sealed class ComplexityChainService
         return inner is null
             ? new ConflictException(message, StaleCode, extensions)
             : new StaleConflictException(message, extensions, inner);
-    }
-
-    private static bool IsLostRace(DbUpdateException ex)
-    {
-        if (ex is DbUpdateConcurrencyException)
-            return true;
-        for (var current = ex.InnerException; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
-                && pg.ConstraintName == "IX_ComplexityChains_Role_Complexity_Active")
-                return true;
-        }
-
-        return false;
     }
 
     private sealed class StaleConflictException(

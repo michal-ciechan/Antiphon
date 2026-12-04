@@ -472,7 +472,7 @@ public class ComplexityCreateTests
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(
-            db, settings, TimeProvider.System, availability);
+            new ComplexityChainStore(db, new EfUnitOfWork(db)), settings, TimeProvider.System, availability);
         return new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

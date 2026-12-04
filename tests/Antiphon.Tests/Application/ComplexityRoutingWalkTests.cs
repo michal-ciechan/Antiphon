@@ -287,7 +287,7 @@ public class ComplexityRoutingWalkTests
         settings ??= new DelegationSettings();
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new ComplexityRoutingService(
-            db, Options.Create(settings), TimeProvider.System, availability);
+            new ComplexityChainStore(db, new EfUnitOfWork(db)), Options.Create(settings), TimeProvider.System, availability);
     }
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>

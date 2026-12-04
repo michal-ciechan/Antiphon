@@ -25,12 +25,98 @@ public sealed class AgentKindIntegrations : IAgentKindIntegrations
 
     /// <summary>
     /// The launch-only registry: hand-built services and static callers use it when no registry is
-    /// injected. It creates no adapters; production composition registers the runner forms.
+    /// injected. It creates no adapters; production composition registers the runner forms in DI.
+    /// <para>
+    /// Herdr/Codex extraction slice 13b: the integrations live in their own projects (Codex:
+    /// <c>src/Antiphon.Server.Codex</c>), which this layer cannot name, so the registry is filled by
+    /// <see cref="RegisterDefaults"/> before first use: by the server assembly's module initializer
+    /// and its composition root, and by a module initializer in each test assembly that builds services
+    /// by hand. The property forwards every lookup to the registered registry at lookup time, so a
+    /// service that captured it before registration still sees the registered integrations.
+    /// A lookup before registration answers <see cref="NeutralAgentKindIntegration"/> for a kind with
+    /// no integration project, exactly as the registered registry does, and throws for a kind in
+    /// <see cref="IntegratedKinds"/>, so a missed registration fails loudly instead of silently
+    /// dropping that kind's behaviour.
+    /// </para>
     /// </summary>
-    public static IAgentKindIntegrations Default { get; } = new AgentKindIntegrations([new CodexAgentKindIntegration()]);
+    public static IAgentKindIntegrations Default { get; } = new RegisteredDefaults(runner: false);
+
+    /// <summary>
+    /// The runner registry: <c>AgentProtocolAdapterFactory</c>'s fallback when none is injected. Its
+    /// integrations create the runner adapters. Filled by <see cref="RegisterDefaults"/> as
+    /// <see cref="Default"/> is.
+    /// </summary>
+    public static IAgentKindIntegrations RunnerDefault { get; } = new RegisteredDefaults(runner: true);
+
+    /// <summary>
+    /// The kinds whose integration lives in its own project and must be registered before a default
+    /// lookup: data, read only to fail a lookup before registration.
+    /// </summary>
+    internal static readonly AgentKind[] IntegratedKinds = [AgentKind.Codex];
+
+    private static readonly object RegistrationGate = new();
+    private static AgentKindIntegrations? _launchDefaults;
+    private static AgentKindIntegrations? _runnerDefaults;
+    private static AgentKind[]? _registeredLaunchKinds;
+    private static AgentKind[]? _registeredRunnerKinds;
+
+    /// <summary>
+    /// Fills <see cref="Default"/> (the launch forms) and <see cref="RunnerDefault"/> (the runner
+    /// forms). Idempotent: the first registration wins and a later call with the same kinds is a
+    /// no-op, because test assemblies and the composition root may each register. A later call that
+    /// registers a different set of kinds throws, because the statics would then answer differently
+    /// depending on which caller ran first.
+    /// </summary>
+    public static void RegisterDefaults(
+        IReadOnlyList<IAgentKindIntegration> launch, IReadOnlyList<IAgentKindIntegration> runner)
+    {
+        ArgumentNullException.ThrowIfNull(launch);
+        ArgumentNullException.ThrowIfNull(runner);
+        lock (RegistrationGate)
+        {
+            if (_launchDefaults is not null)
+            {
+                if (!SameKinds(_registeredLaunchKinds!, launch) || !SameKinds(_registeredRunnerKinds!, runner))
+                {
+                    throw new InvalidOperationException(
+                        "The default agent-kind integrations are already registered with a different set of kinds.");
+                }
+                return;
+            }
+            var launchDefaults = new AgentKindIntegrations(launch);
+            var runnerDefaults = new AgentKindIntegrations(runner);
+            _registeredLaunchKinds = launch.Select(integration => integration.Kind).ToArray();
+            _registeredRunnerKinds = runner.Select(integration => integration.Kind).ToArray();
+            Volatile.Write(ref _runnerDefaults, runnerDefaults);
+            Volatile.Write(ref _launchDefaults, launchDefaults);
+        }
+    }
+
+    private static bool SameKinds(AgentKind[] registered, IReadOnlyList<IAgentKindIntegration> candidate) =>
+        registered.Order().SequenceEqual(candidate.Select(integration => integration.Kind).Order());
 
     public IAgentKindIntegration For(AgentKind kind) =>
         _byKind.TryGetValue(kind, out var integration) ? integration : new NeutralAgentKindIntegration(kind);
+
+    /// <summary>The forwarding registry behind <see cref="Default"/> and <see cref="RunnerDefault"/>.</summary>
+    private sealed class RegisteredDefaults(bool runner) : IAgentKindIntegrations
+    {
+        public IAgentKindIntegration For(AgentKind kind)
+        {
+            var registered = runner ? Volatile.Read(ref _runnerDefaults) : Volatile.Read(ref _launchDefaults);
+            if (registered is not null)
+                return registered.For(kind);
+            if (IntegratedKinds.Contains(kind))
+            {
+                throw new InvalidOperationException(
+                    $"No {kind} agent-kind integration is registered: AgentKindIntegrations.{(runner ? nameof(RunnerDefault) : nameof(Default))} "
+                    + $"was read for {kind} before AgentKindIntegrations.RegisterDefaults ran. The server registers it from its "
+                    + "composition root and module initializer; a test assembly that builds services by hand registers it in a "
+                    + "module initializer (docs/agent-kinds.md \"Codex boundary\").");
+            }
+            return new NeutralAgentKindIntegration(kind);
+        }
+    }
 }
 
 /// <summary>A kind with no kind-specific behaviour in the operations the boundary covers.</summary>

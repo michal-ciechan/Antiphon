@@ -13,7 +13,7 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
     string BaselineJson, string RepositoryPath, string IdentityPath,
     string RunnerId, string RemoteWorktreePath)
 {
-    public static async Task<string?> CaptureAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, CancellationToken ct)
+    public static async Task<string?> CaptureAsync(ICurrentTaskWorkspaceReader workspaces, AgentTask task, CancellationToken ct)
     {
         if (task.DesktopWorkspaceKind != DesktopWorkspaceKind.RefOnly) return null;
         var context = await workspaces.ResolveCurrentAsync(task, ct);

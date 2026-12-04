@@ -62,7 +62,7 @@ Order of the whole procedure:
   pinned and the new version for removed flags or config keys Antiphon passes
   (`--no-alt-screen`, `--dangerously-bypass-approvals-and-sandbox`, `--model`,
   `-c model_reasoning_effort`, `-c disable_paste_burst`, `-c developer_instructions`,
-  `check_for_update_on_startup`; the launch is in `server/Application/Services/CodexLaunchArgs.cs`
+  `check_for_update_on_startup`; the launch is in `src/Antiphon.Server.Codex/CodexLaunchArgs.cs`
   and [agent-kinds.md §6](agent-kinds.md#6-codex-openai-codex-cli)).
 - Which model slugs it unlocks: the first CLI whose bundled catalogue lists a slug is its floor.
   Codex has no unversioned aliases; a slug the CLI does not know is rejected locally and by the
@@ -72,9 +72,9 @@ Every repo place that names a model or a CLI version (check all of them in the s
 
 | Place | What it holds |
 |---|---|
-| `server/Application/Core/CodexModelLadder.cs` | The Codex ladder (`For`, `ModelFor`) and its CLI floors (`MinimumCliVersion`), reached through `CodexAgentKindIntegration` (`LevelModel`, `MinimumCliVersionForModel`). The runner uses the shared GPT-6.2 catalog floor at cold launch when the selected launcher has a fresh, matching version observation. |
+| `src/Antiphon.Server.Codex/CodexModelLadder.cs` | The Codex ladder (`For`, `ModelFor`) and its CLI floors (`MinimumCliVersion`), reached through `CodexAgentKindIntegration` (`LevelModel`, `MinimumCliVersionForModel`). The runner uses the shared GPT-6.2 catalog floor at cold launch when the selected launcher has a fresh, matching version observation. |
 | `server/Application/Services/ModelLevelAliases.cs` | The Claude and Grok ladders (`ForClaude`, `ForGrok`) and the kind dispatch (`For`, `ForLaunch`, `MinimumCodexCliVersion`) that asks the integration first. |
-| `server/Application/Core/CodexAgentKindIntegration.cs` | The Codex curated profile model list (`TuiRunnerProfile`). |
+| `src/Antiphon.Server.Codex/CodexAgentKindIntegration.cs` | The Codex curated profile model list (`TuiRunnerProfile`). |
 | `server/Application/Core/ModelAlias.cs` | Slug constants, `DelegatableAliases` (what `--model` and holds accept), `Normalize`, `CanonicalHoldAlias`. |
 | `server/Application/Services/AgentTuiRunnerCatalog.cs` | Curated profile model lists for Claude Code, OpenCode and Grok. |
 | `GET /api/model-availability` / `scripts/antiphon model-availability` | Live holds (verbs `get`, `hold`, `clear`). |

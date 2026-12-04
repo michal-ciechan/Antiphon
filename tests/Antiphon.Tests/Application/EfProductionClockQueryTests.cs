@@ -114,7 +114,7 @@ public sealed class EfProductionClockQueryTests(EfClockQueryStore store)
                 Id = Guid.NewGuid(), ConverterAgentId = agent.Id, ProjectId = project.Id,
                 InputPath = Path.Combine(root, "reply.json"), LeaseOwner = Guid.NewGuid(),
             };
-            var runner = new OutboundConversionTaskRunner(db, null!);
+            var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), (AgentTaskService)null!);
             for (var i = 0; i < 2; i++)
                 await Should.ThrowAsync<DbUpdateConcurrencyException>(() =>
                     runner.CreateAsync(delivery, CancellationToken.None));

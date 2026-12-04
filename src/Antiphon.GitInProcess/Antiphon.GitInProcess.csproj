@@ -10,6 +10,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.Git" />
     <InternalsVisibleTo Include="Antiphon.Server.Git.Tests" />
     <InternalsVisibleTo Include="Antiphon.SessionRunner" />
+    <!-- The runner's Codex quota probe (moved with the Codex code, slice 15) reads InProcessGitReads.GitRealPath. -->
+    <InternalsVisibleTo Include="Antiphon.SessionRunner.Codex" />
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
