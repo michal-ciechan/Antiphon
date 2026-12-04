@@ -161,8 +161,13 @@ namespace Antiphon.LiveLane
         /// Antiphon.Herdr.Tests (their rc exclusion rows move to suite herdr and their selection paths and members follow), the
         /// two Herdr live-class rows become HerdrContractTests and HerdrWireContractTests, and the catalog and policy hashes
         /// were resealed.
+        /// The Herdr/Codex extraction slice 18 moved it from 05eff3d1 to 6be335e4: three real-CLI Codex classes moved to
+        /// Antiphon.Agents.Codex.Tests (their rc exclusion rows move to suite codex), CodexAdapterIntegrationTests and
+        /// CodexComposerCanaryTests became the CodexContractTests and CodexComposerContractTests rows, provider.codex.tui-stub
+        /// gained the contract files and members (tui-live lost the composer canary), and the catalog and policy hashes were
+        /// resealed.
         /// </summary>
-        public const string Pinned = "05eff3d17a84c87a53c29ebb67dd829adfe34a34a03d943c8b4bd6be5d379d57";
+        public const string Pinned = "6be335e46c487a80ae6eb04223107d47a33bc92f302fa992775a8e1300012315";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

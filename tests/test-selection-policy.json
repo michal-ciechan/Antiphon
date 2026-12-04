@@ -836,7 +836,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-stub"
@@ -856,13 +856,33 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexComposerContractTests.cs"
       ],
       "sets": [
-        "provider.codex.tui-live"
+        "provider.codex.tui-stub"
       ],
       "full": false,
       "id": "P-TEST-e1467b284edf"
+    },
+    {
+      "paths": [
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTests.cs"
+      ],
+      "sets": [
+        "provider.codex.tui-stub"
+      ],
+      "full": false,
+      "id": "P-TEST-c18c0dec0001"
+    },
+    {
+      "paths": [
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTarget.cs"
+      ],
+      "sets": [
+        "provider.codex.tui-stub"
+      ],
+      "full": false,
+      "id": "P-TEST-c18c0dec0002"
     },
     {
       "paths": [
@@ -2228,16 +2248,29 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs",
-        "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexComposerContractTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTarget.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTests.cs",
+        "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Agents.CodexRealCliStubProxyCanaryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+        },
+        {
+          "class": "Antiphon.Agents.Codex.Tests.CodexComposerContractTests",
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexComposerContractTests.cs"
+        },
+        {
+          "class": "Antiphon.Agents.Codex.Tests.CodexContractTests",
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexContractTests.cs"
         },
         {
           "class": "Antiphon.Tests.Agents.CodexHerdrRealCliStubProxyCanaryTests",
@@ -2271,7 +2304,6 @@
       "remainderProjects": [],
       "sourceInputs": [
         "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs",
-        "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
@@ -2283,11 +2315,6 @@
           "class": "Antiphon.Agents.Pty.Tests.CodexCanaryTests",
           "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
           "source": "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs"
-        },
-        {
-          "class": "Antiphon.Agents.Pty.Tests.CodexComposerCanaryTests",
-          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs"
         },
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexDoneDetectionCanaryTests",
@@ -4046,7 +4073,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "4eae567784f53ed033cccbea7bd1dccd121b4bee0df10da1476f18712c5eaf73",
+  "catalogHash": "8c85462f88a6b5ad027f59ab14a9f00fda1976396567f4d96cb8c486eb1d0854",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

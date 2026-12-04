@@ -28,11 +28,16 @@ public class CodexProcessSpawnLimitTests
             typeof(Antiphon.SessionRunner.Tests.CodexCommandLengthHttpAcceptanceTests),
             typeof(Antiphon.SessionRunner.Tests.CodexLaunchRefusalTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexCanaryTests),
-            typeof(Antiphon.Agents.Pty.Tests.CodexComposerCanaryTests),
+            typeof(CodexComposerContractTests),
+            typeof(CodexContractTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexDoneDetectionCanaryTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexMcpBootProbeTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexOverlayCanaryTests),
             typeof(Antiphon.Tests.Agents.CodexAdapterLocalShellTests),
+            // Herdr/Codex extraction slice 18: the real-CLI classes moved from Antiphon.Tests.
+            typeof(Antiphon.Tests.Agents.CodexBootWedgeProbeTests),
+            typeof(Antiphon.Tests.Agents.CodexCommandLengthSessionTests),
+            typeof(Antiphon.Tests.Agents.CodexRealCliStubProxyCanaryTests),
         ];
 
         var actual = typeof(ProcessSpawnLimit).Assembly.GetTypes()

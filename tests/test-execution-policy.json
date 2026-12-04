@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "d5c0874f1608c10bab1a6ba68dbd865dc448cb06c6d99b752acdb92321f474cf",
+  "policyHash": "bcf140722cc2e3cb5cf59168628e1795e5e0874bdfea70502cc9a05c50141fc6",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -152,13 +152,13 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
-          "class": "CodexAdapterIntegrationTests",
-          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "suite": "codex",
+          "class": "CodexContractTests",
+          "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "codex",
           "class": "CodexBootWedgeProbeTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -170,7 +170,7 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "codex",
           "class": "CodexCommandLengthSessionTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -182,7 +182,7 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "codex",
           "class": "CodexRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -420,8 +420,8 @@
         },
         {
           "suite": "codex",
-          "class": "CodexComposerCanaryTests",
-          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "class": "CodexComposerContractTests",
+          "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
           "owner": "CARD-0599"
         },
         {
@@ -2571,7 +2571,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "4eae567784f53ed033cccbea7bd1dccd121b4bee0df10da1476f18712c5eaf73",
+    "hash": "8c85462f88a6b5ad027f59ab14a9f00fda1976396567f4d96cb8c486eb1d0854",
     "path": "tests/test-selection-policy.json"
   }
 }

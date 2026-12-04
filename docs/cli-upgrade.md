@@ -175,6 +175,21 @@ scripts/build-slot.ps1 -Label <what> -- <command>`); see
    `Codex CLI unavailable (ANTIPHON_CODEX_EXE or PATH); boot pointer canary skipped`.
    The pre-rollout command requires the candidate executable and a pass.
 
+4. **Codex contract suite, real rows** (`Antiphon.Agents.Codex.Tests`, Windows): every row of
+   `CodexContractTests` and `CodexComposerContractTests` against the candidate binary, which proves
+   FakeCodex (what the main suites test our side against) still models the new CLI. See
+   [agent-kinds.md](agent-kinds.md) "Codex contract tests". A red real row means fix FakeCodex first,
+   then rerun the main-suite classes that use it (`CodexProviderEndpointProjectionTests`).
+
+   ```powershell
+   $env:ANTIPHON_REAL_CLI_STUB_TESTS = '1'
+   $env:ANTIPHON_CODEX_EXE = '<absolute path to the candidate codex binary>'
+   pwsh -NoProfile -File scripts/build-slot.ps1 -Label codex-contract -- dotnet run --project tests/Antiphon.Agents.Codex.Tests -- --treenode-filter "/*/*/Codex*ContractTests/*" --report-trx
+   if ($LASTEXITCODE -ne 0) { throw 'Codex contract suite failed' }
+   ```
+
+   Require every real row passed (none skipped) in the fresh TRX.
+
 
 ## Step 3. Land, then cut or fast-forward the rc
 
@@ -416,6 +431,7 @@ CLI upgrade <kind> <old> -> <new>, target slug(s) <slugs>, operator ask <date>
 [ ] 2  red test committed first; readiness+composer classes green on the measured captures (count: __)
 [ ] 2  alias/ladder/image-contract classes green (count: __)
 [ ] 2  candidate-image real-CLI boot pointer canary passed (version: __, model: __, TRX/screens: __)
+[ ] 2  Codex contract suite real rows passed against the candidate (CodexContractTests + CodexComposerContractTests, count: __)
 [ ] 3  Review clean; landed to master; rc ported/cut; rc tip __
 [ ] 4  server2: check-census, check-host-jq, cache prep, deploy-temp (id unchanged), smoke temp uid 1654 = codex-cli <new>,
        drain-old, redeploy-old (zero counters), smoke old + Both, drain-temp, retire-temp preview + apply

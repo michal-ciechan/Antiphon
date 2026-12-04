@@ -84,7 +84,12 @@ public static class NativeLinuxPolicyWitness
     // classes moved to Antiphon.Herdr.Tests), and the HerdrLabelFollowLiveTests and HerdrNamedTabPlacementLiveTests
     // records become HerdrContractTests and HerdrWireContractTests (the live classes were replaced by the contract
     // suite) with a new reason. Record count and order are unchanged.
-    public const string LegacyExclusionDigest = "1c5f06c65f584349e1dce4f4b113bb397f4449782c9efd8914a70ccc448bd02c";
+    // Herdr/Codex extraction slice 18: the CodexBootWedgeProbeTests, CodexCommandLengthSessionTests and
+    // CodexRealCliStubProxyCanaryTests records move from suite antiphon to codex (their classes moved to
+    // Antiphon.Agents.Codex.Tests), and the CodexAdapterIntegrationTests (suite antiphon) and CodexComposerCanaryTests
+    // records become CodexContractTests and CodexComposerContractTests in suite codex (the classes were replaced by the
+    // contract suite) with a new reason. Record count and order are unchanged.
+    public const string LegacyExclusionDigest = "d430591da57e7776068074fe7b5d52407d1fe7e06c54bf8c5a8c5ba6bac22002";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
