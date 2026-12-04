@@ -125,6 +125,26 @@ public sealed class WatchQualTests
         writer.ToString().Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0).ToArray();
 
     [Test]
+    public void FollowRefusesAHeartbeatFromAnotherRun()
+    {
+        var world = new World();
+        var timing = world.Files.Path.Combine(world.Logs, "timing-fixture");
+        world.Files.Directory.CreateDirectory(timing);
+        world.Files.File.WriteAllText(world.Files.Path.Combine(world.Logs, "dispatch-schedule.json"),
+            """{"runId":"fixture","entries":[{"suite":"server","chunk":"one"}]}""");
+        world.Beat(0, hang: false, extra: ",\"runId\":\"foreign\"");
+        var options = WatchQualOptions.Parse(["--follow", "--once", "--log-dir", world.Logs, "--state-file", world.State,
+            "--heartbeat", world.Heartbeat, "--timing-root", timing]);
+        var (exit, lines) = world.Run(options);
+        exit.ShouldBe(2);
+        lines.Single().ShouldStartWith("POLLERR ");
+        lines[0].ShouldContain("runId");
+        lines[0].ShouldContain("foreign");
+        world.Sleeps.ShouldBeEmpty();
+        world.Files.File.Exists(world.State).ShouldBeFalse();
+    }
+
+    [Test]
     public void Well_formed_trx_stays_unfinished_in_eta_until_the_result_summary_arrives()
     {
         var world = new World();
