@@ -57,14 +57,15 @@ public sealed class AgentKindIntegrations : IAgentKindIntegrations
     private static readonly object RegistrationGate = new();
     private static AgentKindIntegrations? _launchDefaults;
     private static AgentKindIntegrations? _runnerDefaults;
-    private static AgentKind[]? _registeredLaunchKinds;
-    private static AgentKind[]? _registeredRunnerKinds;
+    private static IAgentKindIntegration[]? _registeredLaunch;
+    private static IAgentKindIntegration[]? _registeredRunner;
 
     /// <summary>
     /// Fills <see cref="Default"/> (the launch forms) and <see cref="RunnerDefault"/> (the runner
-    /// forms). Idempotent: the first registration wins and a later call with the same kinds is a
-    /// no-op, because test assemblies and the composition root may each register. A later call that
-    /// registers a different set of kinds throws, because the statics would then answer differently
+    /// forms). Idempotent: the first registration wins and a later call with the same integration
+    /// instances is a no-op, because test assemblies and the composition root may each register (they
+    /// share one static instance per kind). A later call that registers a different set of kinds, or a
+    /// different instance for a kind, throws, because the statics would then answer differently
     /// depending on which caller ran first.
     /// </summary>
     public static void RegisterDefaults(
@@ -76,24 +77,36 @@ public sealed class AgentKindIntegrations : IAgentKindIntegrations
         {
             if (_launchDefaults is not null)
             {
-                if (!SameKinds(_registeredLaunchKinds!, launch) || !SameKinds(_registeredRunnerKinds!, runner))
+                if (!SameKinds(_registeredLaunch!, launch) || !SameKinds(_registeredRunner!, runner))
                 {
                     throw new InvalidOperationException(
                         "The default agent-kind integrations are already registered with a different set of kinds.");
+                }
+                if (!SameInstances(_registeredLaunch!, launch) || !SameInstances(_registeredRunner!, runner))
+                {
+                    throw new InvalidOperationException(
+                        "The default agent-kind integrations are already registered with a different integration "
+                        + "instance for the same kind.");
                 }
                 return;
             }
             var launchDefaults = new AgentKindIntegrations(launch);
             var runnerDefaults = new AgentKindIntegrations(runner);
-            _registeredLaunchKinds = launch.Select(integration => integration.Kind).ToArray();
-            _registeredRunnerKinds = runner.Select(integration => integration.Kind).ToArray();
+            _registeredLaunch = [.. launch];
+            _registeredRunner = [.. runner];
             Volatile.Write(ref _runnerDefaults, runnerDefaults);
             Volatile.Write(ref _launchDefaults, launchDefaults);
         }
     }
 
-    private static bool SameKinds(AgentKind[] registered, IReadOnlyList<IAgentKindIntegration> candidate) =>
-        registered.Order().SequenceEqual(candidate.Select(integration => integration.Kind).Order());
+    private static bool SameKinds(IAgentKindIntegration[] registered, IReadOnlyList<IAgentKindIntegration> candidate) =>
+        registered.Select(integration => integration.Kind).Order()
+            .SequenceEqual(candidate.Select(integration => integration.Kind).Order());
+
+    // Kinds are unique within a registration (the constructor refuses a duplicate), so a kind names one instance.
+    private static bool SameInstances(IAgentKindIntegration[] registered, IReadOnlyList<IAgentKindIntegration> candidate) =>
+        candidate.All(integration => ReferenceEquals(
+            registered.Single(existing => existing.Kind == integration.Kind), integration));
 
     public IAgentKindIntegration For(AgentKind kind) =>
         _byKind.TryGetValue(kind, out var integration) ? integration : new NeutralAgentKindIntegration(kind);

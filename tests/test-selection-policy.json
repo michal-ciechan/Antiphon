@@ -826,7 +826,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/CodexHerdrRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-stub"
@@ -926,7 +926,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/GrokHerdrRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Herdr.Tests/GrokHerdrRealCliStubProxyCanaryTests.cs"
       ],
       "sets": [
         "provider.grok.tui-stub"
@@ -1266,7 +1266,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrContractTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -1276,7 +1276,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrWireContractTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -2228,7 +2228,7 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/CodexHerdrRealCliStubProxyCanaryTests.cs",
+        "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs",
         "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
@@ -2241,8 +2241,8 @@
         },
         {
           "class": "Antiphon.Tests.Agents.CodexHerdrRealCliStubProxyCanaryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/CodexHerdrRealCliStubProxyCanaryTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs"
         }
       ],
       "prerequisites": [
@@ -2417,7 +2417,7 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/GrokHerdrRealCliStubProxyCanaryTests.cs",
+        "tests/Antiphon.Herdr.Tests/GrokHerdrRealCliStubProxyCanaryTests.cs",
         "tests/Antiphon.Tests/Agents/GrokRealCliStubProxyCanaryTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
@@ -2430,8 +2430,8 @@
         },
         {
           "class": "Antiphon.Tests.Agents.GrokHerdrRealCliStubProxyCanaryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/GrokHerdrRealCliStubProxyCanaryTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/GrokHerdrRealCliStubProxyCanaryTests.cs"
         }
       ],
       "prerequisites": [
@@ -2892,8 +2892,8 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs",
-        "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs",
+        "tests/Antiphon.Herdr.Tests/HerdrContractTests.cs",
+        "tests/Antiphon.Herdr.Tests/HerdrWireContractTests.cs",
         "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
@@ -2905,14 +2905,14 @@
           "source": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
         },
         {
-          "class": "Antiphon.SessionRunner.Tests.HerdrLabelFollowLiveTests",
+          "class": "Antiphon.SessionRunner.Tests.HerdrContractTests",
           "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
-          "source": "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs"
+          "source": "tests/Antiphon.Herdr.Tests/HerdrContractTests.cs"
         },
         {
-          "class": "Antiphon.SessionRunner.Tests.HerdrNamedTabPlacementLiveTests",
+          "class": "Antiphon.SessionRunner.Tests.HerdrWireContractTests",
           "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
-          "source": "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs"
+          "source": "tests/Antiphon.Herdr.Tests/HerdrWireContractTests.cs"
         }
       ],
       "prerequisites": [
@@ -4046,7 +4046,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "e5ef1deec39bb0678cc307fe54ebecd9d977d3c75808222ddd884c116d0427c5",
+  "catalogHash": "4eae567784f53ed033cccbea7bd1dccd121b4bee0df10da1476f18712c5eaf73",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

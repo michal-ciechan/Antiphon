@@ -496,6 +496,8 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
                 "workspace.get" => WorkspaceGetJson(parameters),
                 "workspace.create" => WorkspaceCreateJson(parameters),
                 "workspace.report_metadata" => ReportWorkspaceMetadata(parameters),
+                "workspace.rename" => WorkspaceRenameJson(parameters),
+                "workspace.close" => WorkspaceCloseJson(parameters),
                 "tab.list" => TabListJson(parameters),
                 "tab.get" => TabGetJson(parameters),
                 "tab.create" => TabCreateJson(parameters),
@@ -563,6 +565,26 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
         Workspaces.Add(ws);
         return
             $"{{\"type\":\"workspace_created\",\"workspace\":{WorkspaceJson(ws)},\"tab\":{TabJson(tab)},\"root_pane\":{PaneJson(pane)}}}";
+    }
+
+    /// <summary>
+    /// Herdr/Codex extraction slice 17b: the operator-fixture <c>workspace.rename</c> the Herdr contract suite
+    /// (HerdrContractTests) drives on both the real and the fake target. No production route calls it.
+    /// </summary>
+    private string WorkspaceRenameJson(JsonElement parameters)
+    {
+        var ws = RequireWorkspace(parameters.GetProperty("workspace_id").GetString()!);
+        if (OptString(parameters, "label") is { } label)
+            ws.Label = label;
+        return OkJson();
+    }
+
+    /// <summary>Slice 17b: <c>workspace.close</c> drops the workspace with its tabs and panes (contract-suite cleanup).</summary>
+    private string WorkspaceCloseJson(JsonElement parameters)
+    {
+        var ws = RequireWorkspace(parameters.GetProperty("workspace_id").GetString()!);
+        Workspaces.Remove(ws);
+        return OkJson();
     }
 
     private string ReportWorkspaceMetadata(JsonElement parameters)

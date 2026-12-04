@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "a931ac709e5fe639fbbf034f9653c1a8348d7b6263b93038f6cc864108b86b7e",
+  "policyHash": "d5c0874f1608c10bab1a6ba68dbd865dc448cb06c6d99b752acdb92321f474cf",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -176,7 +176,7 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "herdr",
           "class": "CodexHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -188,7 +188,7 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "herdr",
           "class": "GrokHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -537,14 +537,14 @@
         },
         {
           "suite": "herdr",
-          "class": "HerdrLabelFollowLiveTests",
-          "reason": "live desktop session",
+          "class": "HerdrContractTests",
+          "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
           "owner": "CARD-0599"
         },
         {
           "suite": "herdr",
-          "class": "HerdrNamedTabPlacementLiveTests",
-          "reason": "live desktop session",
+          "class": "HerdrWireContractTests",
+          "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
           "owner": "CARD-0599"
         },
         {
@@ -2571,7 +2571,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "e5ef1deec39bb0678cc307fe54ebecd9d977d3c75808222ddd884c116d0427c5",
+    "hash": "4eae567784f53ed033cccbea7bd1dccd121b4bee0df10da1476f18712c5eaf73",
     "path": "tests/test-selection-policy.json"
   }
 }

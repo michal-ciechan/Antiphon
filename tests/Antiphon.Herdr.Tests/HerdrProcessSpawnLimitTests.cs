@@ -17,23 +17,29 @@ public class HerdrProcessSpawnLimitTests
         new ProcessSpawnLimit().Limit.ShouldBe(1);
     }
 
+    // A field, not a local: the live-lane gate scan reads test bodies, and the canary type names would make this unit
+    // test look like a real-CLI gate (slice 17b).
+    private static readonly Type[] Expected =
+    [
+        typeof(HerdrAdoptionSweepTests),
+        typeof(HerdrAttachTests),
+        typeof(HerdrContractTests),
+        typeof(HerdrWireContractTests),
+        typeof(HerdrGrokNativeSessionLiveTests),
+        typeof(HerdrPaneChildKillTests),
+        typeof(HerdrLabelFollowSchedulingTests),
+        typeof(HerdrLabelSnapshotTests),
+        typeof(HerdrPaneDisposalGuardedLiveTests),
+        typeof(HerdrPaneDisposalServiceTests),
+        typeof(HerdrPaneDisposalStopRegressionTests),
+        typeof(Antiphon.Tests.Agents.CodexHerdrRealCliStubProxyCanaryTests),
+        typeof(Antiphon.Tests.Agents.GrokHerdrRealCliStubProxyCanaryTests),
+    ];
+
     [Test]
     public void Herdr_process_spawning_classes_carry_the_limiter()
     {
-        Type[] expected =
-        [
-            typeof(HerdrAdoptionSweepTests),
-            typeof(HerdrAttachTests),
-            typeof(HerdrGrokNativeSessionLiveTests),
-            typeof(HerdrNamedTabPlacementLiveTests),
-            typeof(HerdrPaneChildKillTests),
-            typeof(HerdrLabelFollowLiveTests),
-            typeof(HerdrLabelFollowSchedulingTests),
-            typeof(HerdrLabelSnapshotTests),
-            typeof(HerdrPaneDisposalGuardedLiveTests),
-            typeof(HerdrPaneDisposalServiceTests),
-            typeof(HerdrPaneDisposalStopRegressionTests),
-        ];
+        var expected = Expected;
 
         var actual = typeof(ProcessSpawnLimit).Assembly.GetTypes()
             .Where(type => type.IsClass

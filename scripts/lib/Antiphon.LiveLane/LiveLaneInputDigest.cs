@@ -157,8 +157,12 @@ namespace Antiphon.LiveLane
         /// The Herdr/Codex extraction slice 13b moved it from 8e96cc07 to c560203e: P-SERVER-CODEX (src/Antiphon.Server.Codex,
         /// which now holds the moved Codex integration) also selects the provider.codex sets, e2e.remainder, server.core,
         /// server.runners and tests.tui, and the catalog and policy hashes were resealed.
+        /// The Herdr/Codex extraction slice 17b moved it from c560203e to 05eff3d1: the Codex and Grok Herdr canaries moved to
+        /// Antiphon.Herdr.Tests (their rc exclusion rows move to suite herdr and their selection paths and members follow), the
+        /// two Herdr live-class rows become HerdrContractTests and HerdrWireContractTests, and the catalog and policy hashes
+        /// were resealed.
         /// </summary>
-        public const string Pinned = "c560203e41fe09bd25c283a3e9592427ff6461efe2e374752e6526e656a7e84f";
+        public const string Pinned = "05eff3d17a84c87a53c29ebb67dd829adfe34a34a03d943c8b4bd6be5d379d57";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

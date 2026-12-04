@@ -49,4 +49,20 @@
     <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    Herdr/Codex extraction slice 17b: the Codex and Grok real-CLI Herdr canaries moved here (git mv, namespace
+    Antiphon.Tests.Agents unchanged). Their gate and canary helpers stay in Antiphon.Tests, which other canaries still
+    use, and are linked; RealCliStubGate.cs names no server type (its AgentKind overload is a separate file there).
+    The Claude Herdr canary and GrokRulesHerdrAcceptanceTests stay in Antiphon.Tests: they need the database harness.
+  -->
+  <ItemGroup>
+    <Compile Include="..\Antiphon.Tests\Agents\HeadedClaudeGate.cs" Link="Agents\HeadedClaudeGate.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\HeadedCodexGate.cs" Link="Agents\HeadedCodexGate.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\HerdrRealCliCanarySupport.cs" Link="Agents\HerdrRealCliCanarySupport.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\RealCliStubGate.cs" Link="Agents\RealCliStubGate.cs" />
+    <PackageReference Include="System.Management" Version="9.0.21" />
+    <!-- The Codex canary reads CodexTrustPromptDetector (the Codex screen detectors' assembly, slice 13). -->
+    <ProjectReference Include="..\..\src\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
+  </ItemGroup>
+
 </Project>

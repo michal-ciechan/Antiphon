@@ -80,7 +80,11 @@ public static class NativeLinuxPolicyWitness
     // manual codex suite, whose assembly now holds those classes. Record count, order and every other field are unchanged.
     // CARD-0275 adds one Linux exclusion for the native Windows job cancellation witness.
     // The Review script extension uses named platform exclusions for its Linux and Windows isolation tests.
-    public const string LegacyExclusionDigest = "e2e05571a410afb61f6c60f758ea54903acfd597a4d7c0f45d4845007954c711";
+    // Herdr/Codex extraction slice 17b: the Codex and Grok Herdr canary records move from suite antiphon to herdr (their
+    // classes moved to Antiphon.Herdr.Tests), and the HerdrLabelFollowLiveTests and HerdrNamedTabPlacementLiveTests
+    // records become HerdrContractTests and HerdrWireContractTests (the live classes were replaced by the contract
+    // suite) with a new reason. Record count and order are unchanged.
+    public const string LegacyExclusionDigest = "1c5f06c65f584349e1dce4f4b113bb397f4449782c9efd8914a70ccc448bd02c";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

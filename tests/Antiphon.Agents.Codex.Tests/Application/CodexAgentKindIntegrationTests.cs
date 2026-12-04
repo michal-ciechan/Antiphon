@@ -220,4 +220,26 @@ public class CodexAgentKindIntegrationTests
         Should.Throw<InvalidOperationException>(() =>
             new AgentKindIntegrations([new CodexAgentKindIntegration(), new CodexRunnerAgentKindIntegration()]));
     }
+
+    [Test]
+    public void Registering_the_same_kinds_with_different_instances_is_refused_and_keeps_the_first_registration()
+    {
+        // Slice 17b: idempotence compares the instance per kind, not only the kind set. The module initializer has
+        // already registered the shared static instances (CodexAgentKindRegistration).
+        CodexAgentKindRegistration.RegisterDefaults();
+        var registeredLaunch = AgentKindIntegrations.Default.For(AgentKind.Codex);
+        var registeredRunner = AgentKindIntegrations.RunnerDefault.For(AgentKind.Codex);
+
+        var launch = Should.Throw<InvalidOperationException>(() =>
+            AgentKindIntegrations.RegisterDefaults([new CodexAgentKindIntegration()], [registeredRunner]));
+        launch.Message.ShouldContain("different integration instance");
+        var runner = Should.Throw<InvalidOperationException>(() =>
+            AgentKindIntegrations.RegisterDefaults([registeredLaunch], [new CodexRunnerAgentKindIntegration()]));
+        runner.Message.ShouldContain("different integration instance");
+
+        // The same instances stay a no-op, and the first registration still answers.
+        AgentKindIntegrations.RegisterDefaults([registeredLaunch], [registeredRunner]);
+        AgentKindIntegrations.Default.For(AgentKind.Codex).ShouldBeSameAs(registeredLaunch);
+        AgentKindIntegrations.RunnerDefault.For(AgentKind.Codex).ShouldBeSameAs(registeredRunner);
+    }
 }

@@ -1,10 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using Antiphon.FakeLlmApi;
-using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
-using Antiphon.Tests.TestHelpers;
+using Antiphon.SessionRunner.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -34,7 +33,7 @@ public class GrokHerdrRealCliStubProxyCanaryTests
     public async Task B_herdr_session_sidecar_exists_and_whenidle_confirms_via_stub(
         CancellationToken cancellationToken)
     {
-        RealCliStubGate.SkipIfNotEligible(AgentKind.Grok);
+        RealCliStubGate.SkipIfNotEligibleGrok();
         await RealCliStubGate.SkipIfHerdrUnreachableAsync(cancellationToken);
 
         var bootNonce = $"STUBCANARY-{Guid.NewGuid():N}";
@@ -152,7 +151,7 @@ public class GrokHerdrRealCliStubProxyCanaryTests
             catch { /* teardown */ }
             HerdrRealCliCanarySupport.WriteProbeResults(
                 HerdrRealCliCanarySupport.Log.RenderMarkdown(HerdrRealCliCanarySupport.K9Line));
-            RealCliStubBServerHarness.TryDelete(tempRoot);
+            TryDeleteOwnedRoot(tempRoot);
         }
     }
 
@@ -223,6 +222,51 @@ public class GrokHerdrRealCliStubProxyCanaryTests
                 sw.Stop();
                 HerdrRealCliCanarySupport.Log.Add(
                     $"D1 grok {size}B: threw {ex.GetType().Name}: {ex.Message} elapsedMs={sw.ElapsedMilliseconds}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Best-effort removal of this canary's own temp root (Herdr/Codex extraction slice 17b: the move from
+    /// Antiphon.Tests left RealCliStubBServerHarness.TryDelete behind with the DB harness). A link is removed,
+    /// never followed, so the walk stays inside the owned tree.
+    /// </summary>
+    private static void TryDeleteOwnedRoot(string path)
+    {
+        try
+        {
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (Path.GetDirectoryName(path) is null)
+                return;
+            DeleteOwnedEntry(path);
+        }
+        catch
+        {
+            // best-effort
+        }
+
+        static void DeleteOwnedEntry(string entry)
+        {
+            var attributes = File.GetAttributes(entry);
+            var isDirectory = (attributes & FileAttributes.Directory) != 0;
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                if (OperatingSystem.IsWindows() && isDirectory)
+                    Directory.Delete(entry, recursive: false);
+                else
+                    File.Delete(entry);
+                return;
+            }
+
+            if (isDirectory)
+            {
+                foreach (var child in Directory.EnumerateFileSystemEntries(entry))
+                    DeleteOwnedEntry(child);
+                Directory.Delete(entry, recursive: false);
+            }
+            else
+            {
+                File.Delete(entry);
             }
         }
     }

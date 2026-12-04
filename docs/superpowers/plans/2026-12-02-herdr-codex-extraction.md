@@ -3,8 +3,9 @@
 **Owner decision (2026-12-01):** Herdr and Codex each live in their own project(s), with their own tests that run only
 when someone is testing that integration. The rest of the app reaches them only through an interface.
 
-**Status:** in progress, slices 13b, 15 and 16 done. Herdr is done apart from small leftovers (the runner
-row R1, the runtime constructor's `HerdrClient?`; the server `lane-fallback` rows) and the test classes of rows 17–18. Codex has finished its server
+**Status:** in progress, slices 13b, 15, 16 and 17b done. Herdr is done apart from small leftovers (the runner
+row R1, the runtime constructor's `HerdrClient?`; the server `lane-fallback` rows); its tests now have the real-vs-fake
+contract suite of row 17b, and Codex's is row 18. Codex has finished its server
 interface stage (one SQL-filter row stays) and its session-runner stage (`ICodexRunnerBackend`; the code builds as
 `src/Antiphon.SessionRunner.Codex`, two rows stay). Its other projects: `src/Antiphon.Agents.Pty.Codex` holds the
 Codex screen detectors, and `src/Antiphon.Server.Codex` holds the server Codex code, including (slice 13b) the Codex
@@ -62,7 +63,9 @@ refresh and `chore(impact)` commits follow each slice that needed them.
 
 | # | Slice | Scope | Risks and checks |
 |---|---|---|---|
-| 17–18 | Herdr/Codex classes still in `Antiphon.Tests` | About 24 Herdr and 20+ Codex classes that need the server/DB harness (`TestDbFixture`, Program boot), e.g. `HerdrAlwaysOnChannelParityTests`, `CodexStartupDeliveryTests`. Mixed classes switch to fakes behind the interfaces; Herdr-subject or Codex-subject ones move to the opt-in suites. | Harness linking; the PtyHost control arms of `HerdrAlwaysOnChannelParityTests` stay in the main suite. Reseal the policy hash, the live-lane digest and the legacy exclusion digest. |
+| 17a | Inventory of Herdr/Codex tests (done) | Owner direction 2026-12-04: one shared behavioural contract suite per integration runs against both the real tool and its fake; our-side tests stay on the fake in the main suites. Findings: no `Antiphon.Tests` class launches real herdr except four opt-in real-only canaries (`Claude`/`Codex`/`GrokHerdrRealCliStubProxyCanaryTests`, `GrokRulesHerdrAcceptanceTests`); the four live classes in `Antiphon.Herdr.Tests` had fake twins under other names whose assertions were not shared; `FakeHerdrServer`'s `pane_closed` replay, revision stickiness and error codes were never checked against real herdr. | None (no code). |
+| 17b | Herdr real-vs-fake contract suite (see `git log --grep "slice 17b"`) | `IHerdrContractTarget` (real: an owned `herdr --session <unique> server`, skipped like the live classes; fake: `FakeHerdrServer`). `HerdrContractTests` ports the named-tab placement and label-follow live probes (both live classes deleted); `HerdrWireContractTests` adds rows for the `pane_closed` replay, sticky revision, modelled error codes, subscribe rejection and `pane.process_info` shape. The Codex and Grok Herdr canaries move to `Antiphon.Herdr.Tests`; the Claude one and `GrokRulesHerdrAcceptanceTests` stay (DB harness). How to run: [herdr-sessions.md](../../herdr-sessions.md) "Contract tests". | The real rows are unverified until first run against real herdr; a red real row means fix the fake. Reseal the catalog, policy, live-lane input and legacy exclusion digests. |
+| 18 | Codex real-vs-fake contract suite | A `FakeCodex` apphost (as `fakeclaude`/`fakegrok`) plus a shared adapter/composer contract over real and fake Codex; move the real-only Codex classes into `Antiphon.Agents.Codex.Tests`; rewrite `CodexRealCliStubProxyCanaryTests.B_agent_launch_projects_project_endpoint` on a fake; a `--version` contract row (the probe's parse against real and fake `codex --version`). | The real rows need a Codex login in the isolated test home; mixed DB-harness classes stay in `Antiphon.Tests` on fakes. Reseal as 17b. |
 
 Small items that are not slices:
 - About nine services name the concrete `HerdrLane` in constructor fallbacks (the `lane-fallback` rows). Removing them
