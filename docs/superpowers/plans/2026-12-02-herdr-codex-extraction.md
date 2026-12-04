@@ -5,7 +5,11 @@ when someone is testing that integration. The rest of the app reaches them only 
 
 **Status:** in progress, slices 13b, 15, 16, 17b and 18 done. Herdr is done apart from small leftovers (the runner
 row R1, the runtime constructor's `HerdrClient?`; the server `lane-fallback` rows); its tests now have the real-vs-fake
-contract suite of row 17b, and Codex has its own (row 18). Codex has finished its server
+contract suite of row 17b, and Codex has its own (row 18). The two-tier test rule (our-side tests on fakes in the
+main suites, rare real-vs-fake contract suites for the tool itself) is written down in
+[testing-and-build.md](../../testing-and-build.md#external-tools-fakes-and-contract-suites-owner-direction-2026-12-04).
+The real rows of both suites have not run yet. Next step: run them once against herdr 0.9.5 and the installed codex,
+then fix any fake that differs. Codex has finished its server
 interface stage (one SQL-filter row stays) and its session-runner stage (`ICodexRunnerBackend`; the code builds as
 `src/Antiphon.SessionRunner.Codex`, two rows stay). Its other projects: `src/Antiphon.Agents.Pty.Codex` holds the
 Codex screen detectors, and `src/Antiphon.Server.Codex` holds the server Codex code, including (slice 13b) the Codex

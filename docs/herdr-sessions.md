@@ -288,6 +288,13 @@ released at the same points.
 
 ## Contract tests
 
+Herdr is tested in two separate tiers ([the general rule](testing-and-build.md#external-tools-fakes-and-contract-suites-owner-direction-2026-12-04)):
+
+- **Herdr integration with our system** covers our runner, server, placement, delivery and database code. These
+  tests use `FakeHerdrServer`, live in the main suites and run on every change.
+- **Herdr's own behaviour** covers the wire shapes, error codes and events our code reads. The contract suite
+  below tests it, against real herdr and the fake alike, and runs rarely.
+
 Our own Herdr code is tested against `FakeHerdrServer` (owner direction 2026-12-04). What proves the fake still
 behaves like real herdr is one shared contract suite in `tests/Antiphon.Herdr.Tests`, `HerdrContractTests`
 (named-tab placement, label-follow getters) and `HerdrWireContractTests` (`pane_closed` replay, idle-stable and
@@ -314,6 +321,12 @@ first (and then whatever our code assumed), never the row.
 $env:ANTIPHON_HEADED_TESTS=1
 dotnet run --project tests/Antiphon.Herdr.Tests -- --treenode-filter "/*/*/Herdr*ContractTests/*"
 ```
+
+On a machine without herdr there are two options. The installer (`irm https://herdr.dev/install.ps1 | iex`)
+puts herdr at the stock path. Alternatively, download the release zip
+(`gh release download v<version> -R herdrdev/herdr -p herdr-windows-x86_64.zip`), check its SHA-256 against the
+release asset digest, unzip it anywhere, and point `ANTIPHON_HERDR_EXE` at the `herdr.exe` inside. The second
+option changes neither PATH nor the operator's herdr.
 
 The real-CLI Herdr canaries for Codex and Grok (`CodexHerdrRealCliStubProxyCanaryTests`,
 `GrokHerdrRealCliStubProxyCanaryTests`) live in the same assembly, `[Explicit]` behind `ANTIPHON_REAL_CLI_STUB_TESTS=1`

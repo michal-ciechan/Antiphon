@@ -205,6 +205,37 @@ returns 130 after confirmed cleanup. Check
 `$?` in a POSIX shell or `$LASTEXITCODE` in PowerShell immediately after the
 command. `--help` returns 0 and invalid arguments return 2.
 
+## External tools: fakes and contract suites (owner direction 2026-12-04)
+
+Herdr and the Codex CLI are external tools. They are slow to run for real and rarely change, while our code
+that uses them changes daily. So their tests come in two separate tiers:
+
+1. **Our-side tests run against a fake.** A test of our own code that talks to Herdr or Codex (placement,
+   delivery, adoption, the database, the dispatcher) uses `FakeHerdrServer` or FakeCodex
+   (`tests/Antiphon.FakeCodex`). It stays in the main suites, needs no installed tool, and runs on every change.
+   Do not move such a class to an opt-in suite because it is slow or needs the database harness. Switch it to
+   the fake instead.
+2. **Contract suites check the tool itself.** One suite per tool tests only how the tool behaves, in the ways our
+   code depends on: wire shapes, error codes, event replay, composer and launch behaviour. It does not test
+   our system. Every row runs the same body twice, against the real tool and against its fake, so a green real
+   run also proves the fake is faithful. These suites are opt-in and run rarely: on every tool upgrade, before
+   the new version reaches a runner, and whenever a fake-only test looks wrong. A red real row means the fake
+   models a tool that no longer exists. Fix the fake first, then whatever our code assumed. Never change the
+   row to match.
+
+Neither tier replaces the other. A behaviour our code relies on belongs in the contract suite, so the fake
+cannot drift from the real tool unnoticed. A test of our logic belongs on the fake. A real-only class, such as a
+real model turn or a real CLI canary, stays opt-in beside its contract suite. Keep these few: each one needs a
+reason a fake cannot model.
+
+| Tool | Fake | Contract suite | Opt-in for the real rows | How to run |
+|---|---|---|---|---|
+| Herdr | `FakeHerdrServer` | `HerdrContractTests`, `HerdrWireContractTests` (`tests/Antiphon.Herdr.Tests`) | `ANTIPHON_HEADED_TESTS=1` and stock herdr installed, or `ANTIPHON_HERDR_EXE` for a candidate | [herdr-sessions.md, Contract tests](herdr-sessions.md#contract-tests) |
+| Codex | FakeCodex (`fakecodex`) | `CodexContractTests`, `CodexComposerContractTests` (`tests/Antiphon.Agents.Codex.Tests`) | `ANTIPHON_REAL_CLI_STUB_TESTS=1` and codex installed, or `ANTIPHON_CODEX_EXE` | [agent-kinds.md, Codex contract tests](agent-kinds.md#codex-contract-tests) |
+
+Without the opt-in, the real rows skip and the fake rows still run. How the work was carved up is in the
+[Herdr/Codex extraction plan](superpowers/plans/2026-12-02-herdr-codex-extraction.md) (rows 17a, 17b and 18).
+
 <!-- CARD-0254 preserved source begins -->
 
 ## CARD-0254 preserved operational detail
