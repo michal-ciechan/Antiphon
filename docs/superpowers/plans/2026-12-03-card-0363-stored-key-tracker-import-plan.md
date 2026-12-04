@@ -73,13 +73,20 @@ Round 3 retains the same application test build and database fixture. Use one re
 | R-7 | `TrackerBidirectionalSyncTests.Scheduled_and_explicit_imports_claim_a_shared_issue_without_losing_the_unrelated_issue` pauses the scheduled context after staging two inserts and starts the explicit import on a second context. Both finish with one persisted shared owner and the unrelated scheduled link. |
 | R-8 | `TrackerBidirectionalSyncTests.Explicit_import_saves_a_read_only_refresh_before_a_later_board_faults` verifies the earlier board's timestamp in a fresh context and checks the later board left no cards after the injected fault. `TrackerSyncEndpointTests` checks the existing endpoint and notification behavior. |
 
+Round 4 moves each board's key lookup and all tracker reads before the claim transaction. Both entry points then use the same transaction-scoped advisory lock to check persisted issue owners and staged claims. Stale reconciliation applies only to links observed before its by-ID fetch. Run the exact R-9 and R-10 methods together on the witness commit, then run the same Final checkpoint group on the repair commit. Keep the 26-minute red and 28-minute green execution deadlines.
+
+| ID | Round 4 proof |
+|---|---|
+| R-9 | `TrackerBidirectionalSyncTests.Scheduled_import_commits_while_an_explicit_tracker_read_is_paused` holds the GitHub adapter's HTTP response for one board and verifies the scheduled pass commits an unrelated board's issue before releasing that response. |
+| R-10 | `TrackerBidirectionalSyncTests.Scheduled_import_preserves_the_healthy_board_when_a_later_key_query_fails` injects a PostgreSQL statement failure into the later board's ApiKeys query. It verifies the typed key-store warning, the healthy board's persisted import and the notification count. |
+
 ### Checkpoints
 
-Single namespace-qualified class selectors and the repair witness methods have no suffix collisions in the intended roster. CP-1's execution floor includes the 42 prior cases and six round-3 cases. Check newly added methods in the same TRX.
+Single namespace-qualified class selectors and the repair witness methods have no suffix collisions in the intended roster. CP-1's execution floor includes the 48 prior cases and both round-4 witnesses. Check newly added methods in the same TRX.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8 | direct class, 0 failed | 48 | 14 |
+| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8, R-9, R-10 | direct class, 0 failed | 50 | 14 |
 | CP-3 | S1-S2 | CP-1 | portable-server-tracker-settings | `/*/Antiphon.Tests.Application/TrackerSettingsValidationTests/*` | R-6 | direct settings class, 0 failed | 5 | 1 |
 | CP-4 | S1-S2 | CP-1 | portable-server-tracker-endpoints | `/*/Antiphon.Tests.Application/TrackerSyncEndpointTests/*` | R-8 | endpoint and notification behavior, 0 failed | 8 | 1 |
 | CP-5 | S1-S2 | CP-1 | tracker-test-lane-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | test-lane-category | one lane classification per test class, 0 failed | 2 | 1 |

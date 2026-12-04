@@ -73,7 +73,20 @@ public sealed class ExternalTrackerSyncService
         if (boards.Count == 0)
             return [];
 
-        var results = await StageAndSaveAsync(boards, boardId.HasValue, utcNow, ct);
+        _pendingQueueRemovals.Clear();
+        _pendingClosures.Clear();
+
+        var sharedCache = new TrackerCache();
+        var results = boards.Select(board => new TrackerBoardImportResult(board)).ToList();
+        var reads = new List<PreparedBoardImport>(boards.Count);
+        foreach (var result in results)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await ReadBoardAsync(result, sharedCache, ct) is { } read)
+                reads.Add(read);
+        }
+
+        await ClaimAndSaveAsync(reads, boardId.HasValue, utcNow, ct);
         foreach (var result in results.Where(result => result.BoardChanged && result.Failure != TrackerImportFailure.SaveFailure))
             await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = result.Board.Id }, ct);
         foreach (var queueRemoval in _pendingQueueRemovals)
@@ -88,17 +101,16 @@ public sealed class ExternalTrackerSyncService
         return results;
     }
 
-    private async Task<IReadOnlyList<TrackerBoardImportResult>> StageAndSaveAsync(
-        IReadOnlyList<Board> boards, bool selectedBoard, DateTime utcNow, CancellationToken ct)
+    private async Task ClaimAndSaveAsync(
+        IReadOnlyList<PreparedBoardImport> reads, bool selectedBoard, DateTime utcNow, CancellationToken ct)
     {
-        var sharedCache = new TrackerCache();
+        if (reads.Count == 0)
+            return;
+
         // Pending inserts are invisible to each board's reference query until the batch saves.
         var stagedIssueKeys = new HashSet<(TrackerKind Kind, string ExternalId)>();
-        var results = new List<TrackerBoardImportResult>(boards.Count);
-        _pendingQueueRemovals.Clear();
-        _pendingClosures.Clear();
 
-        // The scheduled batch and explicit board pass must observe the same committed issue owners.
+        // Tracker and key-store reads have completed. Only database claims and writes take the lock.
         // Read Committed gives the reference queries a fresh snapshot after a competing pass commits.
         await using var transaction = _db.Database.IsNpgsql()
             ? await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct)
@@ -114,21 +126,28 @@ public sealed class ExternalTrackerSyncService
         catch (Exception ex)
         {
             ct.ThrowIfCancellationRequested();
-            return boards.Select(board => Fail(new TrackerBoardImportResult(board), TrackerImportFailure.SaveFailure, ex))
-                .ToList();
+            foreach (var read in reads)
+                Fail(read.Result, TrackerImportFailure.SaveFailure, ex);
+            return;
         }
 
-        foreach (var board in boards)
+        foreach (var read in reads)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await ImportBoardAsync(board, sharedCache, stagedIssueKeys, utcNow, ct));
+            var result = read.Result;
+            var upserted = await UpsertIssuesAsync(
+                result.Board, read.Config, read.Candidates, read.BlockedIssueIds, stagedIssueKeys, utcNow, ct);
+            var reconciled = read.StaleIssues is { } stale
+                && await ReconcileStaleIssuesAsync(result.Board, read.Config, stale, utcNow, ct);
+            result.IssuesPulled = read.Candidates.Count;
+            result.BoardChanged = upserted || reconciled;
         }
 
         var refreshedRefs = _db.ChangeTracker.Entries<ExternalIssueRef>()
             .Where(entry => entry.State == EntityState.Modified).ToList();
         // Finish an explicit board's import before its caller can move on to another board.
-        if (!results.Any(result => result.BoardChanged) && !(selectedBoard && refreshedRefs.Count > 0))
-            return results;
+        if (!reads.Any(read => read.Result.BoardChanged) && !(selectedBoard && refreshedRefs.Count > 0))
+            return;
 
         try
         {
@@ -146,8 +165,9 @@ public sealed class ExternalTrackerSyncService
             var refreshedBoardIds = refreshedRefs
                 .Select(entry => entry.Entity.Card?.BoardId)
                 .ToHashSet();
-            foreach (var result in results)
+            foreach (var read in reads)
             {
+                var result = read.Result;
                 if (!result.BoardChanged && !refreshedBoardIds.Contains(result.Board.Id))
                     continue;
 
@@ -159,23 +179,19 @@ public sealed class ExternalTrackerSyncService
             _pendingQueueRemovals.Clear();
             _pendingClosures.Clear();
         }
-
-        return results;
     }
 
-    private async Task<TrackerBoardImportResult> ImportBoardAsync(
-        Board board,
+    private async Task<PreparedBoardImport?> ReadBoardAsync(
+        TrackerBoardImportResult result,
         TrackerCache sharedCache,
-        HashSet<(TrackerKind Kind, string ExternalId)> stagedIssueKeys,
-        DateTime utcNow,
         CancellationToken ct)
     {
-        var result = new TrackerBoardImportResult(board);
+        var board = result.Board;
         if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
         {
             result.SkipReason = error ?? "tracker config unavailable";
             _logger.LogDebug("Skipping tracker sync for board {BoardId}: {Reason}", board.Id, result.SkipReason);
-            return result;
+            return null;
         }
 
         if (!_trackers.TryGetValue(config.Kind, out var tracker))
@@ -185,7 +201,7 @@ public sealed class ExternalTrackerSyncService
                 "Skipping tracker sync for board {BoardId}: no tracker adapter registered for {TrackerKind}",
                 board.Id,
                 config.Kind);
-            return result;
+            return null;
         }
 
         var usesStoredKey = !string.IsNullOrWhiteSpace(config.TokenKeyName);
@@ -197,12 +213,14 @@ public sealed class ExternalTrackerSyncService
         catch (Exception ex)
         {
             ct.ThrowIfCancellationRequested();
-            return Fail(result, TrackerImportFailure.KeyStoreFailure, ex);
+            Fail(result, TrackerImportFailure.KeyStoreFailure, ex);
+            return null;
         }
 
         if (config is null || (usesStoredKey && string.IsNullOrWhiteSpace(config.ResolvedToken)))
         {
-            return Fail(result, TrackerImportFailure.TokenUnresolved);
+            Fail(result, TrackerImportFailure.TokenUnresolved);
+            return null;
         }
 
         // A key name can resolve differently on each board. Only credential-free and
@@ -217,21 +235,20 @@ public sealed class ExternalTrackerSyncService
         {
             ct.ThrowIfCancellationRequested();
             result.DestinationError = ex.PublicMessage;
-            return Fail(result, TrackerImportFailure.InsecureTransport, ex);
+            Fail(result, TrackerImportFailure.InsecureTransport, ex);
+            return null;
         }
         catch (Exception ex)
         {
             ct.ThrowIfCancellationRequested();
-            return Fail(result, TrackerImportFailure.CandidateFetchFailure, ex);
+            Fail(result, TrackerImportFailure.CandidateFetchFailure, ex);
+            return null;
         }
 
         var blockers = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
-        var upserted = await UpsertIssuesAsync(board, config, issues, blockers.Ids, stagedIssueKeys, utcNow, ct);
-        var stale = await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct);
+        var stale = await ReadStaleIssuesAsync(board.Id, tracker, config, cache, issues, ct);
 
-        result.IssuesPulled = issues.Count;
-        result.BoardChanged = upserted || stale.Changed;
-        if (blockers.Failed || stale.Failed)
+        if (blockers.Failed || stale is null)
             result.Failure = TrackerImportFailure.SecondaryReadFailure;
         else
         {
@@ -239,15 +256,14 @@ public sealed class ExternalTrackerSyncService
             result.Tracker = tracker;
         }
 
-        return result;
+        return new PreparedBoardImport(result, config, issues, blockers.Ids, stale);
     }
 
-    private TrackerBoardImportResult Fail(
+    private void Fail(
         TrackerBoardImportResult result, TrackerImportFailure failure, Exception? exception = null)
     {
         result.Failure = failure;
         LogFailure(result.Board.Id, failure, exception);
-        return result;
     }
 
     private void LogFailure(Guid boardId, TrackerImportFailure failure, Exception? exception = null)
@@ -317,6 +333,10 @@ public sealed class ExternalTrackerSyncService
                         trackerKind);
                     continue;
                 }
+
+                // A newer pass may have committed while this pass was fetching tracker data.
+                if (existingRef.LastSyncedAt > utcNow)
+                    continue;
 
                 var wasTerminal = existingRef.Card.BoardColumn.IsTerminal;
                 if (UpdateExisting(existingRef, targetColumn, issue, isBlocked, ownsNonTerminal, utcNow, config.OperatorLogins))
@@ -711,13 +731,12 @@ public sealed class ExternalTrackerSyncService
         return (blockedIssueIds, false);
     }
 
-    private async Task<(bool Changed, bool Failed)> ReconcileStaleIssuesAsync(
-        Board board,
+    private async Task<StaleIssueRead?> ReadStaleIssuesAsync(
+        Guid boardId,
         IIssueTracker tracker,
         IssueTrackerConfig config,
         TrackerCache cache,
         IReadOnlyList<TrackedIssue> activeIssues,
-        DateTime utcNow,
         CancellationToken ct)
     {
         var activeExternalIds = activeIssues
@@ -725,46 +744,64 @@ public sealed class ExternalTrackerSyncService
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.Ordinal);
         var staleRefs = await _db.ExternalIssueRefs
-            .Include(r => r.Card)
-            .ThenInclude(c => c.BoardColumn)
             .Where(r => r.TrackerKind == config.Kind
-                && r.Card.BoardId == board.Id
+                && r.Card.BoardId == boardId
                 && !activeExternalIds.Contains(r.ExternalId))
+            .Select(r => new { r.Id, r.ExternalId })
             .ToListAsync(ct);
-        if (staleRefs.Count == 0)
-            return (false, false);
 
-        IReadOnlyList<TrackedIssue> currentIssues;
+        IReadOnlyList<TrackedIssue> currentIssues = [];
         try
         {
-            currentIssues = await cache.FetchByIdsAsync(
-                tracker,
-                config,
-                staleRefs.Select(r => r.ExternalId).ToList(),
-                ct);
+            if (staleRefs.Count > 0)
+                currentIssues = await cache.FetchByIdsAsync(
+                    tracker,
+                    config,
+                    staleRefs.Select(r => r.ExternalId).ToList(),
+                    ct);
         }
         catch (Exception ex)
         {
             ct.ThrowIfCancellationRequested();
-            LogFailure(board.Id, TrackerImportFailure.SecondaryReadFailure, ex);
-            return (false, true);
+            LogFailure(boardId, TrackerImportFailure.SecondaryReadFailure, ex);
+            return null;
         }
 
         var currentByExternalId = currentIssues
             .Where(issue => !string.IsNullOrWhiteSpace(issue.ExternalId))
             .GroupBy(issue => issue.ExternalId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        return new StaleIssueRead(staleRefs.Select(r => r.Id).ToArray(), currentByExternalId);
+    }
+
+    private async Task<bool> ReconcileStaleIssuesAsync(
+        Board board,
+        IssueTrackerConfig config,
+        StaleIssueRead read,
+        DateTime utcNow,
+        CancellationToken ct)
+    {
+        // Recheck only the refs covered by the HTTP read. A concurrent pass can have linked
+        // another issue or refreshed an existing ref after the stale candidates were selected.
+        var staleRefs = await _db.ExternalIssueRefs
+            .Include(r => r.Card)
+            .ThenInclude(c => c.BoardColumn)
+            .Where(r => read.ReferenceIds.Contains(r.Id)
+                && r.TrackerKind == config.Kind
+                && r.Card.BoardId == board.Id
+                && r.LastSyncedAt <= utcNow)
+            .ToListAsync(ct);
         var activeStates = ActiveStateSet(config);
         var terminalColumn = board.Columns
             .OrderBy(c => c.ColumnOrder)
             .FirstOrDefault(c => c.IsTerminal);
         if (terminalColumn is null)
-            return (false, false);
+            return false;
 
         var changed = false;
         foreach (var staleRef in staleRefs)
         {
-            if (currentByExternalId.TryGetValue(staleRef.ExternalId, out var current)
+            if (read.IssuesByExternalId.TryGetValue(staleRef.ExternalId, out var current)
                 && activeStates.Contains(current.State.Trim()))
             {
                 continue;
@@ -786,7 +823,7 @@ public sealed class ExternalTrackerSyncService
         if (changed)
             board.UpdatedAt = utcNow;
 
-        return (changed, false);
+        return changed;
     }
 
     private void RememberClosure(Card card, DateTime at) =>
@@ -837,6 +874,24 @@ public sealed class ExternalTrackerSyncService
             .Where(state => !string.IsNullOrWhiteSpace(state))
             .Select(state => state.Trim())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class PreparedBoardImport(
+        TrackerBoardImportResult result,
+        IssueTrackerConfig config,
+        IReadOnlyList<TrackedIssue> candidates,
+        IReadOnlySet<string> blockedIssueIds,
+        StaleIssueRead? staleIssues)
+    {
+        public TrackerBoardImportResult Result { get; } = result;
+        public IssueTrackerConfig Config { get; } = config;
+        public IReadOnlyList<TrackedIssue> Candidates { get; } = candidates;
+        public IReadOnlySet<string> BlockedIssueIds { get; } = blockedIssueIds;
+        public StaleIssueRead? StaleIssues { get; } = staleIssues;
+    }
+
+    private sealed record StaleIssueRead(
+        Guid[] ReferenceIds,
+        IReadOnlyDictionary<string, TrackedIssue> IssuesByExternalId);
 }
 
 internal enum TrackerImportFailure
