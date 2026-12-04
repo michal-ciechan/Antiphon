@@ -12,10 +12,12 @@ public static class ReportMerger
         // replaced by the same checkpoint ID. Validate before replacement can hide it.
         if (ordered.Any(run => run.SchemaVersion is not (2 or 3) || run.Commit != latest.Commit ||
             !ReportValidator.IsSourceEligible(run.Source, latest.Commit) ||
+            run.Source.Mode != latest.Source.Mode ||
             run.Source.Start.Fingerprint != latest.Source.Start.Fingerprint ||
             run.Source.CleanSource != latest.Source.CleanSource ||
             run.Source.ExternalInputs?.Digest != latest.Source.ExternalInputs?.Digest ||
             run.Rows.Any(row => !ReportValidator.IsSourceEligible(row.Source, latest.Commit) ||
+                row.Source.Mode != latest.Source.Mode ||
                 row.Source.Start.Fingerprint != latest.Source.Start.Fingerprint ||
                 row.Source.CleanSource != latest.Source.CleanSource ||
                 row.Source.ExternalInputs?.Digest != latest.Source.ExternalInputs?.Digest ||

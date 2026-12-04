@@ -17,6 +17,8 @@
     (CARD-0589: BUILD SLOT lines, FIFO wait, -maxcpucount from the grant, an unreachable runner falls back to an unleased
     run at -maxcpucount:4 after 60 s; -NoSlot is for an operator shell only), then the CHECKPOINT line, the FAILED and
     EXECUTED roster and a `CHECKPOINT <Name> EXIT CODE: <n>` trailer, and report.json/report.md in the results directory.
+    Run in your own worktree. -CleanSource is a deprecated no-op. -StrictSource checks the full source inventory.
+    -CleanOutputs removes the row's owned isolated build output after a green run.
 
     Exit codes: 0 green; 1 one or more failed tests; 2 invalid input, a dirty tracked tree, a detected tracked change, a
     failed build, no TRX or ineligible source; 3 fewer than -MinExecuted executed tests, or an -Expect token that matched
@@ -41,7 +43,9 @@ param(
     [double]$SlotWaitMinutes = 45,
     [switch]$NoSlot,
     [string]$TimingRoot,
-    [switch]$CleanSource
+    [switch]$CleanSource,
+    [switch]$StrictSource,
+    [switch]$CleanOutputs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +62,8 @@ $row.AddRange([string[]]@('row', '--name', $Name, '--project', $Project, '--outp
     '--slot-wait-minutes', $SlotWaitMinutes.ToString($invariant)))
 if ($NoBuild) { $row.Add('--no-build') }
 if ($CleanSource) { $row.Add('--clean-source') }
+if ($StrictSource) { $row.Add('--strict-source') }
+if ($CleanOutputs) { $row.Add('--clean-outputs') }
 if ($NoSlot) { $row.Add('--no-slot') }
 foreach ($token in @($Expect)) { if (-not [string]::IsNullOrEmpty([string]$token)) { $row.Add('--expect'); $row.Add([string]$token) } }
 foreach ($token in @($MsBuildProperty)) { if (-not [string]::IsNullOrEmpty([string]$token)) { $row.Add('--msbuild-property'); $row.Add([string]$token) } }

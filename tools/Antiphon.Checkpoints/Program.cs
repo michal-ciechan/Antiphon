@@ -70,6 +70,7 @@ public static class Program
         if (args.Length == 0 || args[0] is "-h" or "--help")
         {
             Console.WriteLine("antiphon-checkpoints run|start|wait|status|stop|report|validate|guard-evidence|import|coverage|row|clean|execute|inspect-temp|hold|--version");
+            Console.WriteLine("Run checkpoints in your worktree. row/run/start: --expected-source-sha <SHA>, --strict-source, --clean-outputs. row also accepts --strict-source detached.");
             return ExitCodes.Green;
         }
 
@@ -89,8 +90,8 @@ public static class Program
 
         var verb = args[0];
         var options = Parse(args.Skip(1).ToArray());
-        if (options.Has("clean-source") && verb is "run" or "start")
-            throw new ManifestValidationException("clean-source", "--clean-source applies to the standalone row verb");
+        if ((verb is "row" or "run" or "start") && options.Has("clean-source"))
+            (runtime.Output ?? Console.Out).WriteLine("NOTE: --clean-source is deprecated and has no effect. Run the checkpoint in your own worktree.");
         // validate reads only the receipt (the server starts its launcher from a directory that need not be a checkout); a
         // placement skip asks git at the receipt's commit in this repository, else in the current directory.
         if (verb == "inspect-temp")
@@ -536,16 +537,16 @@ public static class Program
             var requiredInvariantCases = options.Get("required-invariant-cases") is string rosterPath
                 ? ReceiptFile.ReadStrictText(runtime.CleanupContext, Path.GetFullPath(rosterPath, repo), runtime.CancellationToken)
                 : null;
-            var refusal = ReceiptQualification.Validate(raw, expected, rows, expectedRepeat, repo, runtime.CancellationToken,
+            var refusal = ReceiptQualification.Validate(raw, expected, rows, expectedRepeat, repo, out var sourceMode, runtime.CancellationToken,
                 requireWindowsHost: options.Has("require-windows-host"), requiredInvariantCases: requiredInvariantCases);
-            if (refusal is not null) { output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + refusal); return ExitCodes.Invalid; }
+            if (refusal is not null) { output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + refusal + " sourceMode=" + sourceMode); return ExitCodes.Invalid; }
             var selected = rows.Length;
             if (selected == 0)
             {
                 using var document = JsonDocument.Parse(raw);
                 selected = document.RootElement.TryGetProperty("rows", out var listed) && listed.ValueKind == JsonValueKind.Array ? listed.GetArrayLength() : 1;
             }
-            output.WriteLine("CHECKPOINT SOURCE VALID source=" + expected + " rows=" + selected);
+            output.WriteLine("CHECKPOINT SOURCE VALID source=" + expected + " rows=" + selected + " sourceMode=" + sourceMode);
             return ExitCodes.Green;
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or System.Xml.XmlException
@@ -560,6 +561,8 @@ public static class Program
 
     private static (CheckpointManifest Manifest, RunRequest Request) LoadSelection(ArgSet options, string repo, CheckpointCleanupContext? context = null, CancellationToken cancellationToken = default)
     {
+        if (options.Get("strict-source") is { } strict && strict != "true")
+            throw new ManifestValidationException("strict-source", "run and start accept --strict-source without a value");
         CheckpointManifest manifest;
         if (options.Get("plan") is string plan)
         {
@@ -638,10 +641,11 @@ public static class Program
             Parallel = int.TryParse(options.Get("parallel"), out var width) ? width : null,
             Serial = options.Has("serial"),
             Slots = options.Get("slots") ?? "auto",
-            KeepOutputs = options.Has("keep-outputs"),
+            KeepOutputs = options.Has("keep-outputs") || !(options.Has("clean-outputs") || options.Has("clean-on-red")),
             CleanOnRed = options.Has("clean-on-red"),
             ObserveBuilds = options.Has("observe-builds"),
             ExpectedSourceSha = options.Get("expected-source-sha"),
+            Source = new SourceEvidence { SourceMode = options.Has("strict-source") ? SourceEvidence.StrictMode : SourceEvidence.HeadMode },
         });
     }
 

@@ -48,8 +48,14 @@ public static class ReceiptQualification
     /// </summary>
     public static string? Validate(string raw, string expectedSha, IReadOnlyList<string> rows, int expectedRepeat,
         string repository, CancellationToken cancellationToken = default, bool requireWindowsHost = false,
+        string? requiredInvariantCases = null) => Validate(raw, expectedSha, rows, expectedRepeat, repository,
+            out _, cancellationToken, requireWindowsHost, requiredInvariantCases);
+
+    internal static string? Validate(string raw, string expectedSha, IReadOnlyList<string> rows, int expectedRepeat,
+        string repository, out string sourceMode, CancellationToken cancellationToken = default, bool requireWindowsHost = false,
         string? requiredInvariantCases = null)
     {
+        sourceMode = "unknown";
         if (!FullObjectId.IsMatch(expectedSha)) return "expected_sha_invalid";
         if (expectedRepeat < 1) return "expected_repeat_invalid";
         using var document = JsonDocument.Parse(raw);
@@ -59,6 +65,8 @@ public static class ReceiptQualification
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("rows", out var listed) && listed.ValueKind != JsonValueKind.Null)
         {
             var report = ReadReport(root, raw);
+            sourceMode = report.Model.Source.Mode is SourceEvidence.HeadMode or SourceEvidence.StrictMode
+                ? report.Model.Source.Mode : "unknown";
             if (report.Refusal is not null) return report.Refusal;
             if (requireWindowsHost && !WindowsHost.IsMatch(report.Model.Host?.Os ?? ""))
                 return "receipt_host_not_windows";
@@ -66,6 +74,7 @@ public static class ReceiptQualification
                 row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken))
                 ?? MergeInvariantCases.Validate(report.Model, expectedSha, rows, expectedRepeat, requiredInvariantCases);
         }
+        sourceMode = SourceEvidence.StrictMode;
         if (requireWindowsHost) return "receipt_host_not_windows";
         return requiredInvariantCases is null ? Envelope(root, expectedSha, expectedRepeat) : "invariant_case_rows_missing";
     }
@@ -82,6 +91,8 @@ public static class ReceiptQualification
     {
         var model = JsonSerializer.Deserialize<ReportModel>(raw, ReportWriter.Json) ?? throw new InvalidDataException("report_empty");
         CheckpointReceiptJson.Validate(model);
+        if (model.Source.HasTrackedChanges)
+            return (model, "report_failed");
         if (!root.TryGetProperty("cleanupRefusals", out var cleanup) || cleanup.ValueKind != JsonValueKind.Array)
             return (model, "cleanup_refusals_invalid");
         if (root.TryGetProperty("outputPaths", out _) && model.OutputNames.Count > 0 && model.OutputPaths.Count == 0)

@@ -23,6 +23,7 @@ internal static class TerminalReceipt
             StartedAt = startedAt, Source = request.Source,
         };
         if (state.ToolOwner != SafeWrite.Marker || state.RunId != Path.GetFileName(runDirectory)
+            || state.Source.Mode != request.Source.Mode
             || state.Source.Start.Commit != request.Source.Start.Commit
             || state.Source.Start.Fingerprint != request.Source.Start.Fingerprint)
             throw new IOException("refused: terminal receipt identity/source mismatching");

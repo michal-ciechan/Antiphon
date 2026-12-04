@@ -522,7 +522,7 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         var output = new StringWriter();
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
-            "row", "--repo-root", root, "--slots", "off",
+            "row", "--repo-root", root, "--slots", "off", "--strict-source",
             "--name", name, "--project", "App/App.csproj",
             "--output-path", OutputPath, "--filter", filter,
             "--results-root", ".antiphon/tool-results", "--min-executed", min,

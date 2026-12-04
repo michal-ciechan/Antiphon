@@ -41,6 +41,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         stamped.ShouldBeEmpty("head mode must bypass the source inventory");
         result.Exit.ShouldBe(0, result.Output);
         result.Report.Worktree.ShouldBe(repo);
+        result.Report.Source.SourceMode.ShouldBe("head");
         result.Report.Source.Start.DirtyFiles.ShouldBe(0);
         ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
         Directory.GetFiles(cache).Length.ShouldBe(2048);
@@ -66,6 +67,68 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Report.Worktree.ShouldBe(repo);
         result.Report.Rows.Single().Executed.ShouldBe(1);
         ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
+    }
+
+    [Test]
+    public async Task C2274_head_validator_refuses_a_green_row_with_tracked_edits()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, "");
+        var sha = Commit(repo);
+        File.AppendAllText(Path.Combine(repo, "App/Fixture.cs"), "\n// local tracked edit\n");
+
+        var result = await RealRow(repo, null, null);
+
+        result.Exit.ShouldBe(0, result.Output);
+        result.Report.Source.Start.Commit.ShouldBe(sha);
+        result.Report.Source.State.ShouldBe("dirty");
+        result.Report.Source.Start.DirtyFiles.ShouldBe(1);
+        result.Report.Rows.Single().Source.Start.DirtyFiles.ShouldBe(1);
+        var (exit, output) = await ValidateRow(repo, sha);
+        exit.ShouldBe(ExitCodes.Invalid, output);
+        output.ShouldContain("reason=report_failed sourceMode=head");
+    }
+
+    [Test]
+    [Arguments("--assume-unchanged")]
+    [Arguments("--skip-worktree")]
+    public async Task C2274_head_row_refuses_hidden_index_flags(string flag)
+    {
+        var (repo, sha) = CreateRepository();
+        CheckpointFixtureProcess.Git(repo, "update-index", flag, Project);
+        File.AppendAllText(Path.Combine(repo, Project), "\n<!-- hidden edit -->\n");
+        var driver = FailingBuild();
+
+        var result = await RealRow(repo, sha, driver);
+
+        result.Exit.ShouldBe(ExitCodes.Invalid, result.Output);
+        result.Report.Source.Start.ErrorCode.ShouldBe("indexed_path_hidden");
+        result.Report.Source.SourceMode.ShouldBe("head");
+        driver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2274_head_row_cleans_only_when_requested(bool cleanOutputs)
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, "");
+        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\nobj/\n");
+        var sha = Commit(repo);
+        foreach (var folder in new[] { "bin", "obj", "bin-foreign" })
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
+
+        var result = await RealRow(repo, sha, null, cleanOutputs ? ["--clean-outputs"] : []);
+
+        result.Exit.ShouldBe(0, result.Output);
+        result.Report.CleanedOutputs.ShouldBe(cleanOutputs);
+        Directory.Exists(Path.Combine(repo, "App/bin-clean-source")).ShouldBe(!cleanOutputs);
+        foreach (var folder in new[] { "bin", "obj", "bin-foreign" })
+            File.ReadAllText(Path.Combine(repo, "App", folder, "kept.txt")).ShouldBe("warm");
+        var (exit, output) = await ValidateRow(repo, sha);
+        exit.ShouldBe(0, output);
+        output.ShouldContain("sourceMode=head");
     }
 
     [Test]
@@ -105,7 +168,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         [
             "row", "--repo-root", repo, "--name", "CP-1", "--project", Project, "--output-path", "bin-clean-source/",
             "--filter", "/*/*/C585SampleTests/*", "--results-root", results, "--expected-source-sha", sha,
-            "--no-slot", "--clean-source", "--row-timeout", "45s",
+            "--no-slot", "--strict-source", "detached", "--row-timeout", "45s",
         ], new CheckpointApp.Runtime { Driver = driver, Output = output });
 
         exit.ShouldBe(0, output.ToString());
@@ -136,7 +199,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         settlement.Kind.ShouldBe("unreadable", settlement.Detail);
         settlement.Paths.ShouldBe([relative]);
         settlement.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=hard-linked-source");
-        settlement.Detail.ShouldContain("rerun the row with --clean-source");
+        settlement.Detail.ShouldContain("--strict-source detached");
         File.ReadAllText(outside).ShouldBe("external bytes");
     }
 
@@ -183,7 +246,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         WriteSdkProject(repo, "");
         var sha = Commit(repo);
 
-        var result = await RealRow(repo, sha, new LinkedBuildOutput(outside), "--clean-source");
+        var result = await RealRow(repo, sha, new LinkedBuildOutput(outside), "--strict-source", "detached");
 
         try
         {
@@ -229,7 +292,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sdk = new NoSdkLaunch();
 
         (int Exit, string Output, ReportModel Report) result;
-        try { result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source"); }
+        try { result = await RealRow(repo, sha, new ProcessDriver(sdk), "--strict-source", "detached"); }
         finally { File.Delete(Path.Combine(repo, Project)); }
 
         result.Exit.ShouldBe(2, result.Output);
@@ -249,7 +312,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         var sdk = new NoSdkLaunch();
 
-        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source");
+        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--strict-source", "detached");
 
         result.Exit.ShouldBe(2, result.Output);
         result.Output.ShouldContain("clean_source_project_outside");
@@ -278,7 +341,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sdk = new NoSdkLaunch();
 
         (int Exit, string Output, ReportModel Report) result;
-        try { result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source"); }
+        try { result = await RealRow(repo, sha, new ProcessDriver(sdk), "--strict-source", "detached"); }
         finally
         {
             File.Delete(linkedImport);
@@ -311,8 +374,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         var sdk = new NoSdkLaunch();
         var flags = implicitImport
-            ? new[] { "--clean-source", "--msbuild-property", "DirectoryBuildPropsPath=" + outside }
-            : new[] { "--clean-source" };
+            ? new[] { "--strict-source", "detached", "--msbuild-property", "DirectoryBuildPropsPath=" + outside }
+            : new[] { "--strict-source", "detached" };
 
         var result = await RealRow(repo, sha, new ProcessDriver(sdk), flags);
 
@@ -340,7 +403,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         var driver = FailingBuild();
 
-        var result = await RealRow(repo, sha, driver, "--clean-source");
+        var result = await RealRow(repo, sha, driver, "--strict-source", "detached");
 
         result.Exit.ShouldBe(2, result.Output);
         result.Output.ShouldContain("clean_source_forbidden_construct");
@@ -366,7 +429,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             return Task.FromResult(new DriverResult(0, "", ""));
         });
 
-        var result = await RealRow(repo, sha, driver, "--clean-source");
+        var result = await RealRow(repo, sha, driver, "--strict-source", "detached");
 
         result.Exit.ShouldBe(2, result.Output);
         driver.Count(request => request.Arguments[0] == "restore").ShouldBe(1);
@@ -386,7 +449,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         File.WriteAllText(Path.Combine(repo, "Unselected.csproj"),
             """<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="UseAppHost" />""");
         var sha = Commit(repo);
-        var result = await RealRow(repo, sha, null, "--clean-source");
+        var result = await RealRow(repo, sha, null, "--strict-source", "detached");
 
         result.Exit.ShouldBe(0, result.Output);
         var raw = JsonSerializer.Serialize(result.Report, CheckpointApp.Json);
@@ -434,9 +497,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             },
         };
 
-        var result = await RealRow(repo, sha, driver);
+        var result = await RealRow(repo, sha, driver, "--strict-source");
 
         result.Exit.ShouldBe(2, result.Output);
+        result.Report.Source.SourceMode.ShouldBe("strict");
         result.Output.ShouldContain("read-stalled:");
         sdk.Count.ShouldBe(0);
         ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
@@ -479,7 +543,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         });
 
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
-            RowArguments(repo, sha, ".antiphon/lease-row", "--clean-source", "--row-timeout", mode == "timeout" ? "0.001s" : "45s"),
+            RowArguments(repo, sha, ".antiphon/lease-row", "--strict-source", "detached", "--row-timeout", mode == "timeout" ? "0.001s" : "45s"),
             new CheckpointApp.Runtime { Slots = broker, Output = output, CancellationToken = cancellation.Token });
 
         exit.ShouldBe(expected, output.ToString());
@@ -520,7 +584,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         try
         {
             var exit = await Antiphon.Checkpoints.Program.RunAsync(
-                RowArguments(repo, sha, ".antiphon/swap-registration", "--clean-source"),
+                RowArguments(repo, sha, ".antiphon/swap-registration", "--strict-source", "detached"),
                 new CheckpointApp.Runtime
                 {
                     Driver = FailingBuild(), Output = output,
@@ -571,7 +635,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         try
         {
             var exit = await Antiphon.Checkpoints.Program.RunAsync(
-                RowArguments(repo, sha, ".antiphon/mounted-registration", "--clean-source"),
+                RowArguments(repo, sha, ".antiphon/mounted-registration", "--strict-source", "detached"),
                 new CheckpointApp.Runtime
                 {
                     Driver = FailingBuild(), Output = output,
@@ -641,7 +705,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var assembly = typeof(CheckpointCleanSourceTests).Assembly.Location;
         foreach (var arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(assembly, ".runtimeconfig.json"),
             "--depsfile", Path.ChangeExtension(assembly, ".deps.json"), typeof(Antiphon.Checkpoints.Program).Assembly.Location }
-            .Concat(RowArguments(repo, sha, ".antiphon/owner-death", "--clean-source")))
+            .Concat(RowArguments(repo, sha, ".antiphon/owner-death", "--strict-source", "detached")))
             start.ArgumentList.Add(arg);
         using var owner = System.Diagnostics.Process.Start(start)!;
         RegisterCheckpointChild(owner);
@@ -676,7 +740,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 File.WriteAllText(Path.Combine(checkout, "sentinel"), "replacement bytes");
             }
 
-            var next = await RealRow(repo, sha, null, "--clean-source");
+            var next = await RealRow(repo, sha, null, "--strict-source", "detached");
 
             next.Exit.ShouldBe(2, next.Output);
             next.Output.ShouldContain("intentional fixture build failure");
@@ -796,7 +860,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     private static async Task<(int Exit, string Output, ReportModel Report)> RealRow(
-        string repo, string sha, IDriver? driver, params string[] flags)
+        string repo, string? sha, IDriver? driver, params string[] flags)
     {
         using var output = new StringWriter();
         var results = Path.Combine(repo, ".antiphon/real-row");
@@ -806,10 +870,21 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         return (exit, output.ToString(), JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(report), CheckpointApp.Json)!);
     }
 
-    private static string[] RowArguments(string repo, string sha, string results, params string[] flags) =>
+    private static async Task<(int Exit, string Output)> ValidateRow(string repo, string sha)
+    {
+        using var output = new StringWriter();
+        var report = Directory.GetFiles(Path.Combine(repo, ".antiphon/real-row"), "report.json", SearchOption.AllDirectories).Single();
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+            ["validate", "--repo-root", repo, "--evidence", report, "--expected-source-sha", sha],
+            new CheckpointApp.Runtime { Output = output });
+        return (exit, output.ToString());
+    }
+
+    private static string[] RowArguments(string repo, string? sha, string results, params string[] flags) =>
         [
             "row", "--repo-root", repo, "--name", "CP-real", "--project", Project, "--output-path", "bin-clean-source/",
-            "--filter", "/*/*/CustodyWitness/Passes", "--results-root", results, "--expected-source-sha", sha,
+            "--filter", "/*/*/CustodyWitness/Passes", "--results-root", results,
+            ..(sha is null ? Array.Empty<string>() : new[] { "--expected-source-sha", sha }),
             "--slots", "off", "--row-timeout", "45s", ..flags,
         ];
 

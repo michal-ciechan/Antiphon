@@ -18,7 +18,8 @@ namespace Antiphon.Scripts
     {
         internal const string Name = "checkpoints";
 
-        internal const string Usage = CheckpointToolOptions.Usage;
+        internal const string Usage = CheckpointToolOptions.Usage
+            + "; run in your own worktree (optional --strict-source, --clean-outputs)";
 
         internal static int Run(string[] args)
         {

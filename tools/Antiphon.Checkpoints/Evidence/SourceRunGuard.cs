@@ -15,7 +15,7 @@ public sealed class SourceRunGuard
         Func<string, SourceObservation>? capture = null)
     {
         _repository = repository;
-        _capture = capture ?? new SourceSnapshot().Capture;
+        _capture = capture ?? (evidence.UsesHead ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
         _evidence = evidence;
     }
 
@@ -46,6 +46,7 @@ public sealed class SourceRunGuard
             return new SourceEvidence
             {
                 Version = _evidence.Version,
+                SourceMode = _evidence.SourceMode,
                 Start = _evidence.Start,
                 End = _evidence.End,
                 State = _evidence.State,

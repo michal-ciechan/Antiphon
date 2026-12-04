@@ -88,8 +88,12 @@ internal static class RowCommand
         row.RunId = name + "-" + stamp;
         row.Worktree = repo;
 
-        if (!input.CleanSource)
-            return row.Complete(await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false));
+        row.Source.SourceMode = input.SourceMode;
+        if (!input.DetachedSource)
+        {
+            var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
+            return row.Complete(result, printReceipt: input.CleanOutputs);
+        }
 
         var outcome = await ExecuteCleanSourceAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
         return row.CleanupRefusal is null
@@ -217,15 +221,21 @@ internal static class RowCommand
         var results = row.Results!;
 
         // (3) Source identity (CARD-0835).
-        var capture = runtime.SourceCapture ?? new SourceSnapshot().Capture;
+        var capture = runtime.SourceCapture ?? (input.SourceMode == SourceEvidence.HeadMode
+            ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
         var start = capture(repo);
-        var source = new SourceEvidence { Start = start, CleanSource = input.CleanSource };
+        var source = new SourceEvidence { Start = start, SourceMode = input.SourceMode, CleanSource = input.DetachedSource };
         row.Source = source;
         row.Commit = start.CaptureStatus == "known" && start.Commit is not null ? start.Commit : "unknown";
         if (start.CaptureStatus != "known")
             return new Outcome(ExitCodes.Invalid, "source_unknown");
-        if (input.ExpectedSourceSha is not null && (start.DirtyFiles != 0 || start.Commit != input.ExpectedSourceSha))
-            return new Outcome(ExitCodes.Invalid, start.DirtyFiles != 0 ? "source_dirty" : "source_mismatch");
+        if (start.Commit != input.ExpectedSourceSha && input.ExpectedSourceSha is not null)
+            return new Outcome(ExitCodes.Invalid, "source_mismatch");
+        if (input.ExpectedSourceSha is not null && start.DirtyFiles != 0)
+        {
+            source.State = "dirty";
+            return new Outcome(ExitCodes.Invalid, "source_dirty");
+        }
         var replay = input.NoBuild
             ? ResolveReplay(input, repo, project, outputPath, start, platform, runtime.CleanupContext, cancellationToken)
             : null;
@@ -253,7 +263,7 @@ internal static class RowCommand
             if (replay.Refusal is not null)
                 return new Outcome(ExitCodes.Invalid, replay.Refusal);
         }
-        var guard = new SourceRunGuard(repo, source, runtime.SourceCapture);
+        var guard = new SourceRunGuard(repo, source, capture);
         if (!guard.Observe())
             return new Outcome(ExitCodes.Invalid, guard.Reason);
 
@@ -328,7 +338,8 @@ internal static class RowCommand
             RowRunResult result;
             try
             {
-                result = await runner.RunAsync(request, new TrailerFilter(console, name, input.CleanSource), cancellationToken).ConfigureAwait(false);
+                result = await runner.RunAsync(request, new TrailerFilter(console, name,
+                    input.DetachedSource || input.CleanOutputs), cancellationToken).ConfigureAwait(false);
                 observedResult = result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -340,6 +351,23 @@ internal static class RowCommand
                 return new Outcome(ExitCodes.Invalid, "source_unknown");
             }
 
+            if (input.CleanOutputs && !input.DetachedSource && !input.NoBuild)
+            {
+                var owned = Path.TrimEndingDirectorySeparator(BuildConfinement.LayoutFor(repo, project, outputPath).Owned);
+                var context = runtime.CleanupContext;
+                if (new CheckpointWrite(context).WasCreated(owned))
+                {
+                    var clean = new CheckpointOutputCleanup(context).CleanOwnedOutputs(repo, [Path.GetFileName(owned)],
+                        result.ExitCode, input.CleanOnRed, dryRun: false, createdPaths: [owned]);
+                    row.CleanupRefusal = clean.Refusals.FirstOrDefault();
+                    row.CleanedOutputs = clean.Deleted.Count == 1;
+                    if (row.CleanupRefusal is { } refusal)
+                    {
+                        console.WriteLine("refused: " + refusal);
+                        return new Outcome(ExitCodes.Invalid, "cleanup_refused", result);
+                    }
+                }
+            }
             return new Outcome(result.ExitCode, Run: result);
         }
         finally
@@ -406,7 +434,8 @@ internal static class RowCommand
     }
 
     private sealed record Inputs(
-        bool NoBuild, bool CleanSource, int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
+        bool NoBuild, string SourceMode, bool DetachedSource, bool CleanOutputs, bool CleanOnRed,
+        int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
         string? CanonicalProject, string? ExpectedSourceSha, double SlotWaitMinutes, bool NoSlot, bool SlotsOff,
         TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim, CleanProjectBuild? CleanProject = null,
         bool AnalyzersDefaulted = false);
@@ -445,8 +474,11 @@ internal static class RowCommand
             properties.Add(AnalyzerPolicy.Default);
 
         string? canonical = null;
-        var cleanSource = options.Has("clean-source");
-        if (repeat > 1 && !cleanSource)
+        var strictSource = options.Get("strict-source");
+        if (strictSource is not (null or "true" or "detached"))
+            return "--strict-source accepts no value or detached";
+        var detachedSource = strictSource == "detached";
+        if (repeat > 1 && !detachedSource)
         {
             try { canonical = RepeatRequest.CanonicalProject(repo, project); }
             catch (ManifestValidationException ex) { return ex.Message; }
@@ -458,14 +490,14 @@ internal static class RowCommand
         else if (!FullObjectId.IsMatch(expected))
             return "ExpectedSourceSha must be a normalized full Git object ID";
 
-        if (cleanSource)
+        if (detachedSource)
         {
             if (expected is null || options.Has("no-build") || options.Has("dotnet"))
-                return "--clean-source requires --expected-source-sha and a new SDK build";
+                return "--strict-source detached requires --expected-source-sha and a new SDK build";
             var relative = Path.GetRelativePath(repo, Path.GetFullPath(project, repo));
             if (Path.IsPathRooted(project) || Path.IsPathRooted(relative) || relative == ".."
                 || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                return "--clean-source requires a repository-relative project inside the checkout";
+                return "--strict-source detached requires a repository-relative project inside the checkout";
         }
 
         var waitText = options.Get("slot-wait-minutes");
@@ -484,7 +516,9 @@ internal static class RowCommand
         }
 
         input = new Inputs(
-            options.Has("no-build"), cleanSource, repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
+            options.Has("no-build"), strictSource is null ? SourceEvidence.HeadMode : SourceEvidence.StrictMode, detachedSource,
+            !options.Has("keep-outputs") && (options.Has("clean-outputs") || options.Has("clean-on-red")), options.Has("clean-on-red"),
+            repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
             options.Has("no-slot"), options.Get("slots") == "off", rowTimeout,
             options.Get("timing-root") is { Length: > 0 } timing ? timing : null,
             options.Get("dotnet") is { Length: > 0 } shim ? shim : null, AnalyzersDefaulted: analyzersDefaulted);
@@ -556,10 +590,11 @@ internal static class RowCommand
         public string? SlotReason { get; set; }
         public int WaitedSeconds { get; set; }
         public string? CleanupRefusal { get; set; }
+        public bool CleanedOutputs { get; set; }
         public string? Analyzers { get; set; }
 
         public int Complete(Outcome outcome, bool printReceipt = false) =>
-            outcome.Run is { } result ? Finish(result, printReceipt) : Fail(outcome.ExitCode, outcome.Reason);
+            outcome.Run is { } result ? Finish(result, outcome.ExitCode, outcome.Reason, printReceipt) : Fail(outcome.ExitCode, outcome.Reason);
 
         public int Invalid(string message)
         {
@@ -574,7 +609,7 @@ internal static class RowCommand
             return Close(exit, line, reason ?? "invalid", null);
         }
 
-        private int Finish(RowRunResult result, bool printReceipt)
+        private int Finish(RowRunResult result, int exit, string? reason, bool printReceipt)
         {
             Build = string.IsNullOrEmpty(result.BuildState) ? Build : result.BuildState;
             var line = result.Line;
@@ -584,9 +619,11 @@ internal static class RowCommand
                 line = Line(result, null);
                 printReceipt = true;
             }
+            if (reason is not null)
+                line += " reason=" + reason;
             if (printReceipt)
                 console.WriteLine(line);
-            return Close(result.ExitCode, line, result.State, result);
+            return Close(exit, line, reason ?? result.State, result);
         }
 
         private string Line(RowRunResult? result, string? reason)
@@ -634,6 +671,7 @@ internal static class RowCommand
                         ExitCode = exit,
                         Verdict = exit == ExitCodes.Green ? "GREEN" : "INVALID",
                         Reason = result?.EvidenceRefusal ?? (exit == ExitCodes.Green ? null : "source_ineligible"),
+                        CleanedOutputs = CleanedOutputs,
                         CleanupRefusals = CleanupRefusal is null ? [] : [CleanupRefusal],
                         Rows =
                         [

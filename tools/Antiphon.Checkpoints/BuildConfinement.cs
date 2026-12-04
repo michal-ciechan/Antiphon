@@ -268,7 +268,7 @@ public static class BuildConfinement
     internal static Prepared Prepare(string workingDirectory, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken, Ledger? ledger,
         int graphEvaluationParallelism, Func<string, string>? stamp, CheckpointCleanupContext? outputContext,
-        CleanProjectBuild? cleanProject)
+        CleanProjectBuild? cleanProject, bool headSource = false)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -280,33 +280,12 @@ public static class BuildConfinement
         if (string.IsNullOrEmpty(projectDir))
             return Refuse("graph-unevaluated", "project directory missing");
 
-        string repository;
-        CaptureResult captured;
-        // One driver lookup for the git reads below. The scope closes before Walk, whose MSBuild evaluations of
-        // the project under test are not git reads (DriverSettingsScope).
-        using (CheckpointProcessRunner.DriverSettingsScope())
+        Baseline? baseline = null;
+        if (!headSource)
         {
-            var repo = Git(workingDirectory, ["rev-parse", "--show-toplevel"]);
-            if (repo.Error is not null || repo.Exit != 0 || string.IsNullOrWhiteSpace(repo.Stdout))
-                return Refuse("tracked-snapshot", repo.Error ?? "git-toplevel");
-            repository = repo.Stdout.Trim();
-            var status = ReadStatus(repository);
-            if (status.Error is not null)
-                return Refuse("tracked-snapshot", status.Error);
-            if (status.Paths.Count > 0)
-                return new Prepared("dirty-tracked", DirtyText(status.Paths), [], null);
-
-            captured = Capture(repository, ledger, stamp ?? Stamp);
-        }
-        if (captured.Refusal is { } readRefusal)
-            return new Prepared(readRefusal.Kind, readRefusal.Detail, [], null);
-        if (captured.Error is not null || captured.Value is null)
-            return Refuse("tracked-snapshot", captured.Error ?? "git-ls-files");
-        var baseline = captured.Value;
-        if (baseline.Untracked.Values.Any(IsUnreadable))
-        {
-            var refusal = CapturedUnreadable(repository, baseline.Head, baseline.Untracked);
-            return new Prepared(refusal.Kind, refusal.Detail, [], null);
+            var proof = PrepareStrictSource(workingDirectory, ledger, stamp ?? Stamp);
+            if (proof.Refusal is not null) return proof;
+            baseline = proof.Baseline;
         }
 
         var layout = LayoutFor(workingDirectory, project, outputValue);
@@ -323,8 +302,8 @@ public static class BuildConfinement
         }
         catch (OperationCanceledException)
         {
-            var settled = Settle(baseline);
-            if (settled.Kind is not null)
+            var settled = baseline is null ? null : Settle(baseline);
+            if (settled?.Kind is not null)
                 return new Prepared(settled.Kind, settled.Detail, [], baseline);
             throw;
         }
@@ -336,6 +315,33 @@ public static class BuildConfinement
         if (walked.Error is not null)
             return PreferSettlement(baseline, Refuse("graph-unevaluated", walked.Error));
         return new Prepared(null, "", rewritten, baseline);
+    }
+
+    private static Prepared PrepareStrictSource(string workingDirectory, Ledger? ledger, Func<string, string> stamp)
+    {
+        // Scope the Git driver lookup to the proof, before graph evaluation starts MSBuild.
+        using var drivers = CheckpointProcessRunner.DriverSettingsScope();
+        var repo = Git(workingDirectory, ["rev-parse", "--show-toplevel"]);
+        if (repo.Error is not null || repo.Exit != 0 || string.IsNullOrWhiteSpace(repo.Stdout))
+            return Refuse("tracked-snapshot", repo.Error ?? "git-toplevel");
+        var repository = repo.Stdout.Trim();
+        var status = ReadStatus(repository);
+        if (status.Error is not null)
+            return Refuse("tracked-snapshot", status.Error);
+        if (status.Paths.Count > 0)
+            return new Prepared("dirty-tracked", DirtyText(status.Paths), [], null);
+
+        var captured = Capture(repository, ledger, stamp);
+        if (captured.Refusal is { } readRefusal)
+            return new Prepared(readRefusal.Kind, readRefusal.Detail, [], null);
+        if (captured.Error is not null || captured.Value is not { } baseline)
+            return Refuse("tracked-snapshot", captured.Error ?? "git-ls-files");
+        if (baseline.Untracked.Values.Any(IsUnreadable))
+        {
+            var refusal = CapturedUnreadable(repository, baseline.Head, baseline.Untracked);
+            return new Prepared(refusal.Kind, refusal.Detail, [], null);
+        }
+        return new Prepared(null, "", [], baseline);
     }
 
     // stamp reads each baseline entry's content stamp at settlement; Prepare's own callers keep the real reader (CARD-1358 seam).
@@ -431,7 +437,7 @@ public static class BuildConfinement
             text.Append("SOURCE SKIPPED ").Append(DisplayPath(path)).Append(" reason=").Append(code).Append('\n');
         }
         if (paths.Count > 0)
-            text.Append("remedy: rerun the row with --clean-source and --expected-source-sha <full SHA>.\n");
+            text.Append("remedy: rerun the row in your worktree with default source checks, or use --strict-source detached with --expected-source-sha <full SHA>.\n");
     }
 
     private static string DisplayPath(string path) => path.Any(char.IsControl) ? JsonSerializer.Serialize(path) : path;
@@ -537,8 +543,9 @@ public static class BuildConfinement
     private static string Hash(byte[] bytes) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
 
-    private static Prepared PreferSettlement(Baseline baseline, Prepared graphRefusal)
+    private static Prepared PreferSettlement(Baseline? baseline, Prepared graphRefusal)
     {
+        if (baseline is null) return graphRefusal;
         var settled = Settle(baseline);
         if (settled.Kind is not null)
             return new Prepared(settled.Kind, settled.Detail, [], baseline);
