@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -85,6 +87,8 @@ public partial class CallerWakeTests
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IKeepSixShortfallStore, KeepSixShortfallStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<KeepSixShortfall>();
+        builder.Services.AddScoped<ICallerWakeStore, CallerWakeStore>();
+        builder.Services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddScoped<KeepSixService>();
         builder.Services.AddMemoryCache();
@@ -211,7 +215,7 @@ public partial class CallerWakeTests
             ParentSessionId = caller, CreatedAt = now.AddDays(-3), CompletedAt = now.AddDays(-2),
         });
         await db.SaveChangesAsync();
-        Task<bool> Owed() => CallerWakeService.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, caller)
+        Task<bool> Owed() => CallerWakeStore.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, caller)
             .AnyAsync(t => t.Id == id);
         (await Owed()).ShouldBeTrue("enqueue recovery has not run");
 
@@ -303,6 +307,8 @@ public partial class CallerWakeTests
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IKeepSixShortfallStore, KeepSixShortfallStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<KeepSixShortfall>();
+        builder.Services.AddScoped<ICallerWakeStore, CallerWakeStore>();
+        builder.Services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddMemoryCache();
         await using var app = builder.Build();

@@ -314,6 +314,7 @@ internal static class RemoteWorkspacePreparerFixture
             services.AddSingleton<ISessionRunnerDirectory>(Host.Directory);
             services.AddSingleton<ILandingGit, PushOnlyGit>();
             services.AddScoped<RemoteWorkspaceService>();
+            services.AddScoped<IWorkspaceSlotReleaseStore, WorkspaceSlotReleaseStore>();
             services.AddSingleton<RemoteWorkspacePreparer>();
             services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
             services.TryAddScoped<RemoteWorkspaceReadiness>();

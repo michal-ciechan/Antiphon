@@ -266,8 +266,10 @@ public static class SessionRunnerEndpoints
                 throw new BadRequestException(
                     $"Give a requester of at most {WorkspaceSlotReleaseService.MaxRequesterLength} UTF-16 code units of printable characters that is not a credential.");
             await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
-                http.RequestServices.GetRequiredService<AppDbContext>(), http.RequestServices.GetRequiredService<TimeProvider>(),
-                runnerId, slotId, body.TaskId, body.Generation, reason, requester, ct);
+                http.RequestServices.GetRequiredService<IWorkspaceSlotReleaseStore>(),
+                http.RequestServices.GetRequiredService<IUnitOfWork>(),
+                http.RequestServices.GetRequiredService<ISetBasedWriter>(),
+                http.RequestServices.GetRequiredService<TimeProvider>(), runnerId, slotId, body.TaskId, body.Generation, reason, requester, ct);
             loggers.CreateLogger("WorkspaceSlotRecordRelease").LogWarning(
                 "Workspace slot {Slot} generation {Generation} of task {Task} on runner {RunnerId} recorded released by the operator {Requester} ({Reason})",
                 slotId, body.Generation, body.TaskId, runnerId, requester, reason);

@@ -66,7 +66,7 @@ public sealed class DelegateWatchDeliveryTests
         watched.LastPolledResultHash.ShouldBeNull("watch must not record the report digest as read");
         watch.Exit.ShouldBe(2, watch.Output + watch.Error);
         watch.Output.ShouldNotContain("FIRST ");
-        var stillOwed = await CallerWakeService.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
+        var stillOwed = await CallerWakeStore.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
             .AnyAsync(t => t.Id == taskId);
         stillOwed.ShouldBeTrue("caller-wake must still see a report owed to the parent");
         if (recoverEnqueue)

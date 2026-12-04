@@ -656,6 +656,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<HostBudgetService>();
         builder.Services.AddScoped<IKeepSixShortfallStore, KeepSixShortfallStore>();
         builder.Services.AddScoped<KeepSixShortfall>();
+        builder.Services.AddScoped<ICallerWakeStore, CallerWakeStore>();
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddScoped<KeepSixService>();
         builder.Services.AddScoped<OrchestratorInstructionsSnapshotBuilder>();
@@ -932,6 +933,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<RemoteWorkspaceReadiness>();
         builder.Services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         // CARD-0824 S1: the workspace slot release reconciler (inert unless Delegation:WorkspaceSlotsEnabled).
+        builder.Services.AddScoped<IWorkspaceSlotReleaseStore, WorkspaceSlotReleaseStore>();
         builder.Services.AddScoped<WorkspaceSlotReleaseService>();
         builder.Services.AddHostedService<WorkspaceSlotReleaseHostedService>();
         // CARD-0299 S2: skip FailDeadSessionTasksAsync while a boot-wedge relaunch is in flight.

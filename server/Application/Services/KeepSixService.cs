@@ -188,18 +188,7 @@ public sealed class KeepSixService(
         return await ReadBackAsync(agent, row, ct).ConfigureAwait(false);
     }
 
-    private Task<List<Agent>> LoadPopulationAsync(CancellationToken ct) => StandingOrchestrators(db).ToListAsync(ct);
-
-    internal static IQueryable<Agent> StandingOrchestrators(AppDbContext db)
-    {
-        var bundleIds = db.AgentBundleAttachments.AsNoTracking()
-            .Where(attachment => attachment.BundleKey == InstructionBundles.Orchestrator)
-            .Select(attachment => attachment.AgentId);
-        return db.Agents.AsNoTracking()
-            .Where(agent => bundleIds.Contains(agent.Id) && !agent.IsPoolDelegate)
-            .Where(agent => agent.StandingSpecialistRole == null
-                || agent.StandingSpecialistRole != StandingSpecialistSeatPolicy.Role);
-    }
+    private Task<List<Agent>> LoadPopulationAsync(CancellationToken ct) => CallerWakeStore.StandingOrchestrators(db, InstructionBundles.Orchestrator, StandingSpecialistSeatPolicy.Role).ToListAsync(ct);
 
     private async Task<Dictionary<Guid, KeepSixOrchestrator>> LoadRowsAsync(
         IReadOnlyList<Agent> agents, CancellationToken ct)
