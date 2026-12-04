@@ -29,9 +29,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Optional Agent2Agent endpoint (SessionRunner:A2A, off by default): the official a2aproject SDK, also the base of
-         Microsoft Agent Framework's A2A client and hosting. -->
-    <PackageReference Include="A2A.AspNetCore" Version="1.0.0-preview4" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
@@ -44,6 +41,9 @@
          itself (reached through IHerdrRunnerBackend; docs/herdr-sessions.md). -->
     <ProjectReference Include="..\Antiphon.SessionRunner.Abstractions\Antiphon.SessionRunner.Abstractions.csproj" />
     <ProjectReference Include="..\Antiphon.SessionRunner.Herdr\Antiphon.SessionRunner.Herdr.csproj" />
+    <!-- Herdr/Codex extraction slice 15: the Codex backend (reached through ICodexRunnerBackend) and the
+         optional A2A codex-exec endpoint (docs/agent-kinds.md section 6). -->
+    <ProjectReference Include="..\Antiphon.SessionRunner.Codex\Antiphon.SessionRunner.Codex.csproj" />
     <!-- The pty-host ships inside the runner's output; hosts are shadow-copied from there at launch. -->
     <ProjectReference Include="..\Antiphon.PtyHost\Antiphon.PtyHost.csproj" />
     <ProjectReference Include="..\Antiphon.PtyHost.Client\Antiphon.PtyHost.Client.csproj" />

@@ -421,7 +421,7 @@
         "src/Antiphon.FakeGrok/**",
         "src/Antiphon.Agents.Pty/**",
         "src/Antiphon.PtyHost/**",
-        "src/Antiphon.SessionRunner/TranscriptNormalizer.cs",
+        "src/Antiphon.SessionRunner.Abstractions/TranscriptNormalizer.cs",
         "src/Antiphon.SessionRunner/GrokTranscriptNormalizer.cs",
         "tests/Shared/TestAppHostPath.cs",
         "tests/Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs",

@@ -151,8 +151,11 @@ namespace Antiphon.LiveLane
         /// (src/Antiphon.Agents.Pty.Codex selects the P-CODEX sets and codex.remainder), P-CODEX also lists
         /// src/Antiphon.Agents.Pty/CodexScreenSignals.cs, and the catalog and policy hashes were resealed.
         /// The rc run 64c811df repair registers the five Review test suites and reseals the policy hash.
+        /// The Herdr/Codex extraction slice 15 moved it from e55edd09 to 8e96cc07: the selection catalog gained rule
+        /// P-RUNNER-CODEX (src/Antiphon.SessionRunner.Codex selects codex.remainder and main.remainder) and P-SHARED covers
+        /// src/Antiphon.SessionRunner.Codex, and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "e55edd0943f4911e16972b0b27d86cfec612a18e56bd15ff70e96aad33746ad8";
+        public const string Pinned = "8e96cc0755dbb8da9306b017aaa7c7110226e03655a459ad32d390b6bd1f91eb";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

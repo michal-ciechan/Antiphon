@@ -73,6 +73,7 @@
       "paths": [
         "src/Antiphon.SessionRunner/**",
         "src/Antiphon.SessionRunner.Abstractions/**",
+        "src/Antiphon.SessionRunner.Codex/**",
         "src/Antiphon.SessionRunner.Contracts/**",
         "tests/Antiphon.SessionRunner.Tests/**"
       ]

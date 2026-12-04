@@ -828,7 +828,8 @@ parsing (1), leaving 1: F the SQL composerless-recovery filter. J Codex settings
 
 #### Codex boundary in the session runner (slice 14)
 
-Inside `src/Antiphon.SessionRunner`, non-Codex runner code reaches the runner's Codex code only through
+Inside the session runner, non-Codex runner code reaches the runner's Codex code (since slice 15 the
+`src/Antiphon.SessionRunner.Codex` project, below) only through
 the internal `ICodexRunnerBackend` (`ICodexRunnerBackend.cs`), the same shape as the Herdr runner port
 (`IHerdrRunnerBackend`, [Herdr boundary in the session runner](herdr-sessions.md#herdr-boundary-in-the-session-runner-slice-7)).
 It is Codex-specific, not a per-kind runner interface: the runner has no per-kind registry, and its
@@ -853,30 +854,61 @@ with the same arguments. The operations, by group:
   takes the Codex probe as an `IProviderAuthProbe`.
 - R6 resume detection: `IsResumeLaunch` (`resume`/`fork` subcommands; separate from the Claude
   predicate, whose `-c` means `--continue`).
-- R8 composition: `CodexRunnerComposition.AddCodexRunner` (CLI-version settings validated on start, the
-  probe, its refresh service and the quota probe), `AddCodexAuthProbe` and
+- R8 composition: `CodexRunnerComposition.AddCodexRunner<PhoneHomeSettings>` (CLI-version settings validated on start, the
+  probe, its refresh service and the quota probe), `AddCodexAuthProbe<PhoneHomeSettings>` and
   `PrepareCodexCliAdvertisementAsync` (the refresh before adoption releases registration), called where
   those lines were. The route stays `app.MapCodexCliVersionRoutes()`.
+
+- R7 subscription quota probe (slice 15): `QuotaProbe(services)` resolves the registered
+  `CodexSubscriptionUsageProbe` as an `ICodexQuotaProbe` (`Enabled`, `ReadAsync`), which
+  `PhoneHomeCommandDispatcher` takes as its `codexQuota` argument for `PhoneHomeOperation.ReadCodexQuota`.
 
 What stays, and why (the rows of `tests/Antiphon.Tests.Invariants/codex-runner-boundary-allowlist.txt`):
 
 - R2: the runtime constructor's `CodexCliVersionProbe?` parameter and its internal `CodexCliProbe`
   property. DI injects the probe there, and tests pass it by name or set the property (two by
   reflection on its name).
-- R7: the subscription quota read (`PhoneHomeOperation.ReadCodexQuota`), outside slice 14: the
-  dispatcher's constructor parameter, the `Program.cs` line that resolves it, and
-  `PhoneHomeSettings.CodexQuota` (a configuration shape).
+- R7: `PhoneHomeSettings.CodexQuota`, typed `CodexQuotaProbeSettings`. `PhoneHomeSettings` is the object
+  bound from the `PhoneHome` section, so this property is the `PhoneHome:CodexQuota` configuration shape.
+  Slice 15 closed the other two R7 rows (the dispatcher parameter and the `Program.cs` line).
 - Not type references, so not rows: `PhoneHomeCommandDispatcher.IsCodexExe`, `ImageCodexPath`,
   `WithImageCodexPath` and the signed-out Codex launch backstop (phone-home admission beside the Claude
   and Grok ones), `TranscriptTailerKind.Codex`, and `IPhoneHomeRuntimeSurface.RequireSupportedCodexModel`
   / `GetCodexCliVersionAsync`.
 
+#### Codex project in the session runner (slice 15)
+
+The runner's Codex code is its own assembly, `src/Antiphon.SessionRunner.Codex` (namespaces unchanged:
+`Antiphon.SessionRunner`, and `Antiphon.SessionRunner.Agent2Agent` for `A2A/`). It holds every former
+runner `Codex*.cs` and `ICodex*.cs` file (git mv): the Windows launch policy, launch exception and problem
+mapper, the CLI-version probe, routes, settings and refresh service, the transcript tailer and normaliser,
+the rollout probe, the auth probe, the quota probe and its credential metadata, `ICodexRunnerBackend`,
+`CodexRunnerBackend` and `CodexRunnerComposition`; and the whole `A2A/` folder (the optional headless
+`codex exec` Agent2Agent endpoint; the `A2A.AspNetCore` package moved with it). It references
+`Antiphon.SessionRunner.Abstractions`, `.Contracts`, `Antiphon.Agents.Pty`, `Antiphon.PtyHost.Protocol` and
+`Antiphon.GitInProcess`, never the runner or the Herdr project; the runner references it.
+
+Cycles broken:
+
+- Moved verbatim down to `src/Antiphon.SessionRunner.Abstractions` (git mv unless noted), because the
+  runner and the Codex code both use them: `ITranscriptTailer`, `TranscriptNormalizer` (`TranscriptPart`),
+  `TranscriptEntries` (`TranscriptPageFormat`), `TranscriptClaimRegistry`, `SessionInputLog`,
+  `TerminalTranscriptCompletion`, `TerminalSeatReleaseObservation`, `PhoneHomeProcessIdentity`,
+  `PhoneHomeAdoptionGate` (`IPhoneHomeAdoptionGate`), `RunnerWorkspaceNoFollowDelete`, and, cut out of
+  their files, `SessionRunnerEventHub` with `ISessionRunnerEventLease` (from `SessionRunnerRuntime.cs`),
+  `IProviderAuthProbe` (from `ClaudeAuthProbe.cs`) and `TempSweepNative` (from `RunnerTempSweep.cs`).
+- Ports the Codex project declares and the runner uses or implements: `ICodexPhoneHomeSettings`
+  (`CodexHome`, `CodexQuota`; `PhoneHomeSettings` implements it, so the auth and quota probes read the same
+  bound, validated and post-configured `PhoneHome` object, through `IOptions` and `IOptionsMonitor` as
+  before) and `ICodexQuotaProbe` (the dispatcher's quota read). `AddCodexRunner<PhoneHomeSettings>` and
+  `AddCodexAuthProbe<PhoneHomeSettings>` take the settings type. The configuration shape is unchanged.
+
 `CodexRunnerBoundaryGuardTests` (tests/Antiphon.Tests.Invariants, the same syntax scan as the Herdr
-runner guard) fails on a reference to a runner Codex type (every `Codex*`/`ICodex*` type the runner
-declares, except `ICodexRunnerBackend`) from a runner file that is not `Codex*.cs`, `ICodex*.cs` or under
-`A2A/` (the Codex-only `codex exec` endpoint) and has no allow-list row, on a stale row, and on a
-Codex-named type declared outside those files. The list only shrinks. Moving the code into
-`src/Antiphon.SessionRunner.Codex` is slice 15.
+runner guard) takes the Codex types (every `Codex*`/`ICodex*` type) from the Codex project, scans the
+runner and the abstractions with no file-name exemption, and fails on a reference from there without an
+allow-list row, on a stale row, on a Codex-named type or a `Codex*.cs`, `ICodex*.cs` or `A2A/` file there,
+and when the Codex project or the abstractions reference the runner. The ports `ICodexRunnerBackend`,
+`ICodexQuotaProbe` and `ICodexPhoneHomeSettings` are exempt. The list only shrinks (2 rows).
 
 ## 7. Pointing a CLI at a different API endpoint
 

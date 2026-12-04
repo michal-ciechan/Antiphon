@@ -71,7 +71,7 @@ builder.Services.PostConfigure<PhoneHomeSettings>(settings =>
 builder.Services.AddHttpClient(nameof(PhoneHomeConnectionService));
 builder.Services.AddSingleton<PhoneHomeProcessIdentity>();
 // Codex CLI-version settings, probe and refresh service, and the quota probe (slice 14: CodexRunnerComposition).
-builder.Services.AddCodexRunner(builder.Configuration);
+builder.Services.AddCodexRunner<PhoneHomeSettings>(builder.Configuration);
 builder.Services.AddSingleton(sp => new RunnerCapacityState(sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value));
 builder.Services.AddSingleton<RunnerRepositoryActivity>();
 builder.Services.AddSingleton<IPhoneHomeAdoptionGate, PhoneHomeAdoptionGate>();
@@ -117,7 +117,7 @@ builder.Services.AddSingleton<PhoneHomeCommandDispatcher>(sp =>
         sp.GetRequiredService<RunnerCapacityState>(),
         hostStatsOptions.Enabled && hostStatsOptions.HistoryEnabled ? sp.GetRequiredService<IHostLoadHistorySource>() : null,
         sp.GetRequiredService<RunnerRepositoryActivity>(),
-        sp.GetRequiredService<CodexSubscriptionUsageProbe>());
+        ICodexRunnerBackend.QuotaProbe(sp));
 });
 // CARD-0628 D-7 / CARD-0647 / CARD-0660: the Claude, Grok and Codex probes behind one router.
 builder.Services.AddProviderAuthProbes();

@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 15 (owner decision 2026-12-01): the session runner's Codex code in its own
+    assembly. It holds the Windows launch policy and launch refusals, the CLI-version probe, its refresh
+    service and routes, the transcript tailer and normaliser, the rollout probe, the auth probe, the
+    subscription quota probe, the runner composition, CodexRunnerBackend behind ICodexRunnerBackend and the
+    optional A2A `codex exec` endpoint (A2A/). It references the runner abstractions, never the runner
+    itself; the runner references this project. Namespaces are unchanged.
+    Owner: docs/agent-kinds.md section 6 "Codex boundary".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.SessionRunner</RootNamespace>
+    <AssemblyName>Antiphon.SessionRunner.Codex</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.SessionRunner" />
+    <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Herdr.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Optional Agent2Agent endpoint (SessionRunner:A2A, off by default): the official a2aproject SDK, also the base of
+         Microsoft Agent Framework's A2A client and hosting. Moved from the runner with A2A/ (slice 15). -->
+    <PackageReference Include="A2A.AspNetCore" Version="1.0.0-preview4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.SessionRunner.Abstractions\Antiphon.SessionRunner.Abstractions.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.PtyHost.Protocol\Antiphon.PtyHost.Protocol.csproj" />
+    <!-- CodexSubscriptionUsageProbe resolves a home with InProcessGitReads.GitRealPath, as it did in the runner. -->
+    <ProjectReference Include="..\Antiphon.GitInProcess\Antiphon.GitInProcess.csproj" />
+  </ItemGroup>
+</Project>
