@@ -1,13 +1,15 @@
 using System.IO.Abstractions;
 using System.Net;
+using System.Text.Json.Serialization;
 using Antiphon.Nightly;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Api.Middleware;
-using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -71,8 +73,11 @@ public sealed class DelegateWatchDeliveryTests
         output.ToString().ShouldNotContain("FIRST ");
 
         var watched = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        watched.ReceivedReportCompletedAt.ShouldBeNull("watch must leave the parent receipt untouched");
+        watched.LastPolledResultHash.ShouldBeNull("watch must not record the report digest as read");
         var stillOwed = await CallerWakeService.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
             .AnyAsync(t => t.Id == taskId);
+        stillOwed.ShouldBeTrue("caller-wake must still see a report owed to the parent");
         if (recoverEnqueue)
             await rig.ScanAsync();
         rig.Caller.SubmittedBodies.ShouldBeEmpty("recovery still observes the parent's busy turn");
@@ -82,11 +87,7 @@ public sealed class DelegateWatchDeliveryTests
 
         var delivered = (await rig.NotificationAsync(taskId)).ShouldNotBeNull();
         var prompt = (await rig.CallerPromptsAsync()).Single(p => p.Sequence == delivered.ConfirmingPromptSequence);
-        Should.SatisfyAllConditions(
-            () => watched.LastPolledResultHash.ShouldBeNull("watch must not record the report digest as read"),
-            () => watched.ReceivedReportCompletedAt.ShouldBeNull("watch must leave the parent receipt untouched"),
-            () => stillOwed.ShouldBeTrue("caller-wake must still see a report owed to the parent"),
-            () => prompt.Text.ShouldBe(snapshot.RawBody, "the confirmed UserPrompt must contain the entire producer note"));
+        prompt.Text.ShouldBe(snapshot.RawBody, "the confirmed UserPrompt must contain the entire producer note");
     }
 
     private static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig)
@@ -102,6 +103,8 @@ public sealed class DelegateWatchDeliveryTests
                 builder.Services.AddScoped(type, _ => throw new InvalidOperationException($"Unexpected endpoint service {type.Name}."));
 
         builder.Logging.ClearProviders();
+        builder.Services.ConfigureHttpJsonOptions(options =>
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
         builder.Services.AddSingleton(Options.Create(new ReviewSettings()));
         builder.Services.AddSingleton<CodeHostRouter>();
