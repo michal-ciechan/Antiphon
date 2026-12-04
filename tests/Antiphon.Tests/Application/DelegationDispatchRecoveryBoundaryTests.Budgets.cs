@@ -56,6 +56,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         target.Generation.ShouldBe(sessionExists ? seeded.StartedAt : (DateTime?)null);
         counter.Total.ShouldBe(1, counter.Roster());
         counter.Commands.Count(IsCombinedDeliveryTargetRead).ShouldBe(1, counter.Roster());
+
+        counter.Reset();
+        var generationOnly = await harness.Queue.CaptureDeliveryTargetAsync(seeded.SessionId, null, CancellationToken.None);
+        generationOnly.Generation.ShouldBe(seeded.StartedAt);
+        generationOnly.TaskLaunch.ShouldBeNull();
+        counter.Total.ShouldBe(1, counter.Roster());
+        counter.Commands.Count(IsCombinedDeliveryTargetRead).ShouldBe(0, counter.Roster());
     }
 
     [Test]
@@ -73,21 +80,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             await db.SaveChangesAsync();
         }
 
-        await using var harness = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            ConnectionString = schema.ConnectionString,
-            AttachSessionId = seeded.SessionId,
-            AttachAgentId = seeded.AgentId,
-            ClaudeDialogObservation = true,
-            PreserveDatabaseOnDispose = true,
-        });
+        await using var harness = await OpenQueueAsync(schema.ConnectionString, seeded);
         var writes = new List<RunnerConditionalInputRequest>();
         harness.Adapter.ConditionalInputWritten = writes.Add;
 
         (await harness.Queue.FlushSessionReportingDeliveryAsync(seeded.SessionId, CancellationToken.None)).ShouldBeTrue();
 
-        var body = PtyInputEncoding.NormalizeBody(brief.Body);
-        writes.Select(write => write.Input).ShouldBe(new[] { PtyInputEncoding.WrapIfMultiline(body), "\r" });
+        writes.Select(write => write.Input).ShouldBe(new[] { PtyInputEncoding.WrapIfMultiline(brief.Body), "\r" });
         foreach (var write in writes)
         {
             write.TaskLaunch.ShouldBe(new RunnerTaskLaunch(seeded.TaskId, attempt));
@@ -96,7 +95,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await using var verify = harness.CreateObserverContext();
         var prompt = await verify.TranscriptEntries.SingleAsync(
             entry => entry.AgentSessionId == seeded.SessionId && entry.Kind == TranscriptKinds.UserPrompt);
-        prompt.Text.ShouldBe(body);
+        prompt.Text.ShouldBe(brief.Body);
         (await verify.SessionQueuedMessages.SingleAsync(row => row.Id == brief.Id))
             .DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
     }

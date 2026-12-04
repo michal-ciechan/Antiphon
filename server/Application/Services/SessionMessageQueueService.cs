@@ -5466,23 +5466,23 @@ public sealed partial class SessionMessageQueueService
         if (executionTaskId is not Guid taskId)
             return (await CaptureSessionGenerationAsync(sessionId, ct), null);
 
-        // Read the current task binding with the generation immediately before delivery.
+        // The task can retain its session binding after the session row is gone.
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var target = await db.AgentSessions.AsNoTracking()
             .Where(session => session.Id == sessionId)
-            .Select(session => new
+            .Select(session => (DateTime?)session.StartedAt)
+            .DefaultIfEmpty()
+            .Select(generation => new
             {
-                session.StartedAt,
-                Attempt = db.AgentTasks.Where(task => task.Id == taskId && task.AgentSessionId == session.Id)
+                Generation = generation,
+                Attempt = db.AgentTasks.Where(task => task.Id == taskId && task.AgentSessionId == sessionId)
                     .Select(task => (int?)task.Attempt)
                     .FirstOrDefault(),
             })
-            .FirstOrDefaultAsync(ct);
-        if (target is null)
-            return (null, null);
+            .SingleAsync(ct);
 
-        return (SessionGeneration.Normalize(target.StartedAt),
+        return (target.Generation is { } startedAt ? SessionGeneration.Normalize(startedAt) : null,
             target.Attempt is int attempt ? new RunnerTaskLaunch(taskId, attempt) : null);
     }
 
