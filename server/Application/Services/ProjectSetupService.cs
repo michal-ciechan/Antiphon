@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,7 +16,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class ProjectSetupService
 {
-    private readonly AppDbContext _db;
+    private readonly IProjectSetupStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly CardTaskFileService? _cardFiles;
     private readonly DelegationWorkspaceResolver _resolver;
     private readonly IGitWorkspace _git;
@@ -34,7 +33,8 @@ public sealed class ProjectSetupService
     private readonly IOrchestratorWorkspaceProbe _workspaceGatherer;
 
     public ProjectSetupService(
-        AppDbContext db,
+        IProjectSetupStore store,
+        IUnitOfWork unitOfWork,
         DelegationWorkspaceResolver resolver,
         IOptions<DelegationSettings> delegation,
         ILogger<ProjectSetupService> logger,
@@ -49,7 +49,8 @@ public sealed class ProjectSetupService
         IServiceScopeFactory? scopeFactory = null,
         CardTaskFileService? cardFiles = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _cardFiles = cardFiles;
         _resolver = resolver;
         _git = git;
@@ -71,7 +72,7 @@ public sealed class ProjectSetupService
         _readinessCache.GetOrCreateAsync(projectId, () => ComputeReadinessAsync(projectId, ct));
 
     /// <summary>
-    /// Computes a bounded batch without sharing this scoped DbContext between parallel workers.
+    /// Computes a bounded batch without sharing this scoped store between parallel workers.
     /// One bad project deliberately becomes one bad row rather than failing the whole list.
     /// </summary>
     public async Task<IReadOnlyList<ProjectReadinessDto>> GetReadinessBatchAsync(
@@ -105,24 +106,13 @@ public sealed class ProjectSetupService
 
     internal async Task<ProjectReadinessDto> ComputeReadinessAsync(Guid projectId, CancellationToken ct)
     {
-        var project = await _db.Projects
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == projectId, ct)
+        var project = await _store.ReadProjectAsync(projectId, ct)
             ?? throw new NotFoundException(nameof(Project), projectId);
 
-        var boards = await _db.Boards
-            .AsNoTracking()
-            .Include(b => b.Columns)
-            .Where(b => b.ProjectId == projectId)
-            .ToListAsync(ct);
+        var boards = await _store.ReadBoardsAsync(projectId, ct);
         var boardIds = boards.Select(b => b.Id).ToList();
 
-        var standingAgents = await _db.Agents
-            .AsNoTracking()
-            .Include(a => a.TuiProfile)
-            .Where(a => !a.IsPoolDelegate)
-            .Where(a => a.BoardId != null && boardIds.Contains(a.BoardId.Value))
-            .ToListAsync(ct);
+        var standingAgents = await _store.ReadBoardAgentsAsync(boardIds, ct);
 
         if (!string.IsNullOrWhiteSpace(project.LocalRepositoryPath))
         {
@@ -130,12 +120,7 @@ public sealed class ProjectSetupService
             // host-independent rule shared with AgentService.FindProjectForWorkingDirectoryAsync
             // (translatable prefilter in SQL, exact identity on the returned candidates).
             var projectPath = project.LocalRepositoryPath;
-            var candidates = await _db.Agents
-                .AsNoTracking()
-                .Include(a => a.TuiProfile)
-                .Where(a => !a.IsPoolDelegate)
-                .Where(WorkingDirectoryIdentity.CandidateFilter<Agent>(a => a.WorkingDirectory, projectPath))
-                .ToListAsync(ct);
+            var candidates = await _store.ReadPathCandidatesAsync(WorkingDirectoryIdentity.CandidatePattern(projectPath), ct);
             foreach (var agent in candidates.Where(a => WorkingDirectoryIdentity.Same(a.WorkingDirectory, projectPath)))
             {
                 if (standingAgents.Any(existing => existing.Id == agent.Id))
@@ -150,16 +135,12 @@ public sealed class ProjectSetupService
             .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault();
 
-        var attachments = await AgentBundleAttachments.LoadAsync(
-            _db, standingAgents.Select(a => a.Id).ToList(), _logger, ct);
-        var defaultProfile = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.IsDefault, ct);
-        var anyTemplate = await _db.WorkflowTemplates.AnyAsync(ct);
+        var attachmentRows = await _store.ReadAttachmentsAsync(standingAgents.Select(a => a.Id).ToList(), ct);
+        var attachments = AgentBundleAttachments.ResolveKeys(attachmentRows, _logger);
+        var defaultProfile = await _store.ReadDefaultProfileAsync(ct);
+        var anyTemplate = await _store.HasTemplateAsync(ct);
         var channelBound = standingAgents.Count > 0
-            && await _db.ChatChannels.AnyAsync(
-                c => c.AgentId != null && standingAgents.Select(a => a.Id).Contains(c.AgentId.Value),
-                ct);
+            && await _store.HasBoundChannelAsync(standingAgents.Select(a => a.Id).ToList(), ct);
 
         var checks = new List<ReadinessCheckDto>
         {
@@ -193,17 +174,7 @@ public sealed class ProjectSetupService
 
     public async Task<ProjectSetupCatalogDto> GetCatalogAsync(CancellationToken ct)
     {
-        var profiles = await _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Where(p => p.IsEnabled)
-            .OrderBy(p => p.DisplayName)
-            .Select(p => new AgentTuiProfileSummaryDto(
-                p.Id,
-                p.DisplayName,
-                p.Kind,
-                p.IsDefault,
-                p.ActiveRevisionId != null))
-            .ToListAsync(ct);
+        var profiles = await _store.ReadCatalogProfilesAsync(ct);
 
         var roots = _delegation.AllowedRoots.Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
         return new ProjectSetupCatalogDto(
@@ -289,7 +260,7 @@ public sealed class ProjectSetupService
         BoardSummaryDto board;
         AgentDetailDto? agent = null;
 
-        await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false))
         {
             project = await projectService.CreateAsync(
                 new CreateProjectRequest(
@@ -858,11 +829,11 @@ public sealed class ProjectSetupService
     public async Task<ProjectReadinessDto> AcknowledgeOrchestratorWorkspaceAsync(
         Guid projectId, CancellationToken ct)
     {
-        var project = await _db.Projects.FirstOrDefaultAsync(p => p.Id == projectId, ct)
+        var project = await _store.FindProjectForUpdateAsync(projectId, ct)
             ?? throw new NotFoundException(nameof(Project), projectId);
         project.OrchestratorWorkspaceAcknowledgedAt ??= DateTime.UtcNow;
         project.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         _readinessCache.Remove(projectId);
         return await GetReadinessAsync(projectId, ct);
     }

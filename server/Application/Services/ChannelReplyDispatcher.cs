@@ -563,7 +563,7 @@ public sealed class ChannelReplyDispatcher
             return ChannelReplyDispatchResult.Empty;
         }
 
-        if (await GrokRulesRefreshService.IsRefreshPromptAsync(db, sessionId, promptText, ct))
+        if (await GrokRulesRefreshService.IsRefreshPromptAsync(new GrokRulesStore(db), sessionId, promptText, ct))
             return ChannelReplyDispatchResult.Empty;
 
         // Extract the response BEFORE consuming any correlations: Claude sometimes writes the
@@ -1545,7 +1545,7 @@ public sealed class ChannelReplyDispatcher
             ?? await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, endSeq, ct);
         if (userPrompt?.Text is not string promptText)
             return;
-        if (await GrokRulesRefreshService.IsRefreshPromptAsync(db, sessionId, promptText, ct))
+        if (await GrokRulesRefreshService.IsRefreshPromptAsync(new GrokRulesStore(db), sessionId, promptText, ct))
             return;
 
         var (responseText, maxTextSeq, containsApiErrorStub) =

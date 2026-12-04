@@ -20,6 +20,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -851,7 +852,7 @@ public sealed class ChannelOutboundRecoveryTests
                 // the ordinary queue to type that persisted row into the pty.
                 var session = await nativeDb.AgentSessions.SingleAsync(s => s.Id == nativeSessionId);
                 await nativeDeliveryServer.GetRequiredService<GrokRulesRefreshService>()
-                    .QueueLaunchBriefAsync(nativeDb, session, initialQueue, CancellationToken.None);
+                    .QueueLaunchBriefAsync(new GrokRulesStore(nativeDb), new EfUnitOfWork(nativeDb), session, initialQueue, CancellationToken.None);
                 var queuedBrief = await nativeDb.SessionQueuedMessages.AsNoTracking()
                     .SingleAsync(m => m.AgentSessionId == nativeSessionId
                         && m.Origin == QueuedMessageOrigin.Delegation && m.SourceTaskId == nativeTaskId);
@@ -1608,6 +1609,10 @@ public sealed class ChannelOutboundRecoveryTests
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<GrokRulesRefreshService>();
+        services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<ILogger<AgentTaskReplyService>>(NullLogger<AgentTaskReplyService>.Instance);
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();

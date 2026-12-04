@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -142,7 +143,10 @@ public class ProjectSetupServiceTests
     }
 
     [Test]
-    public async Task setup_rejects_a_subdirectory_of_a_git_repository()
+    public Task setup_rejects_a_subdirectory_of_a_git_repository() =>
+        RejectRepositorySubdirectoryAsync();
+
+    internal static async Task RejectRepositorySubdirectoryAsync()
     {
         var root = NewTemp();
         try
@@ -150,10 +154,14 @@ public class ProjectSetupServiceTests
             await GitInitAsync(root);
             var nested = Path.Combine(root, "src");
             Directory.CreateDirectory(nested);
-            await using var db = CreateContext();
-            var ex = await Should.ThrowAsync<ValidationException>(() => CreateService(db).SetupAsync(
+            // The concrete write collaborators are required by SetupAsync, but validation
+            // must finish before any of them opens a database connection.
+            await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().Options);
+            var work = new InMemoryDatabase().OpenUnitOfWork();
+            var ex = await Should.ThrowAsync<ValidationException>(() => CreateService(db, unitOfWork: work).SetupAsync(
                 new ProjectSetupRequest(nested), CancellationToken.None));
             ex.Errors.Values.SelectMany(errors => errors).ShouldContain(message => message.Contains(root));
+            work.InTransaction.ShouldBeFalse();
         }
         finally
         {
@@ -264,7 +272,7 @@ public class ProjectSetupServiceTests
         after.Boards.Single().ProjectId.ShouldBe(result.Project.Id);
     }
 
-    private static ProjectSetupService CreateService(AppDbContext db, CardTaskFileService? cardFiles = null)
+    private static ProjectSetupService CreateService(AppDbContext db, CardTaskFileService? cardFiles = null, IUnitOfWork? unitOfWork = null)
     {
         var eventBus = new MockEventBus();
         var agentService = new AgentService(
@@ -275,7 +283,8 @@ public class ProjectSetupServiceTests
             new NoOpDirectoryWriter(),
             NullLogger<AgentService>.Instance);
         return new ProjectSetupService(
-            db,
+            new ProjectSetupStore(db),
+            unitOfWork ?? new EfUnitOfWork(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings()),
             NullLogger<ProjectSetupService>.Instance,

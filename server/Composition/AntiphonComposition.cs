@@ -780,6 +780,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OrchestratorWorkspaceFactGatherer>();
         builder.Services.AddSingleton<IOrchestratorWorkspaceProbe>(sp => sp.GetRequiredService<OrchestratorWorkspaceFactGatherer>());
         builder.Services.AddScoped<OrchestratorWorkspaceWarningService>();
+        builder.Services.AddScoped<IProjectSetupStore, ProjectSetupStore>();
+        builder.Services.AddScoped<IGrokRulesStore, GrokRulesStore>();
         builder.Services.AddScoped<ProjectSetupService>();
         builder.Services.AddScoped<BoardService>();
         builder.Services.AddScoped<CardTaskSettlement>();

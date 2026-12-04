@@ -112,6 +112,8 @@ public class ProjectReadinessBatchTests
         services.AddScoped<DelegationWorkspaceResolver>();
         services.AddGitWorkspaceService();
         services.AddSingleton<IOrchestratorWorkspaceProbe, OrchestratorWorkspaceFactGatherer>();
+        services.AddScoped<IProjectSetupStore, ProjectSetupStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<ProjectSetupService>();
         return services.BuildServiceProvider();
     }

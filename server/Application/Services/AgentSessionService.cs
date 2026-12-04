@@ -2878,7 +2878,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             using var rulesScope = _scopeFactory.CreateScope();
             await rulesScope.ServiceProvider.GetRequiredService<GrokRulesRefreshService>()
-                .PrepareLaunchAsync(_db, session, spec, ct);
+                .PrepareLaunchAsync(new GrokRulesStore(_db), new EfUnitOfWork(_db), session, spec, ct);
         }
 
         spec = spec with

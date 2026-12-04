@@ -376,7 +376,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
                     graph.Services.GetRequiredService<IServiceScopeFactory>(),
                     TimeProvider.System, Options.Create(new GrokRulesSettings()));
                 await refresh.QueueLaunchBriefAsync(
-                    db, session, graph.Services.GetRequiredService<SessionMessageQueueService>(), CancellationToken.None);
+                    new GrokRulesStore(db), new EfUnitOfWork(db), session, graph.Services.GetRequiredService<SessionMessageQueueService>(), CancellationToken.None);
             }
 
             var first = await db.SessionQueuedMessages.AsNoTracking()

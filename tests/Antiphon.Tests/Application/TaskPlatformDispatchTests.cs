@@ -277,7 +277,7 @@ public sealed class TaskPlatformDispatchTests
                     var refresh = new GrokRulesRefreshService(
                         desktop.Provider.GetRequiredService<IServiceScopeFactory>(),
                         TimeProvider.System, Options.Create(new GrokRulesSettings()));
-                    await refresh.QueueLaunchBriefAsync(read, session,
+                    await refresh.QueueLaunchBriefAsync(new GrokRulesStore(read), new EfUnitOfWork(read), session,
                         desktop.Provider.GetRequiredService<SessionMessageQueueService>(), CancellationToken.None);
                 }
                 var briefCount = kind == AgentKind.Grok

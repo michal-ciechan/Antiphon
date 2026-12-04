@@ -140,6 +140,10 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddSingleton<RemoteSpillCourier>();
                     services.AddSingleton(Options.Create(new GrokRulesSettings()));
                     services.AddSingleton<GrokRulesRefreshService>();
+                    services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
+                    services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+                    services.TryAddScoped<IRowLocks, EfRowLocks>();
+                    services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
                     services.AddScoped<RemoteWorkspaceService>();
                     services.AddSingleton<RemoteWorkspacePreparer>();
                     services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();

@@ -662,7 +662,8 @@ public partial class ProjectReadinessTests
 
     private static ProjectSetupService CreateService(AppDbContext db, DelegationSettings? settings = null) =>
         new(
-            db,
+            new ProjectSetupStore(db),
+            new EfUnitOfWork(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings ?? new DelegationSettings()),
             NullLogger<ProjectSetupService>.Instance,
