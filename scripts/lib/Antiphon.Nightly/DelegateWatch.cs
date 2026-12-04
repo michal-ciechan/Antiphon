@@ -115,7 +115,9 @@ namespace Antiphon.Nightly
                         var (snapshot, failure) = Read(id.ToString("D"), resolving: false);
                         if (failure == TimedOut) return Timeout();
                         exit = Math.Max(exit, failure);
-                        if (snapshot != null) Observe(snapshot, first: false);
+                        if (snapshot == null) continue;
+                        Observe(snapshot, first: false);
+                        if (_until == "any-terminal" && Terminal.Contains(snapshot.State)) return exit;
                     }
                     if (exit != 0) return exit;
                 }
@@ -154,7 +156,7 @@ namespace Antiphon.Nightly
             if (ids.Count == 0) throw new NightlyUsageException("pass one or more task IDs or --ids-file");
             var invalid = ids.Where(id => !Guid.TryParse(id, out _) && !(id.Length == 8 && id.All(Uri.IsHexDigit))).ToArray();
             if (invalid.Length > 0)
-                throw new NightlyUsageException("malformed task ID(s): " + string.Join(", ", invalid.Select(OneLine)) + " (expected 8 hex digits or a GUID)");
+                throw new NightlyUsageException("malformed task ID(s): " + string.Join(", ", invalid.Select(id => OneLine(id))) + " (expected 8 hex digits or a GUID)");
             return ids.Select(id => Guid.TryParse(id, out var full) ? full.ToString("D") : id.ToLowerInvariant()).Distinct().ToArray();
         }
 
@@ -243,7 +245,9 @@ namespace Antiphon.Nightly
                     || !KnownState(state) || string.IsNullOrEmpty(role) || !role.All(char.IsAsciiLetter) || title == null)
                     return null;
 
-                if (!Terminal.Contains(state)) return new Snapshot(resolved, state, role, OneLine(title, 100), null, null, null);
+                var snapshot = new Snapshot(resolved, state, role, OneLine(title, 100), null, null, null);
+                // Administrative cancellation writes a state transition and keeps any earlier report on the row.
+                if (!Terminal.Contains(state) || state == "Canceled") return snapshot;
 
                 // The task detail carries the server's parsed handoff, report classification and
                 // settlement progress used by the caller header. Result is the delegate's report body.
@@ -262,8 +266,7 @@ namespace Antiphon.Nightly
                     "Exempt" => "exempt",
                     _ => null,
                 };
-                var sha = PushedSha(task, summary);
-                return new Snapshot(resolved, state, role, OneLine(title, 100), next, report, sha);
+                return snapshot with { Next = next, Report = report, PushedSha = PushedSha(task, summary) };
             }
         }
 

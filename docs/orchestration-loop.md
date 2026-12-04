@@ -2032,7 +2032,7 @@ state file when the Monitor window expires so `CHANGED-SINCE-LAST-WATCH` reports
 that happened between runs. Each ID is verified before the first state event.
 
 ```sh
-scripts/antiphon delegate watch 7f3a2b91 a1b2c3d4 --state-file "$scratch/delegate-watch.json" --heartbeat-minutes 2
+scripts/antiphon delegate watch 7f3a2b91 a1b2c3d4 --state-file .antiphon/delegate-watch.json --heartbeat-minutes 2
 ```
 
 Pass IDs as separate arguments, a comma-separated list, or via `--ids-file <path>`. The default
@@ -2043,7 +2043,7 @@ exits 0 even when a watched task failed. Exit 2 means invalid input or unresolve
 status read failed, 4 means the watch deadline expired, and 5 means the state file could not be
 used. Watch events are flushed one line at a time. `--json` emits one JSON object per event.
 
-State defaults to a per-API file under `$XDG_STATE_HOME/Antiphon` when set, otherwise the user's
+State defaults to a per-API file under `$XDG_STATE_HOME/Antiphon` when that path is absolute, otherwise the user's
 local application-data directory under `Antiphon/state`. Give parallel watches distinct paths.
 Terminal events include the available `next=`, `report=`, and `pushed-sha=` facts from the task
 detail. Read the full report when the handoff needs more context.
