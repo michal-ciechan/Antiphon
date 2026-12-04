@@ -108,6 +108,26 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task C2274_nested_head_row_refuses_a_hidden_sibling_edit()
+    {
+        var (repo, _) = CreateRepository();
+        var nested = Directory.CreateDirectory(Path.Combine(repo, "nested")).FullName;
+        var nestedProject = Path.Combine(nested, Project);
+        Directory.CreateDirectory(Path.GetDirectoryName(nestedProject)!);
+        File.Copy(Path.Combine(repo, Project), nestedProject);
+        var sha = Commit(repo);
+        CheckpointFixtureProcess.Git(repo, "update-index", "--skip-worktree", Project);
+        File.AppendAllText(Path.Combine(repo, Project), "\n<!-- hidden sibling edit -->\n");
+        var driver = FailingBuild();
+
+        var result = await RealRow(nested, sha, driver);
+
+        result.Report.Source.Start.ErrorCode.ShouldBe("indexed_path_hidden", result.Output);
+        result.Exit.ShouldBe(ExitCodes.Invalid, result.Output);
+        driver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task C2274_head_row_cleans_only_when_requested(bool cleanOutputs)
