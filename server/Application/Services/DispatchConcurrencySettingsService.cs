@@ -5,12 +5,9 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -24,20 +21,26 @@ public sealed class DispatchConcurrencySettingsService
     public const string CodeRevisionConflict = "dispatch_concurrency_revision_conflict";
     public const string CodeHuman = "dispatch_concurrency_human";
 
-    private readonly AppDbContext _db;
+    private readonly IDispatchConcurrencySettingsStore _store;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IAdvisoryLocks _locks;
     private readonly DelegationSettings _settings;
     private readonly TimeProvider _clock;
     private readonly IEventBus? _events;
     private readonly IServiceProvider? _services;
 
     public DispatchConcurrencySettingsService(
-        AppDbContext db,
+        IDispatchConcurrencySettingsStore store,
+        IUnitOfWork unitOfWork,
+        IAdvisoryLocks locks,
         IOptions<DelegationSettings> settings,
         TimeProvider clock,
         IEventBus? events = null,
         IServiceProvider? services = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
+        _locks = locks;
         _settings = settings.Value;
         _clock = clock;
         _events = events;
@@ -49,16 +52,16 @@ public sealed class DispatchConcurrencySettingsService
         if (await GlobalAsync(tracking: false, ct) is not null)
             return;
         // A caller that already holds the parallel key must not take the create key underneath it.
-        if (_db.Database.CurrentTransaction is not null)
+        if (_unitOfWork.InTransaction)
             throw new InvalidOperationException("Dispatch concurrency settings are not initialized.");
 
-        var owns = _db.Database.CurrentTransaction is null;
-        var tx = owns ? await _db.Database.BeginTransactionAsync(ct) : null;
+        var owns = !_unitOfWork.InTransaction;
+        var tx = owns ? await _unitOfWork.BeginAsync(ct, joinExisting: false) : null;
         var inserted = false;
         try
         {
-            await TakeLockAsync(DispatchConcurrencyPolicy.CreateAdvisoryKey, ct);
-            await TakeLockAsync(DispatchConcurrencyPolicy.ParallelAdvisoryKey, ct);
+            await _locks.AcquireAsync(DispatchConcurrencyPolicy.CreateAdvisoryKey, ct);
+            await _locks.AcquireAsync(DispatchConcurrencyPolicy.ParallelAdvisoryKey, ct);
             if (await GlobalAsync(tracking: false, ct) is not null)
             {
                 if (owns)
@@ -81,18 +84,18 @@ public sealed class DispatchConcurrencySettingsService
                 LastReason = MigrationReason,
                 LastProvenance = "Migration",
             };
-            _db.DispatchConcurrencySettings.Add(row);
-            _db.DispatchConcurrencyRevisions.Add(History(row, null, now));
-            await _db.SaveChangesAsync(ct);
+            _store.AddSettings(row);
+            _store.AddRevision(History(row, null, now));
+            await _unitOfWork.SaveAsync(ct);
             if (owns)
                 await tx!.CommitAsync(ct);
             inserted = true;
         }
-        catch (DbUpdateException)
+        catch (Exception ex) when (_store.IsInitializationWriteFailure(ex))
         {
             if (owns && tx is not null)
                 await SafeRollbackAsync(tx, ct);
-            DetachMine();
+            _store.DetachSettingsAndRevisions();
             if (await GlobalAsync(tracking: false, ct) is null)
                 throw;
         }
@@ -100,7 +103,7 @@ public sealed class DispatchConcurrencySettingsService
         {
             if (owns && tx is not null)
                 await SafeRollbackAsync(tx, ct);
-            DetachMine();
+            _store.DetachSettingsAndRevisions();
             throw;
         }
         finally
@@ -117,15 +120,15 @@ public sealed class DispatchConcurrencySettingsService
     {
         if (await GlobalAsync(tracking: false, ct) is null)
         {
-            if (_db.Database.CurrentTransaction is null)
+            if (!_unitOfWork.InTransaction)
                 await EnsureInitializedAsync(ct);
             else
                 throw new InvalidOperationException("Dispatch concurrency settings are not initialized.");
         }
 
-        var owns = _db.Database.CurrentTransaction is null;
+        var owns = !_unitOfWork.InTransaction;
         var tx = owns
-            ? await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            ? await _unitOfWork.BeginAsync(ct, System.Data.IsolationLevel.RepeatableRead, joinExisting: false)
             : null;
         try
         {
@@ -148,9 +151,9 @@ public sealed class DispatchConcurrencySettingsService
     public async Task<CoherentPolicies?> ReadCoherentAsync(
         IReadOnlyCollection<Guid?> scopes, CancellationToken ct)
     {
-        var owns = _db.Database.CurrentTransaction is null;
+        var owns = !_unitOfWork.InTransaction;
         var tx = owns
-            ? await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            ? await _unitOfWork.BeginAsync(ct, System.Data.IsolationLevel.RepeatableRead, joinExisting: false)
             : null;
         try
         {
@@ -171,9 +174,7 @@ public sealed class DispatchConcurrencySettingsService
                 .ToArray();
             var projects = wanted.Length == 0
                 ? []
-                : await _db.DispatchConcurrencySettings.AsNoTracking()
-                    .Where(row => wanted.Contains(row.ScopeKey))
-                    .ToListAsync(ct);
+                : await _store.ReadScopesAsync(wanted, ct);
             var byKey = projects.ToDictionary(row => row.ScopeKey, StringComparer.Ordinal);
             var resolved = new Dictionary<string, EffectivePolicy>(StringComparer.Ordinal)
             {
@@ -237,17 +238,11 @@ public sealed class DispatchConcurrencySettingsService
             await RequireProjectAsync(id, ct);
 
         var scope = projectId is Guid project ? project.ToString("D") : DispatchConcurrencySettings.GlobalScopeKey;
-        var settingsId = await _db.DispatchConcurrencySettings.AsNoTracking()
-            .Where(row => row.ScopeKey == scope)
-            .Select(row => (Guid?)row.Id)
-            .SingleOrDefaultAsync(ct);
+        var settingsId = await _store.FindSettingsIdAsync(scope, ct);
         if (settingsId is null)
             return new DispatchConcurrencyRevisionPageDto([], null);
 
-        var query = _db.DispatchConcurrencyRevisions.AsNoTracking().Where(row => row.SettingsId == settingsId);
-        if (beforeRevision is long before)
-            query = query.Where(row => row.Revision < before);
-        var rows = await query.OrderByDescending(row => row.Revision).Take(limit + 1).ToListAsync(ct);
+        var rows = await _store.ListRevisionsAsync(settingsId.Value, beforeRevision, limit + 1, ct);
         var page = rows.Take(limit).Select(ToRevision).ToList();
         long? next = rows.Count > limit ? page[^1].Revision : null;
         return new DispatchConcurrencyRevisionPageDto(page, next);
@@ -270,21 +265,20 @@ public sealed class DispatchConcurrencySettingsService
             throw new ValidationException("overrides", "overrides are not a valid policy.");
 
         var scope = projectId is Guid id ? id.ToString("D") : DispatchConcurrencySettings.GlobalScopeKey;
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         var committed = false;
         long globalRevision = 0;
         long projectRevision = 0;
         try
         {
-            await TakeLockAsync(DispatchConcurrencyPolicy.CreateAdvisoryKey, ct);
-            await TakeLockAsync(DispatchConcurrencyPolicy.ParallelAdvisoryKey, ct);
+            await _locks.AcquireAsync(DispatchConcurrencyPolicy.CreateAdvisoryKey, ct);
+            await _locks.AcquireAsync(DispatchConcurrencyPolicy.ParallelAdvisoryKey, ct);
             var global = await GlobalAsync(tracking: true, ct)
                 ?? throw new InvalidOperationException("Dispatch concurrency settings are not initialized.");
             globalRevision = global.Revision;
             var row = projectId is null
                 ? global
-                : await _db.DispatchConcurrencySettings
-                    .SingleOrDefaultAsync(item => item.ScopeKey == scope, ct);
+                : await _store.FindScopeAsync(scope, tracking: true, ct);
             projectRevision = projectId is null ? 0 : row?.Revision ?? 0;
             if (projectId is not null && request.ExpectedGlobalRevision != globalRevision)
                 throw RevisionConflict(globalRevision, projectRevision);
@@ -323,7 +317,7 @@ public sealed class DispatchConcurrencySettingsService
                         ProjectId = projectId,
                         SchemaVersion = DispatchConcurrencySettings.CurrentSchemaVersion,
                     };
-                    _db.DispatchConcurrencySettings.Add(row);
+                    _store.AddSettings(row);
                 }
 
                 row.Revision = currentRevision + 1;
@@ -334,8 +328,8 @@ public sealed class DispatchConcurrencySettingsService
                 row.LastCallerTaskId = callerTaskId;
                 if (projectId is null)
                     row.SeedJson = global.SeedJson;
-                _db.DispatchConcurrencyRevisions.Add(History(row, previous, now));
-                await _db.SaveChangesAsync(ct);
+                _store.AddRevision(History(row, previous, now));
+                await _unitOfWork.SaveAsync(ct);
                 await tx.CommitAsync(ct);
                 committed = true;
                 if (projectId is null)
@@ -344,11 +338,11 @@ public sealed class DispatchConcurrencySettingsService
                     projectRevision = row.Revision;
             }
         }
-        catch (DbUpdateException ex) when (IsConflict(ex))
+        catch (Exception ex) when (_store.IsRevisionWriteConflict(ex))
         {
             await SafeRollbackAsync(tx, ct);
-            DetachMine();
-            var current = await CurrentRevisionsAsync(projectId, ct);
+            _store.DetachSettingsAndRevisions();
+            var current = await _store.CurrentRevisionsAsync(projectId, ct);
             throw new ConflictException(
                 "Dispatch concurrency settings were updated by someone else.",
                 CodeRevisionConflict,
@@ -362,7 +356,7 @@ public sealed class DispatchConcurrencySettingsService
         {
             if (!committed)
                 await SafeRollbackAsync(tx, ct);
-            DetachMine();
+            _store.DetachSettingsAndRevisions();
             throw;
         }
 
@@ -388,8 +382,7 @@ public sealed class DispatchConcurrencySettingsService
         long projectRevision = 0;
         if (projectId is Guid id)
         {
-            var project = await _db.DispatchConcurrencySettings.AsNoTracking()
-                .SingleOrDefaultAsync(row => row.ScopeKey == id.ToString("D"), ct);
+            var project = await _store.FindScopeAsync(id.ToString("D"), tracking: false, ct);
             if (project is not null)
             {
                 projectOverrides = ReadOverrides(project.OverridesJson);
@@ -426,8 +419,7 @@ public sealed class DispatchConcurrencySettingsService
     {
         var global = await GlobalAsync(tracking: false, ct)
             ?? throw new InvalidOperationException("Dispatch concurrency settings are not initialized.");
-        var row = await _db.DispatchConcurrencySettings.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.ScopeKey == projectId.ToString("D"), ct);
+        var row = await _store.FindScopeAsync(projectId.ToString("D"), tracking: false, ct);
         var inherited = DispatchConcurrencyPolicy.Resolve(
             ReadSeed(global.SeedJson, global.UpdatedAt),
             ReadOverrides(global.OverridesJson),
@@ -455,12 +447,7 @@ public sealed class DispatchConcurrencySettingsService
     private async Task<DispatchConcurrencyOccupancyDto> OccupancyAsync(
         Guid? projectId, EffectivePolicy policy, CancellationToken ct)
     {
-        var rows = await _db.AgentTasks.AsNoTracking()
-            .Where(task => task.ProjectId == projectId)
-            .Select(task => new TaskPopulationRow(
-                task.Id, task.ProjectId, task.Role, task.Status, task.CreatedAt,
-                task.CapacityWaitRetained, task.Title, null))
-            .ToListAsync(ct);
+        var rows = await _store.ReadPopulationAsync(projectId, ct);
         return ToOccupancy(policy, DispatchConcurrencyPolicy.Count(rows, projectId));
     }
 
@@ -502,33 +489,12 @@ public sealed class DispatchConcurrencySettingsService
 
     private async Task RequireProjectAsync(Guid projectId, CancellationToken ct)
     {
-        if (!await _db.Projects.AsNoTracking().AnyAsync(project => project.Id == projectId, ct))
+        if (!await _store.ProjectExistsAsync(projectId, ct))
             throw new NotFoundException("Project", projectId);
     }
 
-    private async Task<DispatchConcurrencySettings?> GlobalAsync(bool tracking, CancellationToken ct)
-    {
-        var query = tracking
-            ? _db.DispatchConcurrencySettings
-            : _db.DispatchConcurrencySettings.AsNoTracking();
-        return await query.SingleOrDefaultAsync(
-            row => row.ScopeKey == DispatchConcurrencySettings.GlobalScopeKey, ct);
-    }
-
-    private async Task<(long Global, long Project)> CurrentRevisionsAsync(Guid? projectId, CancellationToken ct)
-    {
-        var global = await _db.DispatchConcurrencySettings.AsNoTracking()
-            .Where(row => row.ScopeKey == DispatchConcurrencySettings.GlobalScopeKey)
-            .Select(row => row.Revision)
-            .SingleAsync(ct);
-        if (projectId is not Guid id)
-            return (global, 0);
-        var project = await _db.DispatchConcurrencySettings.AsNoTracking()
-            .Where(row => row.ScopeKey == id.ToString("D"))
-            .Select(row => (long?)row.Revision)
-            .SingleOrDefaultAsync(ct);
-        return (global, project ?? 0);
-    }
+    private Task<DispatchConcurrencySettings?> GlobalAsync(bool tracking, CancellationToken ct) =>
+        _store.FindScopeAsync(DispatchConcurrencySettings.GlobalScopeKey, tracking, ct);
 
     private static void ValidatePut(PutDispatchConcurrencyRequest request, bool project)
     {
@@ -723,11 +689,7 @@ public sealed class DispatchConcurrencySettingsService
         }
     }
 
-    private async Task TakeLockAsync(string key, CancellationToken ct) =>
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({key}))", ct);
-
-    private static async Task SafeRollbackAsync(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx, CancellationToken ct)
+    private static async Task SafeRollbackAsync(ITransactionScope tx, CancellationToken ct)
     {
         try
         {
@@ -737,28 +699,6 @@ public sealed class DispatchConcurrencySettingsService
         {
             // A commit failure can leave the transaction unusable. Keep the original exception.
         }
-    }
-
-    private void DetachMine()
-    {
-        foreach (var entry in _db.ChangeTracker.Entries<DispatchConcurrencySettings>().ToList())
-            entry.State = EntityState.Detached;
-        foreach (var entry in _db.ChangeTracker.Entries<DispatchConcurrencyRevision>().ToList())
-            entry.State = EntityState.Detached;
-    }
-
-    private static bool IsConflict(DbUpdateException ex)
-    {
-        if (ex is DbUpdateConcurrencyException)
-            return true;
-        for (var current = ex.InnerException; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException pg
-                && pg.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.SerializationFailure)
-                return true;
-        }
-
-        return false;
     }
 }
 

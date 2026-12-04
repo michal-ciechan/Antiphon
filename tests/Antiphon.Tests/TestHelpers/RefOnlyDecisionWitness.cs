@@ -46,7 +46,7 @@ internal static class RefOnlyDecisionWitness
             InternalDecisionCategory.ShellTransport, [relative], null, null,
             InternalDecisionImpact.None, "Repair quoting?", "Preserve the command arguments.", "Exact bytes compared.");
         var caller = new AgentTaskService.Caller(f.Task, id, f.Identity);
-        var service = new AgentTaskDecisionQuestionService(f.Db, runners: recipient.PhoneHomeDirectory);
+        var service = DecisionQuestionTestService.Create(f.Db, runners: recipient.PhoneHomeDirectory);
         var inspected = await recipient.Client.InspectDecisionPathsAsync(new(id, session.RunnerStoreId!.Value,
             generation, root, [relative]), default);
         inspected.ShouldNotBeNull("reached:U2:real-phone-home:inspection").Contained.ShouldBeTrue("runner-file-contained");
@@ -110,7 +110,7 @@ internal static class RefOnlyDecisionWitness
         foreach (var path in new[] { "../outside.ps1", decoy, Path.Combine(f.Git.Desktop, relative) })
             await Should.ThrowAsync<ValidationException>(() => service.CheckAsync(f.Task.Id,
                 request with { RequestId = Guid.NewGuid(), Paths = [path] }, caller, default));
-        (await new AgentTaskDecisionQuestionService(f.Db).CheckAsync(f.Task.Id,
+        (await DecisionQuestionTestService.Create(f.Db).CheckAsync(f.Task.Id,
             request with { RequestId = Guid.NewGuid() }, caller, default)).Disposition
             .ShouldBe(InternalDecisionDisposition.NeedsHuman, "unsupported-verifier-withholds");
         (await service.CheckAsync(f.Task.Id, request with { RequestId = Guid.NewGuid() }, caller, default))

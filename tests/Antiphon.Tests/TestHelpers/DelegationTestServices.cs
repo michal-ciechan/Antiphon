@@ -131,8 +131,16 @@ internal static class DelegationTestServices
     /// Not part of <see cref="AddDelegationWorktreeGraph"/>: dispatcher suites that predate the
     /// service must keep today's null-service path.
     /// </summary>
+    public static void AddDispatchConcurrencySettingsStore(this IServiceCollection services)
+    {
+        services.TryAddScoped<IDispatchConcurrencySettingsStore, DispatchConcurrencySettingsStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+    }
+
     public static IServiceCollection AddDispatchConcurrencyAdmission(this IServiceCollection services)
     {
+        services.AddDispatchConcurrencySettingsStore();
         services.TryAddScoped<DispatchConcurrencySettingsService>();
         return services;
     }

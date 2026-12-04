@@ -28,7 +28,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
 
         await using (var db = NewDb())
         {
-            var service = new AgentTaskDecisionQuestionService(db);
+            var service = DecisionQuestionTestService.Create(db);
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 sessionId, workspace.Path);
             var first = await service.CheckAsync(taskId, request, caller, CancellationToken.None);
@@ -52,26 +52,8 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
     }
 
     [Test]
-    public async Task Same_request_id_with_changed_content_conflicts_and_no_new_event()
-    {
-        using var workspace = new DecisionTempWorkspace();
-        var (taskId, sessionId) = await SeedAsync(workspace.Path);
-        var request = Sample();
-        await using var db = NewDb();
-        var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
-            sessionId, workspace.Path);
-        var service = new AgentTaskDecisionQuestionService(db);
-        await service.CheckAsync(taskId, request, caller, CancellationToken.None);
-        await Should.ThrowAsync<ConflictException>(() => service.CheckAsync(taskId,
-            request with { ProposedAction = "Change the backup target." }, caller, CancellationToken.None));
-        var denied = request with { RequestId = Guid.NewGuid(), Impact = InternalDecisionImpact.Data };
-        (await service.CheckAsync(taskId, denied, caller, CancellationToken.None))
-            .Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman);
-        var changedDenial = await Should.ThrowAsync<ConflictException>(() => service.CheckAsync(taskId,
-            denied with { ProposedAction = "Change retention too." }, caller, CancellationToken.None));
-        changedDenial.Code.ShouldBe("decision_question_changed");
-        (await db.AgentTaskDecisionQuestions.CountAsync(q => q.AgentTaskId == taskId)).ShouldBe(2);
-    }
+    public Task Same_request_id_with_changed_content_conflicts_and_no_new_event() =>
+        AgentTaskDecisionQuestionUnitTests.Same_request_id_with_changed_content_conflicts_and_no_new_eventCase();
 
     [Test]
     public async Task Idempotency_survives_independent_scopes_and_restart()
@@ -84,7 +66,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
             await using var db = NewDb();
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 sessionId, workspace.Path);
-            return await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, input, caller, CancellationToken.None);
+            return await DecisionQuestionTestService.Create(db).CheckAsync(taskId, input, caller, CancellationToken.None);
         }
 
         var parallel = await Task.WhenAll(CheckAsync(request), CheckAsync(request));
@@ -108,7 +90,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
             var otherCaller = new AgentTaskService.Caller(
                 await otherDb.AgentTasks.SingleAsync(t => t.Id == otherTaskId),
                 otherSessionId, workspace.Path);
-            var other = await new AgentTaskDecisionQuestionService(otherDb).CheckAsync(
+            var other = await DecisionQuestionTestService.Create(otherDb).CheckAsync(
                 otherTaskId, request, otherCaller, CancellationToken.None);
             other.QuestionId.ShouldNotBe(parallel[0].QuestionId);
             other.Disposition.ShouldBe(InternalDecisionDisposition.Continue);
@@ -137,7 +119,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         {
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 sessionId, workspace.Path);
-            (await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, request, caller,
+            (await DecisionQuestionTestService.Create(db).CheckAsync(taskId, request, caller,
                 CancellationToken.None)).Disposition.ShouldBe(InternalDecisionDisposition.Continue);
         }
         var newSession = Guid.NewGuid();
@@ -160,9 +142,9 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         {
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 newSession, workspace.Path);
-            await Should.ThrowAsync<ConflictException>(() => new AgentTaskDecisionQuestionService(db)
+            await Should.ThrowAsync<ConflictException>(() => DecisionQuestionTestService.Create(db)
                 .CheckAsync(taskId, request, caller, CancellationToken.None));
-            var later = await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId,
+            var later = await DecisionQuestionTestService.Create(db).CheckAsync(taskId,
                 request with { Attempt = 2 }, caller, CancellationToken.None);
             later.Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman);
             later.Reason.ShouldBe("no_grant");
@@ -219,7 +201,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         {
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 sessionId, workspace.Path);
-            var service = new AgentTaskDecisionQuestionService(db, bus);
+            var service = DecisionQuestionTestService.Create(db, bus);
             (await service.CheckAsync(taskId, Sample(), caller, CancellationToken.None))
                 .Disposition.ShouldBe(InternalDecisionDisposition.Continue);
             (await service.CheckAsync(taskId, Sample() with { Impact = InternalDecisionImpact.Data },
@@ -262,59 +244,8 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
     [Arguments(false, false)]
     [Arguments(true, false)]
     [Arguments(true, true)]
-    public async Task Legacy_auto_continue_fields_are_orthogonal(bool autoContinue, bool stampUsed)
-    {
-        using var workspace = new DecisionTempWorkspace();
-        var (taskId, sessionId) = await SeedAsync(workspace.Path);
-        DateTime? usedAt = stampUsed
-            ? new DateTime(2026, 9, 1, 12, 34, 56, DateTimeKind.Utc)
-            : null;
-        await using (var setup = NewDb())
-        {
-            var task = await setup.AgentTasks.SingleAsync(t => t.Id == taskId);
-            task.StandingAuthority = "May continue after an explicit reply.";
-            task.AutoContinueOnWait = autoContinue;
-            task.AutoContinuedAt = usedAt;
-            await setup.SaveChangesAsync();
-        }
-
-        async Task<InternalDecisionQuestionResponse> CheckAsync(InternalDecisionQuestionRequest request)
-        {
-            await using var db = NewDb();
-            var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
-                sessionId, workspace.Path);
-            return await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, request, caller,
-                CancellationToken.None);
-        }
-
-        async Task AssertLegacyFieldsAsync()
-        {
-            await using var db = NewDb();
-            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
-            task.AutoContinueOnWait.ShouldBe(autoContinue);
-            (task.AutoContinuedAt?.ToBinary()).ShouldBe(usedAt?.ToBinary());
-            (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == sessionId)).ShouldBe(0);
-        }
-
-        var first = Sample();
-        var firstResponse = await CheckAsync(first);
-        firstResponse.Disposition.ShouldBe(InternalDecisionDisposition.Continue);
-        await AssertLegacyFieldsAsync();
-
-        (await CheckAsync(Sample())).Disposition.ShouldBe(InternalDecisionDisposition.Continue);
-        await AssertLegacyFieldsAsync();
-
-        (await CheckAsync(Sample() with { Impact = InternalDecisionImpact.Data }))
-            .Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman);
-        await AssertLegacyFieldsAsync();
-
-        (await CheckAsync(first)).ShouldBe(firstResponse);
-        await AssertLegacyFieldsAsync();
-        await using var verify = NewDb();
-        (await verify.AgentTaskDecisionQuestions.CountAsync(q => q.AgentTaskId == taskId)).ShouldBe(3);
-        (await verify.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId
-            && e.Type == AgentTaskEventType.DecisionQuestion)).ShouldBe(3);
-    }
+    public Task Legacy_auto_continue_fields_are_orthogonal(bool autoContinue, bool stampUsed) =>
+        AgentTaskDecisionQuestionUnitTests.Legacy_auto_continue_fields_are_orthogonalCase(autoContinue, stampUsed);
 
     [Test]
     [Arguments(AgentTaskStatus.Canceled)]
@@ -334,7 +265,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
             await using var db = NewDb();
             var caller = new AgentTaskService.Caller(await db.AgentTasks.AsNoTracking()
                 .SingleAsync(t => t.Id == taskId), sessionId, workspace.Path);
-            return await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, Sample(), caller,
+            return await DecisionQuestionTestService.Create(db).CheckAsync(taskId, Sample(), caller,
                 CancellationToken.None);
         });
         var task = await writer.AgentTasks.SingleAsync(t => t.Id == taskId);
@@ -363,7 +294,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
             await using var db = NewDb();
             var caller = new AgentTaskService.Caller(await db.AgentTasks.AsNoTracking()
                 .SingleAsync(t => t.Id == taskId), sessionId, workspace.Path);
-            return await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, Sample(), caller,
+            return await DecisionQuestionTestService.Create(db).CheckAsync(taskId, Sample(), caller,
                 CancellationToken.None);
         });
         writer.AgentSessions.Add(new AgentSession
@@ -382,50 +313,12 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
     }
 
     [Test]
-    public async Task Question_time_uses_the_stored_snapshot_not_a_repository_policy_file()
-    {
-        using var workspace = new DecisionTempWorkspace();
-        var (taskId, sessionId) = await SeedAsync(workspace.Path);
-        var expanded = InternalDecisionPolicy.Normalize(InternalDecisionFixtures.Sample(
-                categories: [InternalDecisionCategory.ShellTransport], paths: ["tests/new-helper.cs"]),
-            AgentTaskRole.Code, WorkspaceMode.Worktree,
-            InternalDecisionFixtures.ManualGrantor(), InternalDecisionFixtures.GrantedAt)!;
-        File.WriteAllText(Path.Combine(workspace.Path, "internal-decision-policy.json"),
-            InternalDecisionPolicy.Serialize(expanded));
-        await using var db = NewDb();
-        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
-        var originalHash = task.InternalDecisionPolicyHash;
-        var caller = new AgentTaskService.Caller(task, sessionId, workspace.Path);
-        var result = await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId,
-            Sample() with { Paths = ["tests/new-helper.cs"] }, caller, CancellationToken.None);
-        result.Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman);
-        result.Reason.ShouldBe("path_not_granted");
-        await using var verify = NewDb();
-        (await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId))
-            .InternalDecisionPolicyHash.ShouldBe(originalHash);
-    }
+    public Task Question_time_uses_the_stored_snapshot_not_a_repository_policy_file() =>
+        AgentTaskDecisionQuestionUnitTests.Question_time_uses_the_stored_snapshot_not_a_repository_policy_fileCase();
 
     [Test]
-    public async Task Repository_link_retargeted_after_task_creation_cannot_escape_the_grant()
-    {
-        using var workspace = new DecisionTempWorkspace();
-        using var outside = new DecisionTempWorkspace();
-        Directory.CreateDirectory(Path.Combine(outside.Path, "scripts"));
-        File.WriteAllText(Path.Combine(outside.Path, "scripts", "deploy-gym-stat.ps1"), "outside");
-        var (taskId, sessionId) = await SeedAsync(workspace.Path);
-        using var link = DirectoryLink.TryCreate(Path.Combine(workspace.Path, "scripts"),
-            Path.Combine(outside.Path, "scripts"));
-        link.ShouldNotBeNull("question-time containment requires a native directory link or junction");
-        await using var db = NewDb();
-        var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
-            sessionId, workspace.Path);
-        var result = await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, Sample(), caller,
-            CancellationToken.None);
-        result.Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman);
-        result.Reason.ShouldBe("path_not_granted");
-        (await db.AgentTaskDecisionQuestions.SingleAsync(q => q.AgentTaskId == taskId))
-            .Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman);
-    }
+    public Task Repository_link_retargeted_after_task_creation_cannot_escape_the_grant() =>
+        AgentTaskDecisionQuestionUnitTests.Repository_link_retargeted_after_task_creation_cannot_escape_the_grantCase();
 
     [Test]
     public async Task Decision_and_event_commit_together_after_a_database_failure()
@@ -458,7 +351,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         {
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 sessionId, workspace.Path);
-            await Should.ThrowAsync<DbUpdateException>(() => new AgentTaskDecisionQuestionService(db, bus)
+            await Should.ThrowAsync<DbUpdateException>(() => DecisionQuestionTestService.Create(db, bus)
                 .CheckAsync(taskId, request, caller, CancellationToken.None));
         }
         bus.Publications.ShouldBe(0);
@@ -475,7 +368,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         {
             var caller = new AgentTaskService.Caller(await db.AgentTasks.SingleAsync(t => t.Id == taskId),
                 sessionId, workspace.Path);
-            (await new AgentTaskDecisionQuestionService(db, bus).CheckAsync(taskId, request, caller,
+            (await DecisionQuestionTestService.Create(db, bus).CheckAsync(taskId, request, caller,
                 CancellationToken.None)).Disposition.ShouldBe(InternalDecisionDisposition.Continue);
         }
         bus.Publications.ShouldBe(1);
@@ -518,7 +411,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         var caller = new AgentTaskService.Caller(await db.AgentTasks.AsNoTracking()
             .SingleAsync(t => t.Id == taskId), sessionId, workspace.Path);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        var decision = await new AgentTaskDecisionQuestionService(db).CheckAsync(taskId, Sample(), caller, timeout.Token);
+        var decision = await DecisionQuestionTestService.Create(db).CheckAsync(taskId, Sample(), caller, timeout.Token);
         gate.Attempts.ShouldBe(1);
         decision.Disposition.ShouldBe(InternalDecisionDisposition.Continue);
         await using var verify = NewDb(schema.ConnectionString);
@@ -562,7 +455,7 @@ public sealed class AgentTaskDecisionQuestionIntegrationTests
         }
     }
 
-    private static InternalDecisionQuestionRequest Sample() => new(
+    internal static InternalDecisionQuestionRequest Sample() => new(
         Guid.NewGuid(), 1, "backup-transport", InternalDecisionCategory.ShellTransport,
         ["scripts/deploy-gym-stat.ps1"], null, null, InternalDecisionImpact.None,
         "May I repair shell quoting?", "Repair only the quoting of the existing command.",

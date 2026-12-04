@@ -150,7 +150,8 @@ public sealed class DispatchConcurrencyShop : IAsyncDisposable
 
     public DispatchConcurrencySettingsService Service(
         AppDbContext db, DelegationSettings? settings = null, IEventBus? bus = null) =>
-        new(db, Options.Create(settings ?? Settings), Clock, bus ?? Bus);
+        new(new DispatchConcurrencySettingsStore(db), new EfUnitOfWork(db), new EfAdvisoryLocks(db),
+            Options.Create(settings ?? Settings), Clock, bus ?? Bus);
 
     public async Task<DispatchConcurrencyGlobalDto> ReadGlobalAsync()
     {
@@ -248,6 +249,7 @@ public sealed class DispatchConcurrencyWireHost : IAsyncDisposable
         builder.Services.AddSingleton<TimeProvider>(shop.Clock);
         builder.Services.AddSingleton<IEventBus>(shop.Bus);
         builder.Services.AddSingleton(Options.Create(shop.Settings));
+        builder.Services.AddDispatchConcurrencySettingsStore();
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
         builder.Services.AddSingleton<AreaMapLoader>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();

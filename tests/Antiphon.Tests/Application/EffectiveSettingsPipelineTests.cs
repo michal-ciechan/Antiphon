@@ -170,6 +170,7 @@ public class EffectiveSettingsPipelineTests
                     DefaultRunnerId = "grok-linux",
                 }));
                 services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
+                services.AddDispatchConcurrencySettingsStore();
                 services.AddScoped<DispatchConcurrencySettingsService>();
                 services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
                 services.AddScoped<RunnerDefaultSettingsService>();

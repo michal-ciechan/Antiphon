@@ -105,7 +105,7 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
             var caller = new AgentTaskService.Caller(
                 await questionDb.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == created.Id),
                 retrySession, workspace.Path);
-            var questions = new AgentTaskDecisionQuestionService(questionDb);
+            var questions = DecisionQuestionTestService.Create(questionDb);
             var denied = await questions.CheckAsync(created.Id,
                 new InternalDecisionQuestionRequest(Guid.NewGuid(), 2, "backup-transport",
                     InternalDecisionCategory.BuildTestHarness, ["README.md"], null, null,

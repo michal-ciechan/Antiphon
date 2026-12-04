@@ -41,7 +41,7 @@ public sealed class DispatchConcurrencyMigrationTests
             (await db.DispatchConcurrencyRevisions.CountAsync()).ShouldBe(0, "bound-seed");
             var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DispatchConcurrencyTestHost.SeedInstant);
             var read = await new DispatchConcurrencySettingsService(
-                db, Options.Create(DispatchConcurrencyTestHost.BoundSettings()), clock, new MockEventBus())
+                new DispatchConcurrencySettingsStore(db), new EfUnitOfWork(db), new EfAdvisoryLocks(db), Options.Create(DispatchConcurrencyTestHost.BoundSettings()), clock, new MockEventBus())
                 .GetGlobalAsync(CancellationToken.None);
             read.Seed.MaxParallel.ShouldBe(9, "bound-seed");
             read.Seed.Roles.Single(role => role.Role == "Code").MaxParallel.ShouldBe(5, "bound-seed");

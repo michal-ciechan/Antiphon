@@ -23,6 +23,7 @@ public sealed record TaskWorkspaceContext(DesktopWorkspaceKind Kind, Guid? Bindi
 public interface ITaskWorkspaceContextReader
 {
     Task<TaskWorkspaceContext> ResolveAsync(AgentTask task, CancellationToken ct);
+    Task<TaskWorkspaceContext> RequireRemoteExecutionAsync(AgentTask task, CancellationToken ct);
 }
 
 public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspaceContextReader

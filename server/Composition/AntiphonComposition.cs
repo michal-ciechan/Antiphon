@@ -598,6 +598,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<InterimVerificationPolicy>();
         builder.Services.AddScoped<IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
         builder.Services.AddScoped<RunnerDefaultSettingsService>();
+        builder.Services.AddScoped<IDispatchConcurrencySettingsStore, DispatchConcurrencySettingsStore>();
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.Configure<TerminalRunnerSeatReleaseOptions>(
@@ -616,6 +617,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardWorktreeMirrorCleanupStore, CardWorktreeMirrorCleanupStore>();
         builder.Services.AddScoped<SettlementSyncRecoveryService>();
         builder.Services.AddScoped<AgentTaskInputService>();
+        builder.Services.AddScoped<IAgentTaskDecisionQuestionStore, AgentTaskDecisionQuestionStore>();
         builder.Services.AddScoped<AgentTaskDecisionQuestionService>();
         builder.Services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
         builder.Services.AddScoped<SourceLandingAdmission>();

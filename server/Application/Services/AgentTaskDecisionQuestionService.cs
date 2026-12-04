@@ -3,15 +3,13 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
 public sealed class AgentTaskDecisionQuestionService(
-    AppDbContext db, IEventBus? eventBus = null, TimeProvider? timeProvider = null,
+    IAgentTaskDecisionQuestionStore store, IUnitOfWork unitOfWork, ITaskWorkspaceContextReader workspace,
+    IEventBus? eventBus = null, TimeProvider? timeProvider = null,
     ISessionRunnerDirectory? runners = null)
 {
     public async Task<InternalDecisionQuestionResponse> CheckAsync(Guid taskId,
@@ -35,12 +33,12 @@ public sealed class AgentTaskDecisionQuestionService(
             {
                 return await CheckLockedAsync(taskId, normalized, canonical, payloadHash, caller, ct);
             }
-            catch (Exception ex) when (IsLockContention(ex))
+            catch (Exception ex) when (store.IsLockContention(ex))
             {
                 if (attempt == 49)
                     throw new ConflictException("The task binding is changing; retry the question.",
                         "decision_question_stale");
-                db.ChangeTracker.Clear();
+                unitOfWork.Discard();
                 await Task.Delay(20, ct);
             }
         }
@@ -51,28 +49,15 @@ public sealed class AgentTaskDecisionQuestionService(
         InternalDecisionQuestionRequest normalized, string canonical, string payloadHash,
         AgentTaskService.Caller caller, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Task writers take PostgreSQL's ROW EXCLUSIVE table lock. SHARE keeps another binding
-        // from appearing after the count, including a status-only update of an existing row.
-        // NOWAIT on both locks avoids a cycle with a writer that already locked this task row
-        // but has not yet updated it: contention is an unresolved/stale question, never approval.
-        await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"AgentTasks\" IN SHARE MODE NOWAIT", ct);
-        var task = await db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE NOWAIT")
-            .AsNoTracking().SingleOrDefaultAsync(ct)
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        var task = await store.LockTaskAndBindingsAsync(taskId, ct)
             ?? throw new ConflictException("The task no longer exists.", "decision_question_stale");
 
         if (caller.Task is null && caller.SessionId != task.AgentSessionId)
         {
             // A session credential from another task is an identity failure. A previously
             // recorded binding of this session to this task is a stale attempt instead.
-            var previouslyBound = await db.AgentTaskDecisionQuestions.AsNoTracking().AnyAsync(q =>
-                q.AgentTaskId == taskId && q.AgentSessionId == caller.SessionId, ct);
-            if (!previouslyBound)
-                previouslyBound = await db.AgentTaskEvents.AsNoTracking().AnyAsync(e =>
-                    e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Dispatched
-                    && e.AgentSessionId == caller.SessionId, ct);
-            if (previouslyBound)
+            if (await store.WasBoundAsync(taskId, caller.SessionId, ct))
                 throw new ConflictException("The worker session changed.", "decision_question_stale");
             throw new ForbiddenException("This session is not this task's worker.",
                 "decision_question_self_only");
@@ -86,20 +71,13 @@ public sealed class AgentTaskDecisionQuestionService(
             throw new ConflictException("This question is not bound to the current active attempt.",
                 "decision_question_stale");
 
-        var live = await db.AgentSessions.AsNoTracking()
-            .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct);
-        if (!live)
+        if (!await store.IsRunningAsync(sessionId, ct))
             throw new ConflictException("The worker session is not live.", "decision_question_stale");
-        var bindings = await db.AgentTasks.AsNoTracking().CountAsync(t =>
-            t.AgentSessionId == sessionId
-            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                || t.Status == AgentTaskStatus.Blocked), ct);
-        if (bindings != 1)
+        if (await store.CountActiveBindingsAsync(sessionId, ct) != 1)
             throw new ConflictException("The worker session has an ambiguous task binding.",
                 "decision_question_stale");
 
-        var prior = await db.AgentTaskDecisionQuestions.AsNoTracking().SingleOrDefaultAsync(q =>
-            q.AgentTaskId == taskId && q.Attempt == task.Attempt && q.RequestId == normalized.RequestId, ct);
+        var prior = await store.FindQuestionAsync(taskId, task.Attempt, normalized.RequestId, ct);
         if (prior is not null)
         {
             if (prior.CanonicalPayloadJson != canonical)
@@ -126,15 +104,14 @@ public sealed class AgentTaskDecisionQuestionService(
             GrantId = result.GrantId, Disposition = result.Disposition,
             Reason = result.Reason, Answer = result.Answer, CreatedAt = now,
         };
-        db.AgentTaskDecisionQuestions.Add(question);
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.AddQuestion(question, new AgentTaskEvent
         {
             Id = Guid.NewGuid(), AgentTaskId = taskId,
             Type = AgentTaskEventType.DecisionQuestion,
             Detail = $"Question {question.Id:D}: {result.Disposition} ({result.Reason}; grant={result.GrantId ?? "none"})",
             At = now,
         });
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         if (eventBus is not null)
             await eventBus.PublishToAllAsync("AgentTaskChanged",
@@ -145,20 +122,18 @@ public sealed class AgentTaskDecisionQuestionService(
     private async Task<InternalDecisionQuestionResponse> EvaluateRemoteAsync(AgentTask task,
         StoredInternalDecisionPolicy? policy, InternalDecisionQuestionRequest question, CancellationToken ct)
     {
-        var context = await new TaskWorkspaceContextResolver(db).RequireRemoteExecutionAsync(task, ct);
+        var context = await workspace.RequireRemoteExecutionAsync(task, ct);
         InternalDecisionQuestionResponse Held() => new(question.RequestId, InternalDecisionDisposition.NeedsHuman,
             "ref_only_remote_path_verification_required", question.GrantId, null);
         // The task is already locked. Keep its session custody stable while the bounded,
         // read-only observation runs; a different accepted generation is never a grant.
-        var session = await db.AgentSessions.FromSqlInterpolated(
-            $"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {task.AgentSessionId} FOR SHARE NOWAIT")
-            .AsNoTracking().SingleOrDefaultAsync(ct);
+        var session = await store.LockSessionForReadAsync(task.AgentSessionId, ct);
         if (session is null || session.Status != SessionStatus.Running
             || session.RunnerId != task.RunnerId || session.RunnerCwd != context.ExecutionDirectory
-            || session.RunnerStoreId is not Guid store || runners?.GetLiveStoreId(task.RunnerId) != store)
+            || session.RunnerStoreId is not Guid runnerStore || runners?.GetLiveStoreId(task.RunnerId) != runnerStore)
             return Held();
         var paths = question.Paths!.Concat(question.AttributeTargets ?? []).Distinct(StringComparer.Ordinal).ToArray();
-        var request = new DecisionPathInspectionRequest(session.Id, store, session.StartedAt, context.ExecutionDirectory!, paths);
+        var request = new DecisionPathInspectionRequest(session.Id, runnerStore, session.StartedAt, context.ExecutionDirectory!, paths);
         DecisionPathInspectionResult? observed;
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2), timeProvider ?? TimeProvider.System);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
@@ -170,21 +145,12 @@ public sealed class AgentTaskDecisionQuestionService(
             or ConflictException or ServiceUnavailableException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         { return Held(); }
         if (observed is not { Contained: true, Reason: null, Binding: { } binding }
-            || binding.SessionId != request.SessionId || binding.RunnerStoreId != store
+            || binding.SessionId != request.SessionId || binding.RunnerStoreId != runnerStore
             || !SessionGeneration.Equal(binding.AcceptedStartedAt, request.AcceptedStartedAt)
             || binding.Root != request.Root || binding.Paths is null
             || !binding.Paths.SequenceEqual(paths, StringComparer.Ordinal)
-            || runners.GetLiveStoreId(task.RunnerId) != store)
+            || runners.GetLiveStoreId(task.RunnerId) != runnerStore)
             return Held();
         return InternalDecisionQuestionPolicy.EvaluateRemote(policy, question, paths.ToHashSet(StringComparer.Ordinal));
-    }
-
-    private static bool IsLockContention(Exception exception)
-    {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-            if (current is PostgresException postgres
-                && postgres.SqlState == PostgresErrorCodes.LockNotAvailable)
-                return true;
-        return false;
     }
 }

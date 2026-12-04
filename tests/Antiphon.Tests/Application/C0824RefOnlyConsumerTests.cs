@@ -90,7 +90,7 @@ public sealed class C0824RefOnlyConsumerTests
         var request = new InternalDecisionQuestionRequest(Guid.NewGuid(), f.Task.Attempt, "backup-transport",
             InternalDecisionCategory.ShellTransport, ["scripts/deploy-gym-stat.ps1"], null, null,
             InternalDecisionImpact.None, "Repair quoting?", "Preserve the command arguments.", "Exact bytes compared.");
-        var result = await new AgentTaskDecisionQuestionService(f.Db).CheckAsync(f.Task.Id, request, caller, default);
+        var result = await DecisionQuestionTestService.Create(f.Db).CheckAsync(f.Task.Id, request, caller, default);
         result.Disposition.ShouldBe(InternalDecisionDisposition.NeedsHuman, "identity-never-grants-files");
         result.Reason.ShouldBe("ref_only_remote_path_verification_required", "remote-proof-unavailable-is-explicit");
         (await File.ReadAllTextAsync(Path.Combine(f.Git.Desktop, "README.md"))).ShouldBe("base\n");
