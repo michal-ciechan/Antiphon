@@ -26,8 +26,10 @@ function ReconcileButton({ runId }: { runId: string }) {
   )
 }
 import { failedExecution } from './workflow/overlay'
-import { canPublishDryRun, PublishDryRunModal } from './PublishDryRunModal'
-import { canPromoteDryRun, PromoteDryRunModal } from './PromoteDryRunModal'
+import { canPublishDryRun } from './dryRunPublish'
+import { PublishDryRunModal } from './PublishDryRunModal'
+import { canPromoteDryRun } from './dryRunPromote'
+import { PromoteDryRunModal } from './PromoteDryRunModal'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
 function PromoteDryRunButton({ run }: { run: ReviewRunDetailDto }) {

@@ -7,7 +7,7 @@ import type { DryRunWriteDto, ReviewRunDetailDto } from '../../../api/reviewEngi
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
-import { canPublishDryRun, dryRunPublishPlan } from './PublishDryRunModal'
+import { canPublishDryRun, dryRunPublishPlan } from './dryRunPublish'
 
 // GitHub #145 item 1: publish a dry run from its run header, seeing the recorded writes first.
 const now = Date.parse('2026-12-04T12:00:00Z')

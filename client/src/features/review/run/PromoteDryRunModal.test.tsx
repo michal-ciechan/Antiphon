@@ -7,7 +7,7 @@ import type { DryRunWriteDto, ReviewRunDetailDto } from '../../../api/reviewEngi
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
-import { canPromoteDryRun, dryRunStop } from './PromoteDryRunModal'
+import { canPromoteDryRun, dryRunStop } from './dryRunPromote'
 
 // GitHub #145 item 3: promote a dry run that stopped at a gate or wait to a live run.
 const now = Date.parse('2026-12-04T12:00:00Z')

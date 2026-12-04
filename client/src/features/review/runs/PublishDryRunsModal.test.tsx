@@ -4,7 +4,8 @@ import type { DryRunBulkPublishDto, DryRunPublishItemDto } from '../../../api/re
 import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
 import { server } from '../../../test/mocks/server'
 import { forceReviewApiMode } from '../reviewApi'
-import { bulkPublishSummary, PublishDryRunsModal } from './PublishDryRunsModal'
+import { bulkPublishSummary } from './bulkPublishSummary'
+import { PublishDryRunsModal } from './PublishDryRunsModal'
 
 // GitHub #145 item 2: the Review Runs page previews, then publishes, every unposted dry run the filters pick.
 const item = (runId: string, prNumber: number, result: DryRunPublishItemDto['result'], detail: string | null = null): DryRunPublishItemDto => ({
