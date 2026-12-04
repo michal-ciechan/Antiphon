@@ -699,7 +699,7 @@ public sealed class DefaultRunnerPinTests
             NullLogger<AgentTaskService>.Instance,
             modelAvailability: availability,
             routingPins: Pins(db),
-            complexityRouting: new ComplexityRoutingService(db, settings, TimeProvider.System, availability),
+            complexityRouting: new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), settings, TimeProvider.System, availability),
             phoneHome: new PhoneHomeLaunchPolicy(Options.Create(kit.PhoneHome)),
             runners: kit.Directory);
     }

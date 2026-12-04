@@ -392,7 +392,7 @@ internal sealed class DefaultRunnerKit
         routingPins: withRouting
             ? new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance) : null,
         complexityRouting: withRouting
-            ? new ComplexityRoutingService(db, Options.Create(Settings), TimeProvider.System,
+            ? new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), Options.Create(Settings), TimeProvider.System,
                 new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance)) : null,
         registrySettings: (registry ?? Registry) is { } configured ? Options.Create(configured) : null,
         phoneHome: new PhoneHomeLaunchPolicy(Options.Create(PhoneHome)),

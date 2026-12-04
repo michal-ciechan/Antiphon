@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -18,15 +16,14 @@ namespace Antiphon.Tests.Application;
 /// CARD-0090 S1 writer: one active chain per complexity, Human as overwrite protection,
 /// config default when no row, lazy NotAfter.
 /// </summary>
-[Category("Integration")]
+[Category("Unit")]
 public class ComplexityChainServiceTests
 {
     [Test]
     public async Task A_human_chain_cannot_be_overwritten_by_an_auto_write()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var service = Service(db);
+        var fixture = new Fixture();
+        var service = fixture.Service;
         await service.UpsertAsync(
             TaskComplexity.Hard,
             Put(Human: true, Reason: "operator: plan-grade work") with
@@ -49,7 +46,7 @@ public class ComplexityChainServiceTests
         refusal.Code.ShouldBe("complexity_chain_human");
         refusal.StatusCode.ShouldBe(409);
         refusal.Message.ShouldContain("plan-grade work");
-        var stored = await db.ComplexityChains.AsNoTracking().SingleAsync(c => c.ClearedAt == null);
+        var stored = fixture.Chains.Snapshot().Single(c => c.ClearedAt == null);
         stored.Provenance.ShouldBe(RoutingPinProvenance.Human);
         stored.ParseCandidates()[0].AgentKind.ShouldBe(AgentKind.ClaudeCode);
     }
@@ -57,11 +54,10 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task A_human_write_replaces_an_auto_chain_in_place()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var service = Service(db);
+        var fixture = new Fixture();
+        var service = fixture.Service;
         await service.UpsertAsync(TaskComplexity.Medium, Put(Human: false), null, CancellationToken.None);
-        var autoId = (await db.ComplexityChains.SingleAsync(c => c.ClearedAt == null)).Id;
+        var autoId = (fixture.Chains.Snapshot().Single(c => c.ClearedAt == null)).Id;
 
         var human = await service.UpsertAsync(
             TaskComplexity.Medium,
@@ -75,7 +71,7 @@ public class ComplexityChainServiceTests
         human.Provenance.ShouldBe(RoutingPinProvenance.Human);
         human.Candidates.ShouldHaveSingleItem();
         human.Candidates[0].AgentKind.ShouldBe(AgentKind.Grok);
-        var live = await db.ComplexityChains.AsNoTracking().Where(c => c.ClearedAt == null).ToListAsync();
+        var live = fixture.Chains.Snapshot().Where(c => c.ClearedAt == null).ToList();
         live.ShouldHaveSingleItem();
         live[0].Id.ShouldBe(autoId);
     }
@@ -83,9 +79,8 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task Duplicate_and_empty_and_non_delegatable_candidates_are_422()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var service = Service(db);
+        var fixture = new Fixture();
+        var service = fixture.Service;
 
         var empty = await Should.ThrowAsync<ValidationException>(() =>
             service.UpsertAsync(TaskComplexity.Easy, Put(Human: true) with { Candidates = [] }, null, CancellationToken.None));
@@ -119,10 +114,9 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task A_notAfter_in_the_past_is_refused()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
+        var fixture = new Fixture();
 
-        var failure = await Should.ThrowAsync<ValidationException>(() => Service(db).UpsertAsync(
+        var failure = await Should.ThrowAsync<ValidationException>(() => fixture.Service.UpsertAsync(
             TaskComplexity.Hard,
             Put(Human: true) with { NotAfter = DateTimeOffset.UtcNow.AddHours(-1) },
             null,
@@ -135,9 +129,8 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task A_notAfter_that_has_passed_clears_the_row_on_the_next_read()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        db.ComplexityChains.Add(new ComplexityChain
+        var fixture = new Fixture();
+        fixture.Chains.Insert(new ComplexityChain
         {
             Id = Guid.NewGuid(),
             Complexity = TaskComplexity.Hard,
@@ -149,20 +142,17 @@ public class ComplexityChainServiceTests
             CreatedAt = DateTime.UtcNow.AddHours(-1),
             UpdatedAt = DateTime.UtcNow.AddHours(-1),
         });
-        await db.SaveChangesAsync();
 
-        var dto = await Service(db).GetAsync(TaskComplexity.Hard, CancellationToken.None);
+        var dto = await fixture.Service.GetAsync(TaskComplexity.Hard, CancellationToken.None);
 
         dto.Source.ShouldBe("config");
         dto.Candidates.ShouldBeEmpty();
-        (await db.ComplexityChains.AsNoTracking().SingleAsync()).ClearedAt.ShouldNotBeNull();
+        fixture.Chains.Snapshot().Single().ClearedAt.ShouldNotBeNull();
     }
 
     [Test]
     public async Task Get_uses_the_config_default_when_no_row_exists()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
         var settings = new DelegationSettings
         {
             ComplexityChains =
@@ -178,7 +168,7 @@ public class ComplexityChainServiceTests
             },
         };
 
-        var dto = await Service(db, settings).GetAsync(TaskComplexity.Easy, CancellationToken.None);
+        var dto = await new Fixture(settings).Service.GetAsync(TaskComplexity.Easy, CancellationToken.None);
 
         dto.Source.ShouldBe("config");
         dto.Provenance.ShouldBe(RoutingPinProvenance.Auto);
@@ -190,15 +180,14 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task Clearing_is_idempotent_and_returns_the_config_default()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var service = Service(db);
+        var fixture = new Fixture();
+        var service = fixture.Service;
         await service.UpsertAsync(TaskComplexity.Hard, Put(Human: true), null, CancellationToken.None);
 
         await service.ClearAsync(TaskComplexity.Hard, CancellationToken.None);
         await service.ClearAsync(TaskComplexity.Hard, CancellationToken.None);
 
-        (await db.ComplexityChains.AsNoTracking().SingleAsync()).ClearedAt.ShouldNotBeNull();
+        fixture.Chains.Snapshot().Single().ClearedAt.ShouldNotBeNull();
         var dto = await service.GetAsync(TaskComplexity.Hard, CancellationToken.None);
         dto.Source.ShouldBe("config");
         dto.Candidates.ShouldBeEmpty();
@@ -207,9 +196,8 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task A_TestDesign_Hard_cell_round_trips()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        var service = Service(db);
+        var fixture = new Fixture();
+        var service = fixture.Service;
 
         var written = await service.UpsertAsync(
             AgentTaskRole.TestDesign,
@@ -236,7 +224,7 @@ public class ComplexityChainServiceTests
         loaded.Candidates.ShouldHaveSingleItem();
         loaded.Candidates[0].AgentKind.ShouldBe(AgentKind.ClaudeCode);
 
-        var stored = await db.ComplexityChains.AsNoTracking().SingleAsync(c => c.ClearedAt == null);
+        var stored = fixture.Chains.Snapshot().Single(c => c.ClearedAt == null);
         stored.Role.ShouldBe(AgentTaskRole.TestDesign);
         stored.Complexity.ShouldBe(TaskComplexity.Hard);
     }
@@ -244,11 +232,10 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task List_always_returns_three_tiers()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        await Service(db).UpsertAsync(TaskComplexity.Hard, Put(Human: true), null, CancellationToken.None);
+        var fixture = new Fixture();
+        await fixture.Service.UpsertAsync(TaskComplexity.Hard, Put(Human: true), null, CancellationToken.None);
 
-        var list = await Service(db).ListAsync(CancellationToken.None);
+        var list = await fixture.Service.ListAsync(CancellationToken.None);
 
         list.Chains.Select(c => c.Complexity).ShouldBe(
             [TaskComplexity.Hard, TaskComplexity.Medium, TaskComplexity.Easy]);
@@ -259,9 +246,8 @@ public class ComplexityChainServiceTests
     [Test]
     public async Task Get_marks_a_held_candidate_unavailable_now()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = CreateContext(schema);
-        db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+        var fixture = new Fixture();
+        fixture.Holds.Insert(new ModelAvailabilityHold
         {
             Id = Guid.NewGuid(),
             Kind = AgentKind.ClaudeCode,
@@ -271,8 +257,7 @@ public class ComplexityChainServiceTests
             HitAt = DateTime.UtcNow,
             Reason = "manual hold",
         });
-        await db.SaveChangesAsync();
-        await Service(db).UpsertAsync(
+        await fixture.Service.UpsertAsync(
             TaskComplexity.Hard,
             Put(Human: true) with
             {
@@ -285,7 +270,7 @@ public class ComplexityChainServiceTests
             null,
             CancellationToken.None);
 
-        var dto = await Service(db).GetAsync(TaskComplexity.Hard, CancellationToken.None);
+        var dto = await fixture.Service.GetAsync(TaskComplexity.Hard, CancellationToken.None);
 
         var fable = dto.Candidates.Single(c => c.Alias == "fable");
         fable.AvailableNow.ShouldBeFalse();
@@ -300,17 +285,23 @@ public class ComplexityChainServiceTests
             Human ? RoutingPinProvenance.Human : RoutingPinProvenance.Auto,
             Reason);
 
-    private static ComplexityChainService Service(AppDbContext db, DelegationSettings? settings = null)
+    private sealed class Fixture
     {
-        settings ??= new DelegationSettings();
-        var options = Options.Create(settings);
-        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
-        var routing = new ComplexityRoutingService(
-            db, options, TimeProvider.System, availability);
-        return new ComplexityChainService(
-            db, TimeProvider.System, routing, options, NullLogger<ComplexityChainService>.Instance);
-    }
+        public Fixture(DelegationSettings? settings = null)
+        {
+            var options = Options.Create(settings ?? new DelegationSettings());
+            var work = new InMemoryDatabase().OpenUnitOfWork();
+            var store = new InMemoryComplexityChainStore(work);
+            Chains = store.Chains;
+            var availability = new ModelAvailability(new InMemoryModelAvailabilityStore(Holds), TimeProvider.System,
+                NullLogger<ModelAvailability>.Instance);
+            var routing = new ComplexityRoutingService(store, options, TimeProvider.System, availability);
+            Service = new ComplexityChainService(store, work, TimeProvider.System, routing, options,
+                NullLogger<ComplexityChainService>.Instance);
+        }
 
-    private static AppDbContext CreateContext(IsolatedTestSchema schema) =>
-        new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        public InMemoryRows<ComplexityChain> Chains { get; }
+        public InMemoryRows<ModelAvailabilityHold> Holds { get; } = new(hold => hold.Id);
+        public ComplexityChainService Service { get; }
+    }
 }

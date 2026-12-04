@@ -1,9 +1,8 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -83,20 +82,20 @@ public sealed class ComplexityRoutingService
         TaskComplexity.Easy,
     ];
 
-    private readonly AppDbContext _db;
+    private readonly IComplexityChainStore _store;
     private readonly DelegationSettings _settings;
     private readonly TimeProvider _time;
     private readonly ModelAvailability? _availability;
     private readonly SubscriptionQuotaGate? _quotaGate;
 
     public ComplexityRoutingService(
-        AppDbContext db,
+        IComplexityChainStore store,
         IOptions<DelegationSettings> settings,
         TimeProvider time,
         ModelAvailability? availability = null,
         SubscriptionQuotaGate? quotaGate = null)
     {
-        _db = db;
+        _store = store;
         _settings = settings.Value;
         _time = time;
         _availability = availability;
@@ -347,20 +346,15 @@ public sealed class ComplexityRoutingService
     public Task<ComplexityChain?> FindActiveAsync(TaskComplexity complexity, CancellationToken ct) =>
         FindActiveAsync(role: null, complexity, ct);
 
-    public async Task<ComplexityChain?> FindActiveAsync(
+    public Task<ComplexityChain?> FindActiveAsync(
         AgentTaskRole? role,
         TaskComplexity complexity,
-        CancellationToken ct)
-    {
-        var live = await SweepExpiredAsync(_db.ComplexityChains
-            .Where(c => c.ClearedAt == null && c.Complexity == complexity && c.Role == role), ct);
-        return live.FirstOrDefault();
-    }
+        CancellationToken ct) =>
+        _store.FindActiveAsync(role, complexity, _time, ct);
 
     public async Task<IReadOnlyList<ComplexityChain>> ListLiveCellsAsync(CancellationToken ct)
     {
-        var live = await SweepExpiredAsync(_db.ComplexityChains
-            .Where(c => c.ClearedAt == null && c.Role != null), ct);
+        var live = await _store.ListActiveRoleCellsAsync(_time, ct);
         if (live.Count == 0)
             return [];
 
@@ -380,63 +374,7 @@ public sealed class ComplexityRoutingService
             .ToList();
     }
 
-    /// <summary>
-    /// Attempts of the lazy <c>NotAfter</c> sweep before a lost race propagates. The sweep is a
-    /// write without a token, so it follows <see cref="ComplexityChainService.UnconditionalAttempts"/>.
-    /// </summary>
     internal const int SweepAttempts = ComplexityChainService.UnconditionalAttempts;
-
-    /// <summary>
-    /// Reads the active rows and clears the expired ones, rotating their token like any clear
-    /// (CARD-1275), so a writer that read such a row before the sweep loses its save. A sweep
-    /// that loses to a writer forgets its copies of the rows it cleared and reads again; the
-    /// writer's row stands. After the last attempt it forgets them too before the error
-    /// propagates, so the shared context does not send the stale clear with the caller's next
-    /// save (CARD-1278: a default-tier task create that catches the error).
-    /// </summary>
-    private async Task<List<ComplexityChain>> SweepExpiredAsync(
-        IQueryable<ComplexityChain> active,
-        CancellationToken ct)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            var rows = await active.ToListAsync(ct);
-            var now = UtcNow();
-            var live = new List<ComplexityChain>(rows.Count);
-            var cleared = new List<ComplexityChain>();
-            foreach (var row in rows)
-            {
-                if (row.NotAfter is { } notAfter && notAfter <= now)
-                {
-                    row.ClearedAt = now;
-                    row.ConcurrencyToken = Guid.NewGuid();
-                    cleared.Add(row);
-                    continue;
-                }
-
-                live.Add(row);
-            }
-
-            if (cleared.Count == 0)
-                return live;
-            try
-            {
-                await _db.SaveChangesAsync(ct);
-                return live;
-            }
-            catch (DbUpdateConcurrencyException ex) when (ex.Entries.All(e => e.Entity is ComplexityChain))
-            {
-                // Forget the rows that did not lose as well: their SaveChanges failed with the
-                // lost one, and the next read takes what the database holds.
-                foreach (var entry in ex.Entries)
-                    entry.State = EntityState.Detached;
-                foreach (var row in cleared)
-                    _db.Entry(row).State = EntityState.Detached;
-                if (attempt >= SweepAttempts)
-                    throw;
-            }
-        }
-    }
 
     private static IReadOnlyList<RoutingCandidates.Candidate> FromRow(ComplexityChain row) =>
         row.ParseCandidates()
@@ -548,6 +486,4 @@ public sealed class ComplexityRoutingService
 
         return null;
     }
-
-    private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 }

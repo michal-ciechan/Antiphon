@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -364,6 +365,12 @@ public class AgentTaskAutoTitleTests
             services.AddScoped<IAlertRouter, NullAlertRouter>();
             if (held)
                 services.AddSingleton<IModelAvailability>(new HeldAvailability());
+            services.AddScoped<SpecialistTaskRunner>(sp => new(
+                new SpecialistTaskStore(sp.GetRequiredService<AppDbContext>()),
+                sp.GetRequiredService<IUnitOfWork>(), new EfSetBasedWriter(sp.GetRequiredService<AppDbContext>()),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DiagnoseService>>(),
+                sp.GetService<IAlertService>()));
+            services.AddScoped<IDiagnoseStore, DiagnoseStore>();
             services.AddScoped<DiagnoseService>();
 
             _provider = services.BuildServiceProvider();

@@ -4,10 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -17,7 +14,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class DiagnoseService
 {
-    private readonly AppDbContext _db;
+    private readonly IDiagnoseStore _store;
+    private readonly IUnitOfWork _work;
     private readonly DiagnoseProvisioner _provisioner;
     private readonly DelegationSettings _settings;
     private readonly IEventBus _eventBus;
@@ -27,24 +25,25 @@ public sealed class DiagnoseService
     private readonly SpecialistTaskRunner _runner;
 
     public DiagnoseService(
-        AppDbContext db,
+        IDiagnoseStore store,
+        IUnitOfWork work,
         DiagnoseProvisioner provisioner,
         IOptions<DelegationSettings> settings,
         IEventBus eventBus,
         TimeProvider timeProvider,
         ILogger<DiagnoseService> logger,
-        IModelAvailability? availability = null,
-        IAlertService? alerts = null,
-        SpecialistTaskRunner? runner = null)
+        SpecialistTaskRunner runner,
+        IModelAvailability? availability = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _provisioner = provisioner;
         _settings = settings.Value;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
         _logger = logger;
         _availability = availability;
-        _runner = runner ?? new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), timeProvider, logger, alerts);
+        _runner = runner;
     }
 
     public Task RunAsync(DiagnoseRequest request, CancellationToken ct) =>
@@ -68,7 +67,7 @@ public sealed class DiagnoseService
         if (!_settings.DiagnoseEnabled || !_settings.DiagnoseTitleEnabled)
             return;
 
-        var task = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, tracked: false, ct);
         if (task is null)
             return;
 
@@ -117,10 +116,7 @@ public sealed class DiagnoseService
         }
 
         var cardIdentifier = task.CardId is Guid cardId
-            ? await _db.Cards.AsNoTracking()
-                .Where(c => c.Id == cardId)
-                .Select(c => c.Identifier)
-                .FirstOrDefaultAsync(ct)
+            ? await _store.FindCardIdentifierAsync(cardId, ct)
             : null;
 
         var spec = DiagnoseProvisioner.Spec(_settings);
@@ -195,7 +191,7 @@ public sealed class DiagnoseService
         if (!_settings.DiagnoseEnabled)
             return;
 
-        var card = await _db.Cards.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cardId, ct);
+        var card = await _store.FindCardAsync(cardId, tracked: false, ct);
         if (card is null)
             return;
 
@@ -311,7 +307,7 @@ public sealed class DiagnoseService
         }
         catch (ConflictException)
         {
-            _db.ChangeTracker.Clear();
+            _work.Discard();
             await WriteLedgerAsync(
                 DiagnosisKind.Labels, null, cardId, run.RunTaskId,
                 DiagnosisOutcome.RejectedConflict, run.Result, null,
@@ -350,39 +346,7 @@ public sealed class DiagnoseService
         CancellationToken ct)
     {
         var take = Math.Clamp(limit ?? 50, 1, 200);
-        var query = _db.Diagnoses.AsNoTracking().AsQueryable();
-        if (cardId is Guid cid)
-            query = query.Where(d => d.CardId == cid);
-        if (taskId is Guid tid)
-            query = query.Where(d => d.TaskId == tid);
-        if (since is DateTime sinceUtc)
-        {
-            var start = DateTime.SpecifyKind(sinceUtc.ToUniversalTime(), DateTimeKind.Utc);
-            query = query.Where(d => d.CreatedAt >= start);
-        }
-
-        if (outcome is DiagnosisOutcome o)
-            query = query.Where(d => d.Outcome == o);
-        if (kind is DiagnosisKind k)
-            query = query.Where(d => d.Kind == k);
-
-        var rows = await query
-            .OrderByDescending(d => d.CreatedAt)
-            .Take(take)
-            .ToListAsync(ct);
-
-        var cardIds = rows.Where(d => d.CardId is not null).Select(d => d.CardId!.Value).Distinct().ToList();
-        var taskIds = rows.Where(d => d.TaskId is not null).Select(d => d.TaskId!.Value).Distinct().ToList();
-        var cards = cardIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await _db.Cards.AsNoTracking()
-                .Where(c => cardIds.Contains(c.Id))
-                .ToDictionaryAsync(c => c.Id, c => c.Identifier, ct);
-        var tasks = taskIds.Count == 0
-            ? new Dictionary<Guid, Guid>()
-            : await _db.AgentTasks.AsNoTracking()
-                .Where(t => taskIds.Contains(t.Id))
-                .ToDictionaryAsync(t => t.Id, t => t.Id, ct);
+        var (rows, cards, tasks) = await _store.ListAsync(cardId, taskId, since, outcome, kind, take, ct);
 
         return rows.Select(d => new DiagnosisDto(
             d.Id,
@@ -406,15 +370,10 @@ public sealed class DiagnoseService
     /// <summary>Kind × outcome counts, wait percentiles, spend, and Applied label distribution.</summary>
     public async Task<DiagnosisStatsDto> StatsAsync(DateTime? since, CancellationToken ct)
     {
-        var query = _db.Diagnoses.AsNoTracking().AsQueryable();
-        DateTime? start = null;
-        if (since is DateTime sinceUtc)
-        {
-            start = DateTime.SpecifyKind(sinceUtc.ToUniversalTime(), DateTimeKind.Utc);
-            query = query.Where(d => d.CreatedAt >= start);
-        }
-
-        var rows = await query.ToListAsync(ct);
+        var start = since is DateTime sinceUtc
+            ? DateTime.SpecifyKind(sinceUtc.ToUniversalTime(), DateTimeKind.Utc)
+            : (DateTime?)null;
+        var rows = await _store.ListForStatsAsync(start, ct);
         var counts = rows
             .GroupBy(d => (d.Kind, d.Outcome))
             .OrderBy(g => g.Key.Kind)
@@ -459,7 +418,7 @@ public sealed class DiagnoseService
         SpecialistRun run,
         CancellationToken ct)
     {
-        var tracked = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var tracked = await _store.FindTaskAsync(taskId, tracked: true, ct);
         if (tracked is null)
             return false;
         if (!string.Equals(tracked.Title, fallback, StringComparison.Ordinal)
@@ -473,7 +432,7 @@ public sealed class DiagnoseService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         tracked.Title = title;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = taskId,
@@ -482,7 +441,7 @@ public sealed class DiagnoseService
                 $"Title set by antiphon-diagnose from \"{excerpt}\" (diagnose task {shortId}, ${run.CostUsd:0.0000})",
             At = now,
         });
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync(
             "AgentTaskChanged",
             new { taskId, rootId = tracked.RootTaskId },
@@ -498,7 +457,7 @@ public sealed class DiagnoseService
         bool forced,
         CancellationToken ct)
     {
-        var tracked = await _db.Cards.FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        var tracked = await _store.FindCardAsync(cardId, tracked: true, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
 
         var existing = BoardService.ParseLabels(tracked.LabelsJson);
@@ -516,34 +475,12 @@ public sealed class DiagnoseService
         tracked.UpdatedAt = now;
         tracked.ConcurrencyToken = Guid.NewGuid();
 
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new ConflictException(
-                $"Card '{tracked.Identifier}' was modified by another operation.", ex);
-        }
-        catch (DbUpdateException ex) when (IsDuplicateRevisionNumber(ex))
-        {
-            throw new ConflictException(
-                $"Card '{tracked.Identifier}' was modified by another operation "
-                + $"({AgentService.DescribeDbFailure(ex)}).",
-                ex);
-        }
+        await _store.SaveLabelsAsync(tracked.Identifier, ct);
 
         await _eventBus.PublishToAllAsync(
             "CardChanged", new { boardId = tracked.BoardId, cardId = tracked.Id }, ct);
         return new CardDiagnosisApplyResult(true, false, merge.Applied, labelsJson);
     }
-
-    private static bool IsDuplicateRevisionNumber(DbUpdateException ex) =>
-        ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_CardRevisions_CardId_RevisionNumber"
-        };
 
     private static void AddCount(Dictionary<string, int> counts, string key) =>
         counts[key] = counts.TryGetValue(key, out var n) ? n + 1 : 1;
@@ -561,9 +498,7 @@ public sealed class DiagnoseService
         var startOfDay = _timeProvider.GetUtcNow().UtcDateTime.Date;
         var start = DateTime.SpecifyKind(startOfDay, DateTimeKind.Utc);
         var end = start.AddDays(1);
-        return await _db.AgentTasks
-            .Where(t => t.Role == AgentTaskRole.Diagnose && t.CreatedAt >= start && t.CreatedAt < end)
-            .SumAsync(t => (decimal?)t.CostUsd, ct) ?? 0m;
+        return await _store.SumSpendAsync(start, end, ct);
     }
 
     private static string ResolveSeatAlias(Agent specialist)
@@ -589,7 +524,7 @@ public sealed class DiagnoseService
         bool forced,
         CancellationToken ct)
     {
-        _db.Diagnoses.Add(new DiagnosisRecord
+        _store.AddDiagnosis(new DiagnosisRecord
         {
             Id = Guid.NewGuid(),
             Kind = kind,
@@ -606,6 +541,6 @@ public sealed class DiagnoseService
             Forced = forced,
             CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
         });
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
     }
 }

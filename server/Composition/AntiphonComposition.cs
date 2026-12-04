@@ -754,6 +754,7 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ILogger<OutputDistillationService>>(), sp.GetService<IAlertService>(),
             sp.GetService<IModelAvailability>()));
         builder.Services.AddScoped<OutputDistillationService>();
+        builder.Services.AddScoped<IDiagnoseStore, DiagnoseStore>();
         builder.Services.AddScoped<DiagnoseService>();
         builder.Services.AddScoped<CardDiagnosisSweep>();
         // The "what is stuck" projection (CARD-0035). Read-only — every verb it names is an endpoint
@@ -1057,6 +1058,7 @@ internal static class AntiphonComposition
     builder.Services.AddScoped<ISpecialistRequestStore, SpecialistRequestPersistence>();
     builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SpecialistRequestHostedService>();
         // CARD-0090: complexity chains. Scoped like the pin/availability readers the walker consumes.
+        builder.Services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         builder.Services.AddScoped<ComplexityRoutingService>();
         builder.Services.AddScoped<ComplexityChainService>();
         // CARD-0072 S5a: durable API-error retry. Singleton for the same reason as compaction —

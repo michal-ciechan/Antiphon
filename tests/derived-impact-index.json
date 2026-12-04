@@ -1080,9 +1080,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 375,
+      "classes": 376,
       "reason": "cap",
-      "owed": 350,
+      "owed": 351,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1175,6 +1175,7 @@
         "CardClosedAttentionTests",
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
         "CardReviewServiceIntegrationTests",
         "CardSpawnModelArgumentTests",
@@ -5447,9 +5448,9 @@
     },
     {
       "path": "server/Application/Services/BoardService.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "BoardCardOrderIntegrationTests",
         "BoardProjectArchiveApiTests",
@@ -5457,8 +5458,8 @@
         "Card1619ExitPersistenceTests",
         "CardAliasApiTests",
         "CardCommentApiTests",
-        "CardDiagnosisSweepTests",
-        "CardEstimateTests"
+        "CardDiagnosisDecisionTests",
+        "CardDiagnosisSweepTests"
       ],
       "owedClasses": [
         "BoardCardOrderIntegrationTests",
@@ -5467,6 +5468,7 @@
         "Card1619ExitPersistenceTests",
         "CardAliasApiTests",
         "CardCommentApiTests",
+        "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
         "CardEstimateTests",
         "CardFilePolicyApiTests",
@@ -7861,9 +7863,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 374,
+      "classes": 375,
       "reason": "cap",
-      "owed": 349,
+      "owed": 350,
       "first": [
         "UnixDeliveryCeilingTests",
         "DispatchHoldVisibilityTests",
@@ -7970,6 +7972,7 @@
         "CardClosedAttentionTests",
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
         "CardReviewServiceIntegrationTests",
         "CardSpawnModelArgumentTests",
@@ -8627,18 +8630,18 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 208,
+      "classes": 209,
       "reason": "cap",
-      "owed": 183,
+      "owed": 184,
       "first": [
+        "PhoneHomeTaskRoutingTests",
         "AgentBundleAttachmentTests",
         "AgentTaskCardBindingTests",
         "AgentTaskDeliveryWatchdogTests",
         "CallerWakeTests",
         "ChannelOutboundIsolatedTests",
         "CodexCliObservationTests",
-        "CompactionRecoveryUnitTests",
-        "ComplexityDispatcherTests"
+        "CompactionRecoveryUnitTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -8690,6 +8693,7 @@
         "CapacityWaitOrphanSweepTests",
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardSpawnModelArgumentTests",
         "CardWorkTransitionServiceTests",
         "ChannelBridgeTests",
@@ -8773,6 +8777,7 @@
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PhoneHomeTaskRoutingTests",
         "PinnedAgentKindTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PoolClaudeEffortTests",
@@ -8801,7 +8806,6 @@
         "SessionRunnerEventPumpTests",
         "SpecialistQualificationTests",
         "SpecialistTaskRunnerDeadlineTests",
-        "SpecialistTaskRunnerDecisionTests",
         "StandingBootStatementBudgetTests",
         "StandingSessionRecoveryHttpTests",
         "StandingSessionSelectionTests",
@@ -9141,9 +9145,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 456,
+      "classes": 457,
       "reason": "cap",
-      "owed": 431,
+      "owed": 432,
       "first": [
         "AttentionServiceTests",
         "ComplexityDispatcherTests",
@@ -9285,6 +9289,7 @@
         "CardClosedAttentionTests",
         "CardCompletionAcceptanceUnitTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDoneWorktreeCleanupTests",
         "CardFilePolicyApiTests",
         "CardIdentifierResolutionTests",
@@ -9960,21 +9965,22 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 131,
+      "classes": 132,
       "reason": "cap",
-      "owed": 106,
+      "owed": 107,
       "first": [
+        "AgentTaskAutoTitleTests",
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskPipelineEndpointTests",
         "AgentTaskProjectScopeTests",
-        "AgentTaskWorktreeBaseResolverTests",
-        "BoardProjectArchiveTests"
+        "AgentTaskWorktreeBaseResolverTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
+        "AgentTaskAutoTitleTests",
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskDecisionQuestionIntegrationTests",
@@ -11014,7 +11020,6 @@
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
-        "ComplexityChainServiceTests",
         "ComplexityCreateTests",
         "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
@@ -11153,6 +11158,7 @@
         "PendingSettlementDeliveryTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
@@ -11668,7 +11674,6 @@
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
-        "ComplexityChainServiceTests",
         "ComplexityCreateTests",
         "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
@@ -11806,6 +11811,7 @@
         "PendingSettlementDeliveryTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
@@ -12050,18 +12056,18 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 157,
+      "classes": 175,
       "reason": "cap",
-      "owed": 132,
+      "owed": 150,
       "first": [
         "C0824RefOnlyContinuationTests",
         "C1744G2HostLoadKeyTests",
         "CheckpointSourceApprovalTests",
+        "ComplexityChainRoleTests",
+        "DefaultRunnerPinTests",
         "ExpectationWatchdogScenarioTests",
         "HostBudgetConcurrencyTests",
-        "LandingTransactionTests",
-        "LegacyCheckNotePublicationTests",
-        "Phase9RunnerDefaultsAndLandMonitorStoreTests"
+        "LandingTransactionTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -12098,6 +12104,7 @@
         "C1744G2HostLoadKeyTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
+        "CapacityRecoveryTaskTests",
         "CardDiagnosisApplyTests",
         "CardDoneWorktreeCleanupTests",
         "CardTaskFileServiceTests",
@@ -12110,8 +12117,15 @@
         "CheckNoteDeliveryHandoffTests",
         "CheckpointSourceApprovalTests",
         "CompletionNoteDurableSweepTests",
+        "ComplexityChainRaceTests",
+        "ComplexityChainRoleTests",
+        "ComplexityCreateTests",
+        "ComplexityDispatcherTests",
+        "ComplexityEffectiveHttpTests",
+        "ComplexityRoutingWalkTests",
         "DataRetentionServiceTests",
         "DefaultRunnerPinTests",
+        "DefaultRunnerRerouteTests",
         "DelegateBranchDeliveryTests",
         "DispatchBaseNotificationTests",
         "DispatchConcurrencyMigrationTests",
@@ -12128,6 +12142,7 @@
         "ExpectationWatchdogScenarioTests",
         "GrokRulesInitializationTests",
         "GrokRulesTransactionTests",
+        "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
         "HostBudgetConcurrencyTests",
         "HostEndpointTests",
@@ -12138,6 +12153,9 @@
         "LandingTransactionTests",
         "LegacyCheckNotePublicationTests",
         "LinkedUnattemptedQueueWakeTests",
+        "MatrixDefaultComplexityCreateTests",
+        "MatrixDefaultComplexityRoutingTests",
+        "MutationAdmissionTests",
         "OrchestratorInstructionsRefreshTests",
         "OutboundConversionTaskTests",
         "OutputDistillationDeliveryTests",
@@ -12146,6 +12164,7 @@
         "PendingSettlementDeliveryTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
@@ -12176,10 +12195,15 @@
         "PublishedCardCompletionTests",
         "ReceiptScanDestinationIntegrationTests",
         "RemoteWorkspacePreparerTests",
+        "RepositoryMutationLeaseOwnerTests",
+        "RequiredSingleCandidateRefusalTests",
         "ReviewEvidenceRecoveryTests",
         "ReviewLoopTests",
         "ReviewReplyDispatcherPostgresTests",
         "RoutingExhaustedPlacementTests",
+        "RoutingPinCandidateCreateTests",
+        "RoutingPinCandidateDispatchTests",
+        "RoutingPinCandidateTests",
         "RunnerCapacityEndpointTests",
         "RunnerTaskSettlementTests",
         "SessionHealthTests",
@@ -12471,7 +12495,6 @@
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
-        "ComplexityChainServiceTests",
         "ComplexityCreateTests",
         "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
@@ -12609,6 +12632,7 @@
         "PendingSettlementDeliveryTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
@@ -12865,18 +12889,18 @@
     },
     {
       "path": "server/Infrastructure/Data/ModelAvailabilityStore.cs",
-      "classes": 41,
+      "classes": 40,
       "reason": "cap",
-      "owed": 16,
+      "owed": 15,
       "first": [
-        "RoutingPinCreateTests",
         "AgentSupervisionTests",
         "AgentTaskReplyIntegrationTests",
         "CapacityRecoveryRefusalTests",
         "CapacityRecoveryTaskTests",
         "ChannelBridgeTests",
         "DispatchHoldVisibilityTests",
-        "EfCompiledQueryCacheTests"
+        "EfCompiledQueryCacheTests",
+        "ModelAvailabilityDispatcherTests"
       ],
       "owedClasses": [
         "AgentSupervisionTests",
@@ -12892,7 +12916,6 @@
         "OutputDistillationDispatchTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
-        "RoutingPinCreateTests",
         "StandingSessionSelectionTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -13170,7 +13193,6 @@
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
-        "ComplexityChainServiceTests",
         "ComplexityCreateTests",
         "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
@@ -13309,6 +13331,7 @@
         "PendingSettlementDeliveryTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
@@ -15352,22 +15375,23 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "BoardWorkflowStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9RoutingAndAcceptanceStoreTests",
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
-        "Phase9WatchdogAndSpecialistHealthStoreTests",
-        "TranscriptUsageReaderTests"
+        "Phase9WatchdogAndSpecialistHealthStoreTests"
       ],
       "owedClasses": [
         "BoardWorkflowStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9RoutingAndAcceptanceStoreTests",
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
         "Phase9SettlementAndMirrorStoreTests",
@@ -16723,9 +16747,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 641,
+      "classes": 642,
       "reason": "cap",
-      "owed": 616,
+      "owed": 617,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -16880,6 +16904,7 @@
         "CardClosedAttentionTests",
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
         "CardFileBoardLookupTests",
         "CardFileGitFailureAcceptanceTests",
@@ -17460,9 +17485,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/MockEventBus.cs",
-      "classes": 235,
+      "classes": 236,
       "reason": "cap",
-      "owed": 210,
+      "owed": 211,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandQueueAgingTests",
@@ -17540,6 +17565,7 @@
         "Card1761RunnerReadPollTests",
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDoneWorktreeCleanupTests",
         "CardFilePrivacyConcurrencyTests",
         "CardFilePrivacyOwnershipTests",
@@ -17756,22 +17782,24 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 40,
+      "classes": 42,
       "reason": "cap",
-      "owed": 15,
+      "owed": 17,
       "first": [
+        "ChannelOutboundFailurePolicyTests",
         "ExpectationNudgeDeliveryUnitTests",
         "ExpectationWatchdogSchedulingUnitTests",
         "HerdrSupervisionStateUnitTests",
         "HostBudgetServiceTests",
         "LandNotificationDestinationUnitTests",
         "LegacyCheckNotePublicationUnitTests",
-        "OutputDistillationRequestUnitTests",
-        "ReviewEvidenceRecoveryUnitTests"
+        "OutputDistillationRequestUnitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
         "CardTaskFileServiceTests",
+        "ChannelOutboundFailurePolicyTests",
+        "ComplexityChainServiceTests",
         "ExpectationNudgeDeliveryUnitTests",
         "ExpectationResponseTests",
         "ExpectationWatchdogSchedulingUnitTests",
@@ -18229,7 +18257,6 @@
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
-        "ComplexityChainServiceTests",
         "ComplexityCreateTests",
         "ComplexityDispatcherTests",
         "ComplexityRoutingWalkTests",
@@ -18350,6 +18377,7 @@
         "PendingNoteWithholdTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
@@ -23025,6 +23053,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IDiagnoseStore.cs",
+      "classes": [
+        "CardDiagnosisDecisionTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IExpectationNudgeDeliveryStore.cs",
       "classes": [
         "ExpectationNudgeDeliveryUnitTests"
@@ -27074,6 +27108,7 @@
       "classes": [
         "AgentTaskAutoTitleTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
         "DiagnoseProvisionerTests",
         "ProductionRunnerIsolationTests"
@@ -27092,7 +27127,8 @@
       "path": "server/Application/Services/DiagnoseService.cs",
       "classes": [
         "AgentTaskAutoTitleTests",
-        "CardDiagnosisApplyTests"
+        "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests"
       ]
     },
     {
@@ -29602,8 +29638,11 @@
     {
       "path": "server/Application/Services/SpecialistTaskRunner.cs",
       "classes": [
+        "AgentTaskAutoTitleTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandNotificationRecoveryTests",
+        "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "OutputDistillationTests",
@@ -31611,10 +31650,10 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "LaunchEnvLayersIntegrationTests",
         "PhoneHomeStandingLaunchTests",
-        "PhoneHomeTaskRoutingTests",
         "PinnedProfileLaunchSpecTests",
         "ProjectReadinessTests",
         "SpecialistExecutionIdentityTests",
+        "SpecialistTaskRunnerDecisionTests",
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
         "StandingSpecialistSeatUnitTests",
@@ -32269,7 +32308,6 @@
         "AgentServiceIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionServiceIntegrationTests",
-        "AgentTaskAutoTitleTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskPipelineStatusTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
@@ -32277,6 +32315,7 @@
         "AwayDigestProjectionTests",
         "CardCompletionAcceptanceUnitTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardFilePolicyTests",
         "CardReviewServiceIntegrationTests",
         "CardTaskSettlementTests",
@@ -32539,6 +32578,7 @@
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "RequiredSingleCandidateRefusalTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateCreateTests",
@@ -32575,8 +32615,10 @@
       "classes": [
         "AgentTaskAutoTitleTests",
         "CardDiagnosisApplyTests",
+        "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
         "DiagnosisEndpointTests",
+        "Phase9ChainAndDiagnoseStoreTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -34252,6 +34294,32 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/ComplexityChainStore.cs",
+      "classes": [
+        "CapacityRecoveryTaskTests",
+        "ComplexityChainRaceTests",
+        "ComplexityChainRoleTests",
+        "ComplexityCreateTests",
+        "ComplexityDispatcherTests",
+        "ComplexityEffectiveHttpTests",
+        "ComplexityRoutingWalkTests",
+        "DefaultRunnerPinTests",
+        "DefaultRunnerRerouteTests",
+        "DispatchHoldVisibilityTests",
+        "HeldStandingAgentChainTests",
+        "MatrixDefaultComplexityCreateTests",
+        "MatrixDefaultComplexityRoutingTests",
+        "MutationAdmissionTests",
+        "Phase9ChainAndDiagnoseStoreTests",
+        "RepositoryMutationLeaseOwnerTests",
+        "RequiredSingleCandidateRefusalTests",
+        "RoutingExhaustedPlacementTests",
+        "RoutingPinCandidateCreateTests",
+        "RoutingPinCandidateDispatchTests",
+        "RoutingPinCandidateTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/DbCallSiteMetrics.cs",
       "classes": [
         "DbCallSiteMetricsTests",
@@ -34286,6 +34354,14 @@
       "path": "server/Infrastructure/Data/DelegationCostBackfillStore.cs",
       "classes": [
         "DelegationCostBackfillStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/DiagnoseStore.cs",
+      "classes": [
+        "AgentTaskAutoTitleTests",
+        "CardDiagnosisApplyTests",
+        "Phase9ChainAndDiagnoseStoreTests"
       ]
     },
     {
@@ -34558,7 +34634,6 @@
         "CodexDelegateDispatchTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
-        "ComplexityChainServiceTests",
         "ComplexityCreateTests",
         "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
@@ -34576,7 +34651,8 @@
         "RequiredSingleCandidateRefusalTests",
         "RoutingPinCandidateCreateTests",
         "RoutingPinCandidateDispatchTests",
-        "RoutingPinCandidateTests"
+        "RoutingPinCandidateTests",
+        "RoutingPinCreateTests"
       ]
     },
     {
@@ -34903,8 +34979,10 @@
     {
       "path": "server/Infrastructure/Data/SpecialistTaskStore.cs",
       "classes": [
+        "AgentTaskAutoTitleTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandNotificationRecoveryTests",
+        "CardDiagnosisApplyTests",
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "OutputDistillationTests",
@@ -48539,6 +48617,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryComplexityChainStore.cs",
+      "classes": [
+        "ComplexityChainServiceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDecisionQuestionFixture.cs",
       "classes": [
         "AgentTaskDecisionQuestionUnitTests"
@@ -48585,6 +48669,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryModelAvailabilityStore.cs",
       "classes": [
+        "ComplexityChainServiceTests",
         "ModelAvailabilityTests"
       ]
     },
@@ -48619,6 +48704,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistStore.cs",
       "classes": [
+        "CardDiagnosisDecisionTests",
         "CheckInterpreterProvisionerTests",
         "DiagnoseProvisionerTests",
         "OutputDistillerProvisionerTests",
@@ -48631,10 +48717,10 @@
         "AlertPersistenceTests",
         "BlockedTaskParkingUnitTests",
         "CardCompletionAcceptanceUnitTests",
+        "CardDiagnosisDecisionTests",
         "CardWorktreeCleanupExecutorUnitTests",
         "CardWorktreeCleanupServiceUnitTests",
         "CardWorktreeMirrorReceiptUnitTests",
-        "ChannelOutboundFailurePolicyTests",
         "ChannelOutboundMetadataRepairUnitTests",
         "CompactionRecoveryUnitTests",
         "DispatchBaseWarningIntentUnitTests",
