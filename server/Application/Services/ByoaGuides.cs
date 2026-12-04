@@ -110,8 +110,10 @@ public static class ByoaGuides
             | Read typed intake text (a PR link) | `POST {{BASE_URL}}/api/review-runs/resolve` | reviews.dryrun |
             | Validate a workflow graph | `POST {{BASE_URL}}/api/review-workflows/validate` | reviews.dryrun |
 
-            What a dry run would have posted is `dryRunWrites` in `GET {{BASE_URL}}/api/review-runs/{id}` (reviews.read).
-            Publishing it posts to the code host, so it is under "Change things".
+            A dry run stops at the first gate or wait (or before branch maintenance) and ends as `Closed`; there is nothing
+            to close. What it would have posted is `dryRunWrites` in `GET {{BASE_URL}}/api/review-runs/{id}` (reviews.read).
+            Publishing it posts to the code host, so it is under "Change things". More: "Dry runs (review without posting)"
+            in docs/features/012-review-engine/getting-started.md in the repository.
 
             ## Change things
 

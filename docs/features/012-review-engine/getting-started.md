@@ -1054,7 +1054,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change, fenced so the suggestion is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
-| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. It ends at the first enabled gate or event wait, or before branch maintenance. It records the writes from the steps it reaches (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). The stopping step records what the run would wait for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
+| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
 | `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · 3m12s · [run](link)`. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
@@ -1070,6 +1070,55 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `GatesOff:<node-id>:<n>` | none | Section 7.4 |
 | `MergeMethod` | rebase | Section 7.4 |
 | `Repos:<repo>:<rule>` | none | Per-repo approval rules; see below |
+
+### Dry runs (review without posting)
+
+A dry run (GitHub #88) reviews a PR without writing to it. It reads the PR from the code host and runs the
+workflow, but every write it would make is held on the run instead of sent. Use it to try a workflow, a
+model or a check on a real PR, or to shadow a repo before going live.
+
+Starting one:
+- One run: tick **Dry run** in New review, or send `"dryRun": true` to `POST /api/review-runs`.
+- Every run of a repo: set `Review:Policy:Repos:<repo>:DryRun` to true (or `Review:Policy:DryRun` for all repos).
+- A BYOA key needs only `reviews.dryrun` to start one.
+
+What it does:
+- It stops at the first enabled gate or event wait, saying what it would have waited for, or before branch
+  maintenance. It then ends as `Closed`, so there is nothing to close. `POST /api/review-runs/{id}/close`
+  on it changes nothing. A dry run that fails ends `Failed`, like any run.
+- Each held write is in `dryRunWrites` in the run detail (`GET /api/review-runs/{id}`): `at`, `kind`, `sha`,
+  `summary`, `body` and, for a review, its inline `comments`. Kinds are `review`, `reply`, `resolve`,
+  `status`, `approve`, `update-branch`, `merge`, `comment` and `reaction`. The run header shows a
+  "dry run · N writes held" badge that lists them.
+- A dry run is never the PR's open run, so it neither blocks nor replaces a live review, and a live
+  review does not block it.
+- Replies to an explicit PR comment command (`/antiphon review` or `/antiphon recheck`, section 7.5) are
+  still posted, with the 👀 reaction, because they answer the person who asked.
+- In the runs list (`GET /api/review-runs`) a dry run has `dryRun: true`. With `active=true` a finished
+  dry run is left out, like any `Closed` run.
+
+Publishing it: `POST /api/review-runs/{id}/publish-dry-run` posts the last recorded review as it was
+recorded, without running a model again, and adds a `published` write. With `?approve=true` it also
+posts the recorded approval (a `published-approval` write). It refuses while the run is Queued or
+Running, when no review was recorded, when it is already published, and once the PR head has moved
+past the recorded SHA (start a new dry run then). A BYOA key needs `reviews.write` for it, and
+`reviews.approve` as well with `?approve=true` (GitHub #144).
+
+Example:
+
+```bash
+# 1. Start a dry run.
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"host":"GitHub","repo":"acme/shop","prNumber":42,"dryRun":true}' \
+  $BASE/api/review-runs                     # 201 { "id": "<run>", "dryRun": true, ... }
+
+# 2. When the run is Closed, read what it would have posted.
+curl $BASE/api/review-runs/<run> | jq '.status, (.dryRunWrites[] | {kind, summary})'
+
+# 3a. Post the recorded review (and approval) to the PR...
+curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
+# 3b. ...or do nothing: the dry run is already closed and nothing was sent.
+```
 
 ### Per-repo approval rules
 
