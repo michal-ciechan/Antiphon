@@ -107,9 +107,11 @@ public sealed class DelegateWatchDeliveryTests
             retry.Status.ShouldBe(AgentTaskStatus.Queued);
         }
 
-        // The dispatcher attempts a worktree from this plain directory and fails before launch.
+        // An unscoped checkout has no sibling inspection to complete. The dispatcher reaches
+        // repository admission and fails before launch because this directory has no Git metadata.
         var plain = Directory.CreateDirectory(Path.Combine(rig.World.CallerDirectory, "plain")).FullName;
         await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
+            .SetProperty(t => t.CardId, (Guid?)null)
             .SetProperty(t => t.Workspace, WorkspaceMode.Worktree)
             .SetProperty(t => t.WorkingDirectory, plain)
             .SetProperty(t => t.RepoPath, plain));
@@ -117,8 +119,11 @@ public sealed class DelegateWatchDeliveryTests
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
 
         var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
-        failed.Status.ShouldBe(AgentTaskStatus.Failed);
+        var dispatchEvents = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == taskId)
+            .OrderBy(e => e.At).Select(e => e.Detail).ToListAsync();
+        failed.Status.ShouldBe(AgentTaskStatus.Failed, string.Join("\n", dispatchEvents));
         failed.DispatchedAt.ShouldBeNull();
+        failed.FailureReason.ShouldNotBeNull().ShouldStartWith("Dispatch failed before a session existed:");
         failed.NextStage.ShouldBe(PipelineHandoffKind.Land);
         failed.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
         var failure = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == taskId
