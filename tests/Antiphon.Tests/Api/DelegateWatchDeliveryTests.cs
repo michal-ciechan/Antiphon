@@ -121,6 +121,13 @@ public sealed class DelegateWatchDeliveryTests
         builder.Services.AddScoped<IReviewStore, ReviewStore>();
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddScoped(_ => new ReviewViewer("delegate-watch-test", null, []));
+        // Keep the endpoint's real service on this database without resolving optional
+        // dispatch dependencies registered above solely for route metadata.
+        builder.Services.AddScoped(sp => new AgentTaskService(
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
+            sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
+            sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<AgentTaskService>>()));
         var app = builder.Build();
         try
         {
