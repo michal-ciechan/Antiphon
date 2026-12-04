@@ -80,17 +80,24 @@ Round 4 moves each board's key lookup and all tracker reads before the claim tra
 | R-9 | `TrackerBidirectionalSyncTests.Scheduled_import_commits_while_an_explicit_tracker_read_is_paused` holds the GitHub adapter's HTTP response for one board and verifies the scheduled pass commits an unrelated board's issue before releasing that response. |
 | R-10 | `TrackerBidirectionalSyncTests.Scheduled_import_preserves_the_healthy_board_when_a_later_key_query_fails` injects a PostgreSQL statement failure into the later board's ApiKeys query. It verifies the typed key-store warning, the healthy board's persisted import and the notification count. |
 
+Round 5 captures each stale link's reference ID, card ID, external ID and PostgreSQL `xmin` before the by-ID fetch. The importer compares that observation with the persisted row under the existing claim lock. A changed link stays eligible for a fresh read on the next pass. The system column requires no model change or migration. Reconciliation makes a fresh by-ID request after observing the links so an earlier cached blocker response cannot drive a closure.
+
+| ID | Round 5 proof |
+|---|---|
+| R-11 | `TrackerBidirectionalSyncTests.Scheduled_stale_close_preserves_a_link_refreshed_by_an_earlier_started_explicit_import` gates the tracker responses across two contexts. The scheduled pass reads CLOSED and pauses on a sibling board while an earlier-started explicit pass reads OPEN and commits a timestamp-only refresh. The card stays active and assigned at the same queue position, and the unstarted task stays queued. A subsequent pass with a fresh CLOSED response closes the card, dequeues it and cancels the task. Run the exact method as the red row, then include it in CP-1 on the fix. |
+
 ### Checkpoints
 
-Single namespace-qualified class selectors and the repair witness methods have no suffix collisions in the intended roster. CP-1's execution floor includes the 48 prior cases and both round-4 witnesses. Check newly added methods in the same TRX.
+Single namespace-qualified class selectors and the repair witness methods have no suffix collisions in the intended roster. CP-1's execution floor includes the 50 prior cases and R-11. Check newly added methods in the same TRX. CP-7 reuses the CP-1 build for the named settlement cases, with a provisional one-minute estimate under the existing repair budget.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8, R-9, R-10 | direct class, 0 failed | 50 | 14 |
+| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0363-import/` | portable-server-tracker-import | `/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*` | V-1, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8, R-9, R-10, R-11 | direct class, 0 failed | 51 | 14 |
 | CP-3 | S1-S2 | CP-1 | portable-server-tracker-settings | `/*/Antiphon.Tests.Application/TrackerSettingsValidationTests/*` | R-6 | direct settings class, 0 failed | 5 | 1 |
 | CP-4 | S1-S2 | CP-1 | portable-server-tracker-endpoints | `/*/Antiphon.Tests.Application/TrackerSyncEndpointTests/*` | R-8 | endpoint and notification behavior, 0 failed | 8 | 1 |
 | CP-5 | S1-S2 | CP-1 | tracker-test-lane-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | test-lane-category | one lane classification per test class, 0 failed | 2 | 1 |
 | CP-6 | S1-S2 | `tests/Antiphon.Tests.Invariants -> bin-c0363-fixture-guard/` | tracker-test-fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | test-fixture-cleanup | fixture cleanup guard, 0 failed | 1 | 2 |
+| CP-7 | S1-S2 | CP-1 | portable-server-card-task-settlement | `/*/Antiphon.Tests.Application/CardTaskSettlementTests/*` | R-11 | tracker close and unstarted task cancellation, 0 failed | 8 | 1 |
 
 ### Optional S3 checkpoint
 

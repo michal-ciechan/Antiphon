@@ -246,7 +246,7 @@ public sealed class ExternalTrackerSyncService
         }
 
         var blockers = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
-        var stale = await ReadStaleIssuesAsync(board.Id, tracker, config, cache, issues, ct);
+        var stale = await ReadStaleIssuesAsync(board.Id, tracker, config, issues, ct);
 
         if (blockers.Failed || stale is null)
             result.Failure = TrackerImportFailure.SecondaryReadFailure;
@@ -735,7 +735,6 @@ public sealed class ExternalTrackerSyncService
         Guid boardId,
         IIssueTracker tracker,
         IssueTrackerConfig config,
-        TrackerCache cache,
         IReadOnlyList<TrackedIssue> activeIssues,
         CancellationToken ct)
     {
@@ -743,21 +742,23 @@ public sealed class ExternalTrackerSyncService
             .Select(issue => issue.ExternalId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.Ordinal);
-        var staleRefs = await _db.ExternalIssueRefs
-            .Where(r => r.TrackerKind == config.Kind
-                && r.Card.BoardId == boardId
-                && !activeExternalIds.Contains(r.ExternalId))
-            .Select(r => new { r.Id, r.ExternalId })
-            .ToListAsync(ct);
+        var staleRefs = await (
+            from reference in _db.ExternalIssueRefs
+            join version in IssueReferenceVersions() on reference.Id equals version.Id
+            where reference.TrackerKind == config.Kind
+                && reference.Card.BoardId == boardId
+                && !activeExternalIds.Contains(reference.ExternalId)
+            select new StaleIssueReference(reference.Id, reference.CardId, reference.ExternalId, version.Version))
+            .ToDictionaryAsync(reference => reference.Id, ct);
 
         IReadOnlyList<TrackedIssue> currentIssues = [];
         try
         {
+            // A cached blocker or sibling read can predate the versions we just observed.
             if (staleRefs.Count > 0)
-                currentIssues = await cache.FetchByIdsAsync(
-                    tracker,
+                currentIssues = await tracker.FetchByIdsAsync(
                     config,
-                    staleRefs.Select(r => r.ExternalId).ToList(),
+                    staleRefs.Values.Select(r => r.ExternalId).ToList(),
                     ct);
         }
         catch (Exception ex)
@@ -771,8 +772,14 @@ public sealed class ExternalTrackerSyncService
             .Where(issue => !string.IsNullOrWhiteSpace(issue.ExternalId))
             .GroupBy(issue => issue.ExternalId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        return new StaleIssueRead(staleRefs.Select(r => r.Id).ToArray(), currentByExternalId);
+        return new StaleIssueRead(staleRefs, currentByExternalId);
     }
+
+    // PostgreSQL already versions every reference row. Project the system column without changing
+    // the EF model, so even a refresh that only writes LastSyncedAt advances the observed version.
+    private IQueryable<IssueReferenceVersion> IssueReferenceVersions() =>
+        _db.Database.SqlQueryRaw<IssueReferenceVersion>(
+            """SELECT "Id", xmin::text::bigint AS "Version" FROM "ExternalIssueRefs" """);
 
     private async Task<bool> ReconcileStaleIssuesAsync(
         Board board,
@@ -781,16 +788,19 @@ public sealed class ExternalTrackerSyncService
         DateTime utcNow,
         CancellationToken ct)
     {
-        // Recheck only the refs covered by the HTTP read. A concurrent pass can have linked
-        // another issue or refreshed an existing ref after the stale candidates were selected.
-        var staleRefs = await _db.ExternalIssueRefs
-            .Include(r => r.Card)
-            .ThenInclude(c => c.BoardColumn)
-            .Where(r => read.ReferenceIds.Contains(r.Id)
-                && r.TrackerKind == config.Kind
-                && r.Card.BoardId == board.Id
-                && r.LastSyncedAt <= utcNow)
-            .ToListAsync(ct);
+        // Read the persisted association and version in the same snapshot under the claim lock.
+        var referenceIds = read.References.Keys.ToArray();
+        var staleRefs = await (
+            from reference in _db.ExternalIssueRefs.Include(r => r.Card).ThenInclude(c => c.BoardColumn)
+            join version in IssueReferenceVersions() on reference.Id equals version.Id
+            where referenceIds.Contains(reference.Id)
+                && reference.TrackerKind == config.Kind
+                && reference.Card.BoardId == board.Id
+            select new
+            {
+                Reference = reference,
+                Current = new StaleIssueReference(reference.Id, reference.CardId, reference.ExternalId, version.Version)
+            }).ToListAsync(ct);
         var activeStates = ActiveStateSet(config);
         var terminalColumn = board.Columns
             .OrderBy(c => c.ColumnOrder)
@@ -799,8 +809,17 @@ public sealed class ExternalTrackerSyncService
             return false;
 
         var changed = false;
-        foreach (var staleRef in staleRefs)
+        foreach (var row in staleRefs)
         {
+            var staleRef = row.Reference;
+            // EF can reuse a tracked entity even though Current contains fresh database values.
+            if (row.Current != read.References[row.Current.Id]
+                || staleRef.CardId != row.Current.CardId
+                || staleRef.ExternalId != row.Current.ExternalId)
+            {
+                continue;
+            }
+
             if (read.IssuesByExternalId.TryGetValue(staleRef.ExternalId, out var current)
                 && activeStates.Contains(current.State.Trim()))
             {
@@ -889,8 +908,16 @@ public sealed class ExternalTrackerSyncService
         public StaleIssueRead? StaleIssues { get; } = staleIssues;
     }
 
+    private sealed class IssueReferenceVersion
+    {
+        public Guid Id { get; set; }
+        public long Version { get; set; }
+    }
+
+    private sealed record StaleIssueReference(Guid Id, Guid CardId, string ExternalId, long Version);
+
     private sealed record StaleIssueRead(
-        Guid[] ReferenceIds,
+        IReadOnlyDictionary<Guid, StaleIssueReference> References,
         IReadOnlyDictionary<string, TrackedIssue> IssuesByExternalId);
 }
 

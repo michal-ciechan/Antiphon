@@ -33,6 +33,8 @@ public class TrackerBidirectionalSyncTests
     {
         var tempRoot = NewTempRoot();
         var clock = EchoClock();
+        var agentId = Guid.NewGuid();
+        var taskId = Guid.NewGuid();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var ct = deadline.Token;
         try
@@ -48,7 +50,7 @@ public class TrackerBidirectionalSyncTests
             sibling.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false, repository: "acme/sibling");
             var agent = new Agent
             {
-                Id = Guid.NewGuid(), BoardId = linked.Board.Id, Name = "Assigned",
+                Id = agentId, BoardId = linked.Board.Id, Name = "Assigned",
                 Slug = $"assigned-{Guid.NewGuid():N}", CreatedAt = initial, UpdatedAt = initial
             };
             seed.Agents.Add(agent);
@@ -61,7 +63,6 @@ public class TrackerBidirectionalSyncTests
             card.Description = "Body";
             card.ExternalIssueRef!.RawPayloadJson = openPayload;
             card.ExternalIssueRef.Url = "";
-            var taskId = Guid.NewGuid();
             seed.AgentTasks.Add(new AgentTask
             {
                 Id = taskId, RootTaskId = taskId, CardId = card.Id, Title = "Queued", Goal = "Queued",
@@ -139,6 +140,9 @@ public class TrackerBidirectionalSyncTests
         }
         finally
         {
+            await using var cleanup = CreateContext();
+            await cleanup.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
+            await cleanup.Agents.Where(a => a.Id == agentId).ExecuteDeleteAsync();
             await CleanupAsync(tempRoot);
         }
     }
