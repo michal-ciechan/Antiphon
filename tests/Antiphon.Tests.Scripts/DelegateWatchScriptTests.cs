@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
@@ -116,6 +117,22 @@ public sealed class DelegateWatchScriptTests
         line.ShouldContain("next=decide report=unmarked");
         line.ShouldNotContain("pushed-sha");
         line.ShouldNotContain("next=land");
+    }
+
+    [Test]
+    public void Failed_retry_omits_the_previous_attempts_terminal_facts()
+    {
+        using var watch = new Watch();
+        watch.Run(_ => Detail(First, "Succeeded", next: "Land", report: "Marked"), First).ShouldBe(0);
+        watch.Lines.ShouldHaveSingleItem().ShouldContain("next=land report=marked");
+
+        watch.Run(_ => Detail(First, "Failed", next: "Land", report: "Marked", verdictAttempt: 1),
+            First, "--json").ShouldBe(0);
+        using var json = JsonDocument.Parse(watch.Lines.ShouldHaveSingleItem());
+        var entry = json.RootElement;
+        entry.GetProperty("event").GetString().ShouldBe("CHANGED-SINCE-LAST-WATCH");
+        entry.GetProperty("next").GetString().ShouldBe("unknown", "the Land handoff belongs to the earlier attempt");
+        entry.TryGetProperty("report", out _).ShouldBeFalse();
     }
 
     [Test]
@@ -265,12 +282,48 @@ public sealed class DelegateWatchScriptTests
         File.ReadAllText(watch.StatePath).ShouldBe("incomplete state");
     }
 
+    [Test]
+    [Arguments("--ids-file", 2)]
+    [Arguments("--state-file", 5)]
+    public async Task Refuses_a_fifo_while_its_writer_is_still_open(string flag, int expectedExit)
+    {
+        if (!OperatingSystem.IsLinux())
+            Skip.Test("The FIFO input witness requires Linux mkfifo.");
+
+        using var watch = new Watch();
+        // The known state path lets the state case exercise the ordinary lock and load path.
+        var fifo = flag == "--state-file" ? watch.StatePath : watch.PathOf("ids.fifo");
+        MkFifo(fifo, 0x180).ShouldBe(0, "mkfifo must create a private FIFO");
+        using var writer = File.Open(fifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var args = flag == "--state-file"
+            ? new[] { First, "--timeout-minutes", "1" }
+            : new[] { flag, fifo, "--timeout-minutes", "1" };
+        var run = Task.Run(() => watch.Run(_ => Detail(First, "Succeeded"), args));
+        try
+        {
+            var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(2)));
+            ReferenceEquals(finished, run).ShouldBeTrue(flag + " blocked on an open FIFO");
+            (await run).ShouldBe(expectedExit);
+            watch.Requests.ShouldBeEmpty();
+            (watch.Error + string.Join("\n", watch.Lines)).ShouldContain("regular file");
+        }
+        finally
+        {
+            writer.Dispose();
+            await run;
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "mkfifo")]
+    private static extern int MkFifo(string path, uint mode);
+
     private static NightlyReportHttpResponse Detail(string id, string status, string title = "Publish tests",
-        string? next = null, string? report = null, object? remoteSync = null) =>
+        string? next = null, string? report = null, object? remoteSync = null, int verdictAttempt = 2) =>
         new(200, JsonSerializer.Serialize(new
         {
             summary = new { id, status, role = "Code", title, attempt = 2, reportEvidence = report },
             nextStage = next,
+            verdictAttempt,
             progressEvidence = new { remoteSync },
             result = $"next=land pushed-sha={Sha}",
         }));

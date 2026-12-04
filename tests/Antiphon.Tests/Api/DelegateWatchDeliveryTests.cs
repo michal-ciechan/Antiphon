@@ -1,0 +1,125 @@
+using System.IO.Abstractions;
+using System.Net;
+using Antiphon.Nightly;
+using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Api;
+
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+public sealed class DelegateWatchDeliveryTests
+{
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Watch_admission_preserves_the_complete_report_until_the_parent_receives_it(bool recoverEnqueue)
+    {
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: true, postEvidenceSettleMs: 0);
+        if (recoverEnqueue)
+            rig.Fault.Cut = "note-insert";
+        var (taskId, report) = await rig.SettleReviewAsync(padding: 3);
+        var note = (await rig.NotificationAsync(taskId)).ShouldNotBeNull();
+        var snapshot = TaskCompletionNotification.TryReadSnapshot(note.CompletionSnapshotJson).ShouldNotBeNull();
+        snapshot.RawBody.ShouldContain(report);
+
+        if (recoverEnqueue)
+        {
+            rig.Fault.Throws.ShouldBe(1);
+            (await rig.RowsAsync(taskId)).ShouldBeEmpty();
+            await rig.RestartAsync();
+            rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
+        }
+        else
+        {
+            await rig.FlushAsync();
+            (await rig.RowAsync(taskId)).Status.ShouldBe(QueuedMessageStatus.Pending);
+        }
+        rig.Caller.SubmittedBodies.ShouldBeEmpty();
+
+        var (token, hash) = AgentTaskService.NewToken();
+        await using var db = rig.World.CreateContext();
+        var parent = rig.World.CallerSessionId;
+        await db.AgentSessions.Where(s => s.Id == parent).ExecuteUpdateAsync(set => set.SetProperty(s => s.DelegationTokenHash, hash));
+        await using var app = await StartApiAsync(rig);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var host = NightlyHost.Production(output, error);
+        var options = DelegateCliOptions.Parse(["watch", taskId.ToString("D"), Guid.NewGuid().ToString("D"),
+            "--state-file", Path.Combine(rig.World.CallerDirectory, "watch.json")], new DelegateCliEnvironment
+        {
+            Api = app.Urls.Single(), TaskToken = token, WorkingDirectory = rig.World.CallerDirectory,
+        });
+
+        using var handler = new HttpClientHandler();
+        var http = NightlyReport.HttpTransport(handler);
+        DelegateCli.Run(options, host, new FileSystem(), http, http, null!).ShouldBe(2, error.ToString());
+        output.ToString().ShouldNotContain("FIRST ");
+
+        var watched = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        var stillOwed = await CallerWakeService.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
+            .AnyAsync(t => t.Id == taskId);
+        if (recoverEnqueue)
+            await rig.ScanAsync();
+        rig.Caller.SubmittedBodies.ShouldBeEmpty("recovery still observes the parent's busy turn");
+        await rig.EndCallerTurnAsync();
+        await rig.FlushAsync();
+        await rig.ScanAsync();
+
+        var delivered = (await rig.NotificationAsync(taskId)).ShouldNotBeNull();
+        var prompt = (await rig.CallerPromptsAsync()).Single(p => p.Sequence == delivered.ConfirmingPromptSequence);
+        Should.SatisfyAllConditions(
+            () => watched.LastPolledResultHash.ShouldBeNull("watch must not record the report digest as read"),
+            () => watched.ReceivedReportCompletedAt.ShouldBeNull("watch must leave the parent receipt untouched"),
+            () => stillOwed.ShouldBeTrue("caller-wake must still see a report owed to the parent"),
+            () => prompt.Text.ShouldBe(snapshot.RawBody, "the confirmed UserPrompt must contain the entire producer note"));
+    }
+
+    private static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        foreach (var descriptor in rig.World.ServiceGraph)
+            ((IServiceCollection)builder.Services).Add(descriptor);
+        // Unused endpoints still need their service parameters identified by the mapper.
+        foreach (var type in typeof(AgentTaskService).Assembly.GetTypes().Where(type =>
+                     !type.IsGenericTypeDefinition && !type.IsAbstract && type.Namespace == typeof(AgentTaskService).Namespace))
+            if (!builder.Services.Any(descriptor => descriptor.ServiceType == type))
+                builder.Services.AddScoped(type, _ => throw new InvalidOperationException($"Unexpected endpoint service {type.Name}."));
+
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
+        builder.Services.AddSingleton(Options.Create(new ReviewSettings()));
+        builder.Services.AddSingleton<CodeHostRouter>();
+        builder.Services.AddScoped<IReviewStore, ReviewStore>();
+        builder.Services.AddScoped<ReviewReadScope>();
+        builder.Services.AddScoped(_ => new ReviewViewer("delegate-watch-test", null, []));
+        var app = builder.Build();
+        try
+        {
+            app.UseMiddleware<ExceptionMiddleware>();
+            app.MapAgentTaskEndpoints();
+            await app.StartAsync();
+            return app;
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+}
