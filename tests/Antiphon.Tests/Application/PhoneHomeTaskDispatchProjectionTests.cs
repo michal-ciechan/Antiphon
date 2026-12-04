@@ -127,7 +127,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         using var workspace = new TempWorkspace();
         var taskId = await SeedAsync(schema, workspace.Path, host.AllowedRunnerId, AgentKind.ClaudeCode);
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-        var cache = new HostStatsCache(new HostStatsSettings(), time);
+        var cache = new HostStatsCache(new Antiphon.Server.Application.Settings.HostStatsSettings(), time);
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
         {
             Runners = new() { [host.AllowedRunnerId] = "/work" },
