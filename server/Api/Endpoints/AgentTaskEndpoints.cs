@@ -298,12 +298,13 @@ public static class AgentTaskEndpoints
             ReviewViewer viewer, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            if (http.User.Identity?.IsAuthenticated != true)
-                await service.AuthenticateAsync(http.Request.Headers[TokenHeader].FirstOrDefault(), ct);
-            var taskId = reads.HasInstanceScope(viewer)
-                ? await service.ResolveTaskIdAsync(id, ct)
-                : await reads.ResolveReviewerTaskIdAsync(id, viewer, ct);
-            return Results.Ok(await service.GetWatchStatusAsync(taskId, ct));
+            var token = http.Request.Headers[TokenHeader].FirstOrDefault();
+            var caller = !string.IsNullOrWhiteSpace(token) || http.User.Identity?.IsAuthenticated != true
+                ? await service.AuthenticateAsync(token, ct)
+                : null;
+            if (!reads.HasInstanceScope(viewer))
+                id = (await reads.ResolveReviewerTaskIdAsync(id, viewer, ct)).ToString("D");
+            return Results.Ok(await service.GetWatchStatusAsync(id, caller, ct));
         }).WithMetadata(new RepositoryReviewEndpoint());
 
         tasks.MapPost("/{id}/read", async (
