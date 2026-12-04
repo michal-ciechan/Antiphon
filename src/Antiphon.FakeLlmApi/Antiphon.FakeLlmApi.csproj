@@ -16,6 +16,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <!-- Slice 18: the real-CLI Codex canary that writes the fixture marker moved to the Codex suite. -->
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
   </ItemGroup>
 
 </Project>

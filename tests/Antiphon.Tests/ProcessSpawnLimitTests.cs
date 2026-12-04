@@ -58,7 +58,8 @@ public class ProcessSpawnLimitTests
         typeof(SessionRunnerRuntimeTests),
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
         // Antiphon.Tests.Tui, whose TuiProcessSpawnLimitTests holds them on its floor.
-        typeof(CodexAdapterIntegrationTests),
+        // Herdr/Codex extraction slice 18: CodexAdapterIntegrationTests became CodexRealServiceAdapterTests (real model) and
+        // the CodexContractTests round-trip row (stub provider), both in Antiphon.Agents.Codex.Tests.
         typeof(ClaudeAdapterIntegrationTests),
         typeof(RunnerProcessProbeTests),
         typeof(AgentSessionServiceIntegrationTests),
@@ -69,7 +70,7 @@ public class ProcessSpawnLimitTests
         typeof(SlashCommandMenuReconciliationTests),
         typeof(ClaudeRealCliStubProxyCanaryTests),
         typeof(GrokRealCliStubProxyCanaryTests),
-        typeof(CodexRealCliStubProxyCanaryTests),
+        typeof(CodexProviderEndpointProjectionTests), // slice 18: the real-CLI CodexRealCliStubProxyCanaryTests moved to Antiphon.Agents.Codex.Tests
         // Unit 33: TestDurationTripwireTests runs the tripwire in process (no pwsh child) and left this floor.
         typeof(SessionQueueReceiptPlumbingTests),
         typeof(TaskSupervisionReceiptTests),

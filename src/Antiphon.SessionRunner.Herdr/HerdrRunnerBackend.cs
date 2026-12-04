@@ -11,8 +11,8 @@ namespace Antiphon.SessionRunner;
 /// slice 8 this class lives in the Herdr assembly and reaches them through
 /// <see cref="IHerdrRunnerHost{TSession}"/>, in the same order and under the same locks as before.
 /// <typeparamref name="TSession"/> is the runtime's session class, so the registry is the runtime's own
-/// dictionary. The Herdr state of each session (its pane child, sidecars and placement claim) stays on the
-/// session (<see cref="IHerdrRunnerSession"/>).
+/// dictionary. The Herdr state of each session (its sidecars, placement claim and pane child inputs) is a
+/// <see cref="HerdrSessionState"/> the session holds opaquely (slice 16; <see cref="IHerdrRunnerSession"/>).
 /// </summary>
 internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
     where TSession : class, IHerdrRunnerSession
@@ -397,7 +397,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
                 if (_runtime.WorkspaceUseGate.IsRetiring(sidecar.Cwd))
                 {
                     sessions.TryAdd(sidecar.SessionId, _runtime.NewPendingHerdrSession(
-                        sidecar, _placement,
+                        HerdrSessionState.Pending(sidecar, _placement),
                         "workspace_ownership_conflict"));
                     continue;
                 }
@@ -408,7 +408,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
                     && !SessionGeneration.Equal(existingHerdr.AcceptedStartedAt, sidecarGeneration))
                 {
                     _ = _runtime.NewAdoptedHerdrExitedSession(
-                        sidecar, HerdrExitReasons.RestartPresumedDead);
+                        HerdrSessionState.Retired(sidecar), HerdrExitReasons.RestartPresumedDead);
                 }
 
                 continue;
@@ -437,7 +437,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
                     break;
                 case HerdrBarVerdict.Unreachable:
                     var pending = _runtime.NewPendingHerdrSession(
-                        sidecar, _placement, HerdrPendingReasons.Unreachable);
+                        HerdrSessionState.Pending(sidecar, _placement), HerdrPendingReasons.Unreachable);
                     sessions.TryAdd(sidecar.SessionId, pending);
                     _logger.LogWarning(
                         "Herdr unreachable while adopting session {SessionId}; registered Pending ({Reason}); sidecar retained",
@@ -656,7 +656,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
 
     private void RegisterHerdrExited(HerdrPaneSidecar sidecar, string reason)
     {
-        var exited = _runtime.NewAdoptedHerdrExitedSession(sidecar, reason);
+        var exited = _runtime.NewAdoptedHerdrExitedSession(HerdrSessionState.Retired(sidecar), reason);
         _runtime.SessionTable.TryAdd(sidecar.SessionId, exited);
         HerdrPaneSidecar.Retire(_settings.SessionLogPath, sidecar.SessionId, reason);
         _logger.LogWarning(

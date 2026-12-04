@@ -826,7 +826,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/CodexHerdrRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-stub"
@@ -836,7 +836,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-stub"
@@ -856,13 +856,33 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexComposerContractTests.cs"
       ],
       "sets": [
-        "provider.codex.tui-live"
+        "provider.codex.tui-stub"
       ],
       "full": false,
       "id": "P-TEST-e1467b284edf"
+    },
+    {
+      "paths": [
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTests.cs"
+      ],
+      "sets": [
+        "provider.codex.tui-stub"
+      ],
+      "full": false,
+      "id": "P-TEST-c18c0dec0001"
+    },
+    {
+      "paths": [
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTarget.cs"
+      ],
+      "sets": [
+        "provider.codex.tui-stub"
+      ],
+      "full": false,
+      "id": "P-TEST-c18c0dec0002"
     },
     {
       "paths": [
@@ -896,6 +916,16 @@
     },
     {
       "paths": [
+        "tests/Antiphon.Agents.Codex.Tests/CodexRealServiceAdapterTests.cs"
+      ],
+      "sets": [
+        "provider.codex.tui-live"
+      ],
+      "full": false,
+      "id": "P-TEST-c18c0dec0003"
+    },
+    {
+      "paths": [
         "tests/Antiphon.Agents.Codex.Tests/CodexAuthProbeTests.cs"
       ],
       "sets": [
@@ -926,7 +956,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/GrokHerdrRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Herdr.Tests/GrokHerdrRealCliStubProxyCanaryTests.cs"
       ],
       "sets": [
         "provider.grok.tui-stub"
@@ -1266,7 +1296,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrContractTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -1276,7 +1306,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrWireContractTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -2228,21 +2258,34 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/CodexHerdrRealCliStubProxyCanaryTests.cs",
-        "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexComposerContractTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTarget.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexContractTests.cs",
+        "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Agents.CodexRealCliStubProxyCanaryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs"
+        },
+        {
+          "class": "Antiphon.Agents.Codex.Tests.CodexComposerContractTests",
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexComposerContractTests.cs"
+        },
+        {
+          "class": "Antiphon.Agents.Codex.Tests.CodexContractTests",
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexContractTests.cs"
         },
         {
           "class": "Antiphon.Tests.Agents.CodexHerdrRealCliStubProxyCanaryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/CodexHerdrRealCliStubProxyCanaryTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/CodexHerdrRealCliStubProxyCanaryTests.cs"
         }
       ],
       "prerequisites": [
@@ -2271,10 +2314,10 @@
       "remainderProjects": [],
       "sourceInputs": [
         "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs",
-        "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs",
-        "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexRealServiceAdapterTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
@@ -2283,11 +2326,6 @@
           "class": "Antiphon.Agents.Pty.Tests.CodexCanaryTests",
           "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
           "source": "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs"
-        },
-        {
-          "class": "Antiphon.Agents.Pty.Tests.CodexComposerCanaryTests",
-          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs"
         },
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexDoneDetectionCanaryTests",
@@ -2303,6 +2341,11 @@
           "class": "Antiphon.Agents.Pty.Tests.CodexOverlayCanaryTests",
           "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
           "source": "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
+        },
+        {
+          "class": "Antiphon.Agents.Codex.Tests.CodexRealServiceAdapterTests",
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexRealServiceAdapterTests.cs"
         }
       ],
       "prerequisites": [
@@ -2417,7 +2460,7 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/GrokHerdrRealCliStubProxyCanaryTests.cs",
+        "tests/Antiphon.Herdr.Tests/GrokHerdrRealCliStubProxyCanaryTests.cs",
         "tests/Antiphon.Tests/Agents/GrokRealCliStubProxyCanaryTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
@@ -2430,8 +2473,8 @@
         },
         {
           "class": "Antiphon.Tests.Agents.GrokHerdrRealCliStubProxyCanaryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/GrokHerdrRealCliStubProxyCanaryTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/GrokHerdrRealCliStubProxyCanaryTests.cs"
         }
       ],
       "prerequisites": [
@@ -2892,8 +2935,8 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs",
-        "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs",
+        "tests/Antiphon.Herdr.Tests/HerdrContractTests.cs",
+        "tests/Antiphon.Herdr.Tests/HerdrWireContractTests.cs",
         "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
@@ -2905,14 +2948,14 @@
           "source": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
         },
         {
-          "class": "Antiphon.SessionRunner.Tests.HerdrLabelFollowLiveTests",
+          "class": "Antiphon.SessionRunner.Tests.HerdrContractTests",
           "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
-          "source": "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs"
+          "source": "tests/Antiphon.Herdr.Tests/HerdrContractTests.cs"
         },
         {
-          "class": "Antiphon.SessionRunner.Tests.HerdrNamedTabPlacementLiveTests",
+          "class": "Antiphon.SessionRunner.Tests.HerdrWireContractTests",
           "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
-          "source": "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs"
+          "source": "tests/Antiphon.Herdr.Tests/HerdrWireContractTests.cs"
         }
       ],
       "prerequisites": [
@@ -4046,7 +4089,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "e5ef1deec39bb0678cc307fe54ebecd9d977d3c75808222ddd884c116d0427c5",
+  "catalogHash": "91e832a37bacc7db0441afa389a5620ea1fd9f3cdab385830b3cb0b804589bd2",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

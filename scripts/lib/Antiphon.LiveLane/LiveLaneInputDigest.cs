@@ -157,8 +157,21 @@ namespace Antiphon.LiveLane
         /// The Herdr/Codex extraction slice 13b moved it from 8e96cc07 to c560203e: P-SERVER-CODEX (src/Antiphon.Server.Codex,
         /// which now holds the moved Codex integration) also selects the provider.codex sets, e2e.remainder, server.core,
         /// server.runners and tests.tui, and the catalog and policy hashes were resealed.
+        /// The Herdr/Codex extraction slice 17b moved it from c560203e to 05eff3d1: the Codex and Grok Herdr canaries moved to
+        /// Antiphon.Herdr.Tests (their rc exclusion rows move to suite herdr and their selection paths and members follow), the
+        /// two Herdr live-class rows become HerdrContractTests and HerdrWireContractTests, and the catalog and policy hashes
+        /// were resealed.
+        /// The Herdr/Codex extraction slice 18 moved it from 05eff3d1 to 6be335e4: three real-CLI Codex classes moved to
+        /// Antiphon.Agents.Codex.Tests (their rc exclusion rows move to suite codex), CodexAdapterIntegrationTests and
+        /// CodexComposerCanaryTests became the CodexContractTests and CodexComposerContractTests rows, provider.codex.tui-stub
+        /// gained the contract files and members (tui-live lost the composer canary), and the catalog and policy hashes were
+        /// resealed.
+        /// The slice 18 review fixes moved it from 6be335e4 to d92b2ec8: the real-model round trip came back as
+        /// CodexRealServiceAdapterTests (the former CodexAdapterIntegrationTests rc exclusion row, renamed, plus a new
+        /// CodexContractTests row; selection set provider.codex.tui-live gained the class), and the catalog and policy hashes
+        /// were resealed.
         /// </summary>
-        public const string Pinned = "c560203e41fe09bd25c283a3e9592427ff6461efe2e374752e6526e656a7e84f";
+        public const string Pinned = "d92b2ec82bfcf41f99c00e8c6e9a15a540ae04cc91698753237e2c32939c4176";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

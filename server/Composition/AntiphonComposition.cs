@@ -792,6 +792,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IProjectSetupStore, ProjectSetupStore>();
         builder.Services.AddScoped<IGrokRulesStore, GrokRulesStore>();
         builder.Services.AddScoped<ProjectSetupService>();
+        builder.Services.AddScoped<IBoardStore, BoardStore>();
+        builder.Services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         builder.Services.AddScoped<BoardService>();
         builder.Services.AddScoped<CardTaskSettlement>();
         builder.Services.AddScoped<CardService>();
@@ -867,6 +869,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
         builder.Services.AddScoped<IRetirementCommandJournal, RetirementCommandJournal>();
         builder.Services.AddScoped<WorkspaceUseAdmission>();
+        builder.Services.AddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         builder.Services.AddScoped<TaskWorktreeRetirementService>();
         builder.Services.AddScoped<AgentSupervisorService>();
         builder.Services.AddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();

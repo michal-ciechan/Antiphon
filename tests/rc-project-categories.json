@@ -196,6 +196,9 @@
       "server",
       "shared-pty-runner"
     ],
+    "tests/Antiphon.FakeCodex/Antiphon.FakeCodex.csproj": [
+      "codex-runner"
+    ],
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj": [
       "git-operations"
     ],

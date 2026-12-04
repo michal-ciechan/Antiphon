@@ -66,6 +66,7 @@
         "src/Antiphon.PtyHost*/**",
         "src/Antiphon.FakeClaude/**",
         "src/Antiphon.FakeGrok/**",
+        "tests/Antiphon.FakeCodex/**",
         "tests/Antiphon.Agents.Pty.Tests/**",
         "tests/Antiphon.PtyHost.Tests/**"
       ]

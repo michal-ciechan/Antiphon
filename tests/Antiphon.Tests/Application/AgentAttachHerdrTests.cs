@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -691,6 +692,8 @@ public class AgentAttachHerdrTests
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
         services.AddScoped<CardService>();
+        services.AddScoped<IBoardStore, BoardStore>();
+        services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         services.AddScoped<BoardService>();
         services.AddScoped<HerdrLaunchContextResolver>();
         // The attach workspace-key resolver now lives in the lane (Herdr boundary slice 5); this

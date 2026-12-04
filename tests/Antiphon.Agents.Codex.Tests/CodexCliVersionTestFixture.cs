@@ -6,6 +6,7 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Shouldly;
 
 namespace Antiphon.SessionRunner.Tests;
 
@@ -41,7 +42,18 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
         // in the runner assembly, and the baseline's actual producer has neither.
         var probeType = typeof(SessionRunnerRuntime).Assembly.GetType("Antiphon.SessionRunner.CodexCliVersionProbe")
             ?? CodexRunnerAssembly()?.GetType("Antiphon.SessionRunner.CodexCliVersionProbe");
-        if (probeType is null) return; // The baseline's actual producer has no probe evidence.
+        var probeSeam = typeof(SessionRunnerRuntime).GetProperty("CodexCliProbe", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (probeType is null)
+        {
+            // The one producer the fixture deliberately allows without a probe is the baseline's, which predates the
+            // probe altogether: its runtime has no CodexCliProbe seam either, so there is no probe evidence to build.
+            if (probeSeam is null) return;
+            // Slice 17b: anything else is a moved or renamed probe, and the tests would pass vacuously on Local().
+            throw new ShouldAssertException(
+                "SessionRunnerRuntime has a CodexCliProbe seam, but Antiphon.SessionRunner.CodexCliVersionProbe is in "
+                + "neither Antiphon.SessionRunner nor Antiphon.SessionRunner.Codex. A rename or move must update "
+                + "CodexCliVersionTestFixture; the probe tests must not fall back to building no probe.");
+        }
         var settingsType = probeType.Assembly.GetType("Antiphon.SessionRunner.CodexCliVersionSettings")!;
         var settings = Activator.CreateInstance(settingsType)!;
         settingsType.GetProperty("Executable")!.SetValue(settings, Executable);
@@ -50,7 +62,7 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
         Probe = Activator.CreateInstance(probeType, probeClock ?? Clock, new PhoneHomeProcessIdentity(), options,
             (Func<ProcessStartInfo, Process>)Start,
             (Func<string, int, byte[]>)Read);
-        typeof(SessionRunnerRuntime).GetProperty("CodexCliProbe", BindingFlags.Instance | BindingFlags.NonPublic)!
+        probeSeam.ShouldNotBeNull("the CodexCliVersionProbe type exists, so SessionRunnerRuntime must expose its CodexCliProbe seam")
             .SetValue(Runtime, Probe);
     }
 

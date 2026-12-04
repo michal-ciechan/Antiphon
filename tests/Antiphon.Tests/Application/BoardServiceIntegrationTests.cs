@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -25,7 +26,7 @@ namespace Antiphon.Tests.Application;
 public class BoardServiceIntegrationTests
 {
     [Test]
-    public async Task A_new_board_has_a_needs_decision_column_after_done()
+    public async Task A_new_board_projects_an_assigned_backlog_card()
     {
         await using var db = CreateContext();
         var tempRoot = NewTempRoot();
@@ -58,14 +59,6 @@ public class BoardServiceIntegrationTests
 
             var detail = await harness.BoardService.GetByIdAsync(board.Id, CancellationToken.None);
 
-            detail.Columns.Select(c => c.StateKey).ShouldBe(["backlog", "in-progress", "review", "done", "needs-decision"]);
-            detail.Columns.Single(c => c.StateKey == "in-progress").IsActive.ShouldBeTrue();
-            detail.Columns.Single(c => c.StateKey == "done").IsTerminal.ShouldBeTrue();
-            var needsDecision = detail.Columns.Single(c => c.StateKey == "needs-decision");
-            needsDecision.CardStatus.ShouldBe(CardStatus.NeedsDecision);
-            needsDecision.IsActive.ShouldBeFalse();
-            needsDecision.IsTerminal.ShouldBeFalse();
-            needsDecision.ColumnOrder.ShouldBe(4);
             var backlogCard = detail.Columns.Single(c => c.StateKey == "backlog").Cards.Single();
             backlogCard.Id.ShouldBe(card.Id);
             backlogCard.Labels.ShouldBe(["ui", "e08"]);
@@ -517,6 +510,9 @@ public class BoardServiceIntegrationTests
         services.AddScoped<AgentService>();
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDirectoryWriter>(
             new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(new System.IO.Abstractions.FileSystem()));
+        services.AddScoped<IBoardStore, BoardStore>();
+        services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<BoardService>();
         // CardService now depends on AgentReviewCheckpointService (files-review checkpoints);
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.

@@ -9,7 +9,7 @@ namespace Antiphon.Agents.Pty.Tests;
 /// real CLI so a codex-cli update that changes the TUI goes red here first rather than silently
 /// putting <c>RunnerCodexAdapter</c> back on a heuristic that does not fit.
 ///
-/// <para>The sibling <see cref="CodexComposerCanaryTests"/> pins what the composer does with what we
+/// <para>The sibling <c>CodexComposerCanaryTests</c> (now the <see cref="Antiphon.Agents.Codex.Tests.CodexComposerContractTests"/> rows) pins what the composer does with what we
 /// TYPE; this pins what the TUI does while it THINKS, and what the rollout says about it. The four
 /// facts, all measured 2026-08-20 (codex-cli 0.147.0, gpt-5.6-luna @ low, modern ConPTY, the
 /// production <see cref="PtyAgentRunner"/> at 120x30 in a fresh temp cwd):</para>
@@ -209,7 +209,7 @@ public class CodexDoneDetectionCanaryTests
     /// not exist until the session's first TURN, and other agents on this machine write their own
     /// rollouts into the same CODEX_HOME, so "the newest new file" would hand this test a stranger's
     /// transcript (the CARD-0006 failure, in a test). Same shape as
-    /// <c>CodexComposerCanaryTests.PromptProbe</c>.
+    /// <c>CodexComposerCanaryTests.PromptProbe</c> (deleted in slice 18).
     /// </summary>
     private sealed class RolloutProbe(HashSet<string> before, string cwd)
     {

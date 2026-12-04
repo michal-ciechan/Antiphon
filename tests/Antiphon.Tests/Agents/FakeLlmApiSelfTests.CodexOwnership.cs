@@ -66,7 +66,7 @@ public partial class FakeLlmApiSelfTests
             }
             finally
             {
-                CodexRealCliStubProxyCanaryTests.CleanupExecFixture(overlay);
+                overlay?.Dispose(); // the moved canary's CleanupExecFixture (slice 18: Antiphon.Agents.Codex.Tests)
             }
 
             Directory.Exists(candidate).ShouldBeFalse();

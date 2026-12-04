@@ -1,5 +1,5 @@
 using Antiphon.SessionRunner.Contracts;
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -9,8 +9,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -24,7 +22,10 @@ public sealed class TaskWorktreeRetirementService
         [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly AppDbContext _db;
+    private readonly ITaskWorktreeRetirementStore _store;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IRowLocks _rowLocks;
+    private readonly ITaskWorkspaceContextReader _workspaceContexts;
     private readonly TimeProvider _clock;
     private readonly WorktreeResidueSettings _settings;
     private readonly GitSettings _git;
@@ -54,7 +55,10 @@ public sealed class TaskWorktreeRetirementService
     public const string LegacyReleasePaced = "legacy_release_paced";
 
     public TaskWorktreeRetirementService(
-        AppDbContext db,
+        ITaskWorktreeRetirementStore store,
+        IUnitOfWork unitOfWork,
+        IRowLocks rowLocks,
+        ITaskWorkspaceContextReader workspaceContexts,
         TimeProvider clock,
         IOptions<WorktreeResidueSettings> settings,
         IOptions<GitSettings> git,
@@ -76,7 +80,10 @@ public sealed class TaskWorktreeRetirementService
         _remoteWorkspace = remoteWorkspace;
         _retention = retention;
         _legacyRelease = legacyRelease;
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
+        _rowLocks = rowLocks;
+        _workspaceContexts = workspaceContexts;
         _clock = clock;
         _settings = settings.Value;
         _git = git.Value;
@@ -141,9 +148,9 @@ public sealed class TaskWorktreeRetirementService
         string sourceSha, string callerIdentity, Guid? callerSessionId, Guid? callerTaskId, bool ownBranchDestination,
         CancellationToken ct)
     {
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
-        var task = await _db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct)
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
+        await _rowLocks.LockAsync<AgentTask>(taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId.ToString());
 
         if (DesktopWorkspaceCleanup.Reason(task) is { } desktopReason)
@@ -181,11 +188,10 @@ public sealed class TaskWorktreeRetirementService
         var dispositions = body.HandoffDispositions ?? [];
         if (!HandoffResolved(task, dispositions))
             throw new ConflictException("Outstanding handoffs require an explicit disposition.", "handoff_pending");
-        if (await HasRecoveryDebtAsync(task, ct))
+        if (await _store.HasRecoveryDebtAsync(task.Id, ct))
             throw new ConflictException("Open commit, merge or landing recovery blocks retirement.", "recovery_debt");
 
-        var existing = await _db.TaskWorktreeRetirements.SingleOrDefaultAsync(
-            r => r.TaskId == task.Id && r.TaskAttempt == task.Attempt && r.Active, ct);
+        var existing = await _store.FindActiveForUpdateAsync(task.Id, task.Attempt, ct);
         if (existing is not null)
         {
             if (existing.State is WorktreeRetirementState.Claimed or WorktreeRetirementState.CommandStarted
@@ -246,8 +252,8 @@ public sealed class TaskWorktreeRetirementService
             Active = true,
             UpdatedAt = now,
         };
-        _db.TaskWorktreeRetirements.Add(row);
-        await _db.SaveChangesAsync(ct);
+        _store.AddRelease(row);
+        await _unitOfWork.SaveAsync(ct);
         // CARD-1717 D-1: release-before flips inside SavingChanges, after the pre-insert read.
         // Refuse before commit and drop the tracked row so the open transaction rolls the insert back.
         if (string.Equals(callerIdentity, SystemCallerIdentity, StringComparison.Ordinal))
@@ -255,7 +261,7 @@ public sealed class TaskWorktreeRetirementService
             var filing = await LegacyReleaseAdmissionAsync(taskId, pace: false, ct);
             if (filing is not null)
             {
-                _db.Entry(row).State = EntityState.Detached;
+                _store.DetachRelease(row);
                 throw new ConflictException("Desktop legacy release is not executing.", filing);
             }
         }
@@ -266,8 +272,8 @@ public sealed class TaskWorktreeRetirementService
     public async Task RevokeAsync(Guid taskId, Guid retirementId, AgentTaskService.Caller caller, CancellationToken ct)
     {
         AuthorizeCaller(caller, taskId);
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        var row = await _db.TaskWorktreeRetirements.SingleOrDefaultAsync(r => r.Id == retirementId && r.TaskId == taskId, ct)
+        await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
+        var row = await _store.FindReleaseAsync(taskId, retirementId, ct)
             ?? throw new NotFoundException(nameof(TaskWorktreeRetirement), retirementId.ToString());
         if (row.CommandIntentId is not null
             || row.State is WorktreeRetirementState.CommandStarted or WorktreeRetirementState.Partial
@@ -285,7 +291,7 @@ public sealed class TaskWorktreeRetirementService
         row.State = WorktreeRetirementState.Revoked;
         row.UpdatedAt = UtcNow();
         row.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
     }
 
@@ -293,16 +299,12 @@ public sealed class TaskWorktreeRetirementService
     {
         if (caller.Task is not null)
             throw new ForbiddenException("A child task token cannot read residue runs.", "caller_scope");
-        var run = await _db.WorktreeResidueRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, ct)
+        var run = await _store.FindRunAsync(runId, ct)
             ?? throw new NotFoundException(nameof(WorktreeResidueRun), runId.ToString());
         var limit = Math.Max(1, _settings.RunResultPageSize);
         var skip = Math.Max(0, page) * limit;
-        var total = await _db.WorktreeResidueRunCandidates.CountAsync(c => c.RunId == runId, ct);
-        var rows = await _db.WorktreeResidueRunCandidates.AsNoTracking()
-            .Where(c => c.RunId == runId)
-            .OrderBy(c => c.EvaluatedAt).ThenBy(c => c.Id)
-            .Skip(skip).Take(limit)
-            .ToListAsync(ct);
+        var total = await _store.CountCandidatesAsync(runId, ct);
+        var rows = await _store.ReadCandidatesAsync(runId, skip, limit, ct);
         return new WorktreeResidueRunDto(
             run.Id, run.StartedAt, run.FinishedAt, run.Execute, run.Preview, run.ActionBudget, run.ActionsAccepted,
             run.Candidates, run.Held, run.Deferred, run.Queued, run.Refused, run.Partial, run.Removed,
@@ -313,8 +315,7 @@ public sealed class TaskWorktreeRetirementService
     }
 
     public async Task<TaskWorktreeRetirement?> ReadActiveAsync(Guid taskId, int attempt, CancellationToken ct) =>
-        await _db.TaskWorktreeRetirements.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.TaskId == taskId && r.TaskAttempt == attempt && r.Active, ct);
+        await _store.ReadActiveAsync(taskId, attempt, ct);
 
     public bool SnapshotStillValid(TaskWorktreeRetirement release, AgentTask task) =>
         release.TaskAttempt == task.Attempt
@@ -343,7 +344,7 @@ public sealed class TaskWorktreeRetirementService
         if (!HandoffResolved(task, ParseDispositions(release.HandoffDispositionJson)))
             return (false, "handoff_pending");
         if (!await ArtifactsRetrievableAsync(task, ct)) return (false, "artifact_unpreserved");
-        if (await HasRecoveryDebtAsync(task, ct)) return (false, "recovery_debt");
+        if (await _store.HasRecoveryDebtAsync(task.Id, ct)) return (false, "recovery_debt");
         if (_admission is not null)
         {
             var path = task.WorktreePath ?? task.WorkingDirectory ?? "";
@@ -366,9 +367,9 @@ public sealed class TaskWorktreeRetirementService
     private async Task<WorktreeRemoval> TryRetireCoreAsync(TaskWorktreeRetirement retirement, Guid? runId, Guid? endpointId, CancellationToken ct)
     {
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:retire-action", retirement.TaskId, ct);
-        var owner = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == retirement.TaskId, ct);
+        var owner = await _store.ReadTaskAsync(retirement.TaskId, ct);
         if (owner is null) return new(false, false, false, "task_absent");
-        if (await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(_db), owner, ct) is { } desktop)
+        if (await DesktopWorkspaceCleanup.DecideAsync(_workspaceContexts, owner, ct) is { } desktop)
         {
             // No desktop claim, journal or removal is created. A separately owned per-task mirror can still retire.
             // CARD-0824 S4a integration: a system release reads the S4a switch here too (it has not reached the
@@ -384,7 +385,7 @@ public sealed class TaskWorktreeRetirementService
                 await RemoveRemoteMirrorAsync(owner.Id,
                     systemRelease ? token => new ValueTask<string?>(LegacyReleaseAdmissionAsync(owner.Id, pace: true, token)) : null,
                     ct);
-                await _db.SaveChangesAsync(ct);
+                await _unitOfWork.SaveAsync(ct);
             }
             return desktop;
         }
@@ -399,20 +400,14 @@ public sealed class TaskWorktreeRetirementService
 
         // The sweep passes an untracked snapshot. Re-read under the lease before deciding
         // whether to issue a removal or finalize an already recorded one.
-        if (_db.Entry(retirement).State == EntityState.Detached)
-            retirement = await _db.TaskWorktreeRetirements.SingleAsync(r => r.Id == retirement.Id, ct);
-        else
-            await _db.Entry(retirement).ReloadAsync(ct);
+        retirement = await _store.RefreshReleaseAsync(retirement, ct);
         if (retirement.State == WorktreeRetirementState.Complete)
             return WorktreeRemoval.Clean;
 
         var system = string.Equals(retirement.CallerIdentity, SystemCallerIdentity, StringComparison.Ordinal);
         if (retirement.Active && retirement.CommandIntentId is Guid durableIntent
             && retirement.ClaimAttemptId is Guid durableAttempt
-            && await _db.TaskWorktreeRetirementAttempts.AsNoTracking().AnyAsync(a =>
-                a.Id == durableAttempt && a.RetirementId == retirement.Id && a.CommandIntentId == durableIntent
-                && a.DirectoryRemoved == true && a.RegistrationRemoved == true && a.BranchRemoved == true
-                && a.Residue == null && a.FinishedAt != null, ct))
+            && await _store.HasCompletedRemovalAsync(retirement.Id, durableIntent, durableAttempt, ct))
             return await PersistRemovalOutcomeAsync(retirement, WorktreeRemoval.Clean, endpointId, system, ct);
 
         if (system)
@@ -465,7 +460,7 @@ public sealed class TaskWorktreeRetirementService
             retirement.CommandStartedAt = UtcNow();
             retirement.State = WorktreeRetirementState.CommandStarted;
             retirement.UpdatedAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
         }
 
         // CARD-1717 D-1: intent-after flips inside the intent commit, before TryCommitIntentAsync
@@ -536,7 +531,7 @@ public sealed class TaskWorktreeRetirementService
 
         retirement.UpdatedAt = UtcNow();
         retirement.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         return removed;
     }
 
@@ -556,8 +551,7 @@ public sealed class TaskWorktreeRetirementService
             return null;
 
         var key = DesktopLegacyReleasePolicyService.RetryCursorKey(taskId);
-        var cursor = await _db.WorktreeResidueCandidateCursors.AsNoTracking()
-            .SingleOrDefaultAsync(c => c.CandidateKey == key, ct);
+        var cursor = await _store.ReadCursorAsync(key, ct);
         if (cursor?.NotBefore is { } notBefore
             && notBefore > UtcNow()
             && cursor.LastOutcomeKey is { } outcome
@@ -601,7 +595,7 @@ public sealed class TaskWorktreeRetirementService
     private async Task<bool> MirrorOwnedByRetentionAsync(Guid taskId, CancellationToken ct)
     {
         if (_retention is null) return false;
-        var runnerId = await _db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId).Select(t => t.RunnerId).SingleOrDefaultAsync(ct);
+        var runnerId = await _store.ReadRunnerIdAsync(taskId, ct);
         return MirrorOwnedByRetention(runnerId, _retention);
     }
 
@@ -654,7 +648,7 @@ public sealed class TaskWorktreeRetirementService
             NotBefore = now,
             ReleasedTaskRevision = retirement.ReleasedTaskRevision,
         };
-        _db.TaskWorktreeRetirementAttempts.Add(attempt);
+        _store.AddAttempt(attempt);
         if (retirement.ClaimedAt is not null)
         {
             // The workspace claim survived the refusal (keepIntent); the new attempt inherits it.
@@ -664,13 +658,13 @@ public sealed class TaskWorktreeRetirementService
         else
             retirement.State = WorktreeRetirementState.Released;
         retirement.UpdatedAt = now;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         return attempt;
     }
 
     private async Task RefuseDesktopReleaseAsync(Guid taskId, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct)
+        var task = await _store.ReadTaskAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId.ToString());
         if (DesktopWorkspaceCleanup.Reason(task) is { } reason)
             throw new ConflictException("This task has no releasable desktop checkout.", reason);
@@ -681,8 +675,7 @@ public sealed class TaskWorktreeRetirementService
     {
         if (_remoteWorkspace is null)
             return;
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
-        if (task is not null) await _db.Entry(task).ReloadAsync(ct);
+        var task = await _store.RefreshTaskAsync(taskId, ct);
         if (task is null || string.IsNullOrWhiteSpace(task.RemoteWorktreePath)
             || task.RemoteWorkspaceSlotId is not null && task.RemoteWorkspaceSlotReleasedAt is null)
             return;
@@ -718,7 +711,7 @@ public sealed class TaskWorktreeRetirementService
         retirement.ClaimAttemptId = attempt.Id;
         retirement.State = WorktreeRetirementState.Claimed;
         retirement.UpdatedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         return true;
     }
 
@@ -729,16 +722,13 @@ public sealed class TaskWorktreeRetirementService
         retirement.ClaimAttemptId = null;
         retirement.State = WorktreeRetirementState.Released;
         retirement.UpdatedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     private async Task<TaskWorktreeRetirementAttempt> GetOrCreateAttemptAsync(
         TaskWorktreeRetirement retirement, Guid? runId, CancellationToken ct)
     {
-        var latest = await _db.TaskWorktreeRetirementAttempts
-            .Where(a => a.RetirementId == retirement.Id)
-            .OrderByDescending(a => a.AttemptNumber)
-            .FirstOrDefaultAsync(ct);
+        var latest = await _store.FindLatestAttemptAsync(retirement.Id, ct);
         if (latest is not null && latest.FinishedAt is null) return latest;
         if (latest is not null && latest.CommandIntentId is not null)
             return latest;
@@ -754,8 +744,8 @@ public sealed class TaskWorktreeRetirementService
             NotBefore = now,
             ReleasedTaskRevision = retirement.ReleasedTaskRevision,
         };
-        _db.TaskWorktreeRetirementAttempts.Add(attempt);
-        await _db.SaveChangesAsync(ct);
+        _store.AddAttempt(attempt);
+        await _unitOfWork.SaveAsync(ct);
         return attempt;
     }
 
@@ -784,10 +774,7 @@ public sealed class TaskWorktreeRetirementService
         if (!string.IsNullOrWhiteSpace(root) && !DelegationWorkspaceResolver.IsWithinRoot(task.WorktreePath, root))
             throw new ConflictException("Worktree is outside the managed root.", "outside_scope");
 
-        var pathHits = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.WorktreePath != null)
-            .Select(t => new { t.Id, t.WorktreePath, t.WorktreeBranch })
-            .ToListAsync(ct);
+        var pathHits = await _store.ListWorkspaceOwnersAsync(ct);
         var owners = pathHits.Where(t =>
                 PathsEqual(t.WorktreePath, task.WorktreePath)
                 || string.Equals(BranchName(t.WorktreeBranch), BranchName(task.WorktreeBranch), StringComparison.OrdinalIgnoreCase))
@@ -865,15 +852,6 @@ public sealed class TaskWorktreeRetirementService
         }
 
         return true;
-    }
-
-    private async Task<bool> HasRecoveryDebtAsync(AgentTask task, CancellationToken ct)
-    {
-        if (await _db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == task.Id && r.IsPending, ct))
-            return true;
-        if (await _db.AgentTaskLandings.AnyAsync(o => o.TaskId == task.Id, ct))
-            return true;
-        return false;
     }
 
     private static bool HandoffResolved(AgentTask task, IReadOnlyList<WorktreeHandoffDispositionDto> dispositions)

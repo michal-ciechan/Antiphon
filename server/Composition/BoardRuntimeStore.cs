@@ -1,0 +1,45 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Antiphon.Server.Composition;
+
+internal sealed class BoardRuntimeStore(
+    AppDbContext db,
+    SessionStateStore? states = null,
+    PipelineResolution? pipelines = null) : IBoardRuntimeStore
+{
+    public async Task<bool> DeleteCascadeAsync(Board board, CancellationToken ct)
+    {
+        var projectIsEmpty = false;
+        await SessionStateDeletion.RunAsync(db, states, [board.Id], async cancellationToken =>
+        {
+            await ProjectCascade.DeleteBoardsAsync(db, [board.Id], cancellationToken);
+            projectIsEmpty = !await db.Boards.AnyAsync(b => b.ProjectId == board.ProjectId, cancellationToken)
+                && !await db.Workflows.AnyAsync(w => w.ProjectId == board.ProjectId, cancellationToken);
+            if (projectIsEmpty)
+            {
+                await ProjectCascade.DeleteProjectEvidenceAsync(db, board.ProjectId, cancellationToken);
+                await db.Projects.Where(p => p.Id == board.ProjectId).ExecuteDeleteAsync(cancellationToken);
+            }
+        }, ct);
+        return projectIsEmpty;
+    }
+
+    public Task EnsureArchiveableAsync(Board board, CancellationToken ct) =>
+        EntityArchive.EnsureBoardArchiveableAsync(db, board.Id, board.Name, ct);
+
+    public Task<PipelineResolutionDto?> ResolvePipelineAsync(Board board, CancellationToken ct) =>
+        (pipelines ?? new PipelineResolution(db)).ForBoardAsync(board, ct);
+
+    public Task<Dictionary<Guid, List<CardBlockerSummaryDto>>> LoadBlockersAsync(IReadOnlyList<Guid> cardIds, CancellationToken ct) =>
+        CardBlockerSummaries.LoadAsync(db, cardIds, ct);
+
+    public Task<BoardDetailDto> AttachSessionContextAsync(
+        BoardDetailDto detail, ContextWindowSettings settings, ILogger? logger, CancellationToken ct) =>
+        SessionContextUsage.AttachToBoardAsync(db, detail, settings, logger, ct);
+}

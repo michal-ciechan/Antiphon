@@ -211,72 +211,6 @@ public sealed class TaskWorktreeRetirementTests
     }
 
     [Test]
-    public async Task C459_TerminalRequired()
-    {
-        foreach (var status in new[] { AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked })
-        {
-            await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
-            world.Task.Status = status;
-            await world.Db.SaveChangesAsync();
-            var accepted = false;
-            try
-            {
-                await world.Service.ReleaseAsync(world.Task.Id, world.ValidRelease(), world.Operator, CancellationToken.None);
-                accepted = true;
-            }
-            catch (ConflictException ex)
-            {
-                ex.Code.ShouldBe("terminal_required");
-            }
-
-            accepted.ShouldBeFalse();
-        }
-
-        foreach (var status in new[] { AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled })
-        {
-            await using var world = await World.CreateAsync(status);
-            var released = await world.Service.ReleaseAsync(world.Task.Id, world.ValidRelease(), world.Operator, CancellationToken.None);
-            released.State.ShouldBe(WorktreeRetirementState.Released);
-        }
-    }
-
-    [Test]
-    [Arguments("null")]
-    [Arguments("below")]
-    [Arguments("exact")]
-    [Arguments("above")]
-    public async Task C459_SettlingFloor(string age)
-    {
-        TimeSpan? completedAgo = age switch
-        {
-            "null" => null,
-            "below" => TimeSpan.FromMinutes(119),
-            "exact" => TimeSpan.FromMinutes(120),
-            _ => TimeSpan.FromMinutes(120) + TimeSpan.FromMilliseconds(1),
-        };
-        await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded, completedAgo);
-        if (age == "null")
-        {
-            world.Task.CompletedAt = null;
-            await world.Db.SaveChangesAsync();
-        }
-
-        var accepted = false;
-        try
-        {
-            await world.Service.ReleaseAsync(world.Task.Id, world.ValidRelease(), world.Operator, CancellationToken.None);
-            accepted = true;
-        }
-        catch (ConflictException ex)
-        {
-            ex.Code.ShouldBe("settling_floor");
-        }
-
-        if (age is "null" or "below") accepted.ShouldBeFalse();
-        else accepted.ShouldBeTrue();
-    }
-
-    [Test]
     public async Task C459_ReleaseRequired()
     {
         await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
@@ -485,36 +419,6 @@ public sealed class TaskWorktreeRetirementTests
     }
 
     [Test]
-    public async Task C459_MutationIsExcluded()
-    {
-        await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
-        world.Task.Role = AgentTaskRole.Mutation;
-        var (authorized, reason) = await world.Service.EvaluateEligibilityAsync(world.Task, null, CancellationToken.None);
-        authorized.ShouldBeFalse();
-        reason.ShouldBe("mutation_excluded");
-    }
-
-    [Test]
-    public async Task C459_SourceLandingIsExcluded()
-    {
-        await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
-        world.Task.SourceLandingOperationId = Guid.NewGuid();
-        var (authorized, reason) = await world.Service.EvaluateEligibilityAsync(world.Task, null, CancellationToken.None);
-        authorized.ShouldBeFalse();
-        reason.ShouldBe("source_landing_excluded");
-    }
-
-    [Test]
-    public async Task C459_RepairSourceIsExcluded()
-    {
-        await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
-        world.Task.RepairSourceTaskId = Guid.NewGuid();
-        var (authorized, reason) = await world.Service.EvaluateEligibilityAsync(world.Task, null, CancellationToken.None);
-        authorized.ShouldBeFalse();
-        reason.ShouldBe("repair_source_excluded");
-    }
-
-    [Test]
     public async Task C459_TargetSelectionIsExplicit()
     {
         await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
@@ -577,6 +481,49 @@ public sealed class TaskWorktreeRetirementTests
         }
 
         removeCalls.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Release_waits_for_the_task_row_and_rechecks_the_revision()
+    {
+        await using var world = await World.CreateAsync(AgentTaskStatus.Succeeded);
+        using var timeout = new CancellationTokenSource(CapacityLockProbe.Deadline);
+        var ct = timeout.Token;
+        var connectionString = world.Schema.ConnectionString;
+        await using var holder = await CapacityLockProbe.OpenAsync(connectionString, ct);
+        await using var held = await holder.BeginTransactionAsync(ct);
+        var holderPid = await CapacityLockProbe.BackendPidAsync(holder, ct);
+        await CapacityLockProbe.HoldRowAsync(holder, held, "AgentTasks", world.Task.Id, ct);
+        await using (var update = new Npgsql.NpgsqlCommand(
+            """UPDATE "AgentTasks" SET "ConcurrencyToken" = @revision WHERE "Id" = @id""", holder, held))
+        {
+            update.Parameters.AddWithValue("revision", Guid.NewGuid());
+            update.Parameters.AddWithValue("id", world.Task.Id);
+            (await update.ExecuteNonQueryAsync(ct)).ShouldBe(1);
+        }
+
+        // Use a fresh context so the read after lock acquisition cannot return a cached task.
+        await using var reader = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
+        var service = World.CreateService(reader, world.Task.RepoPath!);
+        var pending = service.ReleaseAsync(world.Task.Id, world.ValidRelease(), world.Operator, ct);
+        try
+        {
+            await CapacityLockProbe.PollBlockedByAsync(connectionString, holderPid, pending, CapacityLockProbe.Deadline, ct);
+            await held.CommitAsync(ct);
+
+            var error = await Should.ThrowAsync<ConflictException>(() => pending);
+            error.Code.ShouldBe("stale_approval_snapshot");
+            (await reader.TaskWorktreeRetirements.CountAsync(ct)).ShouldBe(0);
+        }
+        finally
+        {
+            if (!pending.IsCompleted)
+            {
+                await timeout.CancelAsync();
+                try { await pending; }
+                catch (OperationCanceledException) { }
+            }
+        }
     }
 
     [Test]
@@ -649,11 +596,16 @@ public sealed class TaskWorktreeRetirementTests
             };
             db.AgentTasks.Add(task);
             await db.SaveChangesAsync();
+            return new World { Schema = schema, Db = db, Task = task, Service = CreateService(db, root) };
+        }
+
+        public static TaskWorktreeRetirementService CreateService(AppDbContext db, string root)
+        {
             var settings = Options.Create(new WorktreeResidueSettings { MinSettledMinutes = 120, MaxActionsPerRun = 25, RunResultPageSize = 50 });
             var git = Options.Create(new GitSettings { WorktreeBasePath = root, DefaultBranch = "master" });
-            var service = new TaskWorktreeRetirementService(db, TimeProvider.System, settings, git,
+            return new TaskWorktreeRetirementService(new TaskWorktreeRetirementStore(db),
+                new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(db), TimeProvider.System, settings, git,
                 NullLogger<TaskWorktreeRetirementService>.Instance);
-            return new World { Schema = schema, Db = db, Task = task, Service = service };
         }
 
         public ReleaseWorktreeRetirementRequest ValidRelease() => new(

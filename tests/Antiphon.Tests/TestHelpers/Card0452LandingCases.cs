@@ -73,7 +73,8 @@ internal static class Card0452LandingCases
         var gitSettings = new GitSettings { WorktreeBasePath = Path.Combine(h.Fixture.Root, "trees") };
         var scopes = h.Services.GetRequiredService<IServiceScopeFactory>();
         var reservations = new WorkspaceReservationJournal(scopes, h.Clock);
-        var retirement = new TaskWorktreeRetirementService(db, h.Clock,
+        var retirement = new TaskWorktreeRetirementService(new TaskWorktreeRetirementStore(db),
+            new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(db), h.Clock,
             Options.Create(settings), Options.Create(gitSettings),
             NullLogger<TaskWorktreeRetirementService>.Instance,
             h.Services.GetRequiredService<ILandingGit>(),

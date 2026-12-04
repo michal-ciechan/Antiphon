@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -603,6 +604,8 @@ public class ScheduleCardActionTests
             services.AddSingleton<IDirectoryWriter>(
                 new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(
                     new System.IO.Abstractions.FileSystem()));
+            services.AddScoped<IBoardStore, BoardStore>();
+            services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
             services.AddScoped<BoardService>();
             services.AddGitWorkspaceService();
             services.AddScoped<AgentReviewCheckpointService>();

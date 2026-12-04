@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "a931ac709e5fe639fbbf034f9653c1a8348d7b6263b93038f6cc864108b86b7e",
+  "policyHash": "40bf2af4f3c0fe2fa05169107d56b3a4c781d9fcd62e11d85db0e255c54f6fb7",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -152,13 +152,19 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
-          "class": "CodexAdapterIntegrationTests",
+          "suite": "codex",
+          "class": "CodexRealServiceAdapterTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "codex",
+          "class": "CodexContractTests",
+          "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
           "class": "CodexBootWedgeProbeTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -170,25 +176,25 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "codex",
           "class": "CodexCommandLengthSessionTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "herdr",
           "class": "CodexHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "codex",
           "class": "CodexRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "herdr",
           "class": "GrokHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
@@ -420,8 +426,8 @@
         },
         {
           "suite": "codex",
-          "class": "CodexComposerCanaryTests",
-          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "class": "CodexComposerContractTests",
+          "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
           "owner": "CARD-0599"
         },
         {
@@ -537,14 +543,14 @@
         },
         {
           "suite": "herdr",
-          "class": "HerdrLabelFollowLiveTests",
-          "reason": "live desktop session",
+          "class": "HerdrContractTests",
+          "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
           "owner": "CARD-0599"
         },
         {
           "suite": "herdr",
-          "class": "HerdrNamedTabPlacementLiveTests",
-          "reason": "live desktop session",
+          "class": "HerdrWireContractTests",
+          "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
           "owner": "CARD-0599"
         },
         {
@@ -2571,7 +2577,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "e5ef1deec39bb0678cc307fe54ebecd9d977d3c75808222ddd884c116d0427c5",
+    "hash": "91e832a37bacc7db0441afa389a5620ea1fd9f3cdab385830b3cb0b804589bd2",
     "path": "tests/test-selection-policy.json"
   }
 }

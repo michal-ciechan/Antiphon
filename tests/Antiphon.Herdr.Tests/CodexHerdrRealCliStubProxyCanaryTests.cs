@@ -3,10 +3,9 @@ using System.Text;
 using Antiphon.Agents.Pty;
 using System.Management;
 using Antiphon.FakeLlmApi;
-using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
-using Antiphon.Tests.TestHelpers;
+using Antiphon.SessionRunner.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -17,7 +16,7 @@ namespace Antiphon.Tests.Agents;
 
 /// <summary>
 /// CARD-0187 S3 B-herdr Codex: the B-runner shape of
-/// <see cref="CodexRealCliStubProxyCanaryTests"/> on the herdr lane.
+/// <c>CodexRealCliStubProxyCanaryTests</c> (Antiphon.Tests) on the herdr lane.
 /// <see cref="SessionRunnerRuntime.StartAsync"/> with a hand-built
 /// <see cref="RunnerLaunchRequest"/> (Herdr) carrying
 /// <see cref="RealCliStubEnv.ForCodex"/> args/env. Zero CARD-0167 dependency — the runner
@@ -37,7 +36,7 @@ public class CodexHerdrRealCliStubProxyCanaryTests
     [Timeout(420_000)]
     public async Task B_runner_herdr_launch_hits_stub_and_kills_clean(CancellationToken cancellationToken)
     {
-        RealCliStubGate.SkipIfNotEligible(AgentKind.Codex);
+        RealCliStubGate.SkipIfNotEligibleCodex();
         await RealCliStubGate.SkipIfHerdrUnreachableAsync(cancellationToken);
 
         var nonce = $"STUBCANARY-{Guid.NewGuid():N}";
@@ -194,7 +193,7 @@ public class CodexHerdrRealCliStubProxyCanaryTests
     public async Task B_runner_herdr_launch_from_the_npm_shim_carries_the_incident_fixture(
         CancellationToken cancellationToken)
     {
-        RealCliStubGate.SkipIfNotEligible(AgentKind.Codex);
+        RealCliStubGate.SkipIfNotEligibleCodex();
         await RealCliStubGate.SkipIfHerdrUnreachableAsync(cancellationToken);
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var shim = Path.Combine(appData, "npm", "codex.cmd");

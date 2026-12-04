@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -605,7 +606,7 @@ public class CardRelationshipApiTests
         var counter = new FullCommandCounter();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(
             seed.Database.GetConnectionString()!, counter));
-        var service = new BoardService(db, new MockEventBus(), TimeProvider.System);
+        var service = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System);
         var detail = await service.GetByIdAsync(board.Id, includeArchived: false, summary, CancellationToken.None);
         counter.Commands.Count(sql => sql.Contains("\"CardRelationships\"", StringComparison.Ordinal))
             .ShouldBe(1, counter.Roster());

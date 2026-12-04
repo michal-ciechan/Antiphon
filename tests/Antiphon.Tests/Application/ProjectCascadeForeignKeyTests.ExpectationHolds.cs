@@ -1,3 +1,5 @@
+using Antiphon.Server.Composition;
+using Antiphon.Server.Infrastructure.Data;
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
@@ -167,7 +169,10 @@ public partial class ProjectCascadeForeignKeyTests
             builder.Services.Configure<PhoneHomeRunnerSettings>(o => o.OperatorTokenPath = tokenPath);
             builder.Services.AddSingleton(f.Harness.Queue);
             builder.Services.AddScoped(_ => CreateContext(f.Schema, interceptors));
-            builder.Services.AddScoped(sp => new BoardService(sp.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>(),
+            builder.Services.AddScoped<IBoardStore, BoardStore>();
+            builder.Services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
+            builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            builder.Services.AddScoped(sp => new BoardService(sp.GetRequiredService<IBoardStore>(), sp.GetRequiredService<IBoardRuntimeStore>(), sp.GetRequiredService<IUnitOfWork>(),
                 new MockEventBus(), TimeProvider.System));
             builder.Services.AddScoped(sp => new ProjectService(sp.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>(),
                 new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance));

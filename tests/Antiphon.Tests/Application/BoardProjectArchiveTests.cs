@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -214,7 +215,7 @@ public class BoardProjectArchiveTests
     {
         var db = CreateContext();
         var eventBus = new MockEventBus();
-        var boards = new BoardService(db, eventBus, TimeProvider.System);
+        var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), eventBus, TimeProvider.System);
         var projects = new ProjectService(
             db,
             new StubHttpClientFactory(),

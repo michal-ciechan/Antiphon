@@ -456,7 +456,8 @@ public sealed class WorktreeResidueRecoveryTests
     {
         var scopes = h.Host.Services.GetRequiredService<IServiceScopeFactory>();
         var journal = new WorkspaceReservationJournal(scopes, TimeProvider.System);
-        return new(db, TimeProvider.System,
+        return new(new TaskWorktreeRetirementStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+            new TaskWorkspaceContextResolver(db), TimeProvider.System,
             Options.Create(new WorktreeResidueSettings { MinSettledMinutes = 120, MaxActionsPerRun = 25 }),
             Options.Create(new GitSettings { WorktreeBasePath = Path.Combine(h.Host.Fixture.Root, "trees") }),
             NullLogger<TaskWorktreeRetirementService>.Instance,

@@ -1,3 +1,5 @@
+using Antiphon.Server.Composition;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -60,7 +62,7 @@ public class CardFilePrivacyOwnershipAcceptanceTests
         if (failure == "ignore") File.Delete(Path.Combine(world.Repo.Path, ".gitignore"));
         await using var db = world.Db(); var events = new MockEventBus(); var policy = world.Service(db);
         (await Should.ThrowAsync<ConflictException>(() => policy.UpdateSettingsAsync(world.BoardId, true, false, events, default))).Code.ShouldBe("card_file_policy_refused");
-        var boards = new BoardService(db, events, TimeProvider.System, cardFiles: policy);
+        var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), events, TimeProvider.System, cardFiles: policy);
         (await Should.ThrowAsync<ConflictException>(() => boards.CreateAsync(new(world.ProjectId, "New board", SyncCardFiles: true), default))).Code.ShouldBe("card_file_policy_refused");
         (await db.Boards.CountAsync(b => b.ProjectId == world.ProjectId)).ShouldBe(1);
         (await db.Boards.AsNoTracking().SingleAsync(b => b.Id == world.BoardId)).SyncCardFiles.ShouldBeFalse();
@@ -97,7 +99,7 @@ public class CardFilePrivacyOwnershipAcceptanceTests
         var service = world.Service(db);
         Task Delete() => project
             ? new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: service).DeleteAsync(world.ProjectId, true, default)
-            : new BoardService(db, new MockEventBus(), TimeProvider.System, cardFiles: service).DeleteAsync(world.BoardId, default);
+            : new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System, cardFiles: service).DeleteAsync(world.BoardId, default);
         (await Should.ThrowAsync<ConflictException>(Delete)).Code.ShouldBe("card_file_cleanup_required");
         (await db.Boards.AnyAsync(b => b.Id == world.BoardId)).ShouldBeTrue(); (await db.Projects.AnyAsync(p => p.Id == world.ProjectId)).ShouldBeTrue();
         if (residue != "unreachable") { await world.SyncAsync(); await Delete(); (await db.Boards.AnyAsync(b => b.Id == world.BoardId)).ShouldBeFalse(); }
@@ -109,7 +111,7 @@ public class CardFilePrivacyOwnershipAcceptanceTests
         await File.WriteAllTextAsync(Path.Combine(world.Repo.Path, ".gitignore"), "/docs/cards/\n");
         await using var db = world.Db(); await db.Projects.SingleAsync(p => p.Id == world.ProjectId);
         await using (var changed = world.Db()) await changed.Projects.Where(p => p.Id == world.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.RepositoryVisibility, RepositoryVisibility.Unknown));
-        var service = new BoardService(db, new MockEventBus(), TimeProvider.System, cardFiles: world.Service(db));
+        var service = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System, cardFiles: world.Service(db));
         (await Should.ThrowAsync<ConflictException>(() => service.CreateAsync(new(world.ProjectId, "New", SyncCardFiles: true), default))).Code.ShouldBe("card_file_policy_refused");
         (await db.Boards.CountAsync(b => b.ProjectId == world.ProjectId)).ShouldBe(1);
     }

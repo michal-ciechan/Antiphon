@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Data.Common;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -335,7 +336,8 @@ public class SessionStateWarmupTests
     }
 
     private static BoardService Boards(AppDbContext db, SessionStateTestFixture f) =>
-        new(db, new MockEventBus(), TimeProvider.System, states: f.Store);
+        new(new BoardStore(db), new BoardRuntimeStore(db, states: f.Store), new EfUnitOfWork(db),
+            new MockEventBus(), TimeProvider.System);
 
     private static ProjectService Projects(AppDbContext db, SessionStateTestFixture f) =>
         new(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, states: f.Store);

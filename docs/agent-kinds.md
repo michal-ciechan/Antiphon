@@ -932,6 +932,60 @@ allow-list row, on a stale row, on a Codex-named type or a `Codex*.cs`, `ICodex*
 and when the Codex project or the abstractions reference the runner. The ports `ICodexRunnerBackend`,
 `ICodexQuotaProbe` and `ICodexPhoneHomeSettings` are exempt. The list only shrinks (2 rows).
 
+### Codex contract tests
+
+Herdr/Codex extraction slice 18 (owner direction 2026-12-04): Codex has one behavioural suite that runs
+every row against BOTH the real codex CLI and **FakeCodex** (`tests/Antiphon.FakeCodex`, staged as
+`fakecodex/`), so a real run proves the fake faithful. Our-side tests stay on FakeCodex in the main
+suites. The suite is `CodexContractTests` and `CodexComposerContractTests` in
+`Antiphon.Agents.Codex.Tests` (the manual `codex` suite), over `CodexContractTarget`: an owned
+FakeLlmApiServer as the model provider through `RealCliStubEnv.ForCodex` (a disposable CODEX_HOME and
+the `-c model_providers.*` overrides; no row spends a model turn or reads the operator's Codex home), a
+fresh cwd, the in-process session runner with the production rollout tailer, and the production
+`RunnerCodexAdapter`. The targets differ only in the executable. Each row names the production reader it
+pins:
+
+- trust dialog on a fresh cwd, answered by the ready gate (`CodexStartupScreen`, `CodexReadyWait`);
+- the production adapter round trip, reply and verdict from the rollout rows (the stub-provider half
+  of the former `CodexAdapterIntegrationTests`);
+- `--version` prints `codex-cli <semver>` for the real CLI, FakeCodex and `CodexVersionChild`
+  (`CodexCliVersion.ParseBanner`);
+- the composer facts of the former `CodexComposerCanaryTests`: empty Enter submits nothing, a body
+  typed with its CR in one write lands after Enter-only retries (whether that CR submitted is only
+  recorded: a coin flip on the real CLI), a typed LF body lands byte-identical, a raw CRLF body lands
+  as one prompt with doubled newlines, a bracketed paste lands as the body (not a chip), a large typed
+  body lands with Enter-only retries;
+- the production launch (`disable_paste_burst=true`) submits on the first separate Enter (CARD-0133);
+- a typed brief pointer is whole in the composer before Enter (`CodexPointerComposerEvidence`).
+
+On Windows every row also asserts the session got the modern ConPTY backend it requested (ADR 0002).
+The fake rows need no codex. The real rows skip unless `ANTIPHON_REAL_CLI_STUB_TESTS=1` and a codex CLI
+is installed; `ANTIPHON_CODEX_EXE` names a candidate build, and a candidate path that does not exist
+fails the opted-in real row instead of falling back. **Run the real rows on every Codex CLI upgrade**
+([cli-upgrade.md](cli-upgrade.md) Step 2); a red real row means fix FakeCodex, then the code it hid.
+
+```powershell
+$env:ANTIPHON_REAL_CLI_STUB_TESTS = '1'
+# Optional: $env:ANTIPHON_CODEX_EXE = '<absolute path to the candidate codex binary>'
+pwsh -NoProfile -File scripts/build-slot.ps1 -Label codex-contract -- dotnet run --project tests/Antiphon.Agents.Codex.Tests -- --treenode-filter "/*/*/Codex*ContractTests/*" --report-trx
+```
+
+The contract suite never spends a real model turn, so the real-model round trip is its own real-only
+class, `CodexRealServiceAdapterTests` (the real-service half of the former
+`CodexAdapterIntegrationTests`: headed and opt-in, `ANTIPHON_CODEX_HEADED_TESTS=1` and a seeded headed
+test home, `gpt-5.6-luna`, round-trip log in `TestOutput/CodexCanary`; selection set
+`provider.codex.tui-live`). FakeCodex ignores a launch argument it does not model and logs
+`fakecodex: ignoring unknown argument <x>` to stderr and to a `fakecodex-*.unknown-args.txt` file beside
+its rollout, so a new production Codex flag cannot fail a main-suite test on the fake with a usage error;
+it cannot tell whether an unknown flag takes a value, so a separate value is ignored the same way.
+
+The real-only Codex classes that are not contract rows live beside the suite in
+`Antiphon.Agents.Codex.Tests` (opt-in, unchanged gates): `CodexBootWedgeProbeTests`,
+`CodexCommandLengthSessionTests` and the A-tier and runner methods of `CodexRealCliStubProxyCanaryTests`
+(moved from Antiphon.Tests). `CodexBootPointerCanaryTests` stays in Antiphon.Tests: it drives the
+database-backed message queue.
+
+
 ## 7. Pointing a CLI at a different API endpoint
 
 Production redirects use the provider endpoint setting in the project's or agent's **LLM endpoint**
@@ -986,23 +1040,15 @@ The automated sentinel variant is
 to check `AgentControlService.StartAsync`, key scope, projected argv/env, then clear and fresh launch.
 It launches no CLI, calls no provider and proves no transcript delivery.
 
-For the real Codex-to-local-stub acceptance, the operator runs this exact method on Windows with
-the real Codex executable available. It creates a throwaway home and synthetic key, uses the
-project setting through `AgentControlService`, and requires the nonce on `/v1/responses` plus the
-synthetic bearer on `/v1/models`. It stays `[Explicit]`; a skip or compile-only result is not a pass.
-
-```powershell
-$env:ANTIPHON_REAL_CLI_STUB_TESTS = '1'
-try {
-  pwsh -NoProfile -File scripts/build-slot.ps1 -Label c0167-operator-canary -- dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0167operator/ -- --treenode-filter '/*/*/CodexRealCliStubProxyCanaryTests/B_agent_launch_projects_project_endpoint_and_hits_stub' --report-trx --results-directory .antiphon/c0167-operator
-} finally {
-  Remove-Item Env:ANTIPHON_REAL_CLI_STUB_TESTS -ErrorAction SilentlyContinue
-}
-```
-
-Keep the fresh TRX and source SHA, require one executed/passed test with no skips, and remove the
-owned `bin-c0167operator/` outputs after the run. Never inspect or copy an operator's Codex home
-or `auth.json`; only the test-created synthetic home belongs to this canary.
+The Codex-to-local-stub acceptance is `CodexProviderEndpointProjectionTests` (Antiphon.Tests, main
+suite, Herdr/Codex extraction slice 18). It was the opt-in real-CLI method
+`CodexRealCliStubProxyCanaryTests.B_agent_launch_projects_project_endpoint_and_hits_stub`; its subject
+is our projection, so it now launches FakeCodex. It creates a throwaway home and synthetic key, uses the
+project setting through `AgentControlService`, checks the projected `-c model_providers.antiphon.*`
+arguments and the key in the child env before the child starts, and requires the nonce on
+`/v1/responses` plus the synthetic bearer on `/v1/models`. That FakeCodex consumes the projection the
+way the real CLI does is proved by the Codex contract suite (section 6, "Codex contract tests"), whose real rows run the same
+provider round trip against the installed codex.
 
 Real proxy/key acceptance is separately **operator-owned** and is not run by delegates:
 

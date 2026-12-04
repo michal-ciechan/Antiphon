@@ -4,20 +4,29 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
-using Antiphon.Tests.TestHelpers;
 
-namespace Antiphon.Tests.Agents;
+namespace Antiphon.Agents.Codex.Tests;
 
+/// <summary>
+/// The real-model half of the former CodexAdapterIntegrationTests (Antiphon.Tests, CARD-0108 S3), restored by the
+/// Herdr/Codex extraction slice 18 review. The Codex contract suite's round-trip row
+/// (<see cref="CodexContractTests"/>) runs the same production adapter path against both the real codex and FakeCodex
+/// but with the FakeLlmApi stub as the provider, so it never proves a REAL model turn streams, ends and is read back.
+/// This class does: the real codex CLI against the real service (<see cref="HeadedCodexGate.RealServiceEnv"/>, the
+/// seeded headed test home, never the operator's Codex home), real only, no fake row.
+/// </summary>
 [NotInParallel("Headed")]
 [Category("Headed")]
 [Category("OptIn")]
 [Category("Card0108")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Category("Integration")]
-public class CodexAdapterIntegrationTests
+public class CodexRealServiceAdapterTests
 {
     /// <summary>
     /// The first observed full <c>-Kind Codex</c> round trip: launch a real codex-cli, submit a
@@ -31,8 +40,7 @@ public class CodexAdapterIntegrationTests
     /// — measured 6 times out of 6, the CR folding inside Codex's paste-detection window — so no
     /// turn ever ran and no rollout file was ever created; then the 3 s quiet done-detector
     /// certified that silent non-turn as a completed turn and the response analyzer scraped what
-    /// was on screen. (The comment here previously blamed CARD-0099 S3; it was CARD-0108's, and
-    /// S1-S3 of that card are what this test now exercises.)</para>
+    /// was on screen.</para>
     ///
     /// <para><b>What it is now.</b> The production <see cref="RunnerCodexAdapter"/> over an
     /// in-process <see cref="DirectSessionRunnerClient"/> with Codex transcript tailing opted in —
@@ -42,14 +50,13 @@ public class CodexAdapterIntegrationTests
     /// text from the real <c>task_complete</c>/<c>AgentMessage</c> rows. The assertion is unchanged:
     /// <c>ResponseText</c> contains "pong".</para>
     ///
-    /// <para>The cwd is a UNIQUE temp directory per run, not the shared <c>Path.GetTempPath()</c>
-    /// this used before: the Codex tailer discovers its rollout and proves ownership by
-    /// <c>session_meta.cwd</c> (CARD-0006 rule C2), and a cwd shared with every other Codex session
-    /// on the machine makes that evidence worthless. A fresh directory also means a first-launch
-    /// trust dialog, which the adapter's own <c>AcceptTrustPromptIfVisibleAsync</c> answers.</para>
+    /// <para>The cwd is a UNIQUE temp directory per run: the Codex tailer discovers its rollout and
+    /// proves ownership by <c>session_meta.cwd</c> (CARD-0006 rule C2), and a cwd shared with every
+    /// other Codex session on the machine makes that evidence worthless. A fresh directory also means
+    /// a first-launch trust dialog, which the adapter's own ready gate answers.</para>
     ///
-    /// <para>Headed and opt-in (<c>ANTIPHON_CODEX_HEADED_TESTS=1</c>): it spends a real model
-    /// turn.</para>
+    /// <para>Headed and opt-in (<c>ANTIPHON_CODEX_HEADED_TESTS=1</c> and a seeded headed test home):
+    /// it spends a real model turn.</para>
     /// </summary>
     [Test]
     public async Task Full_round_trip_via_the_production_runner_adapter_returns_the_models_answer()
@@ -154,7 +161,7 @@ public class CodexAdapterIntegrationTests
         var dir = Path.Combine(AppContext.BaseDirectory, "TestOutput", "CodexCanary");
         Directory.CreateDirectory(dir);
         File.WriteAllText(
-            Path.Combine(dir, nameof(CodexAdapterIntegrationTests) + ".log"),
+            Path.Combine(dir, nameof(CodexRealServiceAdapterTests) + ".log"),
             $"# {DateTime.UtcNow:O}{Environment.NewLine}"
             + $"TurnCompleted={result.TurnCompleted}{Environment.NewLine}"
             + $"IsAskingQuestion={result.IsAskingQuestion}{Environment.NewLine}"

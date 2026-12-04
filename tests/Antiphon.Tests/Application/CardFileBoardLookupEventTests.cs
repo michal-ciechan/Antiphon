@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -44,7 +45,7 @@ public partial class CardFileBoardLookupTests
         await using var db = world.Db();
         using var provider = Events();
         var events = provider.GetRequiredService<IEventBus>();
-        var boards = new BoardService(db, events, TimeProvider.System);
+        var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), events, TimeProvider.System);
         var projects = new ProjectService(db, null!, Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance, eventBus: events);
         if (change == "board-unarchive") await boards.ArchiveAsync(world.BoardId, new("test"), default);

@@ -16,9 +16,10 @@ namespace Antiphon.Tests.Invariants;
 /// and never the runner; the runner references both. Runner code (<c>src/Antiphon.SessionRunner</c> and the
 /// abstractions) reaches Herdr only through the ports: <c>IHerdrRunnerBackend</c> (what the runner calls),
 /// <c>IHerdrRunnerHost</c> and <c>IHerdrRunnerSession</c> (what the backend needs from the runtime and a
-/// session, implemented by the runner). A reference is an identifier naming a runner Herdr type: every type
-/// the Herdr project declares whose name starts with <c>Herdr</c> or <c>IHerdr</c>, except those three
-/// ports. Any reference from runner code must have a row in <c>herdr-runner-boundary-allowlist.txt</c>; a row
+/// session, implemented by the runner), and since slice 16 <c>IHerdrRunnerSessionState</c> (a session's
+/// backend-owned Herdr state, which the session holds opaquely). A reference is an identifier naming a
+/// runner Herdr type: every type the Herdr project declares whose name starts with <c>Herdr</c> or
+/// <c>IHerdr</c>, except those four ports. Any reference from runner code must have a row in <c>herdr-runner-boundary-allowlist.txt</c>; a row
 /// whose reference has gone fails too, so the list only shrinks. No runner file may be named
 /// <c>Herdr*.cs</c> (that exemption ended with the split). Comments, doc comments, strings and declarations
 /// of the same name are not references (syntax tokens only, a token counts only as a name in an expression
@@ -37,8 +38,12 @@ public sealed class HerdrRunnerBoundaryGuardTests
     /// <summary>The runner code the guard scans: the runner and the abstractions it shares with the backend.</summary>
     private static readonly string[] RunnerDirectories = ["src/Antiphon.SessionRunner", "src/Antiphon.SessionRunner.Abstractions"];
 
-    /// <summary>The ports: runner code may name these.</summary>
-    internal static readonly string[] Ports = ["IHerdrRunnerBackend", "IHerdrRunnerHost", "IHerdrRunnerSession"];
+    /// <summary>
+    /// The ports: runner code may name these. Slice 16 added <c>IHerdrRunnerSessionState</c>, the session's
+    /// opaque handle on its backend-owned Herdr state.
+    /// </summary>
+    internal static readonly string[] Ports =
+        ["IHerdrRunnerBackend", "IHerdrRunnerHost", "IHerdrRunnerSession", "IHerdrRunnerSessionState"];
 
     /// <summary>The names the slice-7 brief lists; the declared census must still contain each one.</summary>
     internal static readonly string[] NamedHerdrTypes =
@@ -50,7 +55,7 @@ public sealed class HerdrRunnerBoundaryGuardTests
         "HerdrApiException", "HerdrBackendUnavailableException", "HerdrLaunchException", "HerdrProtocolException",
         "HerdrPaneDisposalService", "HerdrDisposalBackend", "IHerdrDisposalBackend", "HerdrDisposalIdentity",
         "HerdrDisposalLocatorStore", "HerdrDisposalReceiptStore", "HerdrDisposalRedactor",
-        "HerdrRunnerBackend",
+        "HerdrRunnerBackend", "HerdrSessionState",
     ];
 
     private static readonly Regex GroupPattern = new(@"^R(?:[1-9]|10)(?:\+R(?:[1-9]|10))*$", RegexOptions.CultureInvariant);

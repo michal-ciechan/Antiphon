@@ -95,6 +95,364 @@
   "gates": [
     {
       "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Body_and_CR_in_one_write_lands_after_Enter_only_retries",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Body_and_CR_in_one_write_lands_after_Enter_only_retries",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Bracketed_paste_lands_whole_as_the_body_not_a_placeholder",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Bracketed_paste_lands_whole_as_the_body_not_a_placeholder",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Enter_on_an_empty_composer_submits_nothing",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Enter_on_an_empty_composer_submits_nothing",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Large_typed_body_lands_after_settle_and_Enter_only_retries",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Large_typed_body_lands_after_settle_and_Enter_only_retries",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Production_launch_submits_on_the_first_separate_Enter",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Production_launch_submits_on_the_first_separate_Enter",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Raw_CRLF_body_lands_as_one_prompt_with_doubled_newlines",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Raw_CRLF_body_lands_as_one_prompt_with_doubled_newlines",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Typed_LF_body_lands_byte_identical",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Typed_LF_body_lands_byte_identical",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Typed_pointer_is_whole_in_the_composer_before_Enter",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Typed_pointer_is_whole_in_the_composer_before_Enter",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Fresh_cwd_shows_the_trust_dialog_and_the_ready_gate_answers_it",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Fresh_cwd_shows_the_trust_dialog_and_the_ready_gate_answers_it",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Production_adapter_round_trip_takes_its_verdict_and_reply_from_the_rollout",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Production_adapter_round_trip_takes_its_verdict_and_reply_from_the_rollout",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Version_banner_is_the_codex_cli_semver_line_the_probe_parses",
+      "arguments": [
+        "CustodyChild"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Version_banner_is_the_codex_cli_semver_line_the_probe_parses",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexContractTests",
+      "method": "Version_banner_is_the_codex_cli_semver_line_the_probe_parses",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexProcessSpawnLimitTests",
+      "method": "Codex_process_spawning_classes_carry_the_limiter",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
       "namespace": "Antiphon.Agents.Pty.Tests",
       "class": "CodexCanaryTests",
       "method": "One_real_turn_writes_UserMessage_AgentMessage_token_count_and_task_complete",
@@ -126,20 +484,6 @@
       "namespace": "Antiphon.Agents.Pty.Tests",
       "class": "CodexCanaryTests",
       "method": "The_TUI_does_not_print_its_session_id_and_a_typed_newline_does_not_submit",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "headed or real-provider experiment owned by its own canary workflow"
-    },
-    {
-      "project": "Antiphon.Agents.Codex.Tests",
-      "namespace": "Antiphon.Agents.Pty.Tests",
-      "class": "CodexComposerCanaryTests",
-      "method": "Composer_submit_contract_on_the_modern_backend",
       "arguments": [],
       "shapes": [
         "Explicit",
@@ -215,6 +559,163 @@
       "disposition": "policy-excluded",
       "owner": "CARD-0599",
       "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexBootWedgeProbeTests",
+      "method": "C1521_Cold_pointer_records_write_consume_enter_and_receipt",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexBootWedgeProbeTests",
+      "method": "P1_plain_ptyhost_production_shape_measures_boot_wedge",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexBootWedgeProbeTests",
+      "method": "P3_scratch_01491_path_measures_boot_wedge",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexBootWedgeProbeTests",
+      "method": "P4_measures_clear_keys_and_boot_paste_interrupt",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexCommandLengthSessionTests",
+      "method": "Incident_fixture_launches_on_the_inbox_backend",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexCommandLengthSessionTests",
+      "method": "Incident_fixture_launches_through_node_and_delivers_the_whole_developer_block",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexCommandLengthSessionTests",
+      "method": "Legacy_batch_launcher_still_dies_on_the_incident_fixture",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexCommandLengthSessionTests",
+      "method": "Near_cap_fixture_launches_and_arrives_intact",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexRealCliStubProxyCanaryTests",
+      "method": "B_runner_launch_hits_stub_and_kills_clean",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexRealCliStubProxyCanaryTests",
+      "method": "Exec_turn_hits_stub_with_injected_bearer_and_nonce_and_scripted_reply",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexRealCliStubProxyCanaryTests",
+      "method": "Scripted_400_on_models_fails_closed_and_reconnect_loop_is_bounded",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
     },
     {
       "project": "Antiphon.Agents.Pty.Tests",
@@ -1360,6 +1861,66 @@
     {
       "project": "Antiphon.Herdr.Tests",
       "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrContractTests",
+      "method": "Named_tab_placement_creates_reuses_and_refuses_on_a_labelled_tab",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrContractTests",
+      "method": "Named_tab_placement_creates_reuses_and_refuses_on_a_labelled_tab",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrContractTests",
+      "method": "Owned_tab_and_workspace_getters_support_rename_follow_validation",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrContractTests",
+      "method": "Owned_tab_and_workspace_getters_support_rename_follow_validation",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
       "class": "HerdrGrokNativeSessionLiveTests",
       "method": "Arm_A_unknown_resume_is_refused_before_allocation",
       "arguments": [],
@@ -1401,32 +1962,6 @@
       "namespace": "Antiphon.SessionRunner.Tests",
       "class": "HerdrGrokNativeSessionLiveTests",
       "method": "Arm_D_detect_timeout_on_an_idle_shell_keeps_the_pane_for_relaunch",
-      "arguments": [],
-      "shapes": [
-        "SkipIfNotEligible"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "live desktop session"
-    },
-    {
-      "project": "Antiphon.Herdr.Tests",
-      "namespace": "Antiphon.SessionRunner.Tests",
-      "class": "HerdrLabelFollowLiveTests",
-      "method": "Owned_tab_and_workspace_getters_support_rename_follow_validation",
-      "arguments": [],
-      "shapes": [
-        "ANTIPHON_HEADED_TESTS"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "live desktop session"
-    },
-    {
-      "project": "Antiphon.Herdr.Tests",
-      "namespace": "Antiphon.SessionRunner.Tests",
-      "class": "HerdrNamedTabPlacementLiveTests",
-      "method": "Live_herdr_creates_reuses_and_refuses_on_a_labelled_tab",
       "arguments": [],
       "shapes": [
         "SkipIfNotEligible"
@@ -1516,6 +2051,215 @@
       "disposition": "policy-excluded",
       "owner": "CARD-1313",
       "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Missing_targets_fail_with_the_modelled_error_codes",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Missing_targets_fail_with_the_modelled_error_codes",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_closed_history_is_replayed_to_every_new_subscriber",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_closed_history_is_replayed_to_every_new_subscriber",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_process_info_has_the_shape_production_reads",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_process_info_has_the_shape_production_reads",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_visible_text_is_stable_when_idle_and_changes_when_typed",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_visible_text_is_stable_when_idle_and_changes_when_typed",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Subscribe_naming_an_unknown_pane_fails_the_whole_call",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Subscribe_naming_an_unknown_pane_fails_the_whole_call",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexHerdrRealCliStubProxyCanaryTests",
+      "method": "B_agent_path_deferred_until_CARD_0167",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexHerdrRealCliStubProxyCanaryTests",
+      "method": "B_runner_herdr_launch_from_the_npm_shim_carries_the_incident_fixture",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "CodexHerdrRealCliStubProxyCanaryTests",
+      "method": "B_runner_herdr_launch_hits_stub_and_kills_clean",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "GrokHerdrRealCliStubProxyCanaryTests",
+      "method": "B_herdr_session_sidecar_exists_and_whenidle_confirms_via_stub",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible",
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
     },
     {
       "project": "Antiphon.LiveClaude.Tests",
@@ -1733,218 +2477,15 @@
     {
       "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexBootWedgeProbeTests",
-      "method": "C1521_Cold_pointer_records_write_consume_enter_and_receipt",
+      "class": "CodexProviderEndpointProjectionTests",
+      "method": "Agent_launch_projects_the_project_endpoint_and_the_fake_codex_hits_the_stub",
       "arguments": [],
       "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
         "RealCliStub"
       ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexBootWedgeProbeTests",
-      "method": "P1_plain_ptyhost_production_shape_measures_boot_wedge",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexBootWedgeProbeTests",
-      "method": "P3_scratch_01491_path_measures_boot_wedge",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexBootWedgeProbeTests",
-      "method": "P4_measures_clear_keys_and_boot_paste_interrupt",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexCommandLengthSessionTests",
-      "method": "Incident_fixture_launches_on_the_inbox_backend",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexCommandLengthSessionTests",
-      "method": "Incident_fixture_launches_through_node_and_delivers_the_whole_developer_block",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexCommandLengthSessionTests",
-      "method": "Legacy_batch_launcher_still_dies_on_the_incident_fixture",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexCommandLengthSessionTests",
-      "method": "Near_cap_fixture_launches_and_arrives_intact",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexHerdrRealCliStubProxyCanaryTests",
-      "method": "B_agent_path_deferred_until_CARD_0167",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexHerdrRealCliStubProxyCanaryTests",
-      "method": "B_runner_herdr_launch_from_the_npm_shim_carries_the_incident_fixture",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexHerdrRealCliStubProxyCanaryTests",
-      "method": "B_runner_herdr_launch_hits_stub_and_kills_clean",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexRealCliStubProxyCanaryTests",
-      "method": "B_agent_launch_projects_project_endpoint_and_hits_stub",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexRealCliStubProxyCanaryTests",
-      "method": "B_runner_launch_hits_stub_and_kills_clean",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexRealCliStubProxyCanaryTests",
-      "method": "Exec_turn_hits_stub_with_injected_bearer_and_nonce_and_scripted_reply",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "CodexRealCliStubProxyCanaryTests",
-      "method": "Scripted_400_on_models_fails_closed_and_reconnect_loop_is_bounded",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
     },
     {
       "project": "Antiphon.Tests",
@@ -2114,21 +2655,6 @@
       "disposition": "diagnostic",
       "owner": "CARD-1545",
       "reason": "live-claude diagnostic gate"
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Agents",
-      "class": "GrokHerdrRealCliStubProxyCanaryTests",
-      "method": "B_herdr_session_sidecar_exists_and_whenidle_confirms_via_stub",
-      "arguments": [],
-      "shapes": [
-        "Explicit",
-        "SkipIfNotEligible",
-        "RealCliStub"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-0599",
-      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
     },
     {
       "project": "Antiphon.Tests",

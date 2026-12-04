@@ -67,11 +67,11 @@ internal interface IHerdrRunnerHost<TSession> : IHerdrRunnerHost
     /// <summary>A new session wired to the runtime's settings, events, claims, liveness probe and stop intents.</summary>
     TSession NewRunnerSession(Guid sessionId);
 
-    /// <summary>CARD-0186: a session registered Pending from <paramref name="sidecar"/>.</summary>
-    TSession NewPendingHerdrSession(HerdrPaneSidecar sidecar, HerdrPlacementCoordinator placement, string pendingReason);
+    /// <summary>CARD-0186: a session registered Pending from the sidecar in <paramref name="state"/> (slice 16: <see cref="HerdrSessionState.Pending"/>).</summary>
+    TSession NewPendingHerdrSession(IHerdrRunnerSessionState state, string pendingReason);
 
-    /// <summary>CARD-0186: a session registered Exited from <paramref name="sidecar"/>.</summary>
-    TSession NewAdoptedHerdrExitedSession(HerdrPaneSidecar sidecar, string reason);
+    /// <summary>CARD-0186: a session registered Exited from the sidecar in <paramref name="state"/> (slice 16: <see cref="HerdrSessionState.Retired"/>).</summary>
+    TSession NewAdoptedHerdrExitedSession(IHerdrRunnerSessionState state, string reason);
 
     /// <summary>CARD-1153: the creation marker, under the caller's launch gate.</summary>
     void RecordCreationAttemptUnderGate(Guid sessionId, DateTime? acceptedStartedAt);
