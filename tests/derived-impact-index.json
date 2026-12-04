@@ -723,7 +723,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 408,
+      "classes": 409,
       "reason": "allowlist"
     },
     {
@@ -14658,9 +14658,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrClient.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
@@ -14672,6 +14672,7 @@
         "HerdrPaneDisposalServiceTests"
       ],
       "owedClasses": [
+        "CodexRunnerBoundaryGuardTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
@@ -14691,9 +14692,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
         "CodexLaunchRefusalTests",
         "GrokRulesAdoptionTests",
@@ -14706,6 +14707,7 @@
       ],
       "owedClasses": [
         "CodexLaunchRefusalTests",
+        "CodexRunnerBoundaryGuardTests",
         "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
@@ -15141,9 +15143,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "SessionBufferBoundsTests",
         "SessionRunnerEventHubTests",
@@ -15168,6 +15170,7 @@
         "Card1653PeerCheckTests",
         "ClaudeDialogInputGuardTests",
         "CodexRealCliStubProxyCanaryTests",
+        "CodexRunnerBoundaryGuardTests",
         "CodexTranscriptTailerTests",
         "CompactionContinuationStopTests",
         "CompletedCardWorkspaceRemovalTests",
@@ -37905,6 +37908,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/Antiphon.SessionRunner.Abstractions.csproj",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
     },
@@ -38868,6 +38872,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrRunnerBackend.cs",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
     },
@@ -38922,24 +38927,28 @@
     {
       "path": "src/Antiphon.SessionRunner.Herdr/IHerdrRunnerBackend.cs",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/IHerdrRunnerHost.cs",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/IHerdrRunnerSession.cs",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/NativeResumeGuard.cs",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests",
         "NativeResumeGuardTests"
       ]
@@ -38963,13 +38972,15 @@
       "path": "src/Antiphon.SessionRunner/A2A/CodexTurnRunner.cs",
       "classes": [
         "CodexA2AEndpointTests",
-        "CodexExecUnitTests"
+        "CodexExecUnitTests",
+        "CodexRunnerBoundaryGuardTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/A2A/RunnerA2ARegistration.cs",
       "classes": [
-        "CodexExecUnitTests"
+        "CodexExecUnitTests",
+        "CodexRunnerBoundaryGuardTests"
       ]
     },
     {
@@ -39001,6 +39012,7 @@
     {
       "path": "src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "DaemonBuildCheckTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
@@ -39053,7 +39065,8 @@
     {
       "path": "src/Antiphon.SessionRunner/CodexAuthProbe.cs",
       "classes": [
-        "CodexAuthProbeTests"
+        "CodexAuthProbeTests",
+        "CodexRunnerBoundaryGuardTests"
       ]
     },
     {
@@ -39300,6 +39313,12 @@
         "ExpectationWatchdogJobTests",
         "HostTopConsumerTests",
         "SessionGenerationExitTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/ICodexRunnerBackend.cs",
+      "classes": [
+        "CodexRunnerBoundaryGuardTests"
       ]
     },
     {
@@ -42181,9 +42200,21 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Invariants/HerdrRunnerBoundaryGuardTests.cs",
+      "classes": [
+        "CodexRunnerBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Invariants/codex-boundary-allowlist.txt",
       "classes": [
         "CodexBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Invariants/codex-runner-boundary-allowlist.txt",
+      "classes": [
+        "CodexRunnerBoundaryGuardTests"
       ]
     },
     {
@@ -42196,6 +42227,7 @@
     {
       "path": "tests/Antiphon.Tests.Invariants/herdr-runner-boundary-allowlist.txt",
       "classes": [
+        "CodexRunnerBoundaryGuardTests",
         "HerdrRunnerBoundaryGuardTests"
       ]
     },
