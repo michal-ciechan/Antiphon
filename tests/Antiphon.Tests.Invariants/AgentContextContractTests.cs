@@ -29,6 +29,11 @@ public class AgentContextContractTests
         GuideMatching);
     private static readonly Regex VerificationContext = new(@"\b(?:checkpoints?|verification|verify|evidence|receipts?)\b", GuideMatching);
     private static readonly Regex Paragraph = new(@"(?m)(?:^[^\S\r\n]*\S[^\r\n]*(?:\r?\n|$))+");
+    private const string RunnerProvisioningParagraph =
+        "The runner's repository (`PhoneHome__RunnerRepository`, default `/work/repos/antiphon` on the `work` volume) "
+        + "is created lazily by the runner on the first workspace mirror: "
+        + "an anonymous `git clone --filter=blob:none --no-checkout https://github.com/michal-ciechan/Antiphon.git` as uid 1654. "
+        + "Fetches stay anonymous HTTPS; only pushes go over SSH with the deploy key.";
 
     // Exempt an exact excerpt at its path. A second match beside the excerpt still fails.
     private static readonly (string Path, string Text, string Reason)[] CheckpointGuidanceExceptions =
@@ -69,8 +74,6 @@ public class AgentContextContractTests
             "Independent unsourced Mutation shards. Ordinary checkpoint rows use the assigned worktree."),
         ("scripts/lib/Antiphon.Nightly/ReviewScratch.cs", "new-review-scratch --task-id <guid> --owner-worktree <dir> [--temp-root <dir>] (legacy registration)",
             "Legacy command synopsis for existing callers."),
-        ("docs/docker-stack.md", "an anonymous `git clone --filter=blob:none --no-checkout https://github.com/michal-ciechan/Antiphon.git` as uid 1654.",
-            "Runner repository provisioning before a workspace mirror exists."),
         ("docs/docker-stack.md", "the deploy seed `git clone --filter=blob:none --no-checkout`",
             "Runner repository provisioning and retirement audit."),
         ("docs/docker-stack.md", "A worktree the runner registered under its `/tmp`",
@@ -178,14 +181,14 @@ public class AgentContextContractTests
 
         var violations = FindCheckpointGuidanceViolations(["README.md"], _ => guide.ReplaceLineEndings(lineEnding));
 
-        string.Join('\n', violations).ShouldBe("""
-            README.md:3: fresh clone
-            README.md:10: git clone
-            README.md:15: detached worktree
-            README.md:23: clean clone
-            README.md:26: git worktree add
-            README.md:34: git clone
-            """);
+        violations.ShouldBe([
+            "README.md:3: fresh clone",
+            "README.md:10: git clone",
+            "README.md:15: detached worktree",
+            "README.md:23: clean clone",
+            "README.md:26: git worktree add",
+            "README.md:34: git clone",
+        ]);
     }
 
     [Test]
@@ -306,6 +309,7 @@ public class AgentContextContractTests
     private static IEnumerable<SourceSpan> CheckpointBlocks(ContainerBlock container, string text, bool inheritedContext)
     {
         var checkpointHeadings = new Stack<int>();
+        Block? previous = null;
         foreach (var block in container)
         {
             if (block is HeadingBlock heading)
@@ -316,7 +320,10 @@ public class AgentContextContractTests
                     checkpointHeadings.Push(heading.Level);
             }
 
-            var inContext = inheritedContext || checkpointHeadings.Count > 0;
+            var inContext = inheritedContext || checkpointHeadings.Count > 0
+                || (block is ListBlock or FencedCodeBlock
+                    && previous is ParagraphBlock paragraph && HasVerificationContext(paragraph, text));
+            previous = block;
             if (block is ContainerBlock child)
             {
                 if (child is ListItemBlock { Count: > 0 } && child[0] is ParagraphBlock introduction)
@@ -337,6 +344,9 @@ public class AgentContextContractTests
 
     private static bool IsCheckpointGuidanceException(string path, string paragraph, Match match)
     {
+        if (path == "docs/docker-stack.md" && paragraph.TrimEnd('\n') == RunnerProvisioningParagraph)
+            return true;
+
         foreach (var entry in CheckpointGuidanceExceptions)
         {
             if (entry.Path != path)

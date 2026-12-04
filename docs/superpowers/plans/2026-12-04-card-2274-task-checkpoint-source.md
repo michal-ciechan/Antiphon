@@ -77,12 +77,13 @@ pack is added.
   fence and for the runner provisioning excerpt copied into task guidance.
   The final guard checks both witnesses and runs the existing six-diagnostic
   case with LF and CRLF Markdown inputs.
-- R-4 runs the six named guard classes on the repair commit, inspects the fresh
-  TRX and build provenance, and checks the live-lane inputs and Git evidence.
+- R-4 runs the six named guard classes and the classes from the full-base
+  matched impact globs on the repair commit. It inspects fresh TRX and build
+  provenance and checks the live-lane inputs and Git evidence.
 
 Task checkpoint guidance must require the assigned worktree and head-mode
-receipts. The round 3 rows are bounded by the two witness methods and six
-classes. The serial estimate is 15 minutes across one witness build and two
+receipts. The round 3 rows are bounded by two witness methods and twelve
+classes. The serial estimate is 20 minutes across one witness build and three
 final builds. The CRLF case is portable and changes no OS-specific runtime
 branch. There are no positive-control variants.
 
@@ -105,5 +106,6 @@ branch. There are no positive-control variants.
 | CP-13 | S2-R2 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-r2-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-8, R-3 | all listed, 0 failed | 2 | 5 | true |
 | CP-14 | S2-R3-red | tests/Antiphon.Tests.Invariants -> bin-c2274-r3-red/ | prose introduction witness | `/*/*/AgentContextContractTests/checkpoint_context_carries_from_prose_into_the_introduced_block` | V-10 | fails at the reviewed behavior | 1 | 3 | true |
 | CP-15 | S2-R3-red | tests/Antiphon.Tests.Invariants -> bin-c2274-r3-red/ | copied provisioning witness | `/*/*/AgentContextContractTests/checkpoint_guidance_reports_copied_runner_provisioning_command` | V-10 | fails at the reviewed behavior | 1 | 1 | true |
-| CP-16 | S2-R3 | tests/Antiphon.Tests.Invariants -> bin-c2274-r3-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-10, R-4 | all listed, 0 failed | 10 | 3 | true |
-| CP-17 | S2-R3 | tests/Antiphon.Tests -> bin-c2274-r3-server/ | checkpoint selection and lane contracts | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-4 | all listed, 0 failed | 4 | 9 | true |
+| CP-16 | S2-R3 | tests/Antiphon.Tests.Invariants -> bin-c2274-r3-inv/ | guidance, fixture and project membership contracts | `/*/*/(AgentContextContractTests*)\|(TestFixtureCleanupGuardTests*)\|(TestProjectSolutionMembershipTests*)/*` | V-10, R-4 | all listed, 0 failed | 11 | 3 | true |
+| CP-17 | S2-R3 | tests/Antiphon.Tests -> bin-c2274-r3-server/ | checkpoint selection, lane and receipt contracts | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(HostCleanupCheckpointReceiptTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-4 | all listed, 0 failed | 7 | 9 | true |
+| CP-18 | S2-R3 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-r3-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | R-4 | all listed, 0 failed | 2 | 5 | true |
