@@ -173,6 +173,39 @@ public sealed class DelegateWatchScriptTests
     }
 
     [Test]
+    public void Any_terminal_stops_at_the_first_terminal_observation_after_admission()
+    {
+        using var watch = new Watch();
+        watch.Run(id => watch.Requests.Count switch
+        {
+            <= 2 => Detail(id, "Working"),
+            3 => Detail(id, "Succeeded"),
+            _ => new(403, ""),
+        }, First, Second, "--until", "any-terminal").ShouldBe(0);
+
+        watch.Requests.ShouldBe([First, Second, First]);
+        watch.Lines.Length.ShouldBe(3);
+        watch.Lines[^1].ShouldStartWith($"CHANGED {First} Working -> Succeeded Code ");
+        watch.SavedStates()[Second].ShouldBe("Working");
+    }
+
+    [Test]
+    public void Administrative_cancel_reports_state_without_a_retained_verdict()
+    {
+        using var watch = new Watch();
+        watch.Run(_ => Detail(First, "Canceled", next: "Review", report: "Marked",
+            remoteSync: new { attempt = 2, state = "Synchronized", confirmedSha = Sha }), Prefix, "--json")
+            .ShouldBe(0);
+
+        using var json = JsonDocument.Parse(watch.Lines.ShouldHaveSingleItem());
+        var entry = json.RootElement;
+        entry.GetProperty("state").GetString().ShouldBe("Canceled");
+        entry.TryGetProperty("next", out _).ShouldBeFalse();
+        entry.TryGetProperty("report", out _).ShouldBeFalse();
+        entry.TryGetProperty("pushedSha", out _).ShouldBeFalse();
+    }
+
+    [Test]
     public void Rejects_unknown_flags_and_malformed_ids_before_http()
     {
         using var watch = new Watch();
@@ -182,8 +215,8 @@ public sealed class DelegateWatchScriptTests
         watch.Error.ShouldContain("unknown flag --heartbeet-minutes");
         watch.Run(Never, Prefix, "--role", "Code").ShouldBe(2);
         watch.Error.ShouldContain("--role");
-        watch.Run(Never, Prefix, "abcd123z").ShouldBe(2);
-        watch.Error.ShouldContain("malformed task ID(s): abcd123z");
+        watch.Run(Never, Prefix, "abcd123z", "other-invalid").ShouldBe(2);
+        watch.Error.ShouldContain("malformed task ID(s): abcd123z, other-invalid");
         watch.Run(Never, Prefix, "--timeout-minutes", "0").ShouldBe(2);
         watch.Error.ShouldContain("--timeout-minutes");
         File.Exists(watch.StatePath).ShouldBeFalse();
