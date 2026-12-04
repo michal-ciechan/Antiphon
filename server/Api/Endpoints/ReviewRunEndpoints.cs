@@ -349,6 +349,21 @@ public static class ReviewRunEndpoints
             return Results.Ok(await service.PublishDryRunAsync(id, approve == true, ct));
         }).AllowRepositoryReview();
 
+        // GitHub #145 item 2: publish every unposted dry run whose PR is open and still at the recorded head; preview=true posts nothing.
+        runs.MapPost("/publish-dry-runs", async (string? repo, int? maxAgeDays, string? outcome, bool? approve, bool? preview, HttpContext http,
+            ReviewService service, CancellationToken ct) =>
+        {
+            // The route row needs reviews.read (a preview reads); posting needs reviews.write, and approving also reviews.approve.
+            if (preview != true)
+            {
+                ByoaRequest.RequireScope(http, ByoaScopes.ReviewsWrite);
+                if (approve == true)
+                    ByoaRequest.RequireScope(http, ByoaScopes.ReviewsApprove);
+            }
+            return Results.Ok(await service.PublishDryRunsAsync(
+                new ReviewDryRunBulkPublishRequest(repo, maxAgeDays, outcome, approve == true, preview == true), ct));
+        }).AllowRepositoryReview();
+
         // GitHub #66: close out the PR's review conversations, also on a merged or closed run.
         runs.MapPost("/{id:guid}/reconcile", async (Guid id, bool? comment, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ReconcileAsync(id, comment == true, ct))).AllowRepositoryReview();

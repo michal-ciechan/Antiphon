@@ -1289,7 +1289,26 @@ approval. **Publish review** posts the review (`POST /api/review-runs/{id}/publi
 **Publish and approve** also posts the approval (`?approve=true`). Nothing is re-run. When the PR
 head has moved since the dry run (409 `review_dry_run_stale`) the dialog says "PR moved since this
 dry run: re-run live" and offers **Start a live review** on the PR. The button is gone once
-everything recorded is published.
+everything recorded is published. With `approve=true` a clean dry run, which recorded an approval
+but no review, can publish just its approval.
+
+**Everything unposted at once.** **Publish dry runs** on the Review Runs page, or
+`POST /api/review-runs/publish-dry-runs`, publishes every settled dry run that still has its
+recorded review left to post (with **Also post each recorded approval** / `approve=true`, its
+recorded approval too). Filters: repository (`repo`), age (`maxAgeDays`: started within that many
+days) and outcome (`outcome=clean`: no open findings, or `findings`). Only the newest dry run of
+each PR is published, and only when the PR is open, still at the recorded head, and has no open
+live run. Eval runs are never published. **Preview** (`preview=true`) lists what would be posted
+and posts nothing. The report gives each run's result: `published`, `skipped-stale` (PR moved
+since this dry run), `skipped-closed`, `skipped-live`, `skipped-superseded` (a newer dry run of
+the PR), `skipped-limit` (more than 100 in one call: call again) or `failed`, with the reason.
+A BYOA key needs `reviews.read` to preview, `reviews.write` to publish, and `reviews.approve` as
+well with `approve=true`.
+
+Shadowing a new repo then looks like this: poll it with `Review:Policy:Repos:<repo>:DryRun` set
+to true, read a week of dry runs, then preview and publish the open, current ones from **Publish
+dry runs**, and set `DryRun` back to false. PRs that already have a dry run keep it: they get a
+live review on the next `/antiphon review` comment or a manual review.
 
 ### Simple changes
 

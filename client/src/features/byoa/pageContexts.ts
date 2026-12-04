@@ -259,6 +259,19 @@ export function reviewRunsContribution(input: {
     apiRoutes: [
       { method: 'GET', path: '/api/review-runs?active=true', description: 'the runs (filters: status, repo, stage, q, gate, active)', scope: 'reviews.read' },
       { method: 'GET', path: '/api/review-runs/kpis', description: 'the KPIs', scope: 'reviews.read' },
+      // GitHub #145 item 2.
+      {
+        method: 'POST',
+        path: '/api/review-runs/publish-dry-runs?preview=true',
+        description: 'which unposted dry runs would be published (filters: repo, maxAgeDays, outcome=clean|findings); posts nothing',
+        scope: 'reviews.read',
+      },
+      {
+        method: 'POST',
+        path: '/api/review-runs/publish-dry-runs',
+        description: 'publish every unposted dry run whose PR is open and still at the recorded head; approve=true also posts approvals (reviews.approve)',
+        scope: 'reviews.write',
+      },
     ],
     omitted,
   }

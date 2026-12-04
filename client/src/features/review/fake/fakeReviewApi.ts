@@ -3,6 +3,7 @@ import { WORKFLOW_REVISION_NAME_MAX, WORKFLOW_REVISION_NOTE_MAX } from '../../..
 import type {
   CloseReviewRunRequest,
   CreateReviewRunRequest,
+  DryRunPublishItemDto,
   ExecutionArtifactDto,
   ExecutionArtifactPart,
   ExecutionArtifactsDto,
@@ -875,6 +876,46 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         touch(run)
         emit(runId)
         return viewRun(run)
+      }),
+
+    // GitHub #145: the fake's PRs are always open and never move, so every unposted dry run is publishable.
+    publishDryRuns: (request) =>
+      respond(() => {
+        const items: DryRunPublishItemDto[] = []
+        for (const run of [...runs.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))) {
+          if (!run.dryRun || run.subject.prNumber === null || run.status !== 'Closed') continue
+          if (request.repo && run.subject.repo.toLowerCase() !== request.repo.toLowerCase()) continue
+          const writes = run.dryRunWrites ?? []
+          const review = [...writes].reverse().find((w) => w.kind === 'review')
+          const pending = [
+            ...(review && !writes.some((w) => w.kind === 'published') ? [`review with ${review.comments?.length ?? 0} inline comments`] : []),
+            ...(request.approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval') ? ['approval'] : []),
+          ]
+          const outcome = run.openFindings > 0 ? 'findings' : 'clean'
+          if (pending.length === 0 || (request.outcome && request.outcome !== 'any' && request.outcome !== outcome)) continue
+          if (request.maxAgeDays && Date.parse(run.startedAt) < now() - request.maxAgeDays * 86_400_000) continue
+          if (!request.preview) {
+            const at = isoNow()
+            const sha = review?.sha ?? run.subject.headSha
+            run.dryRunWrites = [
+              ...writes,
+              ...(pending.some((p) => p.startsWith('review')) ? [{ at, kind: 'published', sha, summary: `published review fake (by ${actor()})` }] : []),
+              ...(pending.includes('approval') ? [{ at, kind: 'published-approval', sha, summary: `published the approval (by ${actor()})` }] : []),
+            ]
+            touch(run)
+            emit(run.id)
+          }
+          items.push({
+            runId: run.id, repo: run.subject.repo, prNumber: run.subject.prNumber, title: run.subject.title, headSha: run.subject.headSha,
+            startedAt: run.startedAt, outcome, openFindings: run.openFindings, writes: pending,
+            result: request.preview ? 'would-publish' : 'published', detail: null,
+          })
+        }
+        const count = (result: string) => items.filter((i) => i.result === result).length
+        return {
+          preview: !!request.preview, approve: !!request.approve, items, wouldPublish: count('would-publish'), published: count('published'),
+          skippedStale: 0, skippedClosed: 0, skippedOther: 0, failed: 0, truncated: false,
+        }
       }),
 
     getTriggers: () =>

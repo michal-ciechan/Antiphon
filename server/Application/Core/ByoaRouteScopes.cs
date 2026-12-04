@@ -62,6 +62,9 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-gates/{id}/pass", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs", ByoaScopes.ReviewsDryRun, Note: "The handler needs reviews.write unless dryRun is true."),
         new("POST", "/api/review-runs/resolve", ByoaScopes.ReviewsDryRun),
+        // GitHub #145: a preview only reads; the handler needs reviews.write to post, and reviews.approve with approve=true.
+        new("POST", "/api/review-runs/publish-dry-runs", ByoaScopes.ReviewsRead,
+            Note: "preview=true needs reviews.read; posting needs reviews.write, and reviews.approve with approve=true."),
         new("POST", "/api/review-workflows/validate", ByoaScopes.ReviewsDryRun),
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),

@@ -174,6 +174,57 @@ export interface DryRunWriteDto {
   comments?: { path: string; line: number; body: string }[] | null
 }
 
+/** GitHub #145: which dry runs a bulk publish takes: `clean` has no open findings, `findings` has some. */
+export type DryRunOutcomeFilter = 'any' | 'clean' | 'findings'
+
+/** GitHub #145: `POST /api/review-runs/publish-dry-runs` query. */
+export interface DryRunBulkPublishRequest {
+  repo?: string | null
+  maxAgeDays?: number | null
+  outcome?: DryRunOutcomeFilter
+  approve?: boolean
+  preview?: boolean
+}
+
+/** GitHub #145: what happened to one dry run in a bulk publish. */
+export type DryRunBulkResult =
+  | 'would-publish'
+  | 'published'
+  | 'skipped-stale'
+  | 'skipped-closed'
+  | 'skipped-live'
+  | 'skipped-superseded'
+  | 'skipped-limit'
+  | 'failed'
+
+export interface DryRunPublishItemDto {
+  runId: string
+  repo: string
+  prNumber: number
+  title: string
+  headSha: string | null
+  startedAt: string
+  outcome: 'clean' | 'findings'
+  openFindings: number
+  /** what is left to post, one line per write */
+  writes: string[]
+  result: DryRunBulkResult
+  detail: string | null
+}
+
+export interface DryRunBulkPublishDto {
+  preview: boolean
+  approve: boolean
+  items: DryRunPublishItemDto[]
+  wouldPublish: number
+  published: number
+  skippedStale: number
+  skippedClosed: number
+  skippedOther: number
+  failed: number
+  truncated: boolean
+}
+
 export interface NodeExecutionDto {
   reviewerTaskId?: string | null
   id: string
@@ -942,6 +993,11 @@ export interface ReviewApi {
    * `review_dry_run_published`, `review_dry_run_nothing_recorded`, `review_dry_run_in_progress`, `review_not_a_dry_run`.
    */
   publishDryRun(runId: string, approve: boolean): Promise<ReviewRunDetailDto>
+  /**
+   * GitHub #145: `POST /api/review-runs/publish-dry-runs`: publishes every unposted dry run whose PR is open and still at the
+   * recorded head (newest per PR), with a per-run report; `preview` posts nothing.
+   */
+  publishDryRuns(request: DryRunBulkPublishRequest): Promise<DryRunBulkPublishDto>
   /** GitHub #100: the Kafka webhook trigger source's health (instance-wide access). */
   getTriggers(): Promise<ReviewTriggerStatusDto>
   /** Code host polling: the settings and the last pass. */
@@ -1020,6 +1076,17 @@ export const httpReviewApi: ReviewApi = {
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
+  publishDryRuns: (request) =>
+    apiPost(
+      `/review-runs/publish-dry-runs${query({
+        repo: request.repo ?? undefined,
+        maxAgeDays: request.maxAgeDays ? String(request.maxAgeDays) : undefined,
+        outcome: request.outcome && request.outcome !== 'any' ? request.outcome : undefined,
+        approve: request.approve ? 'true' : undefined,
+        preview: request.preview ? 'true' : undefined,
+      })}`,
+      {},
+    ),
   getTriggers: () => apiGet('/review-triggers'),
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),

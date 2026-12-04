@@ -93,6 +93,7 @@ public static class ByoaGuides
             | The review queue (scope Mine, Teams, All) | `GET {{BASE_URL}}/api/review-queue?scope=Mine` | reviews.read |
             | Who the key acts as | `GET {{BASE_URL}}/api/review-me` | reviews.read |
             | What agents did on a run | `GET {{BASE_URL}}/api/byoa/activity?reviewRunId={id}` | reviews.read |
+            | Which unposted dry runs a bulk publish would post (filters: repo, maxAgeDays, outcome=clean or findings) | `POST {{BASE_URL}}/api/review-runs/publish-dry-runs?preview=true` | reviews.read |
 
             ## Dry runs
 
@@ -120,6 +121,7 @@ public static class ByoaGuides
             | Action | Request | Scope |
             |---|---|---|
             | Start a real review | `POST {{BASE_URL}}/api/review-runs` | reviews.write |
+            | Publish every unposted dry run whose PR is open and still at the recorded head (same filters; `approve=true` also posts recorded approvals and needs reviews.approve) | `POST {{BASE_URL}}/api/review-runs/publish-dry-runs` | reviews.write |
             | Respond to one finding (`action`: WillFix, Fixed, Dismiss, Dispute, Question, Defer, NotABlocker, Reply) | `POST {{BASE_URL}}/api/review-findings/{id}/responses` | reviews.write |
             | Respond to several findings | `POST {{BASE_URL}}/api/review-runs/{id}/responses` | reviews.write |
             | Ask for another round | `POST {{BASE_URL}}/api/review-runs/{id}/rounds` | reviews.write |

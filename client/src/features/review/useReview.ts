@@ -6,6 +6,7 @@ import {
   reviewRunChangedKeys,
   type CloseReviewRunRequest,
   type CreateReviewRunRequest,
+  type DryRunBulkPublishRequest,
   type FindingResponseRequest,
   type GateDecisionRequest,
   type QueueScope,
@@ -280,6 +281,21 @@ export function usePublishDryRun(runId: string) {
     mutationFn: (approve: boolean) => reviewApi().publishDryRun(runId, approve),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
     onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/**
+ * GitHub #145 item 2: bulk publish of unposted dry runs (`preview` lists them and posts nothing). No notification on
+ * failure: the bulk publish modal shows the refusal and the per-run report.
+ */
+export function usePublishDryRuns() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: DryRunBulkPublishRequest) => reviewApi().publishDryRuns(request),
+    onSuccess: (report) => {
+      if (report.preview) return
+      for (const item of report.items) if (item.result === 'published') invalidateRun(queryClient, item.runId)
+    },
   })
 }
 
