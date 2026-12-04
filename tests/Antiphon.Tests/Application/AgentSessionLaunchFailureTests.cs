@@ -1861,18 +1861,21 @@ public class AgentSessionLaunchFailureTests
         var release = new PauseBarrier();
         var failed = new FakeAgentProtocolAdapter { ReadyResult = false };
         var retry = new FakeAgentProtocolAdapter();
-        await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed, retry]), services =>
+        await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed, retry]), extraServices: services =>
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
-            services.AddSingleton(Options.Create(new SessionRunnerSettings { VerifyExecutablesOnServer = false }));
+            services.AddSingleton(Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings
+            {
+                VerifyExecutablesOnServer = false,
+            }));
             services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
                 new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new()
                 {
                     DefaultDefinition = "fake",
                     Definitions = { ["fake"] = new AgentDefinition { Kind = "ClaudeCode", Exe = "fake" } },
                 }));
-        }, db => db.AddInterceptors(new SessionWorkspaceReleasePause(release)));
+        }, configureDb: db => db.AddInterceptors(new SessionWorkspaceReleasePause(release)));
         fixture.WireDelivery(retry);
 
         await using var db = fixture.CreateObserverContext();
@@ -1906,9 +1909,21 @@ public class AgentSessionLaunchFailureTests
             var original = await reservations.SingleAsync(ct);
             original.Active.ShouldBeTrue();
 
-            var conflict = await Should.ThrowAsync<ConflictException>(() => control.StartAsync(fixture.AgentId, request, ct));
-            conflict.StatusCode.ShouldBe(409);
-            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            StartAgentRequest[] retriesDuringCleanup =
+            [
+                request,
+                new(ResumeSessionId: fixture.SessionId),
+                new(RetryContinuity: true),
+                new(PolicyRefreshDelta: "Instructions updated."),
+            ];
+            foreach (var retryRequest in retriesDuringCleanup)
+            {
+                var conflict = await Should.ThrowAsync<ConflictException>(() => control.StartAsync(fixture.AgentId, retryRequest, ct));
+                conflict.StatusCode.ShouldBe(409);
+                conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            }
+            var statusOnly = await control.StartAsync(fixture.AgentId, new StartAgentRequest(), ct);
+            statusOnly.PersistentSessionId.ShouldBe(fixture.SessionId.ToString("D"));
             retry.Started.ShouldBeFalse();
             (await sessions.SingleAsync(ct)).StartedAt.ShouldBe(generation);
             (await prompts.AnyAsync(ct)).ShouldBeFalse();
@@ -1922,6 +1937,8 @@ public class AgentSessionLaunchFailureTests
             var accepted = await control.StartAsync(fixture.AgentId, request, ct);
             accepted.PersistentSessionId.ShouldBe(fixture.SessionId.ToString("D"));
             await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), ct);
+            var alreadyRunning = await control.StartAsync(fixture.AgentId, request, ct);
+            alreadyRunning.PersistentSessionId.ShouldBe(accepted.PersistentSessionId);
             var running = await sessions.SingleAsync(ct);
             running.Status.ShouldBe(SessionStatus.Running);
             running.StartedAt.ShouldBeGreaterThan(generation);
@@ -1929,6 +1946,7 @@ public class AgentSessionLaunchFailureTests
             var submitted = (await prompts.ToListAsync(ct)).ShouldHaveSingleItem();
             submitted.CreatedAt.ShouldBeGreaterThanOrEqualTo(running.StartedAt);
             submitted.Text.ShouldBe(prompt);
+            retry.Inputs.ShouldBe([$"\u001b[200~{prompt}\u001b[201~", "\r"]);
         }
         finally
         {
