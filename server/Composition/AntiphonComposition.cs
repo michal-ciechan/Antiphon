@@ -783,6 +783,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OperatorShutdownCoordinator>();
         builder.Services.AddScoped<LlmProviderService>();
         builder.Services.AddScoped<IProjectStore, ProjectStore>();
+        builder.Services.AddScoped<IAgentTaskLandRequestStore, AgentTaskLandRequestStore>();
+        builder.Services.AddScoped<IReviewPollingStore, ReviewPollingStore>();
         builder.Services.AddScoped<IProjectRuntimeStore, ProjectRuntimeStore>();
         builder.Services.AddScoped<ProjectService>();
         builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();

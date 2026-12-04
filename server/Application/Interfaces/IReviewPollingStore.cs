@@ -1,0 +1,23 @@
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Interfaces;
+
+internal sealed record ReviewPollingRunHead(Guid Id, int PrNumber, ReviewRunStatus Status, string HeadSha,
+    DateTime StartedAt, bool Walked);
+
+internal interface IReviewPollingStore
+{
+    Task<Dictionary<int, ReviewPollingRunHead>> LatestRunsAsync(ReviewHost host, string repositoryKey, CancellationToken ct);
+    Task<List<Guid>> UnboundRunIdsAsync(ReviewHost host, string repo, CancellationToken ct);
+    Task<bool> HasHandledCommandAsync(ReviewHost host, string repositoryKey, string marker, CancellationToken ct);
+    Task<bool> TryClaimAsync(string repositoryKey, string commentId, int prNumber, DateTime now, CancellationToken ct);
+    Task SetReplyAsync(string repositoryKey, string commentId, string reply, CancellationToken ct);
+    Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts, int limit, CancellationToken ct);
+    Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct);
+    Task<int> AcknowledgementAttemptsAsync(string repositoryKey, string commentId, CancellationToken ct);
+    Task MarkAcknowledgedAsync(string repositoryKey, string commentId, DateTime now, bool onlyPending, CancellationToken ct);
+
+    /// <summary>Joins the owner's open claim transaction with this store's separate change tracker.</summary>
+    Task JoinClaimAsync(IReviewPollingStore owner, CancellationToken ct);
+}

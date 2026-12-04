@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -149,16 +148,15 @@ internal sealed record LandSourceCheckpointResult(
     LandSourceCheckpointDisposition Disposition,
     LandSourceCheckpointBaseline Baseline);
 
-internal sealed class AgentTaskLandRequestWriter(AppDbContext db, TimeProvider clock)
+internal sealed class AgentTaskLandRequestWriter(IAgentTaskLandRequestStore store, IUnitOfWork work, IRowLocks locks, TimeProvider clock)
 {
     public async Task<LandSourceCheckpointResult> ApplyAsync(AgentTask task, AgentTaskLandRequest request,
         LandSourceCheckpointBaseline baseline, LandSourceCheckpointPatch patch, CancellationToken ct)
     {
-        var owns = db.Database.CurrentTransaction is null;
-        await using var transaction = owns ? await db.Database.BeginTransactionAsync(ct) : null;
-        await LockTaskAsync(task.Id, ct);
-        await db.Entry(task).ReloadAsync(ct);
-        await db.Entry(request).ReloadAsync(ct);
+        await using var transaction = await work.BeginAsync(ct);
+        await locks.LockAsync<AgentTask>(task.Id, ct);
+        await store.ReloadAsync(task, ct);
+        await store.ReloadAsync(request, ct);
 
         if (IsStale(task, request, baseline))
             return new(LandSourceCheckpointDisposition.StaleRequest, baseline);
@@ -177,13 +175,13 @@ internal sealed class AgentTaskLandRequestWriter(AppDbContext db, TimeProvider c
                 + $"remote-after={request.RecoveryOwnerRemoteAfterSha}; relationship={request.RecoveryRelationship}; "
                 + $"patches-contained={request.RecoveryPatchesContained}; uncontained={request.RecoveryUncontainedPatches}; "
                 + $"review={request.ReviewEvidenceId:N}; witness={request.RecoveryWitnessRequestId:N}.";
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = task.Id, LandRequestId = request.Id,
                 Type = AgentTaskEventType.SourceAdopted, Detail = detail, At = now,
             });
             if (request.RecoverySourceTaskId is Guid sourceId && sourceId != task.Id)
-                db.AgentTaskEvents.Add(new AgentTaskEvent
+                store.AddEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(), AgentTaskId = sourceId,
                     Type = AgentTaskEventType.SourceAdopted,
@@ -193,10 +191,10 @@ internal sealed class AgentTaskLandRequestWriter(AppDbContext db, TimeProvider c
         }
         if (now > request.LastProgressAt) request.LastProgressAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
-        await db.Entry(request).ReloadAsync(ct);
-        await db.Entry(task).ReloadAsync(ct);
+        await work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        await store.ReloadAsync(request, ct);
+        await store.ReloadAsync(task, ct);
         return new(LandSourceCheckpointDisposition.Applied, LandSourceCheckpointBaseline.From(request, task));
     }
 
@@ -204,12 +202,11 @@ internal sealed class AgentTaskLandRequestWriter(AppDbContext db, TimeProvider c
         LandSourceCheckpointBaseline baseline, AgentTaskLanding operation, AgentTaskLanding? previous,
         CancellationToken ct)
     {
-        var owns = db.Database.CurrentTransaction is null;
-        await using var transaction = owns ? await db.Database.BeginTransactionAsync(ct) : null;
-        await LockTaskAsync(task.Id, ct);
-        await db.Entry(task).ReloadAsync(ct);
-        await db.Entry(request).ReloadAsync(ct);
-        if (previous is not null) await db.Entry(previous).ReloadAsync(ct);
+        await using var transaction = await work.BeginAsync(ct);
+        await locks.LockAsync<AgentTask>(task.Id, ct);
+        await store.ReloadAsync(task, ct);
+        await store.ReloadAsync(request, ct);
+        if (previous is not null) await store.ReloadAsync(previous, ct);
 
         if (IsStale(task, request, baseline))
             return LandSourceCheckpointDisposition.StaleRequest;
@@ -222,25 +219,22 @@ internal sealed class AgentTaskLandRequestWriter(AppDbContext db, TimeProvider c
         {
             previous.Active = false;
             previous.ConcurrencyToken = Guid.NewGuid();
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
         }
 
-        db.AgentTaskLandings.Add(operation);
+        store.AddOperation(operation);
         task.ActiveLandingId = operation.Id;
         request.LandingOperationId = operation.Id;
         task.ConcurrencyToken = Guid.NewGuid();
         LandRequestWriteProvenance.Stamp(request, "operation-attach", clock);
         var now = clock.GetUtcNow().UtcDateTime;
         if (now > request.LastProgressAt) request.LastProgressAt = now;
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
-        await db.Entry(request).ReloadAsync(ct);
-        await db.Entry(task).ReloadAsync(ct);
+        await work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        await store.ReloadAsync(request, ct);
+        await store.ReloadAsync(task, ct);
         return LandSourceCheckpointDisposition.Applied;
     }
-
-    public Task LockTaskAsync(Guid id, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
 
     private static bool IsStale(AgentTask task, AgentTaskLandRequest request, LandSourceCheckpointBaseline baseline)
     {
