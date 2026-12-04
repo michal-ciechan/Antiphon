@@ -65,6 +65,23 @@ public sealed class BuildSlotClientTests
     }
 
     [Test]
+    public async Task Disk_floor_refuses_immediately_with_its_own_exit_code()
+    {
+        var handler = ScriptProbe();
+        handler.Enqueue(HttpStatusCode.Conflict,
+            """{"type":"disk_floor_below","detail":"disk_floor_below: runner=runner-a free=25 floor=30"}""");
+        var (client, _) = Client(handler);
+
+        var session = await client.ProbeAsync(CancellationToken.None);
+        await using var lease = await client.AcquireAsync(session, "CP-disk", CancellationToken.None);
+
+        lease.ExitCode.ShouldBe(10);
+        lease.State.ShouldBe("refused");
+        lease.SlotReason.ShouldBe("disk_floor_below");
+        handler.Calls.Count(call => call.Method == "POST").ShouldBe(1);
+    }
+
+    [Test]
     public async Task timeout_is_exit_4()
     {
         var handler = ScriptProbe();

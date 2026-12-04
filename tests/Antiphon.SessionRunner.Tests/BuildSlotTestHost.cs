@@ -40,13 +40,15 @@ internal sealed class BuildSlotTestHost : IAsyncDisposable
         IProcessLivenessProbe? liveness = null,
         IHostMemoryProbe? memory = null,
         TimeProvider? time = null,
-        Action<BuildSlotRequest>? observeRequest = null)
+        Action<BuildSlotRequest>? observeRequest = null,
+        IHostStatsProbe? hostStats = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Configuration.AddInMemoryCollection(settings);
         if (liveness is not null) builder.Services.AddSingleton(liveness);
+        if (hostStats is not null) builder.Services.AddSingleton(hostStats);
         if (memory is not null) builder.Services.AddSingleton(memory);
         if (time is not null) builder.Services.AddSingleton(time);
         builder.Services.AddBuildSlotBroker(builder.Configuration);

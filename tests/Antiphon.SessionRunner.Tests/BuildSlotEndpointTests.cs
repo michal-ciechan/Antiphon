@@ -75,6 +75,43 @@ public sealed class BuildSlotEndpointTests
     }
 
     [Test]
+    [Arguments(30, HttpStatusCode.Conflict)]
+    [Arguments(0, HttpStatusCode.OK)]
+    public async Task Disk_floor_refuses_new_slots_but_zero_disables_it(int floor, HttpStatusCode expected)
+    {
+        var probe = new DiskProbe();
+        await using var host = await BuildSlotTestHost.StartAsync(new()
+        {
+            ["SessionRunner:BuildSlots:MinFreeGiB"] = floor.ToString(),
+            ["SessionRunner:HostStats:AdmissionVolumes:0"] = "/work",
+            ["SessionRunner:HostStats:AdmissionVolumes:1"] = "/tmp",
+            ["PhoneHome:RunnerId"] = "runner-a",
+        }, hostStats: probe);
+        using var response = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
+
+        response.StatusCode.ShouldBe(expected);
+        if (floor == 0)
+            return;
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("type").GetString().ShouldBe("disk_floor_below");
+        body.RootElement.GetProperty("detail").GetString().ShouldBe("disk_floor_below: runner=runner-a free=25 floor=30");
+        host.Broker.List().Waiters.ShouldBeEmpty();
+
+        probe.TempFreeGiB = 30;
+        using var recovered = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
+        recovered.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    private sealed class DiskProbe : IHostStatsProbe
+    {
+        public int TempFreeGiB { get; set; } = 25;
+
+        public HostSample? Read() => new HostSample(DateTimeOffset.UtcNow, null, 1, null, null, null,
+            null, null, null, null, [new("/work", 100L << 30, 200L << 30), new("/tmp", (long)TempFreeGiB << 30, 200L << 30)],
+            null, []);
+    }
+
+    [Test]
     public async Task Delete_releases_once_then_answers_404_unknown()
     {
         await using var host = await StartAsync(maxConcurrent: 1, maxCpuCount: 4);

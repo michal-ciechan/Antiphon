@@ -166,6 +166,43 @@ public sealed class HostStatsPollServiceTests
         }
     }
 
+    [Test]
+    public async Task Disk_alerts_cross_15_and_8_percent_and_rearm_independently()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake();
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" }, HoldFreeGiB = 0,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+
+            foreach (var freeGiB in new long[] { 160, 150, 140, 80, 70, 90, 80, 160, 150 })
+            {
+                time.Advance(TimeSpan.FromSeconds(5));
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                    ? Reply(frame, sample with
+                    {
+                        Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 1000L << 30)] },
+                    })
+                    : null;
+                await poll.TickOnceAsync();
+            }
+
+            intake.Attempts.Select(attempt => attempt.Raise.Severity).ShouldBe(
+                [AlertSeverity.Warning, AlertSeverity.Critical, AlertSeverity.Critical, AlertSeverity.Warning]);
+            intake.Attempts.Select(attempt => attempt.Id).Distinct().Count().ShouldBe(4);
+            pressure.Read(host.AllowedRunnerId)!.Hold.ShouldBeFalse();
+        }
+    }
+
     private sealed class DiskAlertIntake : IAlertService
     {
         public bool AcceptError { get; set; }

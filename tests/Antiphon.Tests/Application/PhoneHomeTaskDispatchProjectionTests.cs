@@ -109,6 +109,67 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         authCalls.ShouldBe(1, "only the test's independent signed-out observation asks for auth");
     }
 
+    [Test]
+    public async Task Disk_floor_defers_before_mirror_and_dispatches_after_recovery()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        await using var peer = await host.ConnectPeerAsync();
+        host.Directory.MarkRecovered(await host.WaitLiveAsync());
+        const string mirror = "/work/worktrees/task-remote";
+        peer.Reply = frame => frame.Operation switch
+        {
+            PhoneHomeOperation.WorkspaceMirror => Result(frame, new PhoneHomeWorkspaceMirrorResponse(mirror)),
+            PhoneHomeOperation.ProviderAuth => Result(frame,
+                new RunnerProviderAuthDto("claude", true, "claude.ai", "max", DateTimeOffset.UtcNow, null)),
+            _ => null,
+        };
+        using var workspace = new TempWorkspace();
+        var taskId = await SeedAsync(schema, workspace.Path, host.AllowedRunnerId, AgentKind.ClaudeCode);
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var cache = new HostStatsCache(new HostStatsSettings(), time);
+        var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+        {
+            Runners = new() { [host.AllowedRunnerId] = "/work" },
+            IncludeRootAndTemp = true,
+        }), time);
+        var sink = new RecordingLaunchSink();
+        var (dispatcher, preparer, services) = CreateDispatcher(schema, host, sink, diskPressure: pressure);
+        await using var ownedServices = services;
+
+        Observe(25);
+        var tick = await dispatcher.TickAsync(CancellationToken.None);
+        tick.HeldOnRunner.ShouldBe(1);
+        tick.Failures.ShouldBe(0);
+        sink.Specs.ShouldBeEmpty();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var held = await db.AgentTasks.AsNoTracking().SingleAsync(task => task.Id == taskId);
+        held.Status.ShouldBe(AgentTaskStatus.Queued);
+        held.RemoteWorktreePath.ShouldBeNull();
+        var reason = await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Held)
+            .Select(e => e.Detail).SingleAsync();
+        reason.ShouldBe($"disk_floor_below: runner={host.AllowedRunnerId} free=25 floor=30");
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        Observe(30);
+        await dispatcher.TickAsync(CancellationToken.None);
+        await preparer.WhenIdleAsync();
+        await dispatcher.TickAsync(CancellationToken.None);
+        sink.Specs.ShouldHaveSingleItem().Cwd.ShouldBe(mirror);
+
+        void Observe(long freeGiB)
+        {
+            var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+            cache.Record(host.AllowedRunnerId, sample with
+            {
+                Current = sample.Current! with
+                {
+                    Disks = [new("/work", 100L << 30, 200L << 30), new("/tmp", freeGiB << 30, 200L << 30)],
+                },
+            });
+        }
+    }
+
     private static async Task VerifyProjectionAsync(AgentKind kind)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -540,7 +601,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         IsolatedTestSchema schema, PhoneHomeTestHost host, RecordingLaunchSink sink,
         PushGit? git = null, bool allowDelegatedTasks = true,
         bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null,
-        TimeProvider? dispatcherClock = null)
+        TimeProvider? dispatcherClock = null, WorkspaceDiskPressure? diskPressure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -600,6 +661,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
+        if (diskPressure is not null)
+            services.AddSingleton(diskPressure);
         services.AddScoped<AgentTaskService>();
         if (dispatcherClock is null)
             services.AddScoped<AgentTaskDispatcher>();
