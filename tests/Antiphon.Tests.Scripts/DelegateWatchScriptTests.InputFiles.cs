@@ -1,0 +1,138 @@
+using System.IO.Abstractions;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Antiphon.Nightly;
+using Antiphon.Tests.Scripts.Nightly;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Scripts;
+
+public sealed partial class DelegateWatchScriptTests
+{
+    [Test]
+    public void Combines_space_comma_and_file_inputs_and_deduplicates_canonical_ids()
+    {
+        using var watch = new Watch();
+        const string third = "33333333-1111-2222-3333-444444444444";
+        const string fourth = "44444444-1111-2222-3333-444444444444";
+        File.WriteAllText(watch.PathOf("ids.txt"), "33333333,\n\t" + fourth + " " + First + "\n");
+
+        var exit = watch.Run(id => Detail(id switch { Prefix => First, "33333333" => third, _ => id }, "Succeeded"),
+            "DA123456, " + Second, "--ids-file", "ids.txt", fourth);
+
+        exit.ShouldBe(0, watch.Error);
+        watch.Requests.ShouldBe([Prefix, Second, fourth, "33333333", First]);
+        watch.Lines.Length.ShouldBe(4);
+        watch.Lines.Select(line => line.Split(' ')[1]).ShouldBe([First, Second, fourth, third]);
+    }
+
+    [Test]
+    [Arguments("--ids-file", 2)]
+    [Arguments("--state-file", 5)]
+    public async Task Refuses_a_fifo_while_its_writer_is_still_open(string flag, int expectedExit)
+    {
+        if (!OperatingSystem.IsLinux())
+            Skip.Test("The FIFO input witness requires Linux mkfifo.");
+
+        using var watch = new Watch();
+        // The known state path lets the state case exercise the ordinary lock and load path.
+        var fifo = flag == "--state-file" ? watch.StatePath : watch.PathOf("ids.fifo");
+        MkFifo(fifo, 0x180).ShouldBe(0, "mkfifo must create a private FIFO");
+        using var writer = File.Open(fifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var args = flag == "--state-file"
+            ? new[] { First, "--timeout-minutes", "1" }
+            : new[] { flag, fifo, "--timeout-minutes", "1" };
+        var run = Task.Run(() => watch.Run(_ => Detail(First, "Succeeded"), args));
+        try
+        {
+            var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(2)));
+            ReferenceEquals(finished, run).ShouldBeTrue(flag + " blocked on an open FIFO");
+            (await run).ShouldBe(expectedExit);
+            watch.Requests.ShouldBeEmpty();
+            (watch.Error + string.Join("\n", watch.Lines)).ShouldContain("regular file");
+        }
+        finally
+        {
+            writer.Dispose();
+            await run;
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "mkfifo")]
+    private static extern int MkFifo(string path, uint mode);
+
+    private sealed class RecordingWriter : StringWriter
+    {
+        public int Flushes { get; private set; }
+        public override void Flush() => Flushes++;
+    }
+
+    private sealed class Watch : IDisposable
+    {
+        private readonly NightlyFixture _fixture = NightlyFixture.Create("delegate-watch");
+        private readonly FakeTimeProvider _clock = new(NightlyFixture.DefaultNow);
+        private readonly RecordingWriter _output = new();
+        private readonly StringWriter _error = new();
+
+        public List<string> Requests { get; } = [];
+        public List<TimeSpan> Delays { get; } = [];
+        public string[] Lines => _output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        public string Error => _error.ToString();
+        public int Flushes => _output.Flushes;
+        public string StatePath => PathOf("watch.json");
+        public string PathOf(string name) => _fixture.PathOf(name);
+
+        public Dictionary<string, string> SavedStates()
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(StatePath));
+            return json.RootElement.GetProperty("tasks").Deserialize<Dictionary<string, string>>()!;
+        }
+
+        public int Run(Func<string, NightlyReportHttpResponse> respond, params string[] args)
+        {
+            Requests.Clear();
+            Delays.Clear();
+            _output.GetStringBuilder().Clear();
+            _error.GetStringBuilder().Clear();
+            var env = new DelegateCliEnvironment { Api = "http://delegate.test", WorkingDirectory = _fixture.Root };
+            var host = new NightlyHost
+            {
+                Clock = _clock, Sleep = delay => { Delays.Add(delay); _clock.Advance(delay); },
+                Git = new FakeGit().Run, Launcher = new RecordingLauncher(),
+                Processes = new FakeProcessTable(), Probe = new FakeHostProbe(), Out = _output, Error = _error,
+                Trace = TextWriter.Null,
+            };
+            NightlyReportHttp http = (method, url, headers, body) =>
+            {
+                const string prefix = "http://delegate.test/api/agent-tasks/";
+                const string suffix = "/watch";
+                method.ShouldBe("GET");
+                body.ShouldBeNull();
+                url.ShouldStartWith(prefix);
+                url.ShouldEndWith(suffix);
+                var id = url[prefix.Length..^suffix.Length];
+                Requests.Add(id);
+                return respond(id);
+            };
+            try
+            {
+                var options = DelegateCliOptions.Parse(["watch", "--state-file", StatePath, .. args], env);
+                return DelegateCli.Run(options, host, new FileSystem(), http, http, null!);
+            }
+            catch (NightlyUsageException error)
+            {
+                _error.WriteLine(error.Message);
+                return 2;
+            }
+        }
+
+        public void Dispose()
+        {
+            _output.Dispose();
+            _error.Dispose();
+            _fixture.Dispose();
+        }
+    }
+}
