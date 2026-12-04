@@ -901,11 +901,19 @@ public sealed class ReviewService(
         if (added.Count == 0)
             return;
         var ids = added.Select(e => e.FindingId).Distinct().ToList();
-        var saved = (await db.ReviewFindingEvents.AsNoTracking().Where(e => ids.Contains(e.FindingId) && e.ActorLogin == ReviewWalk.BotLogin)
-                .Select(e => new { e.FindingId, e.Text }).ToListAsync(ct))
+        var savedEvents = await db.ReviewFindingEvents.AsNoTracking().Where(e => ids.Contains(e.FindingId))
+            .Select(e => new { e.FindingId, e.ActorLogin, e.Action, e.Text, e.CreatedAt }).ToListAsync(ct);
+        var saved = savedEvents.Where(e => e.ActorLogin == ReviewWalk.BotLogin)
             .Select(e => (e.FindingId, Key: ReviewThreadVerdicts.RepeatKey(e.Text))).ToHashSet();
         var statuses = await db.ReviewFindings.AsNoTracking().Where(f => ids.Contains(f.Id)).Select(f => new { f.Id, f.Status }).ToListAsync(ct);
-        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).Select(f => f.Id).ToHashSet();
+        // GitHub #146: a person's unconfirmed Fixed, as saved, is not closed: the bot Fixed that confirms it must reach the thread.
+        var claimed = statuses.Where(f => f.Status == ReviewFindingStatus.Fixed && ReviewRoundsPolicy.IsClaimedFixed(new ReviewFinding
+            {
+                Status = f.Status,
+                Events = savedEvents.Where(e => e.FindingId == f.Id)
+                    .Select(e => new ReviewFindingEvent { ActorLogin = e.ActorLogin, Action = e.Action, Text = e.Text, CreatedAt = e.CreatedAt }).ToList(),
+            })).Select(f => f.Id).ToHashSet();
+        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && !claimed.Contains(f.Id)).Select(f => f.Id).ToHashSet();
         foreach (var evt in added.Where(e => saved.Contains((e.FindingId, ReviewThreadVerdicts.RepeatKey(e.Text)))
                      || e.Action == ReviewFindingAction.Fixed && closed.Contains(e.FindingId)))
         {
@@ -1067,7 +1075,8 @@ public sealed class ReviewService(
         try
         {
             report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), ReadAsync, now,
-                e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest);
+                e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest,
+                trustAuthor: policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
         }
         catch (CodeHostException ex)
         {
@@ -1180,7 +1189,8 @@ public sealed class ReviewService(
         }
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
-        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin);
+        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
+            policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
     }
 
     /// <summary>

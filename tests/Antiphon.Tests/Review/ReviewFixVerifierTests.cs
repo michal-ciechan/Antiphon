@@ -243,6 +243,144 @@ public class ReviewFixVerifierTests
         without.Value!.Outstanding.ShouldBeEmpty();
     }
 
+    [Test]
+    public void A_persons_fixed_is_a_claim_until_a_bot_fixed_confirms_it()
+    {
+        var finding = Claimed(Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1"));
+        ReviewRoundsPolicy.IsClaimedFixed(finding).ShouldBeTrue();
+        ReviewRoundsPolicy.ClaimedBy(finding).ShouldBe("Dana");
+
+        finding.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(), FindingId = finding.Id, Action = ReviewFindingAction.Fixed,
+            ActorLogin = Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin, Text = "In `2222222`.", CreatedAt = Now,
+        });
+        ReviewRoundsPolicy.IsClaimedFixed(finding).ShouldBeFalse("a bot Fixed after the claim confirmed it");
+
+        var imported = Finding("F2", "src/Lease.cs", "_released = true;", 20, "c2");
+        imported.Status = ReviewFindingStatus.Fixed;
+        imported.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(), FindingId = imported.Id, Action = ReviewFindingAction.Fixed, ActorLogin = "dana",
+            Text = "Done.\n\n" + ReviewThreadSync.Marker("901"), CreatedAt = Now,
+        });
+        ReviewRoundsPolicy.IsClaimedFixed(imported).ShouldBeFalse("a thread reply imported from the code host is not a response");
+
+        var external = Claimed(Finding("F3", "src/Lease.cs", "(code host thread T9)", 4, "c3"));
+        external.Flags = [ReviewThreadSync.ExternalFlag];
+        ReviewRoundsPolicy.IsClaimedFixed(external).ShouldBeFalse("another reviewer's thread is left to the thread verdicts");
+    }
+
+    [Test]
+    public async Task A_persons_fixed_is_rechecked_and_a_confirmed_fix_adds_the_bot_fixed_event_that_resolves_the_thread()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "fixed", 0.95).Answer("cheap", "fix_cite_f1", "src/Lease.cs:12", 0.9);
+        var f1 = Claimed(Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1"));
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, ScopeWithDiff("src/Lease.cs"), [f1], p => Task.FromResult(LeaseAtHead[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        result.Report.Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("fixed");
+        f1.Status.ShouldBe(ReviewFindingStatus.Fixed);
+        var confirmed = events.ShouldHaveSingleItem();
+        (confirmed.Action, confirmed.ActorLogin, confirmed.SyncState)
+            .ShouldBe((ReviewFindingAction.Fixed, Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin, ReviewSyncState.Pending),
+                "finding sync posts a bot Fixed and resolves the thread");
+        confirmed.Text!.ShouldContain("In `2222222` at `src/Lease.cs:12`");
+        ReviewRoundsPolicy.IsClaimedFixed(f1).ShouldBeFalse("confirmed: the next check leaves it alone");
+        model.Requests.ShouldHaveSingleItem().Request.Questions.Select(q => q.Name).ShouldContain("fix_f1", "the flagged line is still there: the model judges it");
+    }
+
+    [Test]
+    [Arguments("not-fixed", "Reopened: Dana marked this fixed, but it is still present at `2222222`")]
+    [Arguments("partly", "Reopened: Dana marked this fixed, but it is only partly fixed in")]
+    public async Task A_rejected_recheck_of_a_persons_fixed_reopens_the_finding_with_a_reply(string verdict, string reply)
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", verdict, 0.9);
+        var f1 = Claimed(Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1"));
+        var events = new List<ReviewFindingEvent>();
+
+        await Verifier(model).VerifyAsync(host, Target, ScopeWithDiff("src/Lease.cs"), [f1], p => Task.FromResult(LeaseAtHead[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        f1.Status.ShouldBe(ReviewFindingStatus.Open, "the person's Fixed was rejected");
+        var reopened = events.ShouldHaveSingleItem();
+        (reopened.Action, reopened.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending), "the reply goes to the thread, which stays open");
+        reopened.Text!.ShouldStartWith(reply);
+    }
+
+    [Test]
+    public async Task A_persons_fixed_whose_file_left_the_diff_is_confirmed_with_no_model_call_and_an_open_finding_is_not()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions();
+        // The author reverted argocd/values.yaml: it is no longer in the PR's diff, though the line is still in the file.
+        var claimed = Claimed(Finding("F1", "argocd/values.yaml", "replicas: 3", 1, "c1"));
+        var open = Finding("F2", "argocd/values.yaml", "replicas: 3", 1, "c2");
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, ScopeWithDiff("src/Lease.cs", "src/Gone.cs"), [claimed, open],
+            p => Task.FromResult(LeaseAtHead[p]), (_, e) => events.Add(e), null, CancellationToken.None);
+
+        var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
+        (verdicts["F1"].Verdict, verdicts["F1"].Provider).ShouldBe(("fixed", ReviewFixVerifier.RuleProvider));
+        verdicts["F1"].Note.ShouldBe("argocd/values.yaml is no longer in the PR's diff at `2222222`");
+        var confirmed = events.Single(e => e.FindingId == claimed.Id);
+        (confirmed.Action, confirmed.SyncState).ShouldBe((ReviewFindingAction.Fixed, ReviewSyncState.Pending));
+        confirmed.Text!.ShouldStartWith("Dana marked this fixed, and argocd/values.yaml is no longer in the PR's diff");
+        confirmed.Text!.ShouldEndWith("(Antiphon's fix check, no model call).");
+        (open.Status, verdicts["F2"].Verdict).ShouldBe((ReviewFindingStatus.Open, "untouched"), "the shortcut is for a person's Fixed only");
+        events.ShouldNotContain(e => e.FindingId == open.Id);
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task A_persons_fixed_whose_flagged_line_is_gone_at_the_head_is_confirmed_with_no_model_call()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions();
+        var f1 = Claimed(Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1"));
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, ScopeWithDiff("src/Lease.cs"), [f1], p => Task.FromResult(LeaseAtHead[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        var verdict = result.Report.Verdicts.ShouldHaveSingleItem();
+        (verdict.Verdict, verdict.Provider, verdict.Evidence!.Anchor.State).ShouldBe(("fixed", ReviewFixVerifier.RuleProvider, "gone"));
+        events.ShouldHaveSingleItem().Text!.ShouldContain("the flagged line is no longer in src/Lease.cs at `2222222`");
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task With_trust_author_on_a_persons_fixed_is_not_rechecked()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "not-fixed", 0.95);
+        var f1 = Claimed(Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1"));
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model, trustAuthor: true).VerifyAsync(host, Target, ScopeWithDiff("src/Lease.cs"), [f1],
+            p => Task.FromResult(LeaseAtHead[p]), (_, e) => events.Add(e), null, CancellationToken.None);
+
+        result.Report.Verdicts.ShouldBeEmpty();
+        f1.Status.ShouldBe(ReviewFindingStatus.Fixed, "the author is trusted: the Fixed is final");
+        events.ShouldBeEmpty();
+        model.Requests.ShouldBeEmpty();
+    }
+
     private static Task<string?> NoFiles(string path) => throw new CodeHostException(CodeHostFailureKind.Unsupported, "no file reads");
 
     private static (ScriptedCodeHost Host, ScriptedPr Pr) Host()
@@ -259,7 +397,8 @@ public class ReviewFixVerifierTests
     private static FixVerifyScope Scope() => new(B1, A, F, L, _ => (1, L));
 
     private static ReviewFixVerifier Verifier(ProviderDecisions model, string escalation = "decisions-strong",
-        Func<ReviewFinding, FixEvidence, CancellationToken, Task<Antiphon.Server.Application.Review.Execution.ReviewExtensionOutput>>? extension = null)
+        Func<ReviewFinding, FixEvidence, CancellationToken, Task<Antiphon.Server.Application.Review.Execution.ReviewExtensionOutput>>? extension = null,
+        bool trustAuthor = false)
     {
         var settings = new ReviewDecisionSettings();
         settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
@@ -267,8 +406,39 @@ public class ReviewFixVerifierTests
         settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
         settings.Chains["decisions-strong"] = [new ReviewDecisionChainEntry { Provider = "strong" }];
         var chain = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
-        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings { EscalationChain = escalation }, () => Now) { CallExtension = extension };
+        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings { EscalationChain = escalation, TrustAuthorFixed = trustAuthor }, () => Now)
+        {
+            CallExtension = extension,
+        };
     }
+
+    /// <summary>GitHub #146: a person marks <paramref name="finding"/> Fixed in Antiphon (the response, already synced as a reply).</summary>
+    private static ReviewFinding Claimed(ReviewFinding finding)
+    {
+        finding.Status = ReviewFindingStatus.Fixed;
+        finding.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = finding.Id,
+            Action = ReviewFindingAction.Fixed,
+            ActorLogin = "dana",
+            ActorDisplayName = "Dana",
+            Text = "Moved the release after the flush.",
+            SyncState = ReviewSyncState.Synced,
+            CreatedAt = Now.AddMinutes(-1),
+        });
+        return finding;
+    }
+
+    private static FixVerifyScope ScopeWithDiff(params string[] paths) =>
+        Scope() with { DiffPaths = paths.ToHashSet(StringComparer.Ordinal) };
+
+    private static readonly Dictionary<string, string?> LeaseAtHead = new()
+    {
+        ["src/Lease.cs"] = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"// {i}"))
+            + "\n    {\n        try { await _db.SaveChangesAsync(ct); await _flush; }\n        finally { _lock.Release(); }\n        _released = Volatile.Read(ref _flag);\n",
+        ["argocd/values.yaml"] = "replicas: 3\n",
+    };
 
     private static ReviewFinding Finding(string key, string file, string anchor, int line, string? commentId) => new()
     {

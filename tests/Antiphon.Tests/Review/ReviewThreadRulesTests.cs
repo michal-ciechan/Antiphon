@@ -109,6 +109,114 @@ public class ReviewThreadRulesTests
         report.Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("still-present");
     }
 
+    [Test]
+    public void An_outdated_thread_confirms_a_persons_fixed_once_and_leaves_an_open_finding_open()
+    {
+        var run = Run();
+        var claimed = Claimed(Finding(run, "F1", ReviewSeverity.Minor, commentId: "c1"));
+        var open = Finding(run, "F2", ReviewSeverity.Minor, commentId: "c2");
+        var events = new List<ReviewFindingEvent>();
+        var threads = new[]
+        {
+            new CodeHostReviewThread("T1", IsResolved: false, IsOutdated: true, "argocd/values.yaml", 98, [Comment("c1", "antiphon")]),
+            new CodeHostReviewThread("T2", IsResolved: false, IsOutdated: true, "argocd/values.yaml", 99, [Comment("c2", "antiphon")]),
+        };
+
+        ReviewThreadSync.Apply(run, [claimed, open], threads, Now, _ => { }, events.Add);
+        ReviewThreadSync.Apply(run, [claimed, open], threads, Now, _ => { }, events.Add);
+
+        var confirmed = events.ShouldHaveSingleItem("confirmed once, not on every sync");
+        confirmed.FindingId.ShouldBe(claimed.Id);
+        (confirmed.Action, confirmed.ActorLogin, confirmed.SyncState)
+            .ShouldBe((ReviewFindingAction.Fixed, Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin, ReviewSyncState.Pending),
+                "finding sync posts the bot Fixed and resolves the thread");
+        confirmed.Text!.ShouldContain("The thread is outdated");
+        confirmed.Text!.ShouldContain("Dana marked this fixed");
+        claimed.Status.ShouldBe(ReviewFindingStatus.Fixed);
+        open.Status.ShouldBe(ReviewFindingStatus.Open, "an outdated thread alone does not close Antiphon's own open finding");
+    }
+
+    [Test]
+    public void With_trust_author_on_an_outdated_thread_adds_nothing_to_a_persons_fixed()
+    {
+        var run = Run();
+        var claimed = Claimed(Finding(run, "F1", ReviewSeverity.Minor, commentId: "c1"));
+        var events = new List<ReviewFindingEvent>();
+        var threads = new[] { new CodeHostReviewThread("T1", IsResolved: false, IsOutdated: true, "src/Lease.cs", 4, [Comment("c1", "antiphon")]) };
+
+        ReviewThreadSync.Apply(run, [claimed], threads, Now, _ => { }, events.Add, trustAuthor: true);
+
+        events.ShouldBeEmpty("finding sync resolved the thread when the person marked it fixed");
+    }
+
+    [Test]
+    public async Task On_merge_a_persons_fixed_is_resolved_whether_or_not_its_line_is_gone()
+    {
+        var run = Run();
+        var stays = Claimed(Finding(run, "F1", ReviewSeverity.Major, commentId: "c1"));
+        var gone = Claimed(Finding(run, "F2", ReviewSeverity.Major, commentId: "c2", anchor: "_released = true;"));
+        var events = new List<ReviewFindingEvent>();
+        const string file = "namespace Leasing;\n\nawait _flush;\nfinally { _lock.Release(); }\n";
+
+        var report = await ReviewFinishCheck.CheckAsync("Merged", Head, Head, [stays, gone], _ => Task.FromResult<string?>(file), Now, events.Add);
+
+        events.Select(e => (e.FindingId, e.Action, e.SyncState)).ShouldBe(
+            [(stays.Id, ReviewFindingAction.Fixed, ReviewSyncState.Pending), (gone.Id, ReviewFindingAction.Fixed, ReviewSyncState.Pending)], ignoreOrder: true);
+        events.Single(e => e.FindingId == stays.Id).Text!.ShouldStartWith("Resolved when the PR was merged at `ccccccc`: Dana marked this fixed; it was not rechecked");
+        events.Single(e => e.FindingId == stays.Id).Text!.ShouldContain("the flagged line is still at src/Lease.cs:4");
+        events.Single(e => e.FindingId == gone.Id).Text!.ShouldContain("the flagged line is no longer in src/Lease.cs; Dana marked this fixed");
+        report.Verdicts.Select(v => (v.Key, v.Verdict)).ShouldBe([("F1", "fixed"), ("F2", "fixed")], ignoreOrder: true);
+        (stays.Status, gone.Status).ShouldBe((ReviewFindingStatus.Fixed, ReviewFindingStatus.Fixed));
+    }
+
+    [Test]
+    public async Task On_close_a_persons_fixed_whose_line_stayed_gets_a_final_reply_and_its_thread_stays_open()
+    {
+        var run = Run();
+        var stays = Claimed(Finding(run, "F1", ReviewSeverity.Major, commentId: "c1"));
+        var events = new List<ReviewFindingEvent>();
+        const string file = "namespace Leasing;\n\nfinally { _lock.Release(); }\n";
+
+        await ReviewFinishCheck.CheckAsync("Closed", Head, Head, [stays], _ => Task.FromResult<string?>(file), Now, events.Add);
+        var trusted = Claimed(Finding(run, "F2", ReviewSeverity.Major, commentId: "c2"));
+        await ReviewFinishCheck.CheckAsync("Closed", Head, Head, [trusted], _ => Task.FromResult<string?>(file), Now, events.Add, trustAuthor: true);
+
+        var reply = events.ShouldHaveSingleItem("a trusted Fixed was resolved when it was made");
+        (reply.FindingId, reply.Action, reply.SyncState).ShouldBe((stays.Id, ReviewFindingAction.Reply, ReviewSyncState.Pending));
+        reply.Text!.ShouldBe("The PR was closed at `ccccccc`; Dana marked this fixed and it was not rechecked.");
+    }
+
+    [Test]
+    public void A_persons_fixed_resolves_its_thread_on_sync_only_when_the_author_is_trusted()
+    {
+        var person = new ReviewFindingEvent { Action = ReviewFindingAction.Fixed, ActorLogin = "dana", ActorDisplayName = "Dana" };
+        var bot = new ReviewFindingEvent { Action = ReviewFindingAction.Fixed, ActorLogin = Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin };
+
+        ReviewFindingSync.Resolves(person, trustAuthor: false).ShouldBeFalse("a claim waits for the next check");
+        ReviewFindingSync.ReplyText(person).ShouldBe("Dana says this is fixed; the next push rechecks it.");
+        ReviewFindingSync.Resolves(person, trustAuthor: true).ShouldBeTrue();
+        ReviewFindingSync.ReplyText(person, trustAuthor: true).ShouldBe("Dana marked this fixed.");
+        ReviewFindingSync.Resolves(bot, trustAuthor: false).ShouldBeTrue("a bot Fixed is a confirmed fix");
+        ReviewFindingSync.Resolves(new ReviewFindingEvent { Action = ReviewFindingAction.WillFix, ActorLogin = "dana" }, trustAuthor: true).ShouldBeFalse();
+    }
+
+    /// <summary>GitHub #146: a person marks <paramref name="finding"/> Fixed in Antiphon.</summary>
+    private static ReviewFinding Claimed(ReviewFinding finding)
+    {
+        finding.Status = ReviewFindingStatus.Fixed;
+        finding.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = finding.Id,
+            Action = ReviewFindingAction.Fixed,
+            ActorLogin = "dana",
+            ActorDisplayName = "Dana",
+            SyncState = ReviewSyncState.Synced,
+            CreatedAt = Now.AddMinutes(-3),
+        });
+        return finding;
+    }
+
     private static ReviewFinding FindingOf(ReviewFindingEvent e, params ReviewFinding[] findings) => findings.Single(f => f.Id == e.FindingId);
 
     private static ReviewRun Run() => new()
@@ -118,7 +226,7 @@ public class ReviewThreadRulesTests
         Subject = new ReviewSubject { Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 42 },
     };
 
-    private static ReviewFinding Finding(ReviewRun run, string key, ReviewSeverity severity, string? commentId) => new()
+    private static ReviewFinding Finding(ReviewRun run, string key, ReviewSeverity severity, string? commentId, string anchor = Anchor) => new()
     {
         Id = Guid.NewGuid(),
         RunId = run.Id,
@@ -128,7 +236,7 @@ public class ReviewThreadRulesTests
         Confidence = 0.9,
         FilePath = "src/Lease.cs",
         LineStart = 4,
-        Anchor = Anchor,
+        Anchor = anchor,
         Title = "Released before the save",
         Body = "The lease is released early.",
         Status = ReviewFindingStatus.Open,

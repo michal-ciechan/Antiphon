@@ -412,6 +412,15 @@ public sealed class ReviewFixVerifySettings
 
     /// <summary>The evidence shown per finding, in characters.</summary>
     public int EvidenceChars { get; set; } = 6000;
+
+    /// <summary>
+    /// GitHub #146: trust the author. Off (the default): a person's <c>Fixed</c> is a claim; finding sync replies "the next push
+    /// rechecks it" and leaves the thread open, and the next fix check (or the finish check) confirms it, which resolves the
+    /// thread, or rejects it, which reopens the finding. On: finding sync resolves the thread on the person's <c>Fixed</c> at
+    /// once, and the claim is final: no later check rechecks or reopens it. Instance-wide (<c>Review:Policy:FixVerify</c>);
+    /// independent of <see cref="Enabled"/>.
+    /// </summary>
+    public bool TrustAuthorFixed { get; set; }
 }
 
 /// <summary>
