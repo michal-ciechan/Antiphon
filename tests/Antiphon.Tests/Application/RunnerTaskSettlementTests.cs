@@ -928,14 +928,15 @@ public sealed class RunnerTaskSettlementTests
     }
 
     /// <summary>
-    /// CARD-1113 item 2. No progress service means no evidence write. A Code report under the
-    /// held lease stays Blocked/Decide with no debt row; CARD-1802 D-2 names the unverified
-    /// progress read, never the lease, as the reason.
+    /// CARD-1113 item 2. Without the progress service, a Code report under the held lease
+    /// stays Blocked/Decide with no debt row. The evidence records the marked settlement
+    /// and exposes no progress result. CARD-1802 D-2 names unverified progress as the block reason.
     /// </summary>
     [Test]
     public async Task C1113_CodeLeaseBusyWithoutProgressServiceStaysBlocked()
     {
         await using var world = await RunnerSettlementWorld.CreateAsync(controlledSyncClock: true);
+        var attempt = world.Task.Attempt;
         // CARD-1113. ConfigureServices runs after both registrations, so this test removes
         // every TaskCompletionProgressService descriptor. Every other world keeps the service.
         world.ConfigureServices = services =>
@@ -962,12 +963,18 @@ public sealed class RunnerTaskSettlementTests
         world.Task.NextHandoff.ShouldNotBeNull();
         world.Task.NextHandoff!.ShouldContain(RemoteSettlementSyncReasons.ProgressUnverified);
         world.Task.NextHandoff.ShouldNotContain(RemoteSettlementSyncReasons.LeaseBusy);
-        world.Task.CompletionProgressEvidenceJson.ShouldBeNull();
+        world.Evidence().ShouldBeNull();
+        var events = await world.EventsAsync();
+        var settlementEvent = events.Single(e =>
+            e.Type == AgentTaskEventType.Blocked && e.At == world.Task.CompletedAt);
+        TaskProgressJson.TryReadReportSettlement(world.Task.CompletionProgressEvidenceJson).ShouldBe(
+            new ReportSettlementEvidence(attempt, settlementEvent.Id, PipelineHandoffKind.Decide,
+                world.Task.NextHandoff, AgentTaskReportEvidence.Marked));
         (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
         await AssertNoDebtAsync(world);
         var note = (await world.NoteAsync())!.Body;
         note.ShouldNotContain("synced later");
-        (await world.EventsAsync()).ShouldNotContain(
+        events.ShouldNotContain(
             e => e.Detail.Contains("synced later", StringComparison.Ordinal));
     }
 
