@@ -16,6 +16,59 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     private static readonly string[] BuildArgs = ["build", Project, "--property:OutputPath=bin-clean-source/"];
 
     [Test]
+    public async Task C2274_head_row_does_not_read_ignored_or_untracked_source_files()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, "");
+        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\n");
+        var sha = Commit(repo);
+        var cache = Directory.CreateDirectory(Path.Combine(repo, "bin")).FullName;
+        for (var i = 0; i < 2048; i++)
+            File.WriteAllText(Path.Combine(cache, $"cache-{i}.txt"), "warm build output");
+        File.WriteAllText(Path.Combine(repo, "local.txt"), "untracked input");
+        var stamped = new List<string>();
+        var driver = new ProcessDriver
+        {
+            StandaloneStamp = path =>
+            {
+                stamped.Add(path);
+                return BuildConfinement.Stamp(path);
+            },
+        };
+
+        var result = await RealRow(repo, sha, driver);
+
+        stamped.ShouldBeEmpty("head mode must bypass the source inventory");
+        result.Exit.ShouldBe(0, result.Output);
+        result.Report.Worktree.ShouldBe(repo);
+        result.Report.Source.Start.DirtyFiles.ShouldBe(0);
+        ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
+        Directory.GetFiles(cache).Length.ShouldBe(2048);
+    }
+
+    [Test]
+    public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, """
+            <Target Name="FixtureHook" BeforeTargets="BeforeBuild">
+              <CallTarget Targets="FixtureInner" />
+            </Target>
+            <Target Name="FixtureInner" />
+            """);
+        var sha = Commit(repo);
+
+        var result = await RealRow(repo, sha, null, "--clean-source");
+
+        result.Exit.ShouldBe(0, result.Output);
+        result.Output.ShouldContain("--clean-source is deprecated");
+        result.Output.ShouldNotContain("CLEAN SOURCE checkout=");
+        result.Report.Worktree.ShouldBe(repo);
+        result.Report.Rows.Single().Executed.ShouldBe(1);
+        ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
+    }
+
+    [Test]
     public async Task C2122_clean_source_builds_without_caller_esbuild_hard_links()
     {
         var (repo, sha) = CreateRepository();
