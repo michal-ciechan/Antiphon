@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -26,7 +24,7 @@ namespace Antiphon.Server.Application.Services;
 /// error, and logs nothing above Debug (CARD-1151 repair 2: NOWAIT raised 55P03, which EF Core
 /// logged at Error before any handler ran).</para>
 /// </summary>
-internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEventBus events, ILogger logger)
+internal sealed class BootStallWarningWriter(Func<IBootStallWarningStore> openStore, IEventBus events, ILogger logger)
 {
     internal enum Outcome
     {
@@ -53,8 +51,8 @@ internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEvent
     {
         try
         {
-            await using var db = contexts();
-            return BootStallPolicy.IsRecorded(await ReadDetailsAsync(db, episode.TaskId, ct), episode.Key, stage);
+            await using var store = openStore();
+            return BootStallPolicy.IsRecorded(await store.ReadDetailsAsync(episode.TaskId, ct), episode.Key, stage);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -70,13 +68,10 @@ internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEvent
     {
         try
         {
-            await using (var db = contexts())
+            await using (var store = openStore())
             {
-                await using var tx = await db.Database.BeginTransactionAsync(ct);
-                var current = await db.AgentTasks
-                    .FromSqlInterpolated($"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {episode.TaskId} FOR UPDATE")
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync(ct);
+                await using var tx = await store.UnitOfWork.BeginAsync(ct, joinExisting: false);
+                var current = await store.LockTaskAsync(episode.TaskId, ct);
                 if (current is null
                     || current.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
                     || current.Attempt != episode.Attempt
@@ -86,13 +81,13 @@ internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEvent
                     return Outcome.IdentityChanged;
                 }
 
-                if (BootStallPolicy.IsRecorded(await ReadDetailsAsync(db, episode.TaskId, ct), episode.Key, stage))
+                if (BootStallPolicy.IsRecorded(await store.ReadDetailsAsync(episode.TaskId, ct), episode.Key, stage))
                     return Outcome.Duplicate;
 
-                if (!await SameEpisodeAsync(db, episode, stage, current.DispatchedAt, ct))
+                if (!await SameEpisodeAsync(store, episode, stage, current.DispatchedAt, ct))
                     return Outcome.IdentityChanged;
 
-                db.AgentTaskEvents.Add(new AgentTaskEvent
+                store.AddWarning(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = episode.TaskId,
@@ -100,7 +95,7 @@ internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEvent
                     Detail = ColumnText.Clip(detail, 4000),
                     At = now,
                 });
-                await db.SaveChangesAsync(ct);
+                await store.UnitOfWork.SaveAsync(ct);
                 await tx.CommitAsync(ct);
             }
         }
@@ -138,13 +133,9 @@ internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEvent
     /// missing or write-locked row, a missing generation or a resolved turn is a mismatch.
     /// </summary>
     private async Task<bool> SameEpisodeAsync(
-        AppDbContext db, Episode episode, BootStallPolicy.Stage stage, DateTime? dispatchedAt, CancellationToken ct)
+        IBootStallWarningStore store, Episode episode, BootStallPolicy.Stage stage, DateTime? dispatchedAt, CancellationToken ct)
     {
-        var session = await db.AgentSessions
-            .FromSqlInterpolated($"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {episode.SessionId} FOR SHARE SKIP LOCKED")
-            .AsNoTracking()
-            .Select(s => new { s.StartedAt, s.LaunchResumedAt })
-            .SingleOrDefaultAsync(ct);
+        var session = await store.TryShareLockSessionAsync(episode.SessionId, ct);
         if (session is null)
         {
             // Gone, or being written right now (a held row is skipped): its identity is in flux.
@@ -165,16 +156,7 @@ internal sealed class BootStallWarningWriter(Func<AppDbContext> contexts, IEvent
         if (clock != episode.Boot.LaunchClock)
             return false;
 
-        var turn = await BootReplyWatch.LoadBootTurnAsync(db, episode.SessionId, clock, ct);
-        return turn?.AcceptedSequence == episode.Boot.PromptSequence
-            && turn.AcceptedAt == episode.Boot.PromptAt;
+        var turn = await store.ReadAcceptedPromptAsync(episode.SessionId, clock, ct);
+        return turn?.Sequence == episode.Boot.PromptSequence && turn?.At == episode.Boot.PromptAt;
     }
-
-    private static Task<List<string>> ReadDetailsAsync(AppDbContext db, Guid taskId, CancellationToken ct) =>
-        db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId
-                && e.Type == AgentTaskEventType.Warning
-                && e.Detail.StartsWith("BootStall"))
-            .Select(e => e.Detail)
-            .ToListAsync(ct);
 }

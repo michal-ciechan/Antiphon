@@ -720,6 +720,7 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<CheckpointReceiptSettings>()
             .Bind(builder.Configuration.GetSection("CheckpointReceipts"));
         builder.Services.AddScoped<ICheckpointReceiptValidator, Antiphon.Server.Infrastructure.Verification.CheckpointReceiptValidator>();
+        builder.Services.AddScoped<IReviewEvidenceCorrectionStore, ReviewEvidenceCorrectionStore>();
         builder.Services.AddScoped<ReviewEvidenceCorrectionService>();
         builder.Services.AddScoped<IPipelineHandoffActionStore, PipelineHandoffActionStore>();
         builder.Services.AddScoped<ISpecialistTaskStore, SpecialistTaskStore>();

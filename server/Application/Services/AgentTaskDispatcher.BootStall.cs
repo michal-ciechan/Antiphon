@@ -76,9 +76,16 @@ public sealed partial class AgentTaskDispatcher
     private BootStallWarningWriter? _bootStallWarnings;
 
     private BootStallWarningWriter BootStallWarnings => _bootStallWarnings ??= new(
-        BootStallContextFactory ?? (() => new AppDbContext(
+        () => OpenBootStallWarningStore(BootStallContextFactory?.Invoke() ?? new AppDbContext(
             (DbContextOptions<AppDbContext>)_db.GetService<IDbContextOptions>())),
         _eventBus, _logger);
+
+    internal static BootStallWarningStore OpenBootStallWarningStore(AppDbContext db) =>
+        new(db, async (sessionId, clock, ct) =>
+        {
+            var turn = await BootReplyWatch.LoadBootTurnAsync(db, sessionId, clock, ct);
+            return turn is null ? null : (turn.AcceptedSequence, turn.AcceptedAt);
+        });
 
     private static BootStallWarningWriter.Episode BootStallEpisode(AgentTask task, Guid sessionId, BootStallFacts boot) =>
         new(task.Id, task.RootTaskId, task.Attempt, sessionId, task.DispatchedAt, boot,

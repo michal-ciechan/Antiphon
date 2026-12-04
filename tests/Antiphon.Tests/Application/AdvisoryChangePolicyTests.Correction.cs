@@ -348,6 +348,10 @@ public partial class AdvisoryChangePolicyTests
             services.AddSingleton<TimeProvider>(TimeProvider.System);
             services.AddSingleton<LandDeliveryBoundary>();
             services.AddScoped<ICheckpointReceiptValidator, CheckpointReceiptValidator>();
+            services.AddScoped<IReviewEvidenceCorrectionStore, ReviewEvidenceCorrectionStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<IRowLocks, EfRowLocks>();
+            services.AddScoped<ICardCompletionReviewEvidence, Antiphon.Server.Composition.CardCompletionReviewEvidence>();
             services.AddScoped<ReviewEvidenceCorrectionService>();
         }
         public Task<HttpResponseMessage> PostAsync(ReviewEvidenceCorrectionRequest request) =>
