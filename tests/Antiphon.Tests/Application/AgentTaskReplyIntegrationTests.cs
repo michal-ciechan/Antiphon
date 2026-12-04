@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
@@ -6174,6 +6175,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             // Production (Program.cs) registers CapacityRecoveryService unconditionally.
             services.AddSingleton<CapacityRecoveryService>();

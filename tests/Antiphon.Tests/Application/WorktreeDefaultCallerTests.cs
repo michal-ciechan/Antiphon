@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -734,6 +735,7 @@ public sealed class WorktreeDefaultCallerTests
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             services.AddSingleton<CapacityRecoveryService>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();

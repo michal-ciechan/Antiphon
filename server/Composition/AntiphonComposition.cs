@@ -1067,6 +1067,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ComplexityChainService>();
         // CARD-0072 S5a: durable API-error retry. Singleton for the same reason as compaction —
         // the supervisor hosted service is a singleton and this is the action it calls.
+        builder.Services.AddApiErrorRecoveryPersistence();
         builder.Services.AddSingleton<ApiErrorRecoveryService>();
         builder.Services.AddSingleton<CapacityRecoveryService>();
         // CARD-0162: herdr status corroboration (Warning-only; never kills/retypes).

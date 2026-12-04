@@ -494,8 +494,7 @@ public class CapacityRecoveryAcceptanceTests
                 },
             }),
             TimeProvider.System,
-            NullLogger<ApiErrorRecoveryService>.Instance,
-            recovery);
+            NullLogger<ApiErrorRecoveryService>.Instance);
         await apiRecovery.SweepAsync(CancellationToken.None);
 
         await using var verify = CapacityRecoveryTestSupport.CreateContext(schema);
