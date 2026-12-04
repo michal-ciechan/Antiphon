@@ -34,6 +34,18 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class BuildSlotScriptTests
 {
+    [Test]
+    public void Disk_floor_never_falls_back_to_an_unleased_child()
+    {
+        using var world = new SlotWorld("disk_floor");
+        world.Variables["C589_SLOT_GRACE_SECONDS"] = "1";
+        world.Run("--label", "disk-witness", "--", "dotnet", "build").ShouldBe(10);
+        world.Order().ShouldBe("POST");
+        world.Children.ShouldBeEmpty();
+        world.Lines.ShouldContain(line => line.Contains(
+            "disk_floor_below: runner=runner-a free=25 floor=30", StringComparison.Ordinal));
+    }
+
     private const string Lease = "c5890000-0000-4000-8000-000000000001";
 
     private static string Harness => Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
@@ -149,6 +161,8 @@ public sealed class BuildSlotScriptTests
                     return new(409, "{\"type\":\"build_slot_busy\",\"title\":\"build_slot_busy\",\"status\":409,\"occupied\":2,\"budget\":2,\"queuePosition\":1,\"retryAfterMs\":10}");
                 case "memory_floor":
                     return new(409, "{\"type\":\"build_slot_memory_floor\",\"title\":\"build_slot_memory_floor\",\"status\":409,\"availableMb\":1000,\"floorMb\":6144,\"queuePosition\":1,\"retryAfterMs\":10}");
+                case "disk_floor":
+                    return new(409, """{"type":"disk_floor_below","detail":"disk_floor_below: runner=runner-a free=25 floor=30"}""");
                 case "notfound":
                     return new(404, "");
                 case "deadline_unreachable":
