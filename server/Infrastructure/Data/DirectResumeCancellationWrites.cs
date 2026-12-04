@@ -1,25 +1,20 @@
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>Keeps the session, card and workspace owned while a remote resume can still reach admission.</summary>
-internal static class DirectResumeCancellation
+internal static class DirectResumeCancellationWrites
 {
-    internal const string PendingReason = "Waiting for the session runner to fence the canceled resume generation.";
-
-    internal static bool IsPending(AgentSession session) =>
-        session.Status == SessionStatus.Stopping && session.FailureReason == PendingReason;
-
     internal static Task<int> RecordAsync(
         AppDbContext db, Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) =>
         GenerationRow(db, sessionId, cardId, generation).Where(s => s.Status == SessionStatus.Starting)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, SessionStatus.Stopping)
                 .SetProperty(s => s.LastSeenAt, now)
-                .SetProperty(s => s.FailureReason, PendingReason)
+                .SetProperty(s => s.FailureReason, DirectResumeCancellation.PendingReason)
                 .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
                     ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
 
@@ -28,7 +23,7 @@ internal static class DirectResumeCancellation
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var changed = await GenerationRow(db, sessionId, cardId, generation)
-            .Where(s => s.Status == SessionStatus.Stopping && s.FailureReason == PendingReason)
+            .Where(s => s.Status == SessionStatus.Stopping && s.FailureReason == DirectResumeCancellation.PendingReason)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, SessionStatus.Stopped)
                 .SetProperty(s => s.EndedAt, now)

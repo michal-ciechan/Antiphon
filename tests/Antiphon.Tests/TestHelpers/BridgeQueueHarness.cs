@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Dtos;
@@ -215,6 +216,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
             ActivatorUtilities.CreateInstance<SessionMessageQueueService>(sp, queueClock));
         services.Add(queueRegistration);
         services.AddSingleton<PolicyRefreshService>();
+        services.AddApiErrorRecoveryPersistence();
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddSingleton<CapacityRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();

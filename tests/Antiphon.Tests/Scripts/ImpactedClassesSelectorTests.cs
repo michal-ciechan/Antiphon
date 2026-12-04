@@ -229,7 +229,8 @@ public sealed partial class ImpactedClassesSelectorTests
         Names(selected, "kinds").ShouldBe(
             [
                 "contracts", "host-stats", "land-graph-audit-project", "linux-only-policy", "migrations",
-                "nightly-live-lane", "persistence-model-checks", "spawn-limit-rosters", "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels",
+                "nightly-live-lane", "persistence-model-checks", "solution-test-project-membership", "spawn-limit-rosters",
+                "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels",
             ],
             ignoreOrder: false);
         var files = Names(selected, "files").ToHashSet(StringComparer.Ordinal);
@@ -291,7 +292,10 @@ public sealed partial class ImpactedClassesSelectorTests
         // g139: the remote-script range also edits the c346 Compose fixture, selecting the label witness.
         await AssertKinds(
             root, "dcb973d896f1d12776a796b71466977b22737b79",
-            ["linux-only-policy", "nightly-live-lane", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
+            [
+                "linux-only-policy", "nightly-live-lane", "solution-test-project-membership",
+                "test-fixture-cleanup", "test-lane-category", "timing-labels",
+            ],
             "TestTimingOperationLabelTests");
         await AssertKinds(
             root, "c6eee1a0713a0c43238a23993acad8e20c0242f2", ["spawn-limit-rosters", "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels"], "TestTimingOperationLabelTests");

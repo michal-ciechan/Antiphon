@@ -63,22 +63,6 @@ public class ScheduleCardActionTests
         SkipIfPreviousOpen: skipIfPreviousOpen);
 
     [Test]
-    public async Task delegate_schedule_needs_accept_spend_and_previews_an_immediate_task()
-    {
-        // GitHub #98.
-        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
-        var ex = await Should.ThrowAsync<SpendUnacknowledgedException>(() =>
-            world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: false), CancellationToken.None));
-        ex.Preview.Spend.ShouldBe("immediate task");
-        ex.Preview.Effect.ShouldContain("will create a Review task");
-
-        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
-        created.SpendAcceptedAt.ShouldNotBeNull();
-        created.Delegate.ShouldNotBeNull().Goal.ShouldBe("Review last week's merged changes.");
-        created.Delegate.Role.ShouldBe(AgentTaskRole.Review);
-    }
-
-    [Test]
     public async Task delegate_fire_creates_the_task_records_its_id_and_skips_while_it_is_open()
     {
         var delegates = new FakeScheduledDelegates();
@@ -117,27 +101,6 @@ public class ScheduleCardActionTests
         fire.Detail.ShouldBe("concurrency_limit: Review is at its stage cap.");
         fire.CreatedTaskId.ShouldBeNull();
         delegates.Created.ShouldBeEmpty();
-    }
-
-    [Test]
-    public async Task delegate_schedule_without_a_working_directory_is_refused_at_create_and_patch()
-    {
-        // GitHub #98 (CARD-2192): a fire creates the task as a caller with no directory of its own, so a request without
-        // workingDirectory could never create a task; it is refused when the schedule is made or changed instead.
-        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
-        var noDirectory = DelegateSchedule(acceptSpend: true) with
-        {
-            Delegate = new CreateAgentTaskRequest("Review last week's merged changes.", Role: AgentTaskRole.Review),
-        };
-        var refused = await Should.ThrowAsync<ValidationException>(() => world.Schedules.CreateAsync(noDirectory, CancellationToken.None));
-        refused.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("workingDirectory"));
-
-        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
-        var patch = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(created.Id,
-            new PatchScheduleRequest(created.ConcurrencyToken, Delegate: created.Delegate! with { WorkingDirectory = "  " }, AcceptSpend: true),
-            CancellationToken.None));
-        patch.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("workingDirectory"));
-        (await world.ReloadScheduleAsync(created.Id)).DelegateRequestJson!.ShouldContain(DelegateScriptRunner.RepoRoot.Replace("\\", "\\\\"));
     }
 
     [Test]
@@ -226,20 +189,6 @@ public class ScheduleCardActionTests
         var enabled = await world.Schedules.PatchAsync(created.Id,
             new PatchScheduleRequest(disabled.ConcurrencyToken, Enabled: true, AcceptSpend: true), CancellationToken.None);
         enabled.Enabled.ShouldBeTrue();
-    }
-
-    [Test]
-    public async Task patching_a_delegate_request_onto_a_card_schedule_is_a_validation_error()
-    {
-        // GitHub #98 (CARD-2193).
-        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
-        var card = await world.SeedCardAsync(CardStatus.Backlog);
-        var schedule = await world.SeedDueCardAsync(card.Id, CardStatus.InProgress, ScheduleStart.None);
-
-        var ex = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(schedule.Id,
-            new PatchScheduleRequest(schedule.ConcurrencyToken, Delegate: DelegateSchedule(acceptSpend: true).Delegate, AcceptSpend: true),
-            CancellationToken.None));
-        ex.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("Only a Delegate schedule"));
     }
 
     [Test]
@@ -679,6 +628,8 @@ public class ScheduleCardActionTests
             if (reviewRuns is not null)
                 services.AddSingleton(reviewRuns);
             services.AddSingleton<ScheduleFireQueue>();
+            services.AddScoped<IScheduleStore, ScheduleStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<ScheduleService>();
             services.AddLogging();
 

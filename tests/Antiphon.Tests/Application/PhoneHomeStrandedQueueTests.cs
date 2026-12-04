@@ -750,6 +750,8 @@ public class PhoneHomeStrandedQueueTests
                 s.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
                 s.AddSingleton<ScheduleFireQueue>();
                 s.AddSingleton<IScheduledCardActions>(new UnusedScheduledCardActions());
+                s.AddScoped<IScheduleStore, ScheduleStore>();
+                s.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 s.AddScoped<ScheduleService>();
                 s.AddScoped<AgentChannelService>();
             },

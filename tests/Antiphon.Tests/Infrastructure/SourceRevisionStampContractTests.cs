@@ -1,7 +1,11 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Antiphon.Checkpoints;
 using Antiphon.Nightly;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -142,25 +146,133 @@ public sealed class SourceRevisionStampContractTests
     }
 
     [Test]
-    public void Checkpoint_nightly_and_land_builds_are_unstamped()
+    public async Task Checkpoint_nightly_and_land_builds_are_unstamped()
     {
-        var builders = new (string Path, string Token)[]
+        const string launcher = "scripts/lib/antiphon-cli.ps1";
+        var launcherSource = DockerStackDocuments.Read(launcher);
+        launcherSource.ShouldContain("@('build', $project", customMessage: launcher);
+        launcherSource.ShouldNotContain("SourceRevisionId", customMessage: launcher);
+
+        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        var nightlyBuild = CaptureCleanNightlyBuild(nightly);
+        nightlyBuild.Arguments[1].ShouldBe("Antiphon.sln");
+        AssertUnstampedNightlyBuild(nightlyBuild);
+
+        var landBuild = await CaptureLandBuild(nightly);
+        landBuild.ShouldNotContain(arg => arg.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase));
+        AssertUnstampedBuild(landBuild, "land verification");
+
+        AssertUnstampedBuild(LandAuditTool.BuildArguments("probe.csproj", "out", "artifacts"), "land graph audit");
+        var properties = BuildStep.PropertyArguments([], OperatingSystem.IsWindows());
+        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", "out", properties, maxCpuCount: 1), "checkpoint");
+    }
+
+    [Test]
+    public void Selected_nightly_build_is_unstamped()
+    {
+        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        File.Copy(Path.Combine(DockerStackDocuments.RepoRoot, "Antiphon.sln"),
+            Path.Combine(nightly.Clone, "Antiphon.sln"));
+        var selection = NightlyTestsRunTests.SelectionFixture(nightly.Fixture, mode: "Impact");
+        var impactPath = nightly.Fixture.PathOf("impact.json");
+        File.WriteAllText(impactPath, """
+            { "ok": true, "complete": true, "classes": ["Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests"] }
+            """);
+        // Stop at the build invocation so the fixture needs no compiled suite hosts.
+        nightly.Behaviour = launch => launch.FileName == "git"
+            ? new NightlyLaunchResult
+            {
+                ExitCode = 0,
+                StandardOutputText = launch.Arguments.Contains("rev-parse") ? NightlyTestsWorld.Sha : "",
+            }
+            : NightlyTestsWorld.Result(IsDotnetBuild(launch) ? 1 : 0);
+        var result = nightly.Run(options =>
         {
-            // Unit 62: the CLI's PowerShell entry builds the launcher unstamped (scripts/lib/nightly-core.ps1, the builder until then, is deleted).
-            ("scripts/lib/antiphon-cli.ps1", "@('build', $project"),
-            // W2-nightly S17: the nightly tests run (nightly-tests-impl.ps1 is deleted) builds Antiphon.sln unstamped.
-            ("scripts/lib/Antiphon.Nightly/NightlyTests.cs", "\"build\", \"Antiphon.sln\""),
-            // Unit 11 of 2026-11-22-remaining-ps1-to-csharp.md: the land-graph tool's rebuild (scripts/lib/land-audit-tool.ps1 is deleted).
-            ("scripts/lib/Antiphon.Nightly/LandAuditTool.cs", "\"build\", project"),
-            ("server/Application/Services/AgentTaskLandService.cs", "\"build\", \"--artifacts-path\""),
-            ("tools/Antiphon.Checkpoints/Execution/BuildStep.cs", "\"build\", project"),
-        };
-        foreach (var builder in builders)
+            options.Suites = ["antiphon"];
+            options.RcBuildMode = "selected";
+            options.ReleaseRoot = selection.ReleaseRoot!;
+            options.CandidateId = selection.CandidateId!;
+            options.RunId = selection.RunId!;
+            options.Profile = selection.Profile!;
+            options.ExpectedSha = selection.CandidateSha!;
+            options.GitRef = selection.CandidateRef!;
+            options.TimingRoot = selection.TimingRoot!;
+            options.SelectionMode = selection.SelectionMode!;
+            options.SelectionAttemptPath = selection.SelectionAttemptPath!;
+            options.SelectionAttemptDigest = selection.SelectionAttemptDigest!;
+            options.SelectionPath = selection.SelectionPath!;
+            options.SelectionDigest = selection.SelectionDigest!;
+            options.ImpactSelectionPath = impactPath;
+        });
+        var build = nightly.Launcher.Launches.Where(IsDotnetBuild)
+            .ShouldHaveSingleItem($"{result.Refusal} {result.Error} {nightly.Fixture.Error}");
+        build.Arguments[1].ShouldBe(Path.Combine(nightly.Logs, "rc-preparation.slnf"));
+        File.Exists(build.Arguments[1]).ShouldBeTrue();
+        build.Arguments.ShouldContain("-nodeReuse:false");
+        AssertUnstampedNightlyBuild(build);
+    }
+
+    [Test]
+    public async Task Cpu_capped_land_build_is_unstamped()
+    {
+        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        var build = await CaptureLandBuild(nightly, new CappedBuildSlotGate());
+        build.ShouldContain("-maxcpucount:2");
+        AssertUnstampedBuild(build, "CPU-capped land verification");
+    }
+
+    private static NightlyLaunch CaptureCleanNightlyBuild(NightlyTestsWorld nightly)
+    {
+        // Stop at the recorded build so the fixture needs no compiled suite hosts.
+        nightly.Behaviour = launch => NightlyTestsWorld.Result(IsDotnetBuild(launch) ? 1 : 0);
+        nightly.Run(options =>
         {
-            var text = DockerStackDocuments.Read(builder.Path);
-            text.ShouldContain(builder.Token, customMessage: builder.Path);
-            text.ShouldNotContain("SourceRevisionId", customMessage: builder.Path);
-        }
+            options.RcBuildMode = "clean";
+            options.Suites = ["antiphon"];
+        });
+        return nightly.Launcher.Launches.Where(IsDotnetBuild)
+            .ShouldHaveSingleItem(nightly.Fixture.Error.ToString());
+    }
+
+    private static void AssertUnstampedNightlyBuild(NightlyLaunch nightlyBuild)
+    {
+        AssertUnstampedBuild(nightlyBuild.Arguments, "nightly prerequisite");
+        nightlyBuild.Environment?.Keys.ShouldNotContain(name => name.Equals("SourceRevisionId", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task<string[]> CaptureLandBuild(NightlyTestsWorld nightly, IBuildSlotGate? buildSlots = null)
+    {
+        var landLaunches = new List<(string FileName, string[] Arguments)>();
+        var verification = await AgentTaskLandService.VerifyWithObserverAsync(nightly.Clone, filter: null,
+            observer: null, ct: CancellationToken.None, buildSlots: buildSlots,
+            runProcess: (_, _, _, file, args) =>
+            {
+                landLaunches.Add((file, args));
+                return Task.FromResult(new AgentTaskLandService.ProcessResult(true, "", ""));
+            },
+            artifactsPath: nightly.Fixture.PathOf("land-artifacts"));
+        verification.Ok.ShouldBeTrue(verification.Tail);
+        var landBuild = landLaunches.ShouldHaveSingleItem();
+        landBuild.FileName.ShouldBe("dotnet");
+        return landBuild.Arguments;
+    }
+
+    private sealed class CappedBuildSlotGate : IBuildSlotGate
+    {
+        public Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, CancellationToken ct) =>
+            Task.FromResult(new BuildSlotHold(BuildSlotHoldOutcome.Granted, Guid.NewGuid(), 2, TimeSpan.Zero));
+
+        public Task ReleaseAsync(BuildSlotHold hold, Action<string> report, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private static bool IsDotnetBuild(NightlyLaunch launch) =>
+        string.Equals(Path.GetFileNameWithoutExtension(launch.FileName), "dotnet", StringComparison.OrdinalIgnoreCase)
+        && launch.Arguments.FirstOrDefault() == "build";
+
+    private static void AssertUnstampedBuild(IReadOnlyList<string> arguments, string owner)
+    {
+        arguments.FirstOrDefault().ShouldBe("build", customMessage: owner);
+        arguments.ShouldNotContain(argument => argument.Contains("SourceRevisionId", StringComparison.OrdinalIgnoreCase), owner);
     }
 
     [Test]

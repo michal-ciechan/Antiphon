@@ -85,6 +85,8 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
             s.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
             s.AddSingleton<ScheduleFireQueue>();
             s.AddSingleton<IScheduledCardActions>(new PhoneHomeStrandedQueueFixture.UnusedScheduledCardActions());
+            s.AddScoped<IScheduleStore, ScheduleStore>();
+            s.AddScoped<IUnitOfWork, EfUnitOfWork>();
             s.AddScoped<ScheduleService>();
             s.AddScoped<AgentChannelService>();
             s.AddSingleton<MentionScanner>();
