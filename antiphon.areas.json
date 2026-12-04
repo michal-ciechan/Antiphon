@@ -61,6 +61,7 @@
     "pty": {
       "paths": [
         "src/Antiphon.Agents.Pty/**",
+        "src/Antiphon.Agents.Pty.Codex/**",
         "src/Antiphon.PtyHost*/**",
         "src/Antiphon.FakeClaude/**",
         "src/Antiphon.FakeGrok/**",

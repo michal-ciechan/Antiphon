@@ -38,7 +38,7 @@ internal static class LayeringGuardEngine
     }
 
     private static readonly HashSet<string> LayerNames =
-        new(["Host", "Core", "Persistence", "Git", "Runners", "Integrations", "Herdr", "Application"], StringComparer.Ordinal);
+        new(["Host", "Core", "Persistence", "Git", "Runners", "Integrations", "Herdr", "Codex", "Application"], StringComparer.Ordinal);
 
     internal static Mapping MapFiles(string text, IEnumerable<string> paths)
     {

@@ -35,6 +35,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <!-- Slice 13: CxSession and CodexStartupFixtures read the Codex screen detectors. -->
+    <ProjectReference Include="..\..\src\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
     <ProjectReference Include="..\Antiphon.Card0490.NativeHarness\Antiphon.Card0490.NativeHarness.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
     <!-- Referenced two ways on purpose: the CopyFakeClaude target below stages its FULL output

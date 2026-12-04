@@ -675,7 +675,7 @@ test helper and must never write into the user's normal Codex home.
 
 ### Codex boundary
 
-Progress, the remaining slices and lessons: [Herdr and Codex extraction plan](superpowers/plans/2026-12-02-herdr-codex-extraction.md) (parked 2026-12-03).
+Progress, the remaining slices and lessons: [Herdr and Codex extraction plan](superpowers/plans/2026-12-02-herdr-codex-extraction.md).
 
 Owner decision 2026-12-01: Codex moves into its own project(s), and the rest of the server reaches
 Codex-specific behaviour only through `IAgentKindIntegration`
@@ -766,6 +766,32 @@ composition, delegating to `CodexLaunchArgs` and `CodexAccountBootstrap`) and
 `RunnerCodexAdapter` and is the form production composition registers. Hand-built services use
 `AgentKindIntegrations.Default` (launch only) and the factory uses
 `CodexRunnerAgentKindIntegration.Registry`. Argv and environment are unchanged for every kind.
+
+**Codex projects (slice 13).** Two projects compile Codex files by link, so paths, namespaces and the
+guard's exemptions are unchanged; the project that compiled them before removes them.
+
+| Project | Holds | References |
+|---|---|---|
+| `src/Antiphon.Agents.Pty.Codex` | The Codex screen detectors: `CodexAccountBootstrap.cs`, `CodexDetectors.cs`, `CodexPointerComposerEvidence.cs`, `CodexStartupReadiness.cs` (all still under `src/Antiphon.Agents.Pty/`, namespace `Antiphon.Agents.Pty`) | `Antiphon.Agents.Pty` only. Server.Core, Server.Runners, Server.Codex, the server and `Antiphon.Agents.Pty.Tests` reference it. |
+| `src/Antiphon.Server.Codex` | `CodexAdapter` (the in-process PTY adapter production never builds), `PhoneHomeCodexQuotaRunnerProbe` and `CodexCliProbeDescriptor` | Server.Core, Server.Runners, Agents.Pty, Agents.Pty.Codex, SessionRunner.Contracts. Only the server (composition) references it. Layer `Codex -> Core, Runners` in `tests/Antiphon.Tests/Layering/layers.txt`. |
+
+What stays, and why:
+
+- `CodexWorkingIndicator` and `CodexOutputText` stay in `Antiphon.Agents.Pty`, moved verbatim from
+  `CodexDetectors.cs` into `CodexScreenSignals.cs`, because kind-neutral code there uses them
+  (`SubmitEvidence`, `TuiResponseAnalyzer`). `TuiResponseAnalyzer` and `StartupFailureReason` stay too.
+- `CodexAgentKindIntegration` and its helpers (`CodexLaunchArgs`, `CodexModelLadder`,
+  `CodexDeliveryEvidence`, `CodexUsagePanel`, `CodexCliObservation`) stay in Server.Core, because
+  `AgentKindIntegrations.Default`, a Core static that Core's `ProviderEndpoint` and
+  `ProviderEndpointProjection` read, constructs `CodexAgentKindIntegration` by name.
+- `CodexRunnerAgentKindIntegration`, `RunnerCodexAdapter`, `CodexSubmitConfirmation` and
+  `CodexStartupCaptureStore` stay in Server.Runners, because `AgentProtocolAdapterFactory` (Runners)
+  falls back to `CodexRunnerAgentKindIntegration.Registry`, and `RunnerCodexAdapter` uses the
+  Runners-internal `RunnerTerminalSession` and `TranscriptTurnBaseline`.
+- `ICodexQuotaRunnerProbe` (a Core port) and `SessionMessageQueueService.CodexPointers.cs` (a part of
+  the queue service) stay.
+
+Moving the integration needs those two static defaults removed first; that is the plan's row 13b.
 
 What stays, and why: the legacy `"codex"` last-resort relaunch definition name (string plumbing),
 the Claude and Grok launch and projection arms (not Codex), and the allow-listed branches below.

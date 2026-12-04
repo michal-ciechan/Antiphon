@@ -1,10 +1,13 @@
 # CARD-1729: first matching rule assigns the future project; namespaces stay unchanged.
 [edges]
-Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Application
+Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Application
 # Antiphon.Server references Antiphon.Server.Herdr. Which Application files may name a Herdr type
 # (only the HerdrLane constructor fallbacks) is HerdrBoundaryGuardTests' finer rule.
 Application -> Core, Persistence, Herdr
 Herdr -> Core, Persistence
+# Antiphon.Server.Codex (slice 13): only Host (composition) names its types; which files may name a Codex
+# type at all is CodexBoundaryGuardTests' finer rule.
+Codex -> Core, Runners
 Git -> Core
 Runners -> Core
 Integrations -> Core
@@ -18,6 +21,7 @@ server/Domain/**, server/Application/{Interfaces,Dtos,Exceptions,Settings,Core}/
 server/Infrastructure/Data/**, server/Migrations/**, server/Infrastructure/Resilience/{DatabaseResilienceExecutor,NpgsqlTransientFailureClassifier}.cs Persistence
 server/Infrastructure/Git/**, server/Infrastructure/{WorkspaceHooks,Verification}/**, server/Application/Services/{GitWorkspaceService,ServerGitProcess,GitIndexLock}.cs Git
 server/Application/Services/{HerdrAgentKindMap,HerdrLabelFollowService,HerdrLane,HerdrLaunchContextResolver,HerdrPaneDisposalService,HerdrPendingAlertState,HerdrPlacementLock,HerdrSupervisionFailureEvidence,HerdrSupervisionStateService}.cs, server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs Herdr
+server/Application/Services/CodexCliProbeDescriptor.cs, server/Infrastructure/Agents/Pty/CodexAdapter.cs, server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs Codex
 server/Infrastructure/Agents/{Pty,SessionRunner,Tui}/** Runners
 server/Infrastructure/Agents/*.cs, server/Infrastructure/Agents/Tools/**, server/Infrastructure/{GitHub,IssueTrackers,Review}/** Integrations
 server/Application/Services/**, server/Application/Review/**, server/Infrastructure/{Orchestration,Supervision,Files,FileSystem,ExternalChanges,WorkflowDefinitions,HostLoad}/**, server/Infrastructure/Resilience/** Application

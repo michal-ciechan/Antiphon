@@ -18,7 +18,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\server\Infrastructure\Agents\Pty\**\*.cs" />
+    <!-- Herdr/Codex extraction slice 13: CodexAdapter.cs is compiled by src/Antiphon.Server.Codex. -->
+    <Compile Include="..\..\server\Infrastructure\Agents\Pty\**\*.cs" Exclude="..\..\server\Infrastructure\Agents\Pty\CodexAdapter.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\Tui\**\*.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\CodexStartupCaptureStore.cs" />
     <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\CodexSubmitConfirmation.cs" />
@@ -48,6 +49,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
+    <!-- Slice 13: CodexAdapter (Antiphon.Server.Codex) uses the internal CodexSubmitConfirmation. -->
+    <InternalsVisibleTo Include="Antiphon.Server.Codex" />
     <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
@@ -73,6 +76,7 @@
     <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="..\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
     <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
     <ProjectReference Include="..\Antiphon.Resilience\Antiphon.Resilience.csproj" />
   </ItemGroup>

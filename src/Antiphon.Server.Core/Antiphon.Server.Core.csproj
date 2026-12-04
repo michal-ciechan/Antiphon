@@ -59,6 +59,8 @@
     <ProjectReference Include="..\Antiphon.GitApi\Antiphon.GitApi.csproj" />
     <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
     <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <!-- Slice 13: CodexAgentKindIntegration and CodexDeliveryEvidence (Core) read the Codex screen detectors. -->
+    <ProjectReference Include="..\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
     <ProjectReference Include="..\Antiphon.Messaging\Antiphon.Messaging.csproj" />
     <ProjectReference Include="..\Antiphon.Messaging.Client\Antiphon.Messaging.Client.csproj" />
     <ProjectReference Include="..\Antiphon.Resilience\Antiphon.Resilience.csproj" />

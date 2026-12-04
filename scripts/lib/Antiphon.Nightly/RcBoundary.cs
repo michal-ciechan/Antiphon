@@ -85,7 +85,7 @@ namespace Antiphon.Nightly
 
     public static class RcBoundary
     {
-        private static readonly string[] Layers = { "host", "core", "persistence", "git", "runners", "integrations", "herdr", "application" };
+        private static readonly string[] Layers = { "host", "core", "persistence", "git", "runners", "integrations", "herdr", "codex", "application" };
         private static readonly string[] LaneSuites =
         {
             "scripts", "checkpoints", "tui", "e2e", "client", "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf", "migrations",

@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 13 (owner decision 2026-12-01): the server-side Codex code that nothing
+    below the server's composition names, in its own assembly. The files stay where they are under server/
+    and are compiled here by link, as the CARD-1729 projects and Antiphon.Server.Herdr do, so paths,
+    namespaces and the Codex boundary guard's exemptions are unchanged; the server and Antiphon.Server.Runners
+    remove the same files and the server references this one. It references Server.Core, Server.Runners and
+    the Codex screen detectors (Antiphon.Agents.Pty.Codex).
+    Stay in Server.Core / Server.Runners for now, because a lower layer constructs them by name:
+    CodexAgentKindIntegration and its Core helpers (AgentKindIntegrations.Default, a Core static, builds it),
+    and CodexRunnerAgentKindIntegration, RunnerCodexAdapter, CodexSubmitConfirmation and CodexStartupCaptureStore
+    (AgentProtocolAdapterFactory, Runners, falls back to CodexRunnerAgentKindIntegration.Registry).
+    Owner: docs/agent-kinds.md "Codex boundary".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Codex</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\server\Application\Services\CodexCliProbeDescriptor.cs" />
+    <Compile Include="..\..\server\Infrastructure\Agents\Pty\CodexAdapter.cs" />
+    <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\PhoneHomeCodexQuotaRunnerProbe.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The version the server already resolves. -->
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="..\Antiphon.Server.Runners\Antiphon.Server.Runners.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+  </ItemGroup>
+</Project>

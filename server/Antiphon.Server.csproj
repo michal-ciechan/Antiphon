@@ -106,6 +106,10 @@
     <!-- Herdr/Codex extraction slice 6: compiled by src/Antiphon.Server.Herdr, by link (docs/herdr-sessions.md "Herdr boundary"). -->
     <Compile Remove="Application\Services\HerdrAgentKindMap.cs;Application\Services\HerdrLabelFollowService.cs;Application\Services\HerdrLane.cs;Application\Services\HerdrLaunchContextResolver.cs;Application\Services\HerdrPaneDisposalService.cs;Application\Services\HerdrPendingAlertState.cs;Application\Services\HerdrPlacementLock.cs;Application\Services\HerdrSupervisionFailureEvidence.cs;Application\Services\HerdrSupervisionStateService.cs;Infrastructure\Supervision\HerdrLabelFollowHostedService.cs" />
     <ProjectReference Include="..\src\Antiphon.Server.Herdr\Antiphon.Server.Herdr.csproj" />
+    <!-- Herdr/Codex extraction slice 13: compiled by src/Antiphon.Server.Codex, by link (docs/agent-kinds.md "Codex boundary"). -->
+    <Compile Remove="Application\Services\CodexCliProbeDescriptor.cs;Infrastructure\Agents\SessionRunner\PhoneHomeCodexQuotaRunnerProbe.cs" />
+    <ProjectReference Include="..\src\Antiphon.Server.Codex\Antiphon.Server.Codex.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="../src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj" />
     <ProjectReference Include="../src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj" />

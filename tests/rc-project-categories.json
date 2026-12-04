@@ -27,6 +27,9 @@
       "server",
       "shared-pty-runner"
     ],
+    "src/Antiphon.Agents.Pty.Codex/Antiphon.Agents.Pty.Codex.csproj": [
+      "codex-runner"
+    ],
     "src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj": [
       "claude-runner",
       "codex-runner",
@@ -91,6 +94,10 @@
     ],
     "src/Antiphon.Resilience/Antiphon.Resilience.csproj": [
       "shared-runtime"
+    ],
+    "src/Antiphon.Server.Codex/Antiphon.Server.Codex.csproj": [
+      "codex-runner",
+      "server"
     ],
     "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj": [
       "server"

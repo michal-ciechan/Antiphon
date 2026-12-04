@@ -146,8 +146,12 @@ namespace Antiphon.LiveLane
         /// were resealed.
         /// CARD-0275 adds the native Windows job cancellation exclusion and reseals the policy hash.
         /// The rc run 0d35e335 repair excludes the Linux slow evaluator from Windows rc and reseals the policy hash.
+        /// The Herdr/Codex extraction slice 13 moved it from 7eed9ec2 to a3c5285e: the selection catalog gained rules
+        /// P-SERVER-CODEX (src/Antiphon.Server.Codex selects codex.remainder and main.remainder) and P-AGENTS-PTY-CODEX
+        /// (src/Antiphon.Agents.Pty.Codex selects the P-CODEX sets and codex.remainder), P-CODEX also lists
+        /// src/Antiphon.Agents.Pty/CodexScreenSignals.cs, and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "7eed9ec299d9dbc0c89a6229bcab0411178b44d5ceb2807f87b0b7887f5e0db8";
+        public const string Pinned = "a3c5285e6235da32aa7b1be705639aebf001ebdb6059c10707c926eedcfba089";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

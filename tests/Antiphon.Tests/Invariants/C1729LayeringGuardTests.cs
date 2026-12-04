@@ -20,9 +20,10 @@ public sealed class C1729LayeringGuardTests
 
     private const string Edges = """
         [edges]
-        Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Application
+        Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Application
         Application -> Core, Persistence, Herdr
         Herdr -> Core, Persistence
+        Codex -> Core, Runners
         Git -> Core
         Runners -> Core
         Integrations -> Core
@@ -62,6 +63,11 @@ public sealed class C1729LayeringGuardTests
             ("server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs", "Herdr"),
             ("server/Application/Services/HerdrStatusCorroborationService.cs", "Application"),
             ("server/Application/Core/StandingSpecialistSeats.cs", "Core"),
+            ("server/Infrastructure/Agents/Pty/CodexAdapter.cs", "Codex"),
+            ("server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs", "Codex"),
+            ("server/Application/Services/CodexCliProbeDescriptor.cs", "Codex"),
+            ("server/Infrastructure/Agents/Pty/CodexRunnerAgentKindIntegration.cs", "Runners"),
+            ("server/Application/Core/CodexAgentKindIntegration.cs", "Core"),
             ("server/Application/Interfaces/ILandingGit.cs", "Core"),
             ("server/Domain/Entities/AgentTask.cs", "Core")
         ];
