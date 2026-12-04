@@ -819,10 +819,13 @@ Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#r
 
 Run task checkpoints in your own worktree with `--expected-source-sha <full SHA>`
 set to committed HEAD. The default `head` source mode records HEAD and checks for
-tracked changes and hidden index entries. It skips inventory and content reads
+tracked changes and hidden index entries from Git's worktree top level, even
+when `--repo-root` names a subdirectory. The source observation records that
+top level as `worktreeRoot`. It skips inventory and content reads
 of ignored and untracked paths. A head-mode receipt with tracked edits fails
 commit binding with `report_failed`. The validator prints `sourceMode=head` or
-`sourceMode=strict`. Historical receipts without a mode retain strict validation.
+`sourceMode=strict`. Historical receipts without a mode retain ordinary validation
+outside the Merge invariant gate.
 `--clean-source` and the PowerShell `-CleanSource` switch are deprecated no-ops.
 
 Build output directories stay by default. Choose a fresh `bin-<name>/` for a
@@ -832,7 +835,9 @@ restores cleanup of the current invocation's owned isolated outputs on green.
 `--clean-on-red` also opts into cleanup after a failure. Native `bin/`, `obj/`,
 and outputs from earlier invocations remain outside checkpoint cleanup authority.
 
-Merge and rc callers that need the full inventory pass `--strict-source`
+Merge invariant producers must pass `--strict-source` so their receipts carry
+explicit `sourceMode=strict`. Other Merge and rc callers that need the full
+inventory pass `--strict-source`
 (PowerShell `-StrictSource`) to retain the earlier worktree proof, including
 ignored and untracked inputs. For standalone project rows that require a
 detached checkout, use `--strict-source detached --expected-source-sha <full SHA>`
