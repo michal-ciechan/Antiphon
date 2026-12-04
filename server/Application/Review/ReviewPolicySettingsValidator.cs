@@ -28,12 +28,15 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
         Size(problems, root, options.LargeSizes, options.SizeExclude);
+        // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
+        problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
         foreach (var (repo, entry) in options.Repos)
         {
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
+            problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
         return problems;
     }

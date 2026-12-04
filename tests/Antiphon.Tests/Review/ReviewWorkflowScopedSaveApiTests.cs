@@ -138,11 +138,11 @@ public sealed partial class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScope
         nodes.Add(new JsonObject { ["id"] = "note-publish", ["kind"] = "Code", ["run"] = "RecordBaseDrift", ["description"] = "Notes the base after publishing." });
         edges.Single(e => Endpoint(e, "from") == "publish" && Endpoint(e, "to") == "route")!["to"] = "note-publish";
         edges.Add(new JsonObject { ["from"] = "note-publish", ["to"] = "route" });
-        // Remove simple-change and rewire fix-verify -> categorise.
+        // Remove simple-change and rewire conventions -> categorise (GitHub #142: conventions sits between fix-verify and simple-change).
         nodes.Remove(nodes.Single(n => n!["id"]!.GetValue<string>() == "simple-change"));
         foreach (var edge in edges.Where(e => Endpoint(e, "from") == "simple-change" || Endpoint(e, "to") == "simple-change").ToList())
             edges.Remove(edge);
-        edges.Add(new JsonObject { ["from"] = "fix-verify", ["to"] = "categorise" });
+        edges.Add(new JsonObject { ["from"] = "conventions", ["to"] = "categorise" });
         foreach (var section in graph["sections"]!.AsArray())
         {
             var members = section!["nodeIds"]!.AsArray();
@@ -156,7 +156,7 @@ public sealed partial class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScope
         ids.ShouldContain("note-publish");
         ids.ShouldNotContain("simple-change");
         stored.GetProperty("edges").EnumerateArray()
-            .ShouldContain(e => e.GetProperty("from").GetString() == "fix-verify" && e.GetProperty("to").GetString() == "categorise");
+            .ShouldContain(e => e.GetProperty("from").GetString() == "conventions" && e.GetProperty("to").GetString() == "categorise");
 
         // The entry renamed: refused with the entry rule, and nothing is stored.
         var moved = await DraftAsync(client, "moved entry", ct);

@@ -1148,6 +1148,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
+| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. An unknown severity or rule name stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -1279,7 +1280,8 @@ values:
 ### Simple changes
 
 Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
-lets such a PR skip the model review. The `simple-change` step runs after `delta`. It reads each
+lets such a PR skip the model review. The `simple-change` step runs after `delta`, `fix-verify` and
+`conventions`. It reads each
 changed file at the base and at the head, with no model call. A PR is simple when one rule explains
 every changed file. Its run then skips categorise, select and review and goes straight to
 `needs-human-approval`. The bot approves it unless an approval rule needs a person.
@@ -1349,11 +1351,54 @@ every changed file. Its run then skips categorise, select and review and goes st
   the rule is the normal path either way.
 - One file must be explained by one rule. Different files may match different rules.
 - The step answers `simple` or `normal`. Its summary names the rules that matched or, for
-  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, or
-  a file the code host cannot read, always take the normal path.
+  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, a
+  file-convention finding from the `conventions` node (GitHub #142), or a file the code host cannot
+  read, always take the normal path.
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
 - The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+
+### File conventions (GitHub #142)
+
+Line endings, a final newline and trailing whitespace are usually invisible in the diff a model
+reviewer sees. The `conventions` node checks them in code, with no model call. It sits between
+`fix-verify` and `simple-change`, so it runs on every path, including a simple change.
+
+**What it reads.** For each changed file (not a deleted one), at most `MaxFiles` in path order:
+
+| Source | Read at | Used for |
+|---|---|---|
+| `.gitattributes` (the root file) | Base | `text`, `text=auto` or `eol=...` means git stores the file with LF, so the file at the head must use LF whatever the checkout's `eol`. `-text` leaves line endings to the next sources. `binary` skips the file. The last matching line wins, per attribute. |
+| `.editorconfig` in the file's folder and every folder above it | Base | `end_of_line`, `insert_final_newline`, `trim_trailing_whitespace`, `indent_style`. A nearer file and a later section win; `root = true` ignores the files above it. Section globs support `*`, `**`, `?`, `[...]`, `{a,b}` and `{1..9}`. |
+| `.yamllint`, `.yamllint.yaml` or `.yamllint.yml` (the root file) | Base | For the YAML files it lints (`yaml-files`, less `ignore`): `new-lines` (`type: unix` is LF, `dos` is CRLF), `trailing-spaces`, `new-line-at-end-of-file`, after `extends: default` or `relaxed`. These win over `.editorconfig` for those files. |
+
+The config files are read at the base, so a PR cannot relax its own standard. When no config
+declares a rule for a file, up to `InferenceSamples` sibling files in the same folder (same
+extension first) are read at the base, and the rule follows the style that more than half of at least
+two of them share. The finding names the source, for example `inferred from 4 of 5 files in deploy/web`.
+
+**What it reports**, one finding per file and rule, on the first line that breaks it:
+
+| Rule (check id `file-conventions/<rule>`) | Reported when |
+|---|---|
+| `line-endings` | A terminated line does not use the standard's ending. **Also always** when the file's line endings flipped from its base (LF to CRLF or back), even with no standard declared: `Line endings changed LF -> CRLF`. |
+| `final-newline` | The standard asks for a final newline (or for none) and the file differs; with no standard, when the base ended with a newline and the head does not. |
+| `trailing-whitespace` | The standard trims trailing whitespace and a line this PR added or changed ends with a space or tab. Lines the PR did not touch are not reported. |
+| `indent-style` | The standard is `space` and an added or changed line indents with a tab, or it is `tab` and one indents with spaces. |
+
+A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
+and counted in the summary.
+
+**How the findings flow.** The node's findings join collate as one more group (like the SARIF
+step), keep their exact line, are kept by verify without a verifier question (they are facts about
+the bytes), and are posted like any other finding, at `Severity` (default `minor`) or the rule's
+`RuleSeverities` row. A change with any convention finding is not simple: `simple-change` answers
+`normal` with a reason such as
+`1 file-convention findings (tenants/web/values.yaml: Line endings changed LF -> CRLF): the normal review`,
+so the normal review posts it. Set `Review:Policy:FileConventions:Enabled` to `false` (or in a
+`Repos` entry) to turn the node off.
+
+A check of `kind: regex` (a pattern over raw added lines, evaluated in code) is not built.
 
 ### Approval rationale and facts (GitHub #117)
 

@@ -338,6 +338,47 @@ public static class ReviewReviewSteps
                 outputs.Add((group, new ReviewerOutput(findings, [], null, [])));
         }
 
+        // GitHub #142: file-convention findings sit on an exact line, so they are located by line, like extension evidence.
+        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)) is { Findings.Count: > 0 } conventions)
+        {
+            var located = new List<AbfFinding>();
+            foreach (var finding in conventions.Findings)
+            {
+                var location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line);
+                if (location is null && walk.Host.Capabilities.CanReadFiles)
+                {
+                    if (!files.TryGetValue(finding.File, out var text))
+                    {
+                        try
+                        {
+                            text = await walk.Host.ReadFileAsync(walk.Binding.Target, walk.Iteration.HeadSha ?? walk.HeadSha, finding.File, ct);
+                        }
+                        catch (CodeHostException)
+                        {
+                            text = null;
+                        }
+
+                        files[finding.File] = text;
+                    }
+
+                    location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line, text);
+                }
+
+                if (location is { } resolved)
+                {
+                    var row = finding with { Anchor = resolved.Anchor };
+                    extensionLocations[row] = resolved.Location;
+                    located.Add(row);
+                }
+                else
+                {
+                    located.Add(finding);
+                }
+            }
+
+            outputs.Add((ReviewFileConventions.Group, conventions with { Findings = located }));
+        }
+
         foreach (var (group, output) in outputs)
         {
             foreach (var row in output!.Checks.Where(c => c.Status == "unverified"))
@@ -442,10 +483,17 @@ public static class ReviewReviewSteps
     /// </summary>
     public static async Task<NodeResult> VerifyAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
-        var candidates = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
-        var all = candidates.Select(c => c.Cid).ToList();
+        var collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
+        var all = collated.Select(c => c.Cid).ToList();
+        // GitHub #142: a file-convention finding is a fact about the file's bytes, found by code: it is kept without a verifier question.
+        var deterministic = collated.Where(c => c.Group == ReviewFileConventions.Group).Select(c => c.Cid).ToList();
+        var candidates = collated.Where(c => c.Group != ReviewFileConventions.Group).ToList();
         if (candidates.Count == 0)
-            return NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false));
+        {
+            return deterministic.Count == 0
+                ? NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false))
+                : NodeResult.Ok(null, $"{deterministic.Count} file-convention findings kept without verification", new VerifyOutput(deterministic, [], true));
+        }
 
         VerifyOutput UnverifiedOutput(IReadOnlyList<ReviewFindingContext>? contextSelections = null) =>
             new(all, [], false)
@@ -553,7 +601,7 @@ public static class ReviewReviewSteps
         }
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
-        var keptIds = new List<string>();
+        var keptIds = new List<string>(deterministic);
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var decisions = new List<VerifyDecision>();
