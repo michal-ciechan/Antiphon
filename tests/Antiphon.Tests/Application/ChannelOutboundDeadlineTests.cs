@@ -90,7 +90,7 @@ public sealed partial class ChannelOutboundDeadlineTests
             await db.ChatChannels.Where(c => c.Id == channelId)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.Enabled, true));
             if (expired) clock.Advance(TimeSpan.FromMinutes(1));
-            var service = new ChannelOutboundService(db, files, producer, Options.Create(profiles), clock);
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), files, producer, Options.Create(profiles), clock);
             await service.ResumeHeldAsync(deliveryId, CancellationToken.None);
             (await db.ChannelOutboundDeliveries.AsNoTracking().SingleAsync(d => d.Id == deliveryId))
                 .State.ShouldBe(ChannelOutboundDeliveryState.Pending);

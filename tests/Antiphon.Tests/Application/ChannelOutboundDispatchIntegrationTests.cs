@@ -305,6 +305,9 @@ public sealed class ChannelOutboundDispatchIntegrationTests
             {
                 services.AddSingleton<IChannelOutboundFileStore>(store);
                 services.AddSingleton<IOptions<ChannelOutboundSettings>>(profileSettings);
+                services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<ChannelOutboundService>();
             },
         });
@@ -495,7 +498,7 @@ public sealed class ChannelOutboundDispatchIntegrationTests
                     DeliverableBundleDir = bundleDir, CreatedAt = DateTime.UtcNow,
                 });
                 await db.SaveChangesAsync();
-                var outbound = new ChannelOutboundService(db, store, h.Messaging,
+                var outbound = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), store, h.Messaging,
                     profileSettings, TimeProvider.System);
                 var unrelated = new ChannelReply
                 {

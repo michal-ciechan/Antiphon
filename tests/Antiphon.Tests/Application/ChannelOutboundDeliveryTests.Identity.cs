@@ -71,8 +71,8 @@ public sealed partial class ChannelOutboundDeliveryTests
                 Cwd = root, CreatedAt = now, StartedAt = now, LastSeenAt = now });
             await firstDb.SaveChangesAsync();
 
-            var first = new ChannelOutboundService(firstDb, store, producer, settings, TimeProvider.System);
-            var second = new ChannelOutboundService(secondDb, store, producer, settings, TimeProvider.System);
+            var first = new ChannelOutboundService(new ChannelOutboundStore(firstDb), new ChatChannelStore(firstDb), new EfUnitOfWork(firstDb), store, producer, settings, TimeProvider.System);
+            var second = new ChannelOutboundService(new ChannelOutboundStore(secondDb), new ChatChannelStore(secondDb), new EfUnitOfWork(secondDb), store, producer, settings, TimeProvider.System);
             first.ProbeBarrierAsync = async (boundary, _, ct) =>
             {
                 if (boundary != "admission-before-commit") return;

@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -16,7 +14,9 @@ namespace Antiphon.Server.Application.Services;
 
 public class ProjectService
 {
-    private readonly AppDbContext _db;
+    private readonly IProjectStore _store;
+    private readonly IProjectRuntimeStore _runtime;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly CardTaskFileService? _cardFiles;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly GithubSettings _githubSettings;
@@ -24,13 +24,13 @@ public class ProjectService
     private readonly ProjectReadinessCache? _readinessCache;
     private readonly IEventBus? _eventBus;
     private readonly DelegationSettings _delegation;
-    private readonly SessionStateStore? _states;
     private readonly TimeProvider _time;
     private readonly IOptionsMonitor<ResilienceSettings>? _resilience;
-    private readonly PipelineResolution? _pipelineResolution;
 
     public ProjectService(
-        AppDbContext db,
+        IProjectStore store,
+        IProjectRuntimeStore runtime,
+        IUnitOfWork unitOfWork,
         IHttpClientFactory httpClientFactory,
         IOptions<GithubSettings> githubSettings,
         ILogger<ProjectService> logger,
@@ -38,12 +38,12 @@ public class ProjectService
         IEventBus? eventBus = null,
         CardTaskFileService? cardFiles = null,
         IOptions<DelegationSettings>? delegation = null,
-        SessionStateStore? states = null,
         TimeProvider? time = null,
-        IOptionsMonitor<ResilienceSettings>? resilience = null,
-        PipelineResolution? pipelineResolution = null)
+        IOptionsMonitor<ResilienceSettings>? resilience = null)
     {
-        _db = db;
+        _store = store;
+        _runtime = runtime;
+        _unitOfWork = unitOfWork;
         _cardFiles = cardFiles;
         _httpClientFactory = httpClientFactory;
         _githubSettings = githubSettings.Value;
@@ -51,10 +51,8 @@ public class ProjectService
         _readinessCache = readinessCache;
         _eventBus = eventBus;
         _delegation = delegation?.Value ?? new DelegationSettings();
-        _states = states;
         _time = time ?? TimeProvider.System;
         _resilience = resilience;
-        _pipelineResolution = pipelineResolution;
     }
 
     public async Task<List<ProjectDto>> GetAllAsync(CancellationToken cancellationToken) =>
@@ -62,10 +60,7 @@ public class ProjectService
 
     public async Task<List<ProjectDto>> GetAllAsync(bool includeArchived, CancellationToken cancellationToken)
     {
-        var projects = await _db.Projects
-            .Where(p => includeArchived || p.ArchivedAt == null)
-            .OrderBy(p => p.Name)
-            .ToListAsync(cancellationToken);
+        var projects = await _store.ListAsync(includeArchived, cancellationToken);
 
         var results = new List<ProjectDto>();
         foreach (var project in projects) results.Add(await WithWarningsAsync(project, false, cancellationToken));
@@ -74,8 +69,7 @@ public class ProjectService
 
     public async Task<ProjectDto> GetByIdAsync(Guid id, CancellationToken cancellationToken)
     {
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var project = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(Project), id);
 
         return await WithWarningsAsync(project, false, cancellationToken);
@@ -83,18 +77,18 @@ public class ProjectService
 
     public async Task<ProjectDto> SetPipelineAsync(Guid id, Guid? definitionId, CancellationToken ct)
     {
-        var project = await _db.Projects.FirstOrDefaultAsync(p => p.Id == id, ct)
+        var project = await _store.FindAsync(id, ct)
             ?? throw new NotFoundException(nameof(Project), id);
         if (definitionId is { } selected)
         {
-            var definition = await _db.PipelineDefinitions.FirstOrDefaultAsync(d => d.Id == selected, ct)
+            var definition = await _store.FindPipelineAsync(selected, ct)
                 ?? throw new NotFoundException(nameof(PipelineDefinition), selected);
             if (definition.ArchivedAt is not null)
                 throw new ConflictException($"Pipeline definition '{definition.Name}' is archived.", "pipeline_definition_archived");
         }
         project.DefaultPipelineDefinitionId = definitionId;
         project.UpdatedAt = _time.GetUtcNow().UtcDateTime;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         return await WithWarningsAsync(project, false, ct);
     }
 
@@ -132,8 +126,8 @@ public class ProjectService
                     ProviderEndpointSettings.ValidateMap(request.ProviderEndpoints, "providerEndpoints")),
         };
 
-        _db.Projects.Add(project);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.Add(project);
+        await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
 
@@ -149,15 +143,14 @@ public class ProjectService
         Guid id, UpdateProjectRequest request, CancellationToken cancellationToken)
     {
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterProjectAsync(id, true, request.LocalRepositoryPath, cancellationToken);
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var project = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(Project), id);
 
         ValidateRequest(request.Name, request.GitRepositoryUrl, request.LocalRepositoryPath);
         ValidateVisibility(request.RepositoryVisibility);
         var defaultWorkerWorkspace = ParseWorkerWorkspace(request.DefaultWorkerWorkspace);
 
-        await _db.Entry(project).ReloadAsync(cancellationToken);
+        await _store.ReloadAsync(project, cancellationToken);
         _cardFiles?.ValidateProjectTarget(request.LocalRepositoryPath);
         var pathChanged = !SamePath(project.LocalRepositoryPath, request.LocalRepositoryPath);
         var targetChanged = pathChanged || !string.Equals(project.GitRepositoryUrl, request.GitRepositoryUrl, StringComparison.Ordinal);
@@ -167,7 +160,7 @@ public class ProjectService
         if (pathChanged)
         {
             // Old ownership has been drained; the next reconciliation may pin the new target.
-            foreach (var board in await _db.Boards.Where(b => b.ProjectId == id).ToListAsync(cancellationToken))
+            foreach (var board in await _store.ListBoardsAsync(id, cancellationToken))
             {
                 board.CardFilesRepositoryPath = null;
                 board.CardFilesDirectorySlug = null;
@@ -206,7 +199,7 @@ public class ProjectService
 
         project.UpdatedAt = DateTime.UtcNow;
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
 
@@ -224,12 +217,10 @@ public class ProjectService
     public async Task<ProjectDeletionImpactDto> GetDeletionImpactAsync(
         Guid id, CancellationToken cancellationToken)
     {
-        var project = await _db.Projects
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var project = await _store.FindSnapshotAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(Project), id);
 
-        var counts = await ProjectCascade.MeasureAsync(_db, id, cancellationToken);
+        var counts = await _runtime.MeasureAsync(id, cancellationToken);
         return ToImpactDto(project, counts);
     }
 
@@ -242,12 +233,11 @@ public class ProjectService
     public async Task DeleteAsync(Guid id, bool force, CancellationToken cancellationToken)
     {
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterProjectAsync(id, true, null, cancellationToken);
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var project = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(Project), id);
 
         if (_cardFiles is not null) await _cardFiles.EnsureDrainedAsync(id, null, cancellationToken);
-        var counts = await ProjectCascade.MeasureAsync(_db, id, cancellationToken);
+        var counts = await _runtime.MeasureAsync(id, cancellationToken);
         var impact = ToImpactDto(project, counts);
 
         if (!impact.CanDelete)
@@ -260,19 +250,7 @@ public class ProjectService
                 + "Deleting it removes all of that. Re-send with force=true to confirm.");
         }
 
-        var boardIds = await _db.Boards
-            .Where(b => b.ProjectId == id)
-            .Select(b => b.Id)
-            .ToListAsync(cancellationToken);
-
-        // One transaction: the cascade is a dozen separate statements, and a project half-deleted
-        // is worse than one not deleted at all. The session-state fence stays across that commit.
-        await SessionStateDeletion.RunAsync(_db, _states, boardIds, async ct =>
-        {
-            await ProjectCascade.DeleteBoardsAsync(_db, boardIds, ct);
-            await ProjectCascade.DeleteProjectEvidenceAsync(_db, id, ct);
-            await _db.Projects.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
-        }, cancellationToken);
+        await _runtime.DeleteCascadeAsync(id, cancellationToken);
         _readinessCache?.Remove(id);
         _cardFiles?.InvalidateBoardLookups();
         if (_eventBus is not null) await _eventBus.PublishToAllAsync("BoardChanged", new { projectId = id, deleted = true }, cancellationToken);
@@ -288,21 +266,20 @@ public class ProjectService
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterProjectAsync(id, true, null, cancellationToken);
         EntityArchive.Validate(request.Reason, request.ArchivedBy);
 
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var project = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(Project), id);
-        await _db.Entry(project).ReloadAsync(cancellationToken);
+        await _store.ReloadAsync(project, cancellationToken);
         if (project.ArchivedAt is not null)
             throw new ConflictException($"Project '{project.Name}' is already archived.");
 
-        await EntityArchive.EnsureProjectArchiveableAsync(_db, project.Id, project.Name, cancellationToken);
+        await _runtime.EnsureArchiveableAsync(project, cancellationToken);
 
         var now = DateTime.UtcNow;
         project.ArchivedAt = now;
         project.ArchivedReason = request.Reason.Trim();
         project.ArchivedBy = string.IsNullOrWhiteSpace(request.ArchivedBy) ? null : request.ArchivedBy.Trim();
         project.UpdatedAt = now;
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
         if (_eventBus is not null)
@@ -319,10 +296,9 @@ public class ProjectService
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterProjectAsync(id, true, null, cancellationToken);
         EntityArchive.Validate(request.Reason, request.UnarchivedBy);
 
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var project = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(Project), id);
-        await _db.Entry(project).ReloadAsync(cancellationToken);
+        await _store.ReloadAsync(project, cancellationToken);
         if (project.ArchivedAt is null)
             throw new ConflictException($"Project '{project.Name}' is not archived.");
 
@@ -330,7 +306,7 @@ public class ProjectService
         project.ArchivedReason = null;
         project.ArchivedBy = null;
         project.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
         if (_eventBus is not null)
@@ -532,8 +508,7 @@ public class ProjectService
         var endpoints = ProviderEndpointSettings.ParseMap(project.ProviderEndpointsJson);
         if (endpoints.Count == 0)
             return dto;
-        var warnings = await ProviderEndpointSettings.MissingKeyWarningsAsync(
-            _db.ApiKeys.AsNoTracking(), project.Id, endpoints, ct);
+        var warnings = await _runtime.MissingKeyWarningsAsync(project.Id, endpoints, ct);
         return warnings.Count == 0 ? dto : dto with { Warnings = [.. dto.Warnings, .. warnings] };
     }
 
@@ -541,7 +516,7 @@ public class ProjectService
     {
         var dto = ToDto(project) with
         {
-            Pipeline = await (_pipelineResolution ?? new PipelineResolution(_db)).ForProjectAsync(project, ct)
+            Pipeline = await _runtime.ResolvePipelineAsync(project, ct)
         };
         if (_cardFiles is null) return dto;
         try { return dto with { CardFileWarnings = await _cardFiles.ProjectWarningsAsync(project.Id, install, ct) }; }

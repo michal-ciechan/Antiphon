@@ -46,7 +46,7 @@ public partial class CardFileBoardLookupTests
         using var provider = Events();
         var events = provider.GetRequiredService<IEventBus>();
         var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), events, TimeProvider.System);
-        var projects = new ProjectService(db, null!, Options.Create(new GithubSettings()),
+        var projects = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance, eventBus: events);
         if (change == "board-unarchive") await boards.ArchiveAsync(world.BoardId, new("test"), default);
         if (change == "project-unarchive") await projects.ArchiveAsync(world.ProjectId, new("test"), default);

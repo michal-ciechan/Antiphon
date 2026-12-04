@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Threading.Channels;
 using System.Collections.Concurrent;
 using System.Collections;
@@ -653,6 +654,9 @@ public sealed class ChannelOutboundDiscoveryTests
                     services.AddSingleton<IOptions<ChannelOutboundSettings>>(Options.Create(
                         new ChannelOutboundSettings { UnifiedRecoveryEnabled = enabled }));
                     services.AddSingleton<ChannelOutboundDiscoveryService>();
+                    services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                    services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddScoped<ChannelOutboundService>(sp =>
                     {
                         var service = ActivatorUtilities.CreateInstance<ChannelOutboundService>(sp);

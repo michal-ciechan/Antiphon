@@ -264,7 +264,7 @@ public partial class ProjectCascadeForeignKeyTests
     private static async Task DeleteAsync(AppDbContext db, Scope scope, bool projectDelete)
     {
         if (projectDelete)
-            await new ProjectService(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance)
+            await new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance)
                 .DeleteAsync(scope.ProjectId, force: true, CancellationToken.None);
         else
             (await new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System).DeleteAsync(scope.BoardId, CancellationToken.None))

@@ -6,12 +6,10 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.GitHub;
 using Antiphon.Server.Infrastructure.IssueTrackers;
 using Antiphon.Server.Infrastructure.Resilience;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -178,10 +176,8 @@ public class HttpResilienceRegistrationTests
         };
         await using var gitProvider = ResilienceTestHost.Build(
             gitHandler, ResilienceClientNames.GitConnectivityRead, gitSettings, gitTime);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=127.0.0.1;Port=1;Database=unused;Username=u;Password=p").Options);
         var projects = new ProjectService(
-            db,
+            null!, null!, null!,
             gitProvider.GetRequiredService<IHttpClientFactory>(),
             Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance,

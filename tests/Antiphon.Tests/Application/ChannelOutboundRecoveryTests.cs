@@ -184,7 +184,7 @@ public sealed class ChannelOutboundRecoveryTests
                 CreatedAt = now, DeadlineAt = now.AddMinutes(10),
             });
             await db.SaveChangesAsync();
-            var service = new ChannelOutboundService(db, store, new FakeAntiphonMessagingClient(),
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), store, new FakeAntiphonMessagingClient(),
                 Options.Create(new ChannelOutboundSettings()), TimeProvider.System);
             await service.ResumeHeldAsync(deliveryId, CancellationToken.None);
             (await db.ChannelOutboundDeliveries.AsNoTracking().SingleAsync(d => d.Id == deliveryId))
@@ -253,7 +253,7 @@ public sealed class ChannelOutboundRecoveryTests
             producer.SentReplies.ShouldBeEmpty();
             (await db.ChannelOutboundDeliveries.AsNoTracking().CountAsync(d => d.ChannelId == channelId
                 && d.State == ChannelOutboundDeliveryState.Held)).ShouldBe(2);
-            var service = new ChannelOutboundService(db, store, producer,
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), store, producer,
                 Options.Create(new ChannelOutboundSettings()), TimeProvider.System);
             var refusal = await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ConflictException>(
                 () => service.ResumeHeldAsync(secondId, CancellationToken.None));
@@ -416,7 +416,7 @@ public sealed class ChannelOutboundRecoveryTests
                     .State.ShouldBe(ChannelOutboundDeliveryState.Ready);
                 (await verify.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == correlationId))
                     .ChannelReplySettledAt.ShouldBeNull();
-                var service = new ChannelOutboundService(verify, store, new FakeAntiphonMessagingClient(),
+                var service = new ChannelOutboundService(new ChannelOutboundStore(verify), new ChatChannelStore(verify), new EfUnitOfWork(verify), store, new FakeAntiphonMessagingClient(),
                     Options.Create(new ChannelOutboundSettings()), TimeProvider.System);
                 await service.RetryUncertainAsync(firstId, true, CancellationToken.None);
             }
@@ -1769,7 +1769,7 @@ public sealed class ChannelOutboundRecoveryTests
             producer.SentReplies.ShouldBeEmpty();
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(0);
 
-            var service = new ChannelOutboundService(db, files, producer,
+            var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), files, producer,
                 Options.Create(new ChannelOutboundSettings()), TimeProvider.System);
             await service.RetryUncertainAsync(deliveryId, true, CancellationToken.None);
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);

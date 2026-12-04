@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -29,7 +31,7 @@ public class CardFileIgnoreAcceptanceTests
         await File.WriteAllTextAsync(file, original);
         var repository = new CardFileTestRepository { BeforeInstall = denied ? () => throw new UnauthorizedAccessException("synthetic denial") : null };
         await using var db = world.Db();
-        var service = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db, repository: repository));
+        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db, repository: repository));
         var result = await service.CreateAsync(new($"c408-install-{Guid.NewGuid():N}", "", null, false, false, world.Repo.Path, "master"), default);
         result.CardFileWarnings.ShouldContain("card_files_ignore_missing");
         (await db.Projects.AnyAsync(p => p.Id == result.Id)).ShouldBeTrue();
@@ -47,7 +49,7 @@ public class CardFileIgnoreAcceptanceTests
             const string original = "# BEGIN ANTIPHON CARD FILES\n# malformed\n";
             await File.WriteAllTextAsync(file, original);
             await using var db = world.Db();
-            var service = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+            var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
             var result = await service.CreateAsync(new($"c408-install-{Guid.NewGuid():N}", "", null, false, false, world.Repo.Path, "master"), default);
             try
             {
@@ -84,7 +86,7 @@ public class CardFileIgnoreAcceptanceTests
         await using var world = new CardFilePrivacyWorld(); await world.InitializeAsync();
         using var target = new ScratchGitRepo("c408-target"); await target.CommitFileAsync("seed", "seed");
         await using var db = world.Db();
-        var service = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
         var result = await service.UpdateAsync(world.ProjectId, new($"c408-target-{Guid.NewGuid():N}", "", null, false, false, target.Path, "master"), default);
         result.RepositoryVisibility.ShouldBe(RepositoryVisibility.Unknown);
         result.CardFileWarnings.ShouldContain("card_files_ignore_missing"); File.Exists(Path.Combine(target.Path, ".gitignore")).ShouldBeFalse();

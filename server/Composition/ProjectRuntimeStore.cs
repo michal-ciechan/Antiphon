@@ -1,0 +1,44 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Antiphon.Server.Composition;
+
+internal sealed class ProjectRuntimeStore(
+    AppDbContext db,
+    SessionStateStore? states = null,
+    PipelineResolution? pipelines = null) : IProjectRuntimeStore
+{
+    public Task<ProjectImpactCounts> MeasureAsync(Guid id, CancellationToken ct) =>
+        ProjectCascade.MeasureAsync(db, id, ct);
+
+    public async Task DeleteCascadeAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var boardIds = await db.Boards
+            .Where(b => b.ProjectId == id)
+            .Select(b => b.Id)
+            .ToListAsync(cancellationToken);
+
+        // One transaction: the cascade is a dozen separate statements, and a project half-deleted
+        // is worse than one not deleted at all. The session-state fence stays across that commit.
+        await SessionStateDeletion.RunAsync(db, states, boardIds, async ct =>
+        {
+            await ProjectCascade.DeleteBoardsAsync(db, boardIds, ct);
+            await ProjectCascade.DeleteProjectEvidenceAsync(db, id, ct);
+            await db.Projects.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
+        }, cancellationToken);
+    }
+
+    public Task EnsureArchiveableAsync(Project project, CancellationToken ct) =>
+        EntityArchive.EnsureProjectArchiveableAsync(db, project.Id, project.Name, ct);
+
+    public Task<PipelineResolutionDto?> ResolvePipelineAsync(Project project, CancellationToken ct) =>
+        (pipelines ?? new PipelineResolution(db)).ForProjectAsync(project, ct);
+
+    public Task<IReadOnlyList<string>> MissingKeyWarningsAsync(
+        Guid id, IReadOnlyDictionary<string, ProviderEndpointDto> endpoints, CancellationToken ct) =>
+        ProviderEndpointSettings.MissingKeyWarningsAsync(db.ApiKeys.AsNoTracking(), id, endpoints, ct);
+}

@@ -1174,7 +1174,6 @@ public class ChannelBridgeTests
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
             services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
-            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
         }
         services.AddSingleton<AgentSessionRuntime>();
@@ -1187,8 +1186,11 @@ public class ChannelBridgeTests
             Profiles = new(StringComparer.Ordinal),
         }));
         services.AddSingleton<IChannelOutboundFileStore>(new ChannelOutboundFileStore(outboundRoot));
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
         services.AddScoped<ChannelOutboundService>(sp => new ChannelOutboundService(
-            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<IChannelOutboundFileStore>(),
+            sp.GetRequiredService<IChannelOutboundStore>(), sp.GetRequiredService<IChatChannelStore>(),
+            sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<IChannelOutboundFileStore>(),
             sp.GetRequiredService<IAntiphonMessagingProducer>(),
             sp.GetRequiredService<IOptions<ChannelOutboundSettings>>(), outboundClock ?? TimeProvider.System));
         services.AddSingleton<IChannelReplyAttachmentReader, ChannelReplyAttachmentReader>();

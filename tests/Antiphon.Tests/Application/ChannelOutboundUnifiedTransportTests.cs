@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Data.Common;
@@ -95,6 +96,9 @@ public sealed class ChannelOutboundUnifiedTransportTests
                 services =>
                 {
                     services.AddSingleton<IAntiphonMessagingProducer>(producer);
+                    services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                    services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddScoped<ChannelOutboundService>(sp =>
                     {
                         var service = ActivatorUtilities.CreateInstance<ChannelOutboundService>(sp);

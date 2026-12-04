@@ -184,31 +184,6 @@ public sealed class ChannelOutboundCaptureTests
     }
 
     [Test]
-    public async Task C519_Growing_main_window_reuses_its_root()
-    {
-        await using var world = await World.CreateAsync();
-        var members = await world.SeedMembersAsync(3);
-        var prompt = world.NextPrompt++;
-        await using var firstDb = world.Db();
-        var first = await world.Service(firstDb).CaptureAsync(world.Route, world.Source(prompt, members),
-            ChannelReplyPreparation.Describe("original short answer"), world.Bridge, default);
-        await using var secondDb = world.Db();
-        // Empty members isolates root-identity dedupe from source membership dedupe.
-        var second = await world.Service(secondDb).CaptureAsync(world.Route,
-            world.Source(prompt, [], "machine", last: prompt + 20),
-            ChannelReplyPreparation.Describe("answer with more text"), world.Bridge, default);
-        second.Id.ShouldBe(first.Id);
-        await using var check = world.Db();
-        (await check.ChannelOutboundDeliveries.CountAsync()).ShouldBe(1);
-        var stored = await check.ChannelOutboundDeliveries.SingleAsync();
-        stored.LastTextSequence.ShouldBe(prompt + 2);
-        stored.ReservedThroughSequence.ShouldBe(prompt + 2);
-        ChannelReplyPreparation.Deserialize(stored.CaptureJson!).Body.OriginalResponse.ShouldBe("original short answer");
-        world.Store.Calls.ShouldBe(0);
-        world.Producer.Calls.ShouldBe(0);
-    }
-
-    [Test]
     public async Task C519_Reservation_and_cursor_commit_together()
     {
         await using var world = await World.CreateAsync();
@@ -333,7 +308,7 @@ public sealed class ChannelOutboundCaptureTests
             if (interceptor != null) options.AddInterceptors(interceptor);
             return new(options.Options);
         }
-        public ChannelOutboundService Service(AppDbContext db, Store? store = null) => new(db, store ?? Store, Producer,
+        public ChannelOutboundService Service(AppDbContext db, Store? store = null) => new(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), store ?? Store, Producer,
             Options.Create(new ChannelOutboundSettings { Profiles = new() { ["captured-profile"] = new()
             { ProjectId = _project, AgentId = _converter, PromptFile = "converter.md", Trigger = ChannelOutboundTrigger.EveryAgentReply } } }),
             TimeProvider.System);

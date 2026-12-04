@@ -585,7 +585,7 @@ public sealed class ChannelOutboundRetryPolicyTests
                 ChannelOutboundDeliveryId = id, CreatedAt = Now, SentAt = Now });
             await db.SaveChangesAsync(); return id;
         }
-        public ChannelOutboundService Service(AppDbContext db) => new(db, Files, Producer, Options.Create(Settings), Clock);
+        public ChannelOutboundService Service(AppDbContext db) => new(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), Files, Producer, Options.Create(Settings), Clock);
         public async Task TickAsync(Func<string, Guid, CancellationToken, Task>? barrier = null, IInterceptor? interceptor = null, CancellationToken ct = default)
         {
             await using var db = Db(interceptor);

@@ -47,7 +47,7 @@ public class CardFilePrivacyPathTests
             if (placement != "board")
                 (await Should.ThrowAsync<ConflictException>(() => new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), events, TimeProvider.System, cardFiles: policy).CreateAsync(new(world.ProjectId, "New board"), default))).Code.ShouldBe("unsafe_card_file_path");
             if (placement == "root")
-                (await Should.ThrowAsync<ConflictException>(() => new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: policy).CreateAsync(new("C408_NEW_PROJECT", "", null, false, false, link, "master"), default))).Code.ShouldBe("unsafe_card_file_path");
+                (await Should.ThrowAsync<ConflictException>(() => new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: policy).CreateAsync(new("C408_NEW_PROJECT", "", null, false, false, link, "master"), default))).Code.ShouldBe("unsafe_card_file_path");
             (await db.Cards.CountAsync(c => c.BoardId == world.BoardId)).ShouldBe(1);
             (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == id)).ConcurrencyToken.ShouldBe(before.ConcurrencyToken);
             (await db.Boards.AsNoTracking().SingleAsync(b => b.Id == world.BoardId)).CardFilesDirectorySlug.ShouldBeNull();

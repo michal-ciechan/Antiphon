@@ -132,7 +132,7 @@ try
     }
     else if (config.Mode == "admit")
     {
-        var service = new ChannelOutboundService(db, files, new RefusingProducer(), profiles, clock);
+        var service = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), files, new RefusingProducer(), profiles, clock);
         if (config.Barrier is not null) service.ProbeBarrierAsync = barrier;
         await service.SendAsync(new ChannelReply
         {

@@ -217,7 +217,7 @@ public class BoardProjectArchiveTests
         var eventBus = new MockEventBus();
         var boards = new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), eventBus, TimeProvider.System);
         var projects = new ProjectService(
-            db,
+            new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db),
             new StubHttpClientFactory(),
             Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance,

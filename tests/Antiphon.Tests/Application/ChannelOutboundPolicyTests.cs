@@ -67,7 +67,7 @@ public sealed class ChannelOutboundPolicyTests
                 OutboundAgentProfile = "convert", Enabled = true,
                 CreatedAt = now, UpdatedAt = now });
             await db.SaveChangesAsync();
-            var outbound = new ChannelOutboundService(db,
+            var outbound = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db),
                 new ChannelOutboundFileStore(Path.Combine(root, "store")),
                 new FakeAntiphonMessagingClient(), settings, TimeProvider.System);
             var reply = new ChannelReply { Channel = "fake", ConversationId = channelId.ToString("N"),
@@ -468,7 +468,7 @@ public sealed class ChannelOutboundPolicyTests
                 CancellationToken.None);
             await db.Agents.Where(a => a.Id == converterId).ExecuteDeleteAsync();
             var producer = new FakeAntiphonMessagingClient();
-            var outbound = new ChannelOutboundService(db,
+            var outbound = new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db),
                 new ChannelOutboundFileStore(Path.Combine(directory, "outbound")), producer,
                 settings, TimeProvider.System);
             var reply = new ChannelReply { Channel = "fake", ConversationId = channelId.ToString("N"),

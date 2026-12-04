@@ -287,6 +287,9 @@ public sealed partial class ChannelOutboundDeliveryTests
                 {
                     services.AddSingleton<IChannelOutboundFileStore>(store);
                     services.AddSingleton<IOptions<ChannelOutboundSettings>>(settings);
+                    services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
+                    services.AddScoped<IChatChannelStore, ChatChannelStore>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddScoped<ChannelOutboundService>();
                 },
             });
@@ -320,7 +323,7 @@ public sealed partial class ChannelOutboundDeliveryTests
 
         public AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
         public ChannelOutboundService Outbound(AppDbContext db) =>
-            new(db, _store, Harness.Messaging, Settings, TimeProvider.System);
+            new(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), _store, Harness.Messaging, Settings, TimeProvider.System);
 
         public async Task AssertNoConversionAsync(bool suppressed = false)
         {

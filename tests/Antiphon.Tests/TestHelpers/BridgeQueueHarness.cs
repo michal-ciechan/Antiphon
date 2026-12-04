@@ -232,6 +232,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton<IChannelOutboundFileStore>(new ChannelOutboundFileStore(Path.Combine(tempRoot, "outbound")));
         services.AddSingleton<IChannelReplyAttachmentReader, ChannelReplyAttachmentReader>();
         services.AddScoped<ChannelReplyPreparation>();
+        services.AddScoped<IChannelOutboundStore, ChannelOutboundStore>();
         services.AddScoped<ChannelOutboundService>();
         services.AddSingleton<ChannelOutboundWorkCursor>();
         services.AddScoped<ChannelOutboundDeliveryPump>(sp =>

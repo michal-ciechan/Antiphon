@@ -229,10 +229,3 @@ public static class ProjectCascade
 }
 
 /// <summary>Raw counts behind a deletion-impact report.</summary>
-public record ProjectImpactCounts(
-    int BoardCount,
-    int CardCount,
-    int OpenCardCount,
-    int RunningSessionCount,
-    int AgentCount,
-    int WorkflowCount);

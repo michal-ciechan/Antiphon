@@ -280,7 +280,7 @@ public sealed class ChannelOutboundMetadataRepairTests
             db.SessionQueuedMessages.AddRange(members); await db.SaveChangesAsync();
             var source = new ChannelOutboundSource(Session, _sequence * 10, _sequence * 10 + 1, _sequence * 10 + 2, kind, members.Select(m => m.Id).ToArray());
             var body = ChannelReplyPreparation.Describe(text ?? "accepted " + kind) with { BundleTaskIds = tasks.Where(t => t != omitted).ToArray() };
-            return (await new ChannelOutboundService(db, Files, Producer, Options.Create(Settings), Clock).CaptureAsync(
+            return (await new ChannelOutboundService(new ChannelOutboundStore(db), new ChatChannelStore(db), new EfUnitOfWork(db), Files, Producer, Options.Create(Settings), Clock).CaptureAsync(
                 new ChannelReply { Channel = "fake", ConversationId = Channel.ToString("N"), ReplyHandle = "original-thread" },
                 source, body, new ChannelBridgeSettings { MaxAttachmentBytes = cap }, default)).Id;
         }

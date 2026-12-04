@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Git;
@@ -23,7 +25,7 @@ public class CardFileIgnoreTests
         using var repo = new ScratchGitRepo("c408-fresh");
         await repo.CommitFileAsync("seed", "seed\n");
         await using var db = world.Db();
-        var service = new ProjectService(db, null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
         var created = await service.CreateAsync(new("C408 fresh", "", null, false, false, repo.Path, "master"), default);
         try
         {
