@@ -13,6 +13,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -58,23 +59,13 @@ public sealed class DelegateWatchDeliveryTests
         var parent = rig.World.CallerSessionId;
         await db.AgentSessions.Where(s => s.Id == parent).ExecuteUpdateAsync(set => set.SetProperty(s => s.DelegationTokenHash, hash));
         await using var app = await StartApiAsync(rig);
-        using var output = new StringWriter();
-        using var error = new StringWriter();
-        var host = NightlyHost.Production(output, error);
-        var options = DelegateCliOptions.Parse(["watch", taskId.ToString("D"), Guid.NewGuid().ToString("D"),
-            "--state-file", Path.Combine(rig.World.CallerDirectory, "watch.json")], new DelegateCliEnvironment
-        {
-            Api = app.Urls.Single(), TaskToken = token, WorkingDirectory = rig.World.CallerDirectory,
-        });
-
-        using var handler = new HttpClientHandler();
-        var http = NightlyReport.HttpTransport(handler);
-        DelegateCli.Run(options, host, new FileSystem(), http, http, null!).ShouldBe(2, error.ToString());
-        output.ToString().ShouldNotContain("FIRST ");
+        var watch = RunWatch(app, rig, token, taskId, Guid.NewGuid());
 
         var watched = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
         watched.ReceivedReportCompletedAt.ShouldBeNull("watch must leave the parent receipt untouched");
         watched.LastPolledResultHash.ShouldBeNull("watch must not record the report digest as read");
+        watch.Exit.ShouldBe(2, watch.Output + watch.Error);
+        watch.Output.ShouldNotContain("FIRST ");
         var stillOwed = await CallerWakeService.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
             .AnyAsync(t => t.Id == taskId);
         stillOwed.ShouldBeTrue("caller-wake must still see a report owed to the parent");
@@ -90,10 +81,28 @@ public sealed class DelegateWatchDeliveryTests
         prompt.Text.ShouldBe(snapshot.RawBody, "the confirmed UserPrompt must contain the entire producer note");
     }
 
+    private static (int Exit, string Output, string Error) RunWatch(WebApplication app, C544DeliveryRig rig,
+        string token, params Guid[] taskIds)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var host = NightlyHost.Production(output, error);
+        var server = app.GetTestServer();
+        var options = DelegateCliOptions.Parse(["watch", .. taskIds.Select(id => id.ToString("D")),
+            "--state-file", Path.Combine(rig.World.CallerDirectory, "watch.json")], new DelegateCliEnvironment
+        {
+            Api = server.BaseAddress.ToString(), TaskToken = token, WorkingDirectory = rig.World.CallerDirectory,
+        });
+        using var handler = server.CreateHandler();
+        var http = NightlyReport.HttpTransport(handler);
+        var exit = DelegateCli.Run(options, host, new FileSystem(), http, http, null!);
+        return (exit, output.ToString(), error.ToString());
+    }
+
     private static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
-        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.WebHost.UseTestServer();
         foreach (var descriptor in rig.World.ServiceGraph)
             ((IServiceCollection)builder.Services).Add(descriptor);
         // Unused endpoints still need their service parameters identified by the mapper.
@@ -103,6 +112,7 @@ public sealed class DelegateWatchDeliveryTests
                 builder.Services.AddScoped(type, _ => throw new InvalidOperationException($"Unexpected endpoint service {type.Name}."));
 
         builder.Logging.ClearProviders();
+        builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Error);
         builder.Services.ConfigureHttpJsonOptions(options =>
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
