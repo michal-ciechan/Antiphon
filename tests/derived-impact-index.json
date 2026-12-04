@@ -8341,21 +8341,22 @@
     },
     {
       "path": "server/Application/Settings/PhoneHomeRunnerSettings.cs",
-      "classes": 62,
+      "classes": 64,
       "reason": "cap",
-      "owed": 37,
+      "owed": 39,
       "first": [
+        "PipelineHandoffPilotTests",
         "RunnerCodexCliEvidenceTests",
         "RunnerStateAlarmExclusionTests",
         "AdvisoryChangePolicyTests",
         "BlockedTaskParkReclaimTests",
         "C0824RefOnlyConsumerTests",
         "C1677RetentionServerTests",
-        "ClaudeCredentialProbeDispatcherTests",
-        "DefaultRunnerEligibilityTests"
+        "ClaudeCredentialProbeDispatcherTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AgentProtocolAdapterFactoryTests",
         "BlockedTaskParkReclaimTests",
         "C0824RefOnlyConsumerTests",
         "C1677RetentionServerTests",
@@ -8378,6 +8379,7 @@
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskRoutingTests",
         "PhoneHomeTranscriptIncidentTests",
+        "PipelineHandoffPilotTests",
         "ProjectCascadeForeignKeyTests",
         "PtyConditionalReadClientTests",
         "RemoteWorkspacePreparerTests",
@@ -22505,6 +22507,7 @@
     {
       "path": "server/Application/Exceptions/ProviderSignInRequiredException.cs",
       "classes": [
+        "AgentProtocolAdapterFactoryTests",
         "AgentTaskWorktreeBaseCreateTests",
         "CodexPhoneHomeCreateTests",
         "DefaultRunnerCreateTests",
@@ -24006,7 +24009,6 @@
     {
       "path": "server/Application/Review/ReviewTraceSessions.cs",
       "classes": [
-        "CodexBoundaryGuardTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTracePropagationTests",
@@ -30668,6 +30670,7 @@
         "C1744G1DesktopWinComposeTests",
         "C1744G2HostLoadKeyTests",
         "C1964RecoveryPumpStallTests",
+        "CodexAgentKindIntegrationTests",
         "CodexCliObservationTests",
         "CodexPhoneHomeCreateTests",
         "CodexPhoneHomeProjectionTests",
@@ -30687,7 +30690,6 @@
         "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskCreateTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "PipelineHandoffPilotTests",
         "RemoteExecutableLaunchTests",
         "RunnerSlotRulesTests"
       ]
