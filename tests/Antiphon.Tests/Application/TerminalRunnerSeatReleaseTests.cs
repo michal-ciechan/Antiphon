@@ -1055,52 +1055,6 @@ public class TerminalRunnerSeatReleaseTests
     }
 
     [Test]
-    public async Task Settlement_age_has_its_own_safety_margin()
-    {
-        foreach (var seconds in new[] { 0d, 119.999, 120, 120.001 })
-        {
-            await using var f = await RunnerSeatReleaseFixture.CreateAsync();
-            await f.EditAsync((t, _) => t.CompletedAt = f.Now.AddSeconds(-seconds));
-            (await f.RunAsync()).Decision.ShouldBe(seconds < 120 ? TerminalRunnerSeatDecision.SettlementTooYoung : TerminalRunnerSeatDecision.Reserved,
-                $"server settlement age {seconds}; runner already qualified with an independent clock");
-            f.Wire.ConditionalCommands.ShouldBe(0); // S3a stops at reservation.
-        }
-    }
-
-    [Test]
-    public async Task Pending_delivery_prevents_release()
-    {
-        var inputs = new (string Kind, QueuedMessageOrigin Origin)[]
-        {
-            ("brief", QueuedMessageOrigin.Delegation), ("answer", QueuedMessageOrigin.Delegation),
-            ("channel", QueuedMessageOrigin.Channel), ("mention", QueuedMessageOrigin.Mention),
-            ("completion", QueuedMessageOrigin.Delegation), ("continuation", QueuedMessageOrigin.System),
-            ("recovery", QueuedMessageOrigin.System),
-        };
-        foreach (var input in inputs)
-        foreach (var shape in new[] { "pending", "attempted", "held" })
-        {
-            await using var f = await RunnerSeatReleaseFixture.CreateAsync();
-            await using var db = f.Db();
-            var message = new SessionQueuedMessage { Id = Guid.NewGuid(), AgentSessionId = f.SessionId,
-                Body = $"{input.Kind}: complete delivery canary", Origin = input.Origin, CreatedAt = f.Now,
-                Status = shape == "attempted" ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending,
-                DeliveryAttempts = shape == "attempted" ? 1 : 0,
-                LastDeliveryStartedAt = shape == "attempted" ? f.Now : null,
-                HoldUntil = shape == "held" ? f.Now.AddHours(1) : null };
-            db.SessionQueuedMessages.Add(message); await db.SaveChangesAsync();
-            var before = EntityScalarSnapshot.Of(db, message);
-            (await f.RunAsync()).Decision.ShouldBe(TerminalRunnerSeatDecision.PendingDelivery, $"{input.Kind}/{shape}");
-            f.Wire.ConditionalCommands.ShouldBe(0);
-            (await db.RunnerSeatReleases.CountAsync(r => r.ActionId != null)).ShouldBe(0);
-            db.ChangeTracker.Clear();
-            EntityScalarSnapshot.Of(db, await db.SessionQueuedMessages.SingleAsync()).ShouldBe(before, "pending bytes/status/attempt evidence retained");
-            await db.SessionQueuedMessages.ExecuteDeleteAsync();
-            (await f.RunAsync()).Decision.ShouldBe(TerminalRunnerSeatDecision.Reserved, "pending guard is the only veto");
-        }
-    }
-
-    [Test]
     public async Task Concurrent_reservations_have_one_winner()
     {
         await using var f = await RunnerSeatReleaseFixture.CreateAsync();

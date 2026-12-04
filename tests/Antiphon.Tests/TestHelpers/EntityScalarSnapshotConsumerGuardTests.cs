@@ -20,10 +20,12 @@ namespace Antiphon.Tests.TestHelpers;
 [Category("Unit")]
 public sealed class EntityScalarSnapshotConsumerGuardTests
 {
-    /// <summary>The protected call-site classes and their current EntityScalarSnapshot.Of uses.</summary>
+    /// <summary>Protected files and their expected snapshot floors, including serializer-only guards.</summary>
     private static readonly (string File, int SnapshotFloor)[] Consumers =
     [
-        ("tests/Antiphon.Tests/Application/TerminalRunnerSeatReleaseTests.cs", 2),
+        // The delivery comparison moved onto the reservation fake. Keep enforcing the
+        // serializer allow-list for the remaining PostgreSQL seat tests.
+        ("tests/Antiphon.Tests/Application/TerminalRunnerSeatReleaseTests.cs", 0),
         ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", 6),
         ("tests/Antiphon.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs", 4),
         // CARD-1158: one receipts comparison of the episode list. No Allowed token.
@@ -75,7 +77,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
     public void Allow_list_premises_hold()
     {
         Consumers.Length.ShouldBe(4, "RemoteControlModalPersistenceTests joined the three CARD-1137 call-site classes (CARD-1158)");
-        Consumers.ShouldAllBe(c => c.SnapshotFloor > 0);
+        Consumers.ShouldAllBe(c => c.SnapshotFloor >= 0);
         Allowed.Select(a => a.File).Except(Consumers.Select(c => c.File)).ShouldBeEmpty("an Allowed entry names an unprotected file");
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=entity_snapshot_consumers;Username=unused;Password=unused").Options);

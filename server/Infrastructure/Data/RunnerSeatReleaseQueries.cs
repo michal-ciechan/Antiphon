@@ -1,9 +1,8 @@
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
 /// The release identity answer admission accepts, as EF-translatable queries. Reply
@@ -45,9 +44,15 @@ internal static class RunnerSeatReleaseQueries
                 && s.StartedAt == r.AcceptedStartedAt));
     }
 
+    internal static Task<RunnerSeatRelease?> FindAttemptReleaseAsync(AppDbContext db, AgentTask task, CancellationToken ct) =>
+        ForAttempt(db, task).SingleOrDefaultAsync(ct);
+
+    internal static Task<RunnerSeatRelease?> FindConfirmedAttemptReleaseAsync(AppDbContext db, AgentTask task, CancellationToken ct) =>
+        Confirmed(ForAttempt(db, task)).SingleOrDefaultAsync(ct);
+
     /// <summary>
     /// A confirmed physical release: state, confirmation time, action and an outcome that
-    /// left no process. Same whitelist as <see cref="TerminalRunnerSeatReleaseService.IsConfirmed"/>.
+    /// left no process. Keep the outcomes in sync with the seat-release service.
     /// </summary>
     internal static IQueryable<RunnerSeatRelease> Confirmed(IQueryable<RunnerSeatRelease> releases) =>
         releases.Where(r =>

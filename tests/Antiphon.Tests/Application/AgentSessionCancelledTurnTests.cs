@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -817,6 +818,8 @@ public sealed class AgentSessionCancelledTurnTests
             services.AddSingleton(Options.Create(new SessionStateSettings()));
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
+            services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddDbContext<AppDbContext>(builder => builder.UseNpgsql(schema.ConnectionString));

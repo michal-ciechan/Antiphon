@@ -188,10 +188,10 @@ public sealed class BlockedTaskParkProjectionTests
         var anyConfirmed = guidance.IndexOf("if (facts.Any(f => f.Confirmed)) return RemotePoolParkReply.ReleaseMismatch;", StringComparison.Ordinal);
         anyAdmitted.ShouldBeGreaterThanOrEqualTo(0, "c1154-mixed-candidates:source");
         anyConfirmed.ShouldBeGreaterThan(anyAdmitted, "c1154-mixed-candidates:source");
-        var seat = Read("server/Application/Services/TerminalRunnerSeatReleaseService.cs").Replace("\r\n", "\n");
-        Require(seat, "RunnerSeatReleaseQueries.ForAttempt(db, task).SingleOrDefaultAsync(ct);", "c1146-shared-query:identity");
-        Require(seat, "RunnerSeatReleaseQueries.Confirmed(RunnerSeatReleaseQueries.ForAttempt(db, task)).SingleOrDefaultAsync(ct);", "c1146-shared-query:continuation");
-        CountOf(follow, "TerminalRunnerSeatReleaseService.FindConfirmedAttemptReleaseAsync(").ShouldBeGreaterThanOrEqualTo(1, "c1146-shared-query:continuation");
+        var releaseQueries = Read("server/Infrastructure/Data/RunnerSeatReleaseQueries.cs").Replace("\r\n", "\n");
+        Require(releaseQueries, "ForAttempt(db, task).SingleOrDefaultAsync(ct);", "c1146-shared-query:identity");
+        Require(releaseQueries, "Confirmed(ForAttempt(db, task)).SingleOrDefaultAsync(ct);", "c1146-shared-query:continuation");
+        CountOf(follow, "RunnerSeatReleaseQueries.FindConfirmedAttemptReleaseAsync(").ShouldBeGreaterThanOrEqualTo(1, "c1146-shared-query:continuation");
         // CARD-1154: the follow-up Create consumer classifies once, unconditionally, and evaluates
         // admitted and mismatched confirmed parks before the live-session advice.
         var create = Between(follow, "if (blockedOnAgent is not null)", "// The agent is already running, as whatever program");
@@ -219,11 +219,12 @@ public sealed class BlockedTaskParkProjectionTests
         Require(summary, ClassifierSummarySentence, "c1154-classifier-summary:source");
         foreach (var perPark in PerParkSourceWording)
             follow.ShouldNotContain(perPark, Case.Sensitive, "c1154-classifier-summary:source");
-        Read("server/Application/Services/RunnerSeatReleaseQueries.cs")
+        Read("server/Infrastructure/Data/RunnerSeatReleaseQueries.cs")
             .ShouldNotContain("the remote-pool Reply guidance compose", Case.Sensitive, "c1154-classifier-summary:queries");
         // The weak detector stays the CARD-1144 stale-answer veto; strengthening it would remove that veto.
         Between(follow, "private async Task<bool> HasConfirmedPublishedParkAsync(", "private async Task<bool> ParkContinuationReceiptMissingAsync(")
             .ShouldNotContain("RunnerSeatReleaseQueries", Case.Sensitive, "c1154-veto-detector:source");
+        var seat = Read("server/Application/Services/TerminalRunnerSeatReleaseService.cs").Replace("\r\n", "\n");
         var commit = seat.IndexOf("await tx.CommitAsync(ct);\n        if (changed == 1 && release.TaskId is Guid confirmedTask)\n            legacyConfirmations?.Add(confirmedTask);", StringComparison.Ordinal);
         commit.ShouldBeGreaterThanOrEqualTo(0, "c1147-confirm-commit:source");
         CountOf(seat, "legacyConfirmations?.Add(").ShouldBe(1, "c1147-confirm-commit:source");

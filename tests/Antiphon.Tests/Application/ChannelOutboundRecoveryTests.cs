@@ -1606,6 +1606,8 @@ public sealed class ChannelOutboundRecoveryTests
         services.AddSingleton<SessionStateCommandMetrics>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();
+        services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<GrokRulesRefreshService>();

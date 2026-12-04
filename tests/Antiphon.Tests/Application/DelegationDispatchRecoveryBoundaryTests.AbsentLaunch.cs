@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using System.Text;
 using Antiphon.Server.Application.Dtos;
@@ -594,6 +595,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             services.AddSingleton(Options.Create(new SessionStateSettings()));
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
+            services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
         }
         services.AddSingleton<SessionMessageQueueService>();

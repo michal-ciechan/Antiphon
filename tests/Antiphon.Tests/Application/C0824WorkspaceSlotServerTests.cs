@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -288,17 +289,17 @@ public sealed class C0824WorkspaceSlotServerTests
         var a = await rig.SeedAsync(task => Slot(task, AgentTaskStatus.Succeeded, null, "ws-01", 1));
         var b = await rig.SeedAsync(task => Slot(task, AgentTaskStatus.Working, path, "ws-01", 2));
         await using (var db = rig.NewDb())
-            (await TerminalRunnerSeatReleaseService.AmbiguousOwnershipAsync(db, await db.AgentTasks.SingleAsync(t => t.Id == b), default)).ShouldBeFalse("released predecessor");
+            (await new TerminalRunnerSeatReleaseStore(db).AmbiguousOwnershipAsync(await db.AgentTasks.SingleAsync(t => t.Id == b), default)).ShouldBeFalse("released predecessor");
         await using (var db = rig.NewDb())
         {
             await db.AgentTasks.Where(t => t.Id == a).ExecuteUpdateAsync(set => set
                 .SetProperty(t => t.Status, AgentTaskStatus.Blocked).SetProperty(t => t.RemoteWorktreePath, path));
-            (await TerminalRunnerSeatReleaseService.AmbiguousOwnershipAsync(db, await db.AgentTasks.SingleAsync(t => t.Id == b), default)).ShouldBeFalse("uncleared path, generation 1 != 2");
+            (await new TerminalRunnerSeatReleaseStore(db).AmbiguousOwnershipAsync(await db.AgentTasks.SingleAsync(t => t.Id == b), default)).ShouldBeFalse("uncleared path, generation 1 != 2");
         }
 
         await rig.SeedAsync(task => Slot(task, AgentTaskStatus.Working, path, "ws-01", 2));
         await using (var db = rig.NewDb())
-            (await TerminalRunnerSeatReleaseService.AmbiguousOwnershipAsync(db, await db.AgentTasks.SingleAsync(t => t.Id == b), default)).ShouldBeTrue("same slot and generation");
+            (await new TerminalRunnerSeatReleaseStore(db).AmbiguousOwnershipAsync(await db.AgentTasks.SingleAsync(t => t.Id == b), default)).ShouldBeTrue("same slot and generation");
     }
 
     [Test]

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -1015,6 +1016,8 @@ public class GrokDelegateEndToEndTests
         services.AddSingleton(Options.Create(new SessionStateSettings()));
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();
+        services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();

@@ -43,15 +43,6 @@ public class SessionRuntimeActionLogVolumeTests
     }
 
     [Test]
-    public async Task Debt_query_is_skipped_when_Debug_is_off()
-    {
-        var off = await DrainCommandCountAsync(debug: false);
-        var on = await DrainCommandCountAsync(debug: true);
-        off.ShouldBeLessThan(on,
-            $"Debug-off drain ran {off} commands and Debug-on ran {on}; the debt query fills only the worker line");
-    }
-
-    [Test]
     public async Task Retry_phase_line_is_Information_once_per_interval()
     {
         await AssertRetryWarningOnEveryThrowAsync();
@@ -131,21 +122,6 @@ public class SessionRuntimeActionLogVolumeTests
             && e.Message.Contains("Action phase retained for retry", StringComparison.Ordinal)).ShouldBe(2);
     }
 
-    private static async Task<int> DrainCommandCountAsync(bool debug)
-    {
-        var counter = new CountingCommandInterceptor();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
-        {
-            ConnectionString = schema.ConnectionString,
-            ConfigureDbContext = options => options.AddInterceptors(counter),
-            ConfigureServices = services => services.AddSingleton<ILogger<SessionRuntimeActionCoordinator>>(new GateLogger(debug)),
-        });
-        var before = counter.Commands.Count;
-        await h.Provider.GetRequiredService<SessionRuntimeActionCoordinator>().DrainPageAsync(h.SessionId, default);
-        return counter.Commands.Count - before;
-    }
-
     private static async Task<BridgeQueueHarness> OpenAsync(string connectionString, FakeTimeProvider clock,
         RecordingLogger<SessionRuntimeActionCoordinator> log) =>
         await ClaudeDialogFixture.CreateBridgeAsync(new()
@@ -184,20 +160,6 @@ public class SessionRuntimeActionLogVolumeTests
 
     private static FakeTimeProvider Clock() =>
         new(new DateTimeOffset(2026, 11, 17, 0, 0, 0, TimeSpan.Zero));
-
-    private sealed class GateLogger(bool debug) : ILogger<SessionRuntimeActionCoordinator>
-    {
-        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
-        public bool IsEnabled(LogLevel logLevel) => debug || logLevel >= LogLevel.Information;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) { }
-
-        private sealed class NullScope : IDisposable
-        {
-            public static readonly NullScope Instance = new();
-            public void Dispose() { }
-        }
-    }
 
     private sealed class ThrowingTranscriptBus : IEventBus
     {

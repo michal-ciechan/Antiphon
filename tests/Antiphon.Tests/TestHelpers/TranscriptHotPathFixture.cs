@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -45,6 +46,8 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
         services.AddSingleton<SessionStateCommandMetrics>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();
+        services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         _provider = services.BuildServiceProvider();
         Runtime = new AgentSessionRuntime(new MockEventBus(),

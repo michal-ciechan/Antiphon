@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
@@ -209,6 +210,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton<SessionStateCommandMetrics>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();
+        services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<ChannelInboundDebouncer>();
         services.AddSingleton<ChannelInboundWakeSignal>();

@@ -1695,13 +1695,14 @@ public sealed partial class AgentSessionRuntime
         var seenApis = (await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId
             && t.Kind == TranscriptKinds.TurnEnd && t.ApiCallId != null && apiIds.Contains(t.ApiCallId))
             .Select(t => t.ApiCallId!).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var actionStore = new SessionRuntimeActionStore(db);
         foreach (var (row, source) in rows)
         {
             // Classification is based on the final stored row, including safe-stub fallback.
             var boundary = IsTurnBoundary(TranscriptUiProjection.Stored(row, row.Sequence));
             if (row.Kind == TranscriptKinds.TurnEnd && row.ApiCallId is { } api)
                 boundary &= seenApis.Add(api);
-            SessionRuntimeActionCoordinator.Admit(db, row, source, generation, boundary, row.CreatedAt, task?.Id, task?.Attempt);
+            SessionRuntimeActionCoordinator.Admit(actionStore, row, source, generation, boundary, row.CreatedAt, task?.Id, task?.Attempt);
         }
     }
 

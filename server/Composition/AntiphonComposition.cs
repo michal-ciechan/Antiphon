@@ -610,6 +610,7 @@ internal static class AntiphonComposition
             builder.Configuration.GetSection(TerminalRunnerSeatReleaseOptions.SectionName));
         builder.Services.AddSingleton<TerminalRunnerSeatReleasePolicy>();
         builder.Services.AddSingleton<TerminalRunnerSeatDiscoveryState>();
+        builder.Services.AddScoped<ITerminalRunnerSeatReleaseStore, TerminalRunnerSeatReleaseStore>();
         builder.Services.AddScoped<TerminalRunnerSeatReleaseService>();
         builder.Services.Configure<BlockedTaskParkingOptions>(
             builder.Configuration.GetSection(BlockedTaskParkingOptions.SectionName));
@@ -995,6 +996,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ProviderDialogObservationService>();
         builder.Services.AddSingleton<TaskProviderWaitReader>();
         builder.Services.AddSingleton<ProviderWaitWarningWriter>();
+        builder.Services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         builder.Services.AddSingleton<SessionRuntimeActionCoordinator>();
         builder.Services.AddSingleton<StaleWorkingTranscriptRecovery>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.StaleWorkingTranscriptHostedService>();

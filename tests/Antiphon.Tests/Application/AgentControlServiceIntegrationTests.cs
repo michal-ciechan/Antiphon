@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -886,6 +887,8 @@ public class AgentControlServiceIntegrationTests
                     services.AddSingleton<SessionStateCommandMetrics>();
                     services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
                     services.AddSingleton<SessionStateStore>();
+                    services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+                    services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddSingleton<SessionRuntimeActionCoordinator>();
                 });
 

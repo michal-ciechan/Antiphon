@@ -1,3 +1,6 @@
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Reflection;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -112,6 +115,8 @@ public sealed class QueueTestClockGuardTests
             {
                 scratchRoot = Path.GetDirectoryName(SessionSettings(services).SessionLogPath);
                 // Observe the worker startup request before the worker can be constructed.
+                services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+                services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddSingleton<SessionRuntimeActionCoordinator>(sp =>
                 {
                     workerProvider = (IAsyncDisposable)sp;

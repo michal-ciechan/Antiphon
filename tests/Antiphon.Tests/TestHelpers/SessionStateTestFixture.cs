@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -61,6 +62,8 @@ internal sealed class SessionStateTestFixture : IAsyncDisposable
         });
         services.AddSingleton<SessionStateStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<SessionMessageQueueService>();
         _configure?.Invoke(services);

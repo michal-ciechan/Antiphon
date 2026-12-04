@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -47,7 +45,8 @@ public sealed record TerminalRunnerSeatEvidence(
 /// further mutation. Production hooks use fresh scopes; automatic release ships disabled.
 /// </summary>
 public sealed class TerminalRunnerSeatReleaseService(
-    AppDbContext db, TerminalRunnerSeatReleasePolicy policy, SessionMessageQueueService queue,
+    ITerminalRunnerSeatReleaseStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks,
+    TerminalRunnerSeatReleasePolicy policy, SessionMessageQueueService queue,
     SessionStateStore states, ISessionRunnerDirectory runners, TimeProvider clock,
     IOptions<TerminalRunnerSeatReleaseOptions> options, IEventBus events,
     ILogger<TerminalRunnerSeatReleaseService> logger, TerminalRunnerSeatDiscoveryState discovery,
@@ -69,18 +68,18 @@ public sealed class TerminalRunnerSeatReleaseService(
     public async Task<bool> TryHandleTaskAsync(Guid taskId, CancellationToken ct)
     {
         if (!options.Value.AutomaticEnabled) return false;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await store.FindTaskAsync(taskId, ct);
         if (task is null || !OwnsAutomaticPath(task)) return false;
         try
         {
             if (task.Status == AgentTaskStatus.Blocked)
             {
                 if (!ParkingEnabled || parks is null || publication is null) return true;
-                var blockId = await SettlementEventAsync(task, ct);
+                var blockId = await store.SettlementEventAsync(task, ct);
                 if (blockId is null) return true;
                 var parkId = await parks.RegisterAsync(task.Id, task.Attempt, blockId.Value, task.ConcurrencyToken, ct);
                 if (parkId is null || task.AgentSessionId is null) return true;
-                var park = await db.AgentTaskParks.AsNoTracking().SingleAsync(p => p.Id == parkId, ct);
+                var park = await store.ReadParkAsync(parkId.Value, ct);
                 if (park.State == AgentTaskParkState.Parked) return true;
                 if (park.State == AgentTaskParkState.Held
                     && park.NextAttemptAt is DateTime due
@@ -96,7 +95,7 @@ public sealed class TerminalRunnerSeatReleaseService(
                         await parks.StampHeldAttemptAsync(park.Id, park.Revision, backoff, "park_binding_missing", ct);
                     return true;
                 }
-                if (await AmbiguousOwnershipAsync(task, ct))
+                if (await store.AmbiguousOwnershipAsync(task, ct))
                 {
                     var backoff = BlockedTaskParkingService.HeldBackoff(parkingOptions!.Value, clock, "park_ownership_ambiguous");
                     if (park.State is AgentTaskParkState.Requested or AgentTaskParkState.Published)
@@ -109,10 +108,10 @@ public sealed class TerminalRunnerSeatReleaseService(
                 if (park.PublicationReceiptId is null && (await publication.PrepareAsync(park.Id, ct)).Evidence is null) return true;
             }
             if (task.AgentSessionId is not Guid sessionId) return true;
-            var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
-            if (session?.RunnerStoreId is not Guid store || session.RunnerId != task.RunnerId) return true;
+            var session = await store.FindSessionAsync(sessionId, ct);
+            if (session?.RunnerStoreId is not Guid storeId || session.RunnerId != task.RunnerId) return true;
             await RegisterAndReleaseAsync(taskId,
-                new(store, session.StartedAt, "", -1, UseCapturedDeliveryEvidence: true), ct);
+                new(storeId, session.StartedAt, "", -1, UseCapturedDeliveryEvidence: true), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -135,13 +134,12 @@ public sealed class TerminalRunnerSeatReleaseService(
     {
         if (!ParkingEnabled || parkingOptions?.Value.ReclaimExisting != true || parks is null)
             return LegacyReclaimResult.None;
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
+        if (unitOfWork.InTransaction || System.Transactions.Transaction.Current is not null)
             return LegacyReclaimResult.None;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(passBudget);
         var started = Stopwatch.StartNew();
-        var eligible = await db.AgentTasks.AsNoTracking()
-            .CountAsync(t => t.Status == AgentTaskStatus.Blocked, ct);
+        var eligible = await store.CountBlockedAsync(ct);
         var cap = (int)Math.Min(eligible, (long)pageSize * passBudget);
         var seen = new HashSet<Guid>();
         var confirmedThisRun = new HashSet<Guid>();
@@ -169,8 +167,8 @@ public sealed class TerminalRunnerSeatReleaseService(
                         if (BoundaryAsync is not null) await BoundaryAsync("ReclaimList:" + taskId.ToString("D"), ct);
                         if (await parks.RegisterLegacyAsync(taskId, ct) is not null) registered++;
                         await TryHandleTaskAsync(taskId, ct);
-                        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct);
-                        var release = task is null ? null : await FindAttemptReleaseAsync(db, task, ct);
+                        var task = await store.FindTaskAsync(taskId, ct);
+                        var release = task is null ? null : await store.FindAttemptReleaseAsync(task, ct);
                         if (confirmedThisRun.Contains(taskId) && IsConfirmed(release))
                             released++;
                     }
@@ -273,7 +271,7 @@ public sealed class TerminalRunnerSeatReleaseService(
         var results = new List<RunnerSeatDiscoveryItem>();
         var calls = 0;
         var released = 0;
-        if (!options.Value.AutomaticEnabled || db.Database.CurrentTransaction is not null
+        if (!options.Value.AutomaticEnabled || unitOfWork.InTransaction
             || System.Transactions.Transaction.Current is not null)
             return new(results, released, calls, new(next, positions));
         var runnerIds = runners.KnownRunnerIds.Select(id => RunnerRequestIntent.IsDesktopAlias(id)
@@ -344,15 +342,14 @@ public sealed class TerminalRunnerSeatReleaseService(
         if (descriptor?.Capabilities?.RunnerStoreId is not Guid storeId
             || await CapturedPeerHoldAsync(runnerId, storeId, ct) is not null)
             return new(runnerId, seat.SessionId, null, "Unknown");
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == seat.SessionId, ct);
+        var session = await store.FindSessionAsync(seat.SessionId, ct);
         // Local nonpark conversations retain their existing owner. A Blocked park still
         // needs the same source, generation and input fences as a remote one.
         if (session is not null && RunnerRequestIntent.IsDesktopAlias(runnerId) && !ParkingEnabled)
             return new(runnerId, seat.SessionId, null, "Owned");
         if (session is not null && (session.RunnerId != runnerId || session.RunnerStoreId != storeId
             || session.StartedAt != generation)) return new(runnerId, seat.SessionId, null, "IdentityUnknown");
-        var task = await db.AgentTasks.AsNoTracking().Where(t => t.AgentSessionId == seat.SessionId)
-            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Attempt).FirstOrDefaultAsync(ct);
+        var task = await store.FindLatestTaskAsync(seat.SessionId, ct);
         // Use the same captured-mode producer as the evidence seam. Never construct a native
         // floor from inventory, server ingestion or an already-idle transcript.
         var evidence = await ObserveCapturedCandidateAsync(runnerId, storeId, seat.SessionId, generation, ct);
@@ -364,7 +361,7 @@ public sealed class TerminalRunnerSeatReleaseService(
             if (task.Status == AgentTaskStatus.Blocked)
             {
                 await TryHandleTaskAsync(task.Id, ct);
-                var parkedRelease = await FindAttemptReleaseAsync(db, task, ct);
+                var parkedRelease = await store.FindAttemptReleaseAsync(task, ct);
                 return new(runnerId, seat.SessionId, parkedRelease?.Id,
                     IsConfirmed(parkedRelease) ? "Confirmed" : "ParkPending");
             }
@@ -379,7 +376,7 @@ public sealed class TerminalRunnerSeatReleaseService(
         }
         else return new(runnerId, seat.SessionId, null, "Owned");
         if (releaseId is null) return new(runnerId, seat.SessionId, null, "Owned");
-        var release = await db.RunnerSeatReleases.AsNoTracking().SingleAsync(r => r.Id == releaseId, ct);
+        var release = await store.ReadReleaseAsync(releaseId.Value, ct);
         return new(runnerId, seat.SessionId, releaseId, release.State == RunnerSeatReleaseState.Confirmed
             ? "Confirmed" : release.OutcomeCode ?? release.ReasonCode);
     }
@@ -389,16 +386,8 @@ public sealed class TerminalRunnerSeatReleaseService(
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var id = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "RunnerSeatReleases" ("Id", "RunnerId", "RunnerStoreId", "SessionId",
-                "AcceptedStartedAt", "State", "Revision", "ReasonCode", "CreatedAt", "UpdatedAt")
-            VALUES ({id}, {runnerId}, {request.ExpectedRunnerStoreId}, {sessionId},
-                {request.ExpectedAcceptedStartedAt}, {0}, {0L}, {"Observing"}, {now}, {now})
-            ON CONFLICT ("RunnerId", "RunnerStoreId", "SessionId", "AcceptedStartedAt") DO NOTHING
-            """, ct);
-        var release = await db.RunnerSeatReleases.AsNoTracking().SingleAsync(r => r.RunnerId == runnerId
-            && r.RunnerStoreId == request.ExpectedRunnerStoreId && r.SessionId == sessionId
-            && r.AcceptedStartedAt == request.ExpectedAcceptedStartedAt, ct);
+        await store.InsertRowlessAsync(id, runnerId, sessionId, request, now, ct);
+        var release = await store.ReadGenerationAsync(runnerId, request.ExpectedRunnerStoreId, sessionId, request.ExpectedAcceptedStartedAt, ct);
         if (release.State != RunnerSeatReleaseState.Observing || release.TaskId is not null) return release.Id;
         var gate = queue.GetLock(sessionId);
         if (!await gate.WaitAsync(0, ct)) return release.Id;
@@ -417,22 +406,12 @@ public sealed class TerminalRunnerSeatReleaseService(
                 return release.Id;
             }
             if (BoundaryAsync is not null) await BoundaryAsync("BeforeReservation", ct);
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
             await LockIdentityAsync(release, ct);
             if (await RowlessHoldAsync(release, ct) is null)
             {
                 var observed = evidence.Observation!;
-                await db.RunnerSeatReleases.Where(r => r.Id == release.Id && r.Revision == release.Revision
-                    && r.State == RunnerSeatReleaseState.Observing && r.ActionId == null)
-                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.State, RunnerSeatReleaseState.Reserved)
-                        .SetProperty(r => r.Revision, r => r.Revision + 1).SetProperty(r => r.ActionId, Guid.NewGuid())
-                        .SetProperty(r => r.ReasonCode, "Reserved:Rowless")
-                        .SetProperty(r => r.ObservationToken, observed.Token)
-                        .SetProperty(r => r.BindingIdentity, observed.Transcript.BindingIdentity)
-                        .SetProperty(r => r.FileRevision, observed.Transcript.FileRevision)
-                        .SetProperty(r => r.TranscriptRevision, observed.Transcript.TranscriptRevision)
-                        .SetProperty(r => r.FirstStableObservedAt, now).SetProperty(r => r.LastObservedAt, now)
-                        .SetProperty(r => r.UpdatedAt, now), ct);
+                await store.ReserveRowlessAsync(release, observed, now, ct);
             }
             await tx.CommitAsync(ct);
         }
@@ -444,12 +423,9 @@ public sealed class TerminalRunnerSeatReleaseService(
     {
         // Any newly materialized row or owner defeats rowless authority. Never manufacture a
         // server session just to pass through the ordinary stop API.
-        var sessionKey = release.SessionId.ToString("D");
-        if (await db.AgentSessions.AnyAsync(s => s.Id == release.SessionId, ct)
-            || await db.Agents.AnyAsync(a => a.PersistentSessionId == sessionKey, ct)
-            || await db.AgentTasks.AnyAsync(t => t.AgentSessionId == release.SessionId, ct))
+        if (await store.HasRowlessOwnerAsync(release.SessionId, ct))
             return TerminalRunnerSeatDecision.Owned;
-        if (await HasPendingDeliveryAsync(release.SessionId, ct)) return TerminalRunnerSeatDecision.PendingDelivery;
+        if (await store.HasPendingDeliveryAsync(release.SessionId, ct)) return TerminalRunnerSeatDecision.PendingDelivery;
         return null;
     }
 
@@ -528,18 +504,6 @@ public sealed class TerminalRunnerSeatReleaseService(
         return null;
     }
 
-    // This reader is shared by answer admission and retry. A missing/stopped session alone is
-    // never authority to skip StopDelegateAsync. Keep every part of the accepted identity;
-    // RunnerSeatReleaseQueries owns it so Reply guidance cannot drift from it (CARD-1146).
-    internal static Task<RunnerSeatRelease?> FindAttemptReleaseAsync(
-        AppDbContext db, AgentTask task, CancellationToken ct) =>
-        RunnerSeatReleaseQueries.ForAttempt(db, task).SingleOrDefaultAsync(ct);
-
-    // The confirmed form answer continuation requires before it requeues.
-    internal static Task<RunnerSeatRelease?> FindConfirmedAttemptReleaseAsync(
-        AppDbContext db, AgentTask task, CancellationToken ct) =>
-        RunnerSeatReleaseQueries.Confirmed(RunnerSeatReleaseQueries.ForAttempt(db, task)).SingleOrDefaultAsync(ct);
-
     internal static bool IsConfirmed(RunnerSeatRelease? release) =>
         release is { State: RunnerSeatReleaseState.Confirmed, ConfirmedAt: not null, ActionId: not null }
         && release.OutcomeCode is nameof(TerminalSeatReleaseOutcome.Released)
@@ -566,13 +530,11 @@ public sealed class TerminalRunnerSeatReleaseService(
     /// release. S4b connects it to the existing scheduled reconciliation entry point.</summary>
     public async Task ReconcileAttentionAsync(CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null) return;
+        if (unitOfWork.InTransaction || System.Transactions.Transaction.Current is not null) return;
         var since = clock.GetUtcNow().UtcDateTime.AddHours(-24);
         // Republish the same durable identity on every reconciliation. There is no delivery
         // stamp to lose or advance before publication, and no second alert/outbox sink.
-        var ids = await db.RunnerSeatReleases.AsNoTracking()
-            .Where(r => r.State != RunnerSeatReleaseState.Confirmed || r.ConfirmedAt == null || r.ConfirmedAt >= since)
-            .OrderBy(r => r.Id).Select(r => r.Id).ToListAsync(ct);
+        var ids = await store.ListAttentionIdsAsync(since, ct);
         foreach (var id in ids)
         {
             try { await ReconcileAcceptedAnswerAsync(id, ct); }
@@ -587,8 +549,8 @@ public sealed class TerminalRunnerSeatReleaseService(
 
     private async Task PublishAttentionAsync(Guid releaseId, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null) return;
-        var release = await db.RunnerSeatReleases.AsNoTracking().SingleOrDefaultAsync(r => r.Id == releaseId, ct);
+        if (unitOfWork.InTransaction || System.Transactions.Transaction.Current is not null) return;
+        var release = await store.FindReleaseAsync(releaseId, ct);
         if (release is null) return;
         try
         {
@@ -609,9 +571,9 @@ public sealed class TerminalRunnerSeatReleaseService(
 
     public async Task AdvanceAsync(Guid releaseId, TerminalSeatObservationRequest observation, CancellationToken ct)
     {
-        if (!options.Value.AutomaticEnabled || db.Database.CurrentTransaction is not null
+        if (!options.Value.AutomaticEnabled || unitOfWork.InTransaction
             || System.Transactions.Transaction.Current is not null) return;
-        var release = await db.RunnerSeatReleases.AsNoTracking().SingleOrDefaultAsync(r => r.Id == releaseId, ct);
+        var release = await store.FindReleaseAsync(releaseId, ct);
         if (release is null || release.State is RunnerSeatReleaseState.Observing or RunnerSeatReleaseState.Confirmed
             || release.ActionId is null || string.IsNullOrWhiteSpace(release.ObservationToken)
             || release.RunnerStoreId != observation.ExpectedRunnerStoreId
@@ -622,7 +584,7 @@ public sealed class TerminalRunnerSeatReleaseService(
         {
             // No tracked caller snapshot may decide recovery. Another scope/process can have
             // advanced the same durable action while this caller waited for the recipient gate.
-            release = await db.RunnerSeatReleases.AsNoTracking().SingleAsync(r => r.Id == releaseId, ct);
+            release = await store.ReadReleaseAsync(releaseId, ct);
             if (release.State == RunnerSeatReleaseState.Confirmed) return;
             if (release.State == RunnerSeatReleaseState.Unresolved)
             {
@@ -665,7 +627,7 @@ public sealed class TerminalRunnerSeatReleaseService(
 
             // Queue gate -> short task/release/session transaction. Commit before touching the
             // wire. Unresolved means "may have sent", including death immediately after commit.
-            await using (var tx = await db.Database.BeginTransactionAsync(ct))
+            await using (var tx = await unitOfWork.BeginAsync(ct, joinExisting: false))
             {
                 await LockIdentityAsync(release, ct);
                 if (await RevalidateAsync(release, recoveryOnly: false, ct) is { } refusal)
@@ -675,13 +637,7 @@ public sealed class TerminalRunnerSeatReleaseService(
                     return;
                 }
                 var updatedAt = clock.GetUtcNow().UtcDateTime;
-                var changed = await db.RunnerSeatReleases.Where(r => r.Id == release.Id
-                    && r.Revision == release.Revision && r.State == RunnerSeatReleaseState.Reserved
-                    && r.ActionId == release.ActionId)
-                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.State, RunnerSeatReleaseState.Unresolved)
-                        .SetProperty(r => r.Revision, r => r.Revision + 1)
-                        .SetProperty(r => r.OutcomeCode, "Unresolved")
-                        .SetProperty(r => r.UpdatedAt, updatedAt), ct);
+                var changed = await store.MarkSendIntentAsync(release, updatedAt, ct);
                 await tx.CommitAsync(ct);
                 if (changed != 1) return;
             }
@@ -723,13 +679,13 @@ public sealed class TerminalRunnerSeatReleaseService(
     /// rollout switch must not strand input; this path cannot qualify or send another kill.</summary>
     internal async Task ReconcileAcceptedAnswerAsync(Guid releaseId, CancellationToken ct)
     {
-        var release = await db.RunnerSeatReleases.AsNoTracking().SingleOrDefaultAsync(r => r.Id == releaseId, ct);
+        var release = await store.FindReleaseAsync(releaseId, ct);
         if (release is not { State: RunnerSeatReleaseState.Unresolved, ActionId: not null }) return;
         var gate = queue.GetLock(release.SessionId);
         await gate.WaitAsync(ct);
         try
         {
-            release = await db.RunnerSeatReleases.AsNoTracking().SingleAsync(r => r.Id == releaseId, ct);
+            release = await store.ReadReleaseAsync(releaseId, ct);
             if (release.State == RunnerSeatReleaseState.Unresolved)
                 await ReconcileAsync(release, null, ct);
         }
@@ -789,23 +745,13 @@ public sealed class TerminalRunnerSeatReleaseService(
             || fresh.Token == release.ObservationToken || fresh.Transcript.Status != TerminalTranscriptReadStatus.Success
             || fresh.Transcript.Verdict != TerminalTranscriptVerdict.Idle) return;
         if (!await RunnerReadyAsync(release, ct)) return;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         await LockIdentityAsync(release, ct);
         if (await RevalidateAsync(release, recoveryOnly: false, ct) is null)
         {
             var actionId = source == null ? Guid.NewGuid() : source.Request.Binding.ActionId;
             var updatedAt = clock.GetUtcNow().UtcDateTime;
-            await db.RunnerSeatReleases.Where(r => r.Id == release.Id && r.Revision == release.Revision
-                && r.State == RunnerSeatReleaseState.Unresolved && r.ActionId == release.ActionId)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.State, RunnerSeatReleaseState.Reserved)
-                    .SetProperty(r => r.Revision, r => r.Revision + 1)
-                    .SetProperty(r => r.ActionId, actionId)
-                    .SetProperty(r => r.ObservationToken, fresh.Token)
-                    .SetProperty(r => r.BindingIdentity, fresh.Transcript.BindingIdentity)
-                    .SetProperty(r => r.FileRevision, fresh.Transcript.FileRevision)
-                    .SetProperty(r => r.TranscriptRevision, fresh.Transcript.TranscriptRevision)
-                    .SetProperty(r => r.OutcomeCode, (string?)null)
-                    .SetProperty(r => r.UpdatedAt, updatedAt), ct);
+            await store.ReserveRetryAsync(release, actionId, fresh, updatedAt, ct);
         }
         await tx.CommitAsync(ct);
         // The next advance must revalidate this new reservation again before dispatch.
@@ -828,13 +774,12 @@ public sealed class TerminalRunnerSeatReleaseService(
     }
 
     private Task<bool> RequiresPublicationAsync(RunnerSeatRelease release, bool recoveryOnly, CancellationToken ct) =>
-        db.AgentTasks.AnyAsync(t => t.Id == release.TaskId && t.Status == AgentTaskStatus.Blocked
-            && (!recoveryOnly || db.AgentTaskParks.Any(p => p.TaskId == t.Id && p.Attempt == release.Attempt)), ct);
+        store.RequiresPublicationAsync(release, recoveryOnly, ct);
 
     private async Task<TaskParkPublicationEvidence?> ReleaseSourceAsync(RunnerSeatRelease release, bool verify, CancellationToken ct)
     {
         if (publication is null || release.ActionId is not Guid parkId) return null;
-        var park = await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.Id == parkId, ct);
+        var park = await store.FindParkAsync(parkId, ct);
         if (park is null || park.RunnerSeatReleaseId != release.Id || park.TaskId != release.TaskId
             || park.Attempt != release.Attempt || park.BlockEventId != release.SettlementEventId
             || park.SessionId != release.SessionId || park.RunnerStoreId != release.RunnerStoreId
@@ -861,61 +806,50 @@ public sealed class TerminalRunnerSeatReleaseService(
     private async Task<TerminalRunnerSeatDecision?> SettlementAgeAsync(AgentTask task, CancellationToken ct)
     {
         if (task.Status != AgentTaskStatus.Blocked) return policy.SettlementAge(task, clock.GetUtcNow().UtcDateTime);
-        var at = await db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Blocked)
-            .MaxAsync(e => (DateTime?)e.At, ct);
+        var at = await store.LatestBlockedAtAsync(task.Id, ct);
         return at is null || clock.GetUtcNow().UtcDateTime - at < TimeSpan.FromSeconds(120)
             ? TerminalRunnerSeatDecision.SettlementTooYoung : null;
     }
 
     private async Task LockIdentityAsync(RunnerSeatRelease release, CancellationToken ct)
     {
-        // Same ordering will be used by the later released-answer/claim integration. These
-        // commands lock committed rows; no SaveChanges on a caller's dirty tracker is involved.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT "Id" FROM "AgentTasks" WHERE "Id" = {release.TaskId} FOR UPDATE
-            """, ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT "Id" FROM "RunnerSeatReleases" WHERE "Id" = {release.Id} FOR UPDATE
-            """, ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT "Id" FROM "AgentSessions" WHERE "Id" = {release.SessionId} FOR UPDATE
-            """, ct);
+        // Match released-answer admission lock ordering.
+        if (release.TaskId is Guid taskId)
+            await rowLocks.LockAsync<AgentTask>(taskId, ct);
+        await rowLocks.LockAsync<RunnerSeatRelease>(release.Id, ct);
+        await rowLocks.LockAsync<AgentSession>(release.SessionId, ct);
     }
 
     private async Task<TerminalRunnerSeatDecision?> RevalidateAsync(
         RunnerSeatRelease release, bool recoveryOnly, CancellationToken ct)
     {
         if (release.TaskId is null) return await RowlessHoldAsync(release, ct);
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == release.TaskId, ct);
+        var task = await store.FindTaskAsync(release.TaskId, ct);
         if (policy.TerminalAttempt(task, parking: task?.Status == AgentTaskStatus.Blocked) is { } terminal) return terminal;
         if (task!.Attempt != release.Attempt || task.ConcurrencyToken != release.SettlementRevision
             || task.CompletedAt != release.SettledAt || task.AgentSessionId != release.SessionId
             || task.AgentId != release.AgentId || release.ReasonCode != $"Reserved:{task.Status}")
             return TerminalRunnerSeatDecision.StaleAttempt;
-        if (await SettlementEventAsync(task, ct) != release.SettlementEventId)
+        if (await store.SettlementEventAsync(task, ct) != release.SettlementEventId)
             return TerminalRunnerSeatDecision.StaleAttempt;
         if (await RequiresPublicationAsync(release, recoveryOnly, ct)
             && await ReleaseSourceAsync(release, verify: false, ct) is null)
             return TerminalRunnerSeatDecision.PublicationRequired;
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == release.SessionId, ct);
+        var session = await store.FindSessionAsync(release.SessionId, ct);
         if (session is not null && (session.RunnerId != release.RunnerId || session.RunnerStoreId != release.RunnerStoreId
             || session.StartedAt != release.AcceptedStartedAt)) return TerminalRunnerSeatDecision.IdentityUnknown;
         if (session?.StandingAgentId is not null || session?.CardId is not null)
             return TerminalRunnerSeatDecision.StandingOwner;
         var sessionKey = release.SessionId.ToString("D");
-        var agents = await db.Agents.AsNoTracking().Where(a => a.Id == task.AgentId
-            || a.PersistentSessionId == sessionKey).ToListAsync(ct);
+        var agents = await store.ReadAgentsAsync(task.AgentId, sessionKey, ct);
         if (policy.Custody(task, null) is { } taskCustody) return taskCustody;
         foreach (var agent in agents)
             if (policy.Custody(task, agent) is { } custody) return custody;
         var agentIds = agents.Select(a => a.Id).ToArray();
-        var owners = await db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id
-            && (t.AgentSessionId == release.SessionId
-                || (t.AgentId != null && (t.AgentId == task.AgentId || agentIds.Contains(t.AgentId.Value)))))
-            .ToListAsync(ct);
+        var owners = await store.ReadOtherOwnersAsync(task, release.SessionId, agentIds, ct);
         if (owners.Any(t => t.Status == AgentTaskStatus.Blocked || policy.TerminalAttempt(t) is not null)) return TerminalRunnerSeatDecision.Owned;
         if (await SettlementAgeAsync(task, ct) is { } age) return age;
-        if (await HasPendingDeliveryAsync(release.SessionId, ct)) return TerminalRunnerSeatDecision.PendingDelivery;
+        if (await store.HasPendingDeliveryAsync(release.SessionId, ct)) return TerminalRunnerSeatDecision.PendingDelivery;
         if (session is null) return null; // Fresh runner proof, not a missing server projection, supplies idle authority.
         var state = await states.ReadAsync(release.SessionId, ct);
         if (state.Readiness != SessionStateReadiness.Ready || state.AcceptedGeneration != session.StartedAt)
@@ -926,7 +860,7 @@ public sealed class TerminalRunnerSeatReleaseService(
     private async Task ConfirmAsync(
         RunnerSeatRelease release, TerminalSeatReleaseOutcome outcome, bool recoveryOnly, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         await LockIdentityAsync(release, ct);
         if (await RevalidateAsync(release, recoveryOnly, ct) is { } refusal)
         {
@@ -935,31 +869,13 @@ public sealed class TerminalRunnerSeatReleaseService(
             return;
         }
         var now = clock.GetUtcNow().UtcDateTime;
-        var changed = await db.RunnerSeatReleases.Where(r => r.Id == release.Id && r.Revision == release.Revision
-            && r.ActionId == release.ActionId && r.State == RunnerSeatReleaseState.Unresolved)
-            .ExecuteUpdateAsync(u => u.SetProperty(r => r.State, RunnerSeatReleaseState.Confirmed)
-                .SetProperty(r => r.Revision, r => r.Revision + 1).SetProperty(r => r.OutcomeCode, outcome.ToString())
-                .SetProperty(r => r.ConfirmedAt, now).SetProperty(r => r.UpdatedAt, now), ct);
+        var changed = await store.ConfirmAsync(release, outcome, now, ct);
         if (changed == 1)
         {
-            await db.AgentSessions.Where(s => s.Id == release.SessionId && s.RunnerId == release.RunnerId
-                && s.RunnerStoreId == release.RunnerStoreId && s.StartedAt == release.AcceptedStartedAt
-                && (s.Status == SessionStatus.Created || s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping))
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped)
-                    .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
-                        ? SessionTerminationSource.SystemRequest : s.TerminationSource)
-                    .SetProperty(s => s.EndedAt, now).SetProperty(s => s.LastSeenAt, now), ct);
-            var parked = await db.AgentTaskParks.Where(p => p.Id == release.ActionId && p.RunnerSeatReleaseId == release.Id
-                    && p.State == AgentTaskParkState.ReleasePending)
-                .ExecuteUpdateAsync(u => u.SetProperty(p => p.State, AgentTaskParkState.Parked)
-                    .SetProperty(p => p.ParkedAt, now).SetProperty(p => p.UpdatedAt, now)
-                    .SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+            await store.StopSessionAsync(release, now, ct);
+            var parked = await store.MarkParkedAsync(release, now, ct);
             if (parked == 1)
-                await db.Agents.Where(a => a.Id == release.AgentId && a.PersistentSessionId == release.SessionId.ToString())
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AgentStatus.Stopped)
-                        .SetProperty(a => a.PoolIdleSince, (DateTime?)null)
-                        .SetProperty(a => a.PoolReservedForRootTaskId, (Guid?)null).SetProperty(a => a.UpdatedAt, now), ct);
+                await store.StopParkedAgentAsync(release, now, ct);
         }
         await tx.CommitAsync(ct);
         if (changed == 1 && release.TaskId is Guid confirmedTask)
@@ -969,29 +885,17 @@ public sealed class TerminalRunnerSeatReleaseService(
     private async Task PendingAsync(RunnerSeatRelease release, string outcome, CancellationToken ct)
     {
         var updatedAt = clock.GetUtcNow().UtcDateTime;
-        await db.RunnerSeatReleases.Where(r => r.Id == release.Id && r.Revision == release.Revision
-            && r.ActionId == release.ActionId && r.State != RunnerSeatReleaseState.Confirmed)
-            .ExecuteUpdateAsync(u => u.SetProperty(r => r.State, RunnerSeatReleaseState.Unresolved)
-                .SetProperty(r => r.Revision, r => r.Revision + 1).SetProperty(r => r.OutcomeCode, outcome)
-                .SetProperty(r => r.UpdatedAt, updatedAt), ct);
+        await store.MarkPendingAsync(release, outcome, updatedAt, ct);
     }
-
-    private Task<Guid?> SettlementEventAsync(AgentTask task, CancellationToken ct) => task.Status == AgentTaskStatus.Blocked
-        ? db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Blocked)
-            .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct)
-        : db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == task.Id && e.At == task.CompletedAt
-            && (e.Type == AgentTaskEventType.Completed || e.Type == AgentTaskEventType.Failed
-                || e.Type == AgentTaskEventType.Canceled || e.Type == AgentTaskEventType.Blocked))
-            .OrderBy(e => e.Id).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
 
     public async Task<TerminalRunnerSeatReservation> RegisterAndReserveAsync(
         Guid taskId, TerminalSeatObservationRequest observation, CancellationToken ct)
     {
         if (!options.Value.AutomaticEnabled) return new(null, TerminalRunnerSeatDecision.Disabled);
         // Never let a caller's ambient/uncommitted settlement become release authority.
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
+        if (unitOfWork.InTransaction || System.Transactions.Transaction.Current is not null)
             return new(null, TerminalRunnerSeatDecision.IncompleteAttempt);
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await store.FindTaskAsync(taskId, ct);
         if (TerminalAttempt(task) is { } refusal) return new(null, refusal);
         if (task!.Status == AgentTaskStatus.Blocked)
         {
@@ -1001,33 +905,21 @@ public sealed class TerminalRunnerSeatReleaseService(
                 return new(null, TerminalRunnerSeatDecision.PublicationRequired);
         }
         if (task!.AgentSessionId is not Guid sessionId) return new(null, TerminalRunnerSeatDecision.IdentityUnknown);
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindSessionAsync(sessionId, ct);
         var runnerId = session?.RunnerId ?? (observation.UseCapturedDeliveryEvidence ? task.RunnerId : null);
         if (observation.ExpectedRunnerStoreId == Guid.Empty || observation.ExpectedAcceptedStartedAt == default
             || runnerId is null || (session is not null && (session.RunnerStoreId != observation.ExpectedRunnerStoreId
             || session.StartedAt != observation.ExpectedAcceptedStartedAt)))
             return new(null, TerminalRunnerSeatDecision.IdentityUnknown);
         var now = clock.GetUtcNow().UtcDateTime;
-        var release = await db.RunnerSeatReleases.AsNoTracking().SingleOrDefaultAsync(r =>
-            r.RunnerId == runnerId && r.RunnerStoreId == observation.ExpectedRunnerStoreId
-            && r.SessionId == sessionId && r.AcceptedStartedAt == observation.ExpectedAcceptedStartedAt, ct);
+        var release = await store.FindGenerationAsync(runnerId, observation.ExpectedRunnerStoreId, sessionId, observation.ExpectedAcceptedStartedAt, ct);
         if (release is null)
         {
             // Conflict-safe insert keeps the unique generation identity even across processes.
             var id = Guid.NewGuid();
-            var settlementEventId = await SettlementEventAsync(task, ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "RunnerSeatReleases" ("Id", "RunnerId", "RunnerStoreId", "SessionId",
-                    "AcceptedStartedAt", "TaskId", "Attempt", "AgentId", "SettlementRevision", "SettledAt",
-                    "SettlementEventId", "State", "Revision", "ReasonCode", "CreatedAt", "UpdatedAt")
-                VALUES ({id}, {runnerId}, {observation.ExpectedRunnerStoreId}, {sessionId},
-                    {observation.ExpectedAcceptedStartedAt}, {task.Id}, {task.Attempt}, {task.AgentId},
-                    {task.ConcurrencyToken}, {task.CompletedAt}, {settlementEventId}, {0}, {0L}, {"Observing"}, {now}, {now})
-                ON CONFLICT ("RunnerId", "RunnerStoreId", "SessionId", "AcceptedStartedAt") DO NOTHING
-                """, ct);
-            release = await db.RunnerSeatReleases.AsNoTracking().SingleAsync(r =>
-                r.RunnerId == runnerId && r.RunnerStoreId == observation.ExpectedRunnerStoreId
-                && r.SessionId == sessionId && r.AcceptedStartedAt == observation.ExpectedAcceptedStartedAt, ct);
+            var settlementEventId = await store.SettlementEventAsync(task, ct);
+            await store.InsertAttemptAsync(id, runnerId, sessionId, observation, task, settlementEventId, now, ct);
+            release = await store.ReadGenerationAsync(runnerId, observation.ExpectedRunnerStoreId, sessionId, observation.ExpectedAcceptedStartedAt, ct);
         }
         if (release.TaskId != task.Id || release.Attempt != task.Attempt
             || release.SettlementRevision != task.ConcurrencyToken || release.SettledAt != task.CompletedAt)
@@ -1045,23 +937,19 @@ public sealed class TerminalRunnerSeatReleaseService(
             if (session?.StandingAgentId is not null || session?.CardId is not null)
                 return await HoldAsync(release, TerminalRunnerSeatDecision.StandingOwner, ct);
             var sessionKey = sessionId.ToString("D");
-            var agents = await db.Agents.AsNoTracking().Where(a => a.Id == task.AgentId
-                || a.Id == (session == null ? null : session.StandingAgentId) || a.PersistentSessionId == sessionKey).ToListAsync(ct);
+            var agents = await store.ReadAgentsAsync(task.AgentId, session?.StandingAgentId, sessionKey, ct);
             if (policy.Custody(task, null) is { } taskCustody)
                 return await HoldAsync(release, taskCustody, ct);
             foreach (var agent in agents)
                 if (policy.Custody(task, agent) is { } custody)
                     return await HoldAsync(release, custody, ct);
             var agentIds = agents.Select(a => a.Id).ToArray();
-            var owners = await db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id
-                && (t.AgentSessionId == sessionId
-                    || (t.AgentId != null && (t.AgentId == task.AgentId || agentIds.Contains(t.AgentId.Value)))))
-                .ToListAsync(ct);
+            var owners = await store.ReadOtherOwnersAsync(task, sessionId, agentIds, ct);
             if (owners.Any(t => t.Status == AgentTaskStatus.Blocked || policy.TerminalAttempt(t) is not null))
                 return await HoldAsync(release, TerminalRunnerSeatDecision.Owned, ct);
             if (await SettlementAgeAsync(task, ct) is { } age)
                 return await HoldAsync(release, age, ct);
-            if (await HasPendingDeliveryAsync(sessionId, ct))
+            if (await store.HasPendingDeliveryAsync(sessionId, ct))
                 return await HoldAsync(release, TerminalRunnerSeatDecision.PendingDelivery, ct);
 
             if (session is not null)
@@ -1129,7 +1017,7 @@ public sealed class TerminalRunnerSeatReleaseService(
             if (BoundaryAsync is not null) await BoundaryAsync("BeforeReservation", ct);
             if (task.Status == AgentTaskStatus.Blocked && publication is not null)
             {
-                var latest = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, ct);
+                var latest = await store.ReadTaskAsync(task.Id, ct);
                 var current = await CurrentParkAsync(latest, ct);
                 if (current is null || (await publication.VerifyAsync(current.Id, ct)).Evidence is null)
                     return await HoldAsync(release, TerminalRunnerSeatDecision.PublicationRequired, ct);
@@ -1140,29 +1028,11 @@ public sealed class TerminalRunnerSeatReleaseService(
         finally { gate.Release(); }
     }
 
-    private async Task<bool> HasPendingDeliveryAsync(Guid sessionId, CancellationToken ct) =>
-        await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-            && (m.Status == QueuedMessageStatus.Pending
-                || ((m.Status == QueuedMessageStatus.Sent || m.DeliveryAttempts > 0)
-                    && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed)), ct)
-        || await db.AgentTaskLandNotifications.AnyAsync(n => n.ParentSessionId == sessionId
-            && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
-            && n.State != LandNotificationState.Canceled && n.State != LandNotificationState.Confirmed, ct)
-        || await db.AgentTaskDispatchWarningIntents.AnyAsync(n => n.ParentSessionId == sessionId
-            && n.MaterializedAt == null && n.InitialState != LandNotificationState.NotRequired, ct)
-        || await db.AgentTasks.AnyAsync(t => t.AgentSessionId == sessionId && t.ReleasedSeatAnswerId != null
-            && t.ReleasedSeatAnswerTargetAttempt == t.Attempt, ct);
-
     private async Task<TerminalRunnerSeatReservation> HoldAsync(
         RunnerSeatRelease expected, TerminalRunnerSeatDecision reason, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        await db.RunnerSeatReleases.Where(r => r.Id == expected.Id && r.Revision == expected.Revision)
-            .ExecuteUpdateAsync(u => u.SetProperty(r => r.ReasonCode, reason.ToString())
-                .SetProperty(r => r.Revision, r => r.Revision + 1)
-                .SetProperty(r => r.UpdatedAt, now).SetProperty(r => r.LastObservedAt, now)
-                .SetProperty(r => r.FirstStableObservedAt, (DateTime?)null)
-                .SetProperty(r => r.ObservationToken, (string?)null), ct);
+        await store.RecordHoldAsync(expected, reason.ToString(), now, ct);
         return new(expected.Id, reason);
     }
 
@@ -1171,14 +1041,14 @@ public sealed class TerminalRunnerSeatReleaseService(
     {
         if (!options.Value.AutomaticEnabled || expected.State != RunnerSeatReleaseState.Observing
             || expected.ActionId is not null || observed.Status != TerminalSeatQualificationStatus.Qualified
-            || string.IsNullOrWhiteSpace(observed.Token) || db.Database.CurrentTransaction is not null
+            || string.IsNullOrWhiteSpace(observed.Token) || unitOfWork.InTransaction
             || System.Transactions.Transaction.Current is not null)
             return 0;
         var now = clock.GetUtcNow().UtcDateTime;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         await LockIdentityAsync(expected, ct);
-        var current = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == task.Id, ct);
-        if (current is null || await SettlementEventAsync(current, ct) != expected.SettlementEventId) return 0;
+        var current = await store.FindTaskAsync(task.Id, ct);
+        if (current is null || await store.SettlementEventAsync(current, ct) != expected.SettlementEventId) return 0;
         AgentTaskPark? park = null;
         if (task.Status == AgentTaskStatus.Blocked)
         {
@@ -1190,62 +1060,17 @@ public sealed class TerminalRunnerSeatReleaseService(
         var actionId = park?.Id ?? Guid.NewGuid();
         // Revision is the sole ledger compare-and-swap fence. Two readers of the same existing
         // row must report the actual affected count, not success from a tracked SaveChanges.
-        var changed = await db.RunnerSeatReleases.Where(r => r.Id == expected.Id && r.Revision == expected.Revision
-            && db.AgentTasks.Any(t => t.Id == expected.TaskId && t.Attempt == expected.Attempt
-                && t.ConcurrencyToken == expected.SettlementRevision && t.Status == task.Status
-                && t.CompletedAt == expected.SettledAt && t.AgentSessionId == expected.SessionId
-                && t.AgentId == task.AgentId && t.ReportEvidence == task.ReportEvidence))
-            .ExecuteUpdateAsync(u => u.SetProperty(r => r.State, RunnerSeatReleaseState.Reserved)
-                .SetProperty(r => r.Revision, r => r.Revision + 1).SetProperty(r => r.ActionId, actionId)
-                .SetProperty(r => r.ReasonCode, $"Reserved:{task.Status}")
-                .SetProperty(r => r.ObservationToken, observed.Token)
-                .SetProperty(r => r.BindingIdentity, observed.Transcript.BindingIdentity)
-                .SetProperty(r => r.FileRevision, observed.Transcript.FileRevision)
-                .SetProperty(r => r.TranscriptRevision, observed.Transcript.TranscriptRevision)
-                .SetProperty(r => r.FirstStableObservedAt, now)
-                .SetProperty(r => r.LastObservedAt, now).SetProperty(r => r.UpdatedAt, now), ct);
+        var changed = await store.ReserveAttemptAsync(expected, task, actionId, observed, now, ct);
         if (changed == 1 && park is not null)
         {
-            var linked = await db.AgentTaskParks.Where(p => p.Id == park.Id && p.Revision == park.Revision
-                    && p.State == AgentTaskParkState.Published && p.RunnerSeatReleaseId == null)
-                .ExecuteUpdateAsync(u => u.SetProperty(p => p.RunnerSeatReleaseId, expected.Id)
-                    .SetProperty(p => p.State, AgentTaskParkState.ReleasePending).SetProperty(p => p.ReleasePendingAt, now)
-                    .SetProperty(p => p.UpdatedAt, now).SetProperty(p => p.Revision, p => p.Revision + 1), ct);
+            var linked = await store.LinkParkAsync(park, expected, now, ct);
             if (linked != 1) return 0;
         }
         await tx.CommitAsync(ct);
         return changed;
     }
 
-    private Task<bool> AmbiguousOwnershipAsync(AgentTask task, CancellationToken ct) =>
-        AmbiguousOwnershipAsync(db, task, ct);
 
-    /// <summary>Another live task names this task's desktop or runner checkout.</summary>
-    internal static async Task<bool> AmbiguousOwnershipAsync(AppDbContext db, AgentTask task, CancellationToken ct)
-    {
-        var path = task.WorktreePath;
-        var remote = task.RemoteWorktreePath;
-        if (string.IsNullOrWhiteSpace(path) && string.IsNullOrWhiteSpace(remote)) return false;
-        var live = db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id
-            && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked));
-        if (task.RemoteWorkspaceSlotId is { } slot)
-        {
-            // CARD-0824 S1 §3.6: a reused slot path is not ownership. Only another live task holding
-            // the same (slot, generation), or a slot-less row on that path, is ambiguous.
-            var generation = task.RemoteWorkspaceSlotGeneration;
-            var runner = task.RunnerId;
-            return await live.AnyAsync(t =>
-                (path != null && path != "" && (t.WorktreePath == path || t.RemoteWorktreePath == path))
-                || (remote != null && remote != "" && t.WorktreePath == remote)
-                || (t.RunnerId == runner && t.RemoteWorkspaceSlotId == slot && t.RemoteWorkspaceSlotGeneration == generation)
-                || (remote != null && remote != "" && t.RemoteWorkspaceSlotId == null && t.RemoteWorktreePath == remote), ct);
-        }
-
-        return await live.AnyAsync(t =>
-            (path != null && path != "" && (t.WorktreePath == path || t.RemoteWorktreePath == path))
-            || (remote != null && remote != "" && (t.WorktreePath == remote || t.RemoteWorktreePath == remote)), ct);
-    }
 
     /// <summary>
     /// Legacy discovery must not treat an old CompletedAt or a long silence as the idle window.
@@ -1265,8 +1090,7 @@ public sealed class TerminalRunnerSeatReleaseService(
 
     private async Task<AgentTaskPark?> CurrentParkAsync(AgentTask task, CancellationToken ct)
     {
-        var blockId = await SettlementEventAsync(task, ct);
-        return await db.AgentTaskParks.AsNoTracking().SingleOrDefaultAsync(p => p.TaskId == task.Id
-            && p.Attempt == task.Attempt && p.BlockEventId == blockId && p.TaskConcurrencyToken == task.ConcurrencyToken, ct);
+        var blockId = await store.SettlementEventAsync(task, ct);
+        return await store.FindCurrentParkAsync(task, blockId, ct);
     }
 }

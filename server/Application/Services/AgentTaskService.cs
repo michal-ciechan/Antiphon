@@ -3922,7 +3922,7 @@ public sealed class AgentTaskService
             return true;
         }
         if (task.Status != AgentTaskStatus.Blocked) return false;
-        var release = await TerminalRunnerSeatReleaseService.FindAttemptReleaseAsync(_db, task, ct);
+        var release = await RunnerSeatReleaseQueries.FindAttemptReleaseAsync(_db, task, ct);
         // A reply while the seat is reserved keeps this answer off the old session. Only a park
         // already linked to that release, with its publication receipt, is that case.
         var releasePendingPark = false;
@@ -3963,7 +3963,7 @@ public sealed class AgentTaskService
             await _db.Entry(task).ReloadAsync(ct);
             if (task.ConcurrencyToken != revision || task.Attempt != attempt || task.Status != AgentTaskStatus.Blocked)
                 throw new ConflictException("The task changed before answer acceptance.", "answer_revision_changed");
-            var lockedRelease = await TerminalRunnerSeatReleaseService.FindAttemptReleaseAsync(_db, task, ct);
+            var lockedRelease = await RunnerSeatReleaseQueries.FindAttemptReleaseAsync(_db, task, ct);
             if (lockedRelease?.Id != release.Id)
                 throw new ConflictException("The seat identity changed before answer acceptance.", "answer_revision_changed");
             var rounds = await _db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == task.Id
@@ -4137,7 +4137,7 @@ public sealed class AgentTaskService
     private async Task ContinueReleasedSeatAnswerAsync(AgentTask task, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
-        var release = await TerminalRunnerSeatReleaseService.FindConfirmedAttemptReleaseAsync(_db, task, ct);
+        var release = await RunnerSeatReleaseQueries.FindConfirmedAttemptReleaseAsync(_db, task, ct);
         if (release is null) return;
         if (await ParkContinuationReceiptMissingAsync(task, ct))
             throw new ConflictException(
@@ -4164,7 +4164,7 @@ public sealed class AgentTaskService
             // Compare it and the accepted answer while holding the actual task row lock.
             if (!MatchesReleasedAnswerRevision(task, revision, attempt, answerId.Value, release.Id))
                 throw new ConflictException("The accepted answer changed before requeue.", "answer_revision_changed");
-            release = await TerminalRunnerSeatReleaseService.FindConfirmedAttemptReleaseAsync(_db, task, ct);
+            release = await RunnerSeatReleaseQueries.FindConfirmedAttemptReleaseAsync(_db, task, ct);
             if (release is null)
                 throw new ConflictException("The seat release receipt no longer matches.", "runner_seat_release_pending");
             await RequeueCoreAsync(task, AgentTaskEventType.Retried, task.ModelLevel,
@@ -4199,7 +4199,7 @@ public sealed class AgentTaskService
             var current = await _db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, ct);
             if (current.ConcurrencyToken != task.ConcurrencyToken || current.Attempt != task.Attempt)
                 throw new ConflictException("The task changed before requeue.");
-            var release = await TerminalRunnerSeatReleaseService.FindAttemptReleaseAsync(_db, current, ct);
+            var release = await RunnerSeatReleaseQueries.FindAttemptReleaseAsync(_db, current, ct);
             if (release?.State == RunnerSeatReleaseState.Unresolved)
                 throw new ConflictException("The seat release is awaiting reconciliation.", "runner_seat_release_pending");
             await RequeueCoreAsync(task, type, level, detail, ct, abandonCommitRecovery, admissionWait: admissionWait);
@@ -4234,7 +4234,7 @@ public sealed class AgentTaskService
         }
 
         if (!workspaceAdmitted) await AdmitWorkspaceAsync(task, ct, admissionWait);
-        var release = await TerminalRunnerSeatReleaseService.FindAttemptReleaseAsync(_db, task, ct);
+        var release = await RunnerSeatReleaseQueries.FindAttemptReleaseAsync(_db, task, ct);
         if (!TerminalRunnerSeatReleaseService.IsConfirmed(release))
             await StopDelegateAsync(task, ct);
         if (_capacityRecovery is not null)

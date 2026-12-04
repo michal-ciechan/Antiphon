@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -43,7 +41,7 @@ public sealed class SessionRuntimeActionCoordinator(
         return false;
     }
 
-    internal static SessionRuntimeAction Admit(AppDbContext db, TranscriptEntry row,
+    internal static SessionRuntimeAction Admit(ISessionRuntimeActionStore store, TranscriptEntry row,
         SessionRunnerTranscriptEvent source, DateTime generation, bool boundary, DateTime now,
         Guid? taskId = null, int? taskAttempt = null)
     {
@@ -53,7 +51,7 @@ public sealed class SessionRuntimeActionCoordinator(
             ProducerSequence = source.Sequence, TurnBoundary = boundary, CreatedAt = now, DueAt = now,
             ManualCompactBoundary = TranscriptKinds.IsManualCompactBoundary(source.Kind, source.Text),
             UiProjectionDelta = TranscriptUiProjection.Capture(source, row) };
-        db.SessionRuntimeActions.Add(action);
+        store.Add(action);
         return action;
     }
 
@@ -62,25 +60,23 @@ public sealed class SessionRuntimeActionCoordinator(
         await using var scope = scopes.CreateAsyncScope();
         var state = scope.ServiceProvider.GetRequiredService<SessionStateStore>();
         using var lease = await state.BeginWriteAsync(sessionId, ct);
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var generation = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionRuntimeActionStore>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var generation = await store.GenerationAsync(sessionId, ct);
         if (generation is null) return;
-        var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
-        var action = await db.SessionRuntimeActions.SingleOrDefaultAsync(a => a.AgentSessionId == sessionId
-            && a.Sequence == sequence && a.TriggerKind == kind, ct);
+        var sequence = await store.LatestSequenceAsync(sessionId, ct) ?? 0;
+        var action = await store.FindAsync(sessionId, sequence, kind, ct);
         if (action is null)
         {
-            var task = await db.AgentTasks.AsNoTracking().Where(t => t.AgentSessionId == sessionId
-                && (t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Dispatched))
-                .Select(t => new { t.Id, t.Attempt }).FirstOrDefaultAsync(ct);
-            db.SessionRuntimeActions.Add(new SessionRuntimeAction { Id = Guid.NewGuid(), AgentSessionId = sessionId,
+            var task = await store.FindActiveTaskAsync(sessionId, ct);
+            store.Add(new SessionRuntimeAction { Id = Guid.NewGuid(), AgentSessionId = sessionId,
                 AcceptedGeneration = generation, Sequence = sequence, TriggerKind = kind,
                 AcceptedTaskId = task?.Id, AcceptedTaskAttempt = task?.Attempt,
                 Phase = kind == "status" ? QueuePhase : 1, CreatedAt = clock.GetUtcNow().UtcDateTime,
                 DueAt = clock.GetUtcNow().UtcDateTime });
         }
         else action.DueAt = clock.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         Hint(sessionId);
     }
 
@@ -105,11 +101,9 @@ public sealed class SessionRuntimeActionCoordinator(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var store = scope.ServiceProvider.GetRequiredService<ISessionRuntimeActionStore>();
                 var now = clock.GetUtcNow().UtcDateTime;
-                var query = db.SessionRuntimeActions.Where(a => a.DueAt <= now);
-                if (cursor is { } after) query = query.Where(a => a.AgentSessionId.CompareTo(after) > 0);
-                var sessions = await query.Select(a => a.AgentSessionId).Distinct().OrderBy(id => id).Take(PageSize).ToListAsync(ct);
+                var sessions = await store.ReadDueSessionsAsync(now, cursor, PageSize, ct);
                 // Discovery may wait for capacity; ingestion only offers nonblocking hints.
                 // Retaining this bounded page avoids losing overflow IDs on a frozen clock.
                 foreach (var sessionId in sessions) await _hints.Writer.WriteAsync(sessionId, ct);
@@ -161,7 +155,8 @@ public sealed class SessionRuntimeActionCoordinator(
         {
             ct.ThrowIfCancellationRequested();
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionRuntimeActionStore>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             // Route all committed work before considering any idle request. A failed earlier
             // action holds this session's order, without occupying a worker between retries.
             // Channel debt holds only later channel debt to the same destination (CARD-1434): the
@@ -169,19 +164,12 @@ public sealed class SessionRuntimeActionCoordinator(
             // Late-confirmed sources count too, even when the carried key is a different chat
             // (CARD-1826).
             var now = clock.GetUtcNow().UtcDateTime;
-            var action = (await SessionRuntimeActionClaimQuery.Query(db, sessionId, now, QueuePhase, ChannelReplyDebt)
-                .ToListAsync(ct)).SingleOrDefault();
+            var action = await store.ReadHeadAsync(sessionId, now, QueuePhase, ChannelReplyDebt, ct);
             if (action is null) return false;
             // A queue wakeup is coalescible only after all of its routing has completed.
             // New work must be able to replace a deferred wakeup before its retry is due.
             var newerQueueRequest = action.Phase == QueuePhase && action.FailureReason == DeferredReason
-                && await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == sessionId
-                    && a.Id != action.Id && a.Phase == QueuePhase
-                    && (a.TurnBoundary || a.ManualCompactBoundary
-                        || (a.TranscriptEntryId == null && a.TriggerKind != "catchup"))
-                    && (a.Sequence > action.Sequence || (a.Sequence == action.Sequence
-                        && (a.CreatedAt > action.CreatedAt
-                            || (a.TriggerKind == "status" && action.TriggerKind != "status")))), ct);
+                && await store.HasNewerQueueRequestAsync(sessionId, action, QueuePhase, ct);
             var superseded = newerQueueRequest
                 && (action.TurnBoundary || action.ManualCompactBoundary || action.TriggerKind == "status");
             // A typed handoff must execute its own queue phase, never transfer its identity
@@ -192,40 +180,22 @@ public sealed class SessionRuntimeActionCoordinator(
             ObserveAction(action);
             try
             {
-                if (await ExecuteAsync(scope.ServiceProvider, db, action, superseded, ct) == ExecutionDisposition.Deferred)
+                if (await ExecuteAsync(scope.ServiceProvider, store, unitOfWork, action, superseded, ct) == ExecutionDisposition.Deferred)
                     return false;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                db.ChangeTracker.Clear();
+                unitOfWork.Discard();
                 var attempts = Math.Min(action.Attempts + 1, 31);
                 var due = RetryAt(attempts);
                 var reason = ex.GetType().Name;
-                await db.SessionRuntimeActions.Where(a => a.Id == action.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.Attempts, attempts)
-                        .SetProperty(a => a.DueAt, due).SetProperty(a => a.FailureReason, reason), ct);
+                await store.RecordFailureAsync(action.Id, attempts, due, reason, ct);
                 Diagnostic(ex, "Action phase retained for retry", sessionId);
                 if (action.TriggerKind != ChannelReplyDebt) return false;
                 // Later replies to a destination this row still owes wait for this one; they need
                 // no wakeup before it is due. Same destination predicate as head selection.
-                var key = action.ConversationKey;
-                var lateIds = action.LateConfirmedChannelMessageIds ?? [];
-                await db.SessionRuntimeActions.Where(a => a.AgentSessionId == sessionId
-                        && a.TriggerKind == ChannelReplyDebt && a.Sequence > action.Sequence && a.DueAt < due
-                        && (key == null || a.ConversationKey == null || a.ConversationKey == key
-                            || db.SessionQueuedMessages.Any(m => m.AgentSessionId == sessionId
-                                && lateIds.Contains(m.Id) && m.ConversationKey != null
-                                && m.ConversationKey == a.ConversationKey)
-                            || (key != null && db.SessionQueuedMessages.Any(m => m.AgentSessionId == sessionId
-                                && a.LateConfirmedChannelMessageIds.Contains(m.Id)
-                                && m.ConversationKey == key))
-                            || db.SessionQueuedMessages.Any(m => m.AgentSessionId == sessionId
-                                && lateIds.Contains(m.Id) && m.ConversationKey != null
-                                && db.SessionQueuedMessages.Any(n => n.AgentSessionId == sessionId
-                                    && a.LateConfirmedChannelMessageIds.Contains(n.Id)
-                                    && n.ConversationKey == m.ConversationKey))))
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.DueAt, due), ct);
+                await store.DeferLaterRepliesAsync(sessionId, action, ChannelReplyDebt, due, ct);
             }
         }
         return true;
@@ -239,11 +209,11 @@ public sealed class SessionRuntimeActionCoordinator(
 
     private enum ExecutionDisposition { Continue, Deferred }
 
-    private async Task<ExecutionDisposition> ExecuteAsync(IServiceProvider services, AppDbContext db, SessionRuntimeAction action,
-        bool superseded, CancellationToken ct)
+    private async Task<ExecutionDisposition> ExecuteAsync(IServiceProvider services, ISessionRuntimeActionStore store,
+        IUnitOfWork unitOfWork, SessionRuntimeAction action, bool superseded, CancellationToken ct)
     {
         var row = action.TranscriptEntryId is { } id
-            ? await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.Id == id, ct) : null;
+            ? await store.ReadTranscriptAsync(id, ct) : null;
         var runtime = services.GetRequiredService<AgentSessionRuntime>();
         if (action.TriggerKind == ChannelReplyDebt)
         {
@@ -261,8 +231,8 @@ public sealed class SessionRuntimeActionCoordinator(
                 if (action.LateConfirmedChannelMessageIds.Length > 0)
                     await runtime.ExecuteActionLateConfirmAsync(action, ct);
             }
-            db.SessionRuntimeActions.Remove(action);
-            await db.SaveChangesAsync(ct);
+            store.Remove(action);
+            await unitOfWork.SaveAsync(ct);
             return ExecutionDisposition.Continue;
         }
         var routed = action.Phase < QueuePhase;
@@ -270,19 +240,19 @@ public sealed class SessionRuntimeActionCoordinator(
         {
             ct.ThrowIfCancellationRequested();
             if (action.Phase == ChannelReplyPhase && AgentSessionRuntime.RoutesReplies(action, row))
-                await ExecuteChannelReplyPhaseAsync(runtime, db, action, ct);
+                await ExecuteChannelReplyPhaseAsync(runtime, store, action, ct);
             else await runtime.ExecuteActionPhaseAsync(action, row, ct);
             action.Phase++;
             action.Attempts = 0;
             action.FailureReason = null;
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
         }
         if (row is not null && !action.TurnBoundary
             && !action.ManualCompactBoundary
             || action.TriggerKind == "catchup")
         {
-            db.SessionRuntimeActions.Remove(action);
-            await db.SaveChangesAsync(ct);
+            store.Remove(action);
+            await unitOfWork.SaveAsync(ct);
             return ExecutionDisposition.Continue;
         }
         // Re-select after routing so an older deferred queue wakeup can observe this
@@ -291,23 +261,21 @@ public sealed class SessionRuntimeActionCoordinator(
         // Re-query after routing: ingestion may have advanced while a downstream awaited.
         // Channel debt is not routing the queue waits for; the dispatcher resolves its
         // turn from stored rows, and replies keep their own order.
-        if (await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == action.AgentSessionId
-            && a.Id != action.Id && a.Phase < QueuePhase && a.TriggerKind != ChannelReplyDebt, ct))
+        if (await store.HasPendingRoutingAsync(action, QueuePhase, ChannelReplyDebt, ct))
             return ExecutionDisposition.Continue;
-        var generation = await db.AgentSessions.Where(s => s.Id == action.AgentSessionId)
-            .Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
+        var generation = await store.GenerationAsync(action.AgentSessionId, ct);
         if (generation == action.AcceptedGeneration && action.Phase == QueuePhase)
         {
             var result = await runtime.ExecuteActionQueueAsync(action, superseded, ct);
             // The queue saves exact source IDs alongside the receipt verdict. Do not erase
             // that obligation with this context's older copy when acknowledging the phase.
-            await db.Entry(action).ReloadAsync(ct);
+            await store.ReloadAsync(action, ct);
             if (result.Deferred)
             {
                 action.Attempts = Math.Min(action.Attempts + 1, 31);
                 action.DueAt = RetryAt(action.Attempts);
                 action.FailureReason = DeferredReason;
-                await db.SaveChangesAsync(ct);
+                await unitOfWork.SaveAsync(ct);
                 // The newer wake remains behind this head. Yield after one failed recheck
                 // so it cannot bypass the freshly persisted retry for the whole page.
                 return ExecutionDisposition.Deferred;
@@ -317,12 +285,12 @@ public sealed class SessionRuntimeActionCoordinator(
             action.Phase++;
             action.Attempts = 0;
             action.FailureReason = null;
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
         }
         if (action.Phase > QueuePhase)
-            await ExecuteLateConfirmPhaseAsync(runtime, db, action, ct);
-        db.SessionRuntimeActions.Remove(action);
-        await db.SaveChangesAsync(ct);
+            await ExecuteLateConfirmPhaseAsync(runtime, store, action, ct);
+        store.Remove(action);
+        await unitOfWork.SaveAsync(ct);
         return ExecutionDisposition.Continue;
     }
 
@@ -333,7 +301,7 @@ public sealed class SessionRuntimeActionCoordinator(
     /// refinement confirmation, catch-up) still run. A trigger with no publishable boundary
     /// publishes nothing and owes nothing (CARD-1434 D-2).
     /// </summary>
-    private async Task ExecuteChannelReplyPhaseAsync(AgentSessionRuntime runtime, AppDbContext db,
+    private async Task ExecuteChannelReplyPhaseAsync(AgentSessionRuntime runtime, ISessionRuntimeActionStore store,
         SessionRuntimeAction action, CancellationToken ct)
     {
         // Everything the dispatcher does for this phase, route resolution included, sits inside
@@ -348,14 +316,7 @@ public sealed class SessionRuntimeActionCoordinator(
             var route = await runtime.ResolveActionChannelRouteAsync(action.AgentSessionId, action.Sequence, ct);
             key = route?.ConversationKey;
             if (route is not null)
-                owed = await db.SessionRuntimeActions.Where(a => a.AgentSessionId == action.AgentSessionId
-                        && a.TriggerKind == ChannelReplyDebt && a.Sequence < action.Sequence
-                        && (key == null || a.ConversationKey == null || a.ConversationKey == key
-                            || (key != null && db.SessionQueuedMessages.Any(m =>
-                                m.AgentSessionId == action.AgentSessionId
-                                && a.LateConfirmedChannelMessageIds.Contains(m.Id)
-                                && m.ConversationKey == key))))
-                    .MaxAsync(a => (DateTime?)a.DueAt, ct);
+                owed = await store.ReadEarlierReplyDueAsync(action, key, ChannelReplyDebt, ct);
             if (owed is null)
             {
                 // No route: nothing publishes from this trigger, so a completed dispatch owes nothing.
@@ -366,9 +327,8 @@ public sealed class SessionRuntimeActionCoordinator(
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { failure = ex; }
         var now = clock.GetUtcNow().UtcDateTime;
-        if (await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == action.AgentSessionId
-            && a.Sequence == action.Sequence && a.TriggerKind == ChannelReplyDebt, ct)) return;
-        db.SessionRuntimeActions.Add(new SessionRuntimeAction { Id = Guid.NewGuid(),
+        if (await store.HasReplyDebtAsync(action, ChannelReplyDebt, ct)) return;
+        store.Add(new SessionRuntimeAction { Id = Guid.NewGuid(),
             AgentSessionId = action.AgentSessionId, AcceptedGeneration = action.AcceptedGeneration,
             AcceptedTaskId = action.AcceptedTaskId, AcceptedTaskAttempt = action.AcceptedTaskAttempt,
             Sequence = action.Sequence, ProducerSequence = action.ProducerSequence,
@@ -387,23 +347,14 @@ public sealed class SessionRuntimeActionCoordinator(
     /// actions are not held behind it. Late-confirmed replies still publish after any earlier
     /// owed reply to the same destination, never past it.
     /// </summary>
-    private async Task ExecuteLateConfirmPhaseAsync(AgentSessionRuntime runtime, AppDbContext db,
+    private async Task ExecuteLateConfirmPhaseAsync(AgentSessionRuntime runtime, ISessionRuntimeActionStore store,
         SessionRuntimeAction action, CancellationToken ct)
     {
         var ids = action.LateConfirmedChannelMessageIds;
         if (ids.Length == 0) return;
-        var keys = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == action.AgentSessionId && ids.Contains(m.Id))
-            .Select(m => m.ConversationKey).Distinct().ToListAsync(ct);
+        var keys = await store.ReadConversationKeysAsync(action.AgentSessionId, ids, ct);
         var key = keys.Count == 1 ? keys[0] : null;
-        var owed = await db.SessionRuntimeActions.Where(a => a.AgentSessionId == action.AgentSessionId
-                && a.TriggerKind == ChannelReplyDebt && a.Sequence <= action.Sequence
-                && (key == null || a.ConversationKey == null || a.ConversationKey == key
-                    || (key != null && db.SessionQueuedMessages.Any(m =>
-                        m.AgentSessionId == action.AgentSessionId
-                        && a.LateConfirmedChannelMessageIds.Contains(m.Id)
-                        && m.ConversationKey == key))))
-            .MaxAsync(a => (DateTime?)a.DueAt, ct);
+        var owed = await store.ReadLateReplyDueAsync(action, key, ChannelReplyDebt, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         Exception? failure = null;
         if (owed is null)
@@ -416,8 +367,7 @@ public sealed class SessionRuntimeActionCoordinator(
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex) { failure = ex; }
         }
-        var debt = await db.SessionRuntimeActions.SingleOrDefaultAsync(a => a.AgentSessionId == action.AgentSessionId
-            && a.Sequence == action.Sequence && a.TriggerKind == ChannelReplyDebt, ct);
+        var debt = await store.FindAsync(action.AgentSessionId, action.Sequence, ChannelReplyDebt, ct);
         if (debt is not null)
         {
             debt.LateConfirmedChannelMessageIds = debt.LateConfirmedChannelMessageIds.Union(ids).ToArray();
@@ -425,7 +375,7 @@ public sealed class SessionRuntimeActionCoordinator(
             // another chat must not clear it; head selection still waits for their chats.
         }
         else
-            db.SessionRuntimeActions.Add(new SessionRuntimeAction { Id = Guid.NewGuid(),
+            store.Add(new SessionRuntimeAction { Id = Guid.NewGuid(),
                 AgentSessionId = action.AgentSessionId, AcceptedGeneration = action.AcceptedGeneration,
                 AcceptedTaskId = action.AcceptedTaskId, AcceptedTaskAttempt = action.AcceptedTaskAttempt,
                 Sequence = action.Sequence, ProducerSequence = action.ProducerSequence,
@@ -448,10 +398,8 @@ public sealed class SessionRuntimeActionCoordinator(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var debt = await db.SessionRuntimeActions.Where(a => a.AgentSessionId == sessionId)
-                .GroupBy(a => a.AgentSessionId).Select(g => new { Count = g.Count(), Frontier = g.Max(a => a.Sequence) })
-                .SingleOrDefaultAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionRuntimeActionStore>();
+            var debt = await store.ReadDebtAsync(sessionId, ct);
             logger.LogDebug("Action worker {Transition} session {SessionId}; pending {PendingCount}, frontier {Frontier}",
                 transition, sessionId, debt?.Count ?? 0, debt?.Frontier ?? 0L);
         }

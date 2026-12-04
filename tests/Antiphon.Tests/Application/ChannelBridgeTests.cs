@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
@@ -1172,6 +1173,8 @@ public class ChannelBridgeTests
             services.AddSingleton<SessionStateCommandMetrics>();
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
+            services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
         }
         services.AddSingleton<AgentSessionRuntime>();

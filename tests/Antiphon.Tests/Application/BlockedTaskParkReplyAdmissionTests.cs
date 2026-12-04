@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -361,7 +362,7 @@ public sealed class BlockedTaskParkReplyAdmissionTests
         confirmedRows.Select(r => r.Id).ShouldBe(confirmed ? new[] { release.Id } : Array.Empty<Guid>(), label);
         await using (var db = f.Db())
         {
-            var continuation = await TerminalRunnerSeatReleaseService.FindConfirmedAttemptReleaseAsync(
+            var continuation = await RunnerSeatReleaseQueries.FindConfirmedAttemptReleaseAsync(
                 db, await f.TaskAsync(), CancellationToken.None);
             (continuation?.Id).ShouldBe(confirmed ? release.Id : null, label);
         }
@@ -936,7 +937,7 @@ public sealed class BlockedTaskParkReplyAdmissionTests
     {
         var task = await f.TaskAsync();
         await using var db = f.Db();
-        var exact = await TerminalRunnerSeatReleaseService.FindAttemptReleaseAsync(db, task, CancellationToken.None);
+        var exact = await RunnerSeatReleaseQueries.FindAttemptReleaseAsync(db, task, CancellationToken.None);
         var identity = await RunnerSeatReleaseQueries.ForAttempt(db, task).ToListAsync();
         var confirmed = await RunnerSeatReleaseQueries.Confirmed(RunnerSeatReleaseQueries.ForAttempt(db, task)).ToListAsync();
         return (exact, identity, confirmed);

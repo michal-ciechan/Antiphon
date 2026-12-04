@@ -1,8 +1,8 @@
 using System.Runtime.ExceptionServices;
 using Antiphon.Server.Application.Services;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -17,20 +17,12 @@ public sealed class SessionRuntimeActionDiscoveryTests
     [Test]
     public async Task Idle_discovery_runs_its_backstop_without_canceling_the_signal_wait()
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using (var create = connection.CreateCommand())
-        {
-            create.CommandText = "CREATE TABLE SessionRuntimeActions (AgentSessionId TEXT, DueAt TEXT)";
-            await create.ExecuteNonQueryAsync();
-        }
-
-        var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
-        await using var provider = services.BuildServiceProvider();
-        var scopes = new CountingScopeFactory(provider.GetRequiredService<IServiceScopeFactory>());
+        var store = new InMemoryRuntimeActionScanStore(new InMemoryRows<SessionRuntimeAction>(a => a.Id));
+        await using var provider = new ServiceCollection()
+            .AddSingleton<ISessionRuntimeActionStore>(store)
+            .BuildServiceProvider();
         var time = new FakeTimeProvider();
-        var coordinator = new SessionRuntimeActionCoordinator(scopes, time,
+        var coordinator = new SessionRuntimeActionCoordinator(provider.GetRequiredService<IServiceScopeFactory>(), time,
             NullLogger<SessionRuntimeActionCoordinator>.Instance);
         using var stop = new CancellationTokenSource();
         var recording = new AsyncLocal<bool>();
@@ -45,12 +37,12 @@ public sealed class SessionRuntimeActionDiscoveryTests
         var run = coordinator.RunAsync(stop.Token);
         try
         {
-            for (int step = 0; scopes.Created < 4 && step < 100; step++)
+            for (int step = 0; store.DiscoveryReads < 4 && step < 100; step++)
             {
                 time.Advance(TimeSpan.FromSeconds(1));
                 await Task.Delay(10);
             }
-            scopes.Created.ShouldBeGreaterThanOrEqualTo(4, "the idle worker still executes its discovery query");
+            store.DiscoveryReads.ShouldBeGreaterThanOrEqualTo(4, "the idle worker still executes its discovery query");
             Volatile.Read(ref throws).ShouldBe(0, "the backstop and a pending signal can coexist");
         }
         finally
@@ -61,15 +53,24 @@ public sealed class SessionRuntimeActionDiscoveryTests
         }
     }
 
-    private sealed class CountingScopeFactory(IServiceScopeFactory inner) : IServiceScopeFactory
+    [Test]
+    public async Task Debt_query_is_skipped_when_Debug_is_off()
     {
-        private int _created;
-        public int Created => Volatile.Read(ref _created);
+        var store = new InMemoryRuntimeActionScanStore(new InMemoryRows<SessionRuntimeAction>(a => a.Id));
+        await using var provider = new ServiceCollection()
+            .AddSingleton<ISessionRuntimeActionStore>(store)
+            .AddScoped<IUnitOfWork>(_ => new InMemoryDatabase().OpenUnitOfWork())
+            .BuildServiceProvider();
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        var quiet = new SessionRuntimeActionCoordinator(scopes, TimeProvider.System,
+            NullLogger<SessionRuntimeActionCoordinator>.Instance);
+        var debug = new SessionRuntimeActionCoordinator(scopes, TimeProvider.System,
+            new TestHelpers.RecordingLogger<SessionRuntimeActionCoordinator>());
+        var sessionId = Guid.NewGuid();
 
-        public IServiceScope CreateScope()
-        {
-            Interlocked.Increment(ref _created);
-            return inner.CreateScope();
-        }
+        (await quiet.DrainPageAsync(sessionId, default)).ShouldBeFalse();
+        store.DebtReads.ShouldBe(0);
+        (await debug.DrainPageAsync(sessionId, default)).ShouldBeFalse();
+        store.DebtReads.ShouldBe(2, "Debug observes debt at the start and end of a drain");
     }
 }

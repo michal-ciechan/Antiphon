@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -284,6 +285,8 @@ public class AgentTaskCatchUpSettlementTests
             services.AddSingleton<SessionStateCommandMetrics>();
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
+            services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<ISessionRunnerClient>(new SnapshotRunnerClient(snapshot));
             if (logs is null)

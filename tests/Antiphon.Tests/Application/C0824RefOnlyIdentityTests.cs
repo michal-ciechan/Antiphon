@@ -334,10 +334,10 @@ public sealed class C0824RefOnlyIdentityTests
         left.RemoteWorkspaceSlotId = right.RemoteWorkspaceSlotId = "ws-fixture";
         left.RemoteWorkspaceSlotGeneration = right.RemoteWorkspaceSlotGeneration = 4;
         await db.SaveChangesAsync();
-        (await TerminalRunnerSeatReleaseService.AmbiguousOwnershipAsync(db, left, CancellationToken.None)).ShouldBeTrue("same-generation-ambiguous");
+        (await new TerminalRunnerSeatReleaseStore(db).AmbiguousOwnershipAsync(left, CancellationToken.None)).ShouldBeTrue("same-generation-ambiguous");
         right.RemoteWorkspaceSlotGeneration = 5;
         await db.SaveChangesAsync();
-        (await TerminalRunnerSeatReleaseService.AmbiguousOwnershipAsync(db, left, CancellationToken.None)).ShouldBeFalse("next-generation-distinct");
+        (await new TerminalRunnerSeatReleaseStore(db).AmbiguousOwnershipAsync(left, CancellationToken.None)).ShouldBeFalse("next-generation-distinct");
         Path.Exists(left.WorktreePath!).ShouldBeFalse("desktop-absence-no-seat-authority");
         left.Role = AgentTaskRole.Code; right.Role = AgentTaskRole.Docs; right.Status = AgentTaskStatus.Succeeded;
         var review = new StageOutcome

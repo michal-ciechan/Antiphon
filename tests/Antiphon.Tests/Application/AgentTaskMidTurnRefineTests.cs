@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -937,6 +938,8 @@ public sealed class AgentTaskMidTurnRefineTests
             services.AddSingleton<SessionStateCommandMetrics>();
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
+            services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<ISessionRunnerClient>(runner);
             services.AddSingleton<AgentSessionRuntime>();

@@ -196,6 +196,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                     services.AddSingleton(Options.Create(releaseOptions));
                     services.AddSingleton<TerminalRunnerSeatReleasePolicy>();
                     services.AddSingleton<TerminalRunnerSeatDiscoveryState>();
+                    services.TryAddScoped<ITerminalRunnerSeatReleaseStore, TerminalRunnerSeatReleaseStore>();
+                    services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+                    services.TryAddScoped<IRowLocks, EfRowLocks>();
                     services.AddScoped<TerminalRunnerSeatReleaseService>();
                     services.AddSingleton(Options.Create(new BlockedTaskParkingOptions
                     {
@@ -469,7 +472,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
 
     public void ConfigureReleaseEndpointServices(IServiceCollection services)
     {
-        services.AddScoped(sp => new TerminalRunnerSeatReleaseService(sp.GetRequiredService<AppDbContext>(),
+        services.AddScoped(sp => new TerminalRunnerSeatReleaseService(
+            new TerminalRunnerSeatReleaseStore(sp.GetRequiredService<AppDbContext>()),
+            new EfUnitOfWork(sp.GetRequiredService<AppDbContext>()), new EfRowLocks(sp.GetRequiredService<AppDbContext>()),
             new TerminalRunnerSeatReleasePolicy(), Harness.Queue, Harness.Provider.GetRequiredService<SessionStateStore>(),
             Directory, Time, Harness.Provider.GetRequiredService<IOptions<TerminalRunnerSeatReleaseOptions>>(),
             Harness.EventBus, sp.GetRequiredService<ILogger<TerminalRunnerSeatReleaseService>>(),
