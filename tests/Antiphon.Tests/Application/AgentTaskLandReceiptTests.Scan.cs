@@ -36,7 +36,9 @@ public sealed partial class AgentTaskLandReceiptTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         await db.Entry(note).ReloadAsync();
         note.QueueMessageId.ShouldNotBeNull();
@@ -93,7 +95,9 @@ public sealed partial class AgentTaskLandReceiptTests
             .AddInterceptors(probe)
             .Options);
         var note = await SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         await db.Entry(note).ReloadAsync();
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);

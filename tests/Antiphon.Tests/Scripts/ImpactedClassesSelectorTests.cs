@@ -417,7 +417,7 @@ public sealed partial class ImpactedClassesSelectorTests
     private static readonly (string Path, string Kind, string Selects, bool Windows)[] WhyMissedRows =
     [
         ("server/Application/Services/AgentTaskLandNotificationService.cs", "land-notification", "AgentTaskLandReceiptWatermarkTests", false),
-        ("server/Application/Services/LandNotificationReconcileQueries.cs", "land-notification", "ReceiptScanDestinationIntegrationTests", false),
+        ("server/Infrastructure/Data/LandNotificationReconcileQueries.cs", "land-notification", "ReceiptScanDestinationIntegrationTests", false),
         ("tests/test-execution-policy.json", "linux-only-policy", "ReleaseGatePlatformTests/C1686_LinuxOnlyCensus", false),
         ("src/Antiphon.SessionRunner/HostStatsStore.cs", "host-stats", "RunnerCapabilitiesTests", false),
         ("server/Infrastructure/Git/WorktreeManager.cs", "server-git-start-sites", "ServerGitProcessTests", false),
@@ -447,7 +447,7 @@ public sealed partial class ImpactedClassesSelectorTests
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
-        "/*/*/(AgentTaskCommitEndpointTests*)|(AgentTaskDispatchBaseGuardTests*)"
+        "/*/*/(AgentTaskDispatchBaseGuardTests*)"
         + "|(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRecoveryTests*)"
@@ -460,7 +460,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(CheckNoteDeliveryHandoffTests*)"
         + "|(CompletionNoteDurableSweepTests*)|(DataRetentionServiceTests*)"
         + "|(DispatchBaseNotificationTests*)|(ExpectationDebtTests*)"
-        + "|(LandEvidenceWarningDeliveryTests*)|(LandReceiptScanCacheTests*)"
+        + "|(LandEvidenceWarningDeliveryTests*)|(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PostLandMutationDeliveryTests*)|(PreDispatchFailureDeliveryTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"

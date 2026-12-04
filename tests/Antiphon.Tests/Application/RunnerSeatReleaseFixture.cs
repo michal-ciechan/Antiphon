@@ -1,3 +1,5 @@
+using Antiphon.Server.Composition;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -215,8 +217,13 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                             sp.GetRequiredService<WorkspaceReservationJournal>(), reservationGate));
                     }
                     services.AddScoped<LocalTaskParkPublisher>();
+                    services.TryAddScoped<ITaskParkPublicationStore, TaskParkPublicationPersistence>();
+                    services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+                    services.TryAddScoped<IRowLocks, EfRowLocks>();
                     services.AddScoped(sp => new TaskParkPublicationService(
-                        sp.GetRequiredService<AppDbContext>(),
+                        sp.GetRequiredService<ITaskParkPublicationStore>(),
+                        sp.GetRequiredService<IUnitOfWork>(),
+                        sp.GetRequiredService<IRowLocks>(),
                         sp.GetRequiredService<LocalTaskParkPublisher>(),
                         sp.GetRequiredService<ISessionRunnerDirectory>(),
                         sp.GetRequiredService<IWorkspaceReservationJournal>(),
@@ -241,7 +248,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                     services.AddScoped<AgentTaskService>();
                     services.AddSingleton<AgentTaskReplyService>();
                     services.AddSingleton<CompletionNoteFlushQueue>();
-                    services.AddScoped<AgentTaskLandNotificationService>();
+                    services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                     services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                     services.AddScoped<SubscriptionQuotaGate>();
                     services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));

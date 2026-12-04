@@ -112,11 +112,7 @@ internal static class CompletionNoteStamp
 
     public static Task ApplyAsync(
         AppDbContext db, Guid taskId, string? digest, DateTime queuedAt, CancellationToken ct) =>
-        db.AgentTasks.Where(t => t.Id == taskId && (t.CompletionNoteQueuedAt == null
-                || t.CompletionNoteQueuedAt < t.CompletedAt && queuedAt >= t.CompletedAt))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(t => t.CompletionNoteQueuedAt, queuedAt)
-                .SetProperty(t => t.CompletionNoteDigest, digest), ct);
+        LandNotificationStore.StampCompletionAsync(db, taskId, digest, queuedAt, ct);
 
     public static async Task RepairFromAsync(
         AppDbContext db, IQueryable<SessionQueuedMessage> rows, CancellationToken ct)

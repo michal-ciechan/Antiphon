@@ -208,7 +208,9 @@
       "id": "land-notification",
       "globs": [
         "server/Application/Services/AgentTaskLandNotification*.cs",
-        "server/Application/Services/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationStore.cs",
+        "server/Application/Interfaces/ILandNotificationStore.cs",
         "server/Application/Services/AgentTaskDispatcher.cs"
       ],
       "classes": [
@@ -549,7 +551,9 @@
       "globs": [
         "server/Infrastructure/Orchestration/AgentTaskLandNotificationHostedService.cs",
         "server/Application/Services/AgentTaskLandNotification*.cs",
-        "server/Application/Services/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationStore.cs",
+        "server/Application/Interfaces/ILandNotificationStore.cs",
         "server/Application/Services/AgentTaskLandMonitorService.cs"
       ],
       "classes": [
@@ -562,7 +566,9 @@
       "globs": [
         "server/Infrastructure/Orchestration/AgentTaskLandNotificationHostedService.cs",
         "server/Application/Services/AgentTaskLandNotification*.cs",
-        "server/Application/Services/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationStore.cs",
+        "server/Application/Interfaces/ILandNotificationStore.cs",
         "server/Application/Services/AgentTaskLandMonitorService.cs"
       ],
       "classes": [

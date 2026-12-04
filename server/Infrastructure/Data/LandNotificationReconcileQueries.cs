@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Collections.Concurrent;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -116,6 +117,3 @@ internal static class LandNotificationReconcileQueries
                                 && n.ReplyTo != AgentTaskReplyTo.Session)))
                     .OrderBy(n => n.Id).Select(n => n.Id).Take(128)))(db, now, after);
 }
-
-/// <summary>Status and start of one session, projected so the reconcile does not track the row.</summary>
-internal sealed record LandSessionScan(SessionStatus Status, DateTime StartedAt);

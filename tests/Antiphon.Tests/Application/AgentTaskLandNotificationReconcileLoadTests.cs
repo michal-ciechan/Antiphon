@@ -50,7 +50,7 @@ public sealed class AgentTaskLandNotificationReconcileLoadTests
             ConfigureServices = services =>
             {
                 services.AddSingleton<CompletionNoteFlushQueue>();
-                services.AddScoped<AgentTaskLandNotificationService>();
+                services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton<LandDeliveryBoundary>(_scans);
             },
         });
@@ -191,7 +191,9 @@ public sealed class AgentTaskLandNotificationReconcileLoadTests
     }
 
     private static AgentTaskLandNotificationService Service(AppDbContext db) =>
-        new(db, _harness.Queue, new CompletionNoteFlushQueue(), _harness.Runtime, TimeProvider.System);
+        new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), _harness.Queue, new CompletionNoteFlushQueue(),
+            _harness.Runtime, TimeProvider.System);
 
     private static async Task<Guid> SeedAsync(DateTime nextAttemptAt, Guid? parentSessionId = null)
     {

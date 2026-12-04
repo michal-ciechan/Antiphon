@@ -243,7 +243,7 @@ public sealed class PendingSettlementDeliveryTests
         LandDeliveryBoundary? boundary)
     {
         var service = new AgentTaskLandNotificationService(
-            db,
+            new LandNotificationStore(db), new EfUnitOfWork(db),
             world.Services.GetRequiredService<SessionMessageQueueService>(),
             world.Services.GetRequiredService<CompletionNoteFlushQueue>(),
             world.Services.GetRequiredService<AgentSessionRuntime>(),

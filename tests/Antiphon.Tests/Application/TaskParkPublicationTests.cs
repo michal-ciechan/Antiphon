@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -408,7 +409,9 @@ public sealed class TaskParkPublicationTests
             catch { await w.DisposeAsync(); throw; }
         }
 
-        internal TaskParkPublicationService Service(AppDbContext db) => new(db, new(Git, Leases), RemoteDirectoryOverride ?? Directory,
+        internal TaskParkPublicationService Service(AppDbContext db) => new(
+            new TaskParkPublicationPersistence(db, TimeProvider.System, Options.Create(Fixture.Options)),
+            new EfUnitOfWork(db), new EfRowLocks(db), new(Git, Leases), RemoteDirectoryOverride ?? Directory,
             Reservations, TimeProvider.System, Options.Create(Fixture.Options))
             { BeforeReceiptSaveAsync = BeforeReceiptSave is null ? null : (proof, _) => BeforeReceiptSave(proof) };
         public async Task RestartAsync()

@@ -106,7 +106,7 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
                     services.AddSingleton<ProviderWaitWarningWriter>();
                     services.AddSingleton<LandDeliveryBoundary>(boundary);
                     services.AddSingleton<CompletionNoteFlushQueue>();
-                    services.AddScoped<AgentTaskLandNotificationService>();
+                    services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.AddScoped<AgentTaskService>();
                     services.AddSingleton<AgentTaskReplyService>();

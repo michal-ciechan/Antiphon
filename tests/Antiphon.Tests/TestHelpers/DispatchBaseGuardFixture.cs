@@ -110,7 +110,7 @@ internal static class DispatchBaseGuardFixture
         });
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddSingleton<LandDeliveryBoundary>(boundary ?? new LandDeliveryBoundary());
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddScoped<AgentTaskService>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddScoped<AgentTaskDispatcher>();

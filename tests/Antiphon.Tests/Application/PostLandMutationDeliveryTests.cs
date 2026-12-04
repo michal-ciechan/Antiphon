@@ -704,7 +704,9 @@ public sealed partial class PostLandMutationDeliveryTests
         if (cut == "post-submit-process")
         {
             var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-            var service = new AgentTaskLandNotificationService(seeded, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, clock);
+            var service = new AgentTaskLandNotificationService(
+                new LandNotificationStore(seeded), new EfUnitOfWork(seeded), h.Queue, new CompletionNoteFlushQueue(),
+                h.Runtime, clock);
             await service.ReconcileAsync(note.Id, CancellationToken.None);
             var queued = await seeded.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
             queued.Status = QueuedMessageStatus.Sent;
@@ -732,7 +734,9 @@ public sealed partial class PostLandMutationDeliveryTests
 
         var cutClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var cutBoundary = new DeliveryCut(cut);
-        var cutService = new AgentTaskLandNotificationService(seeded, h.Queue, new CompletionNoteFlushQueue(), h.Runtime,
+        var cutService = new AgentTaskLandNotificationService(
+            new LandNotificationStore(seeded), new EfUnitOfWork(seeded), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime,
             cutClock, cutBoundary);
         if (cut is "before-enqueue" or "queue-inserted")
         {
@@ -946,7 +950,9 @@ public sealed partial class PostLandMutationDeliveryTests
     {
         if (busy) await SetWorkingAsync(h, connection, h.SessionId, true);
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var saved = await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == note.Id);
         saved.QueueMessageId.ShouldNotBeNull("land-queue-row-required");
@@ -996,7 +1002,9 @@ public sealed partial class PostLandMutationDeliveryTests
             "c478-land-" + note.Id.ToString("N"), null, DateTimeOffset.UtcNow, "user", queued.Body.Replace("\n", ""),
             null, null, null, null, null)], 11));
         await using var recovered = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
-        var recovery = new AgentTaskLandNotificationService(recovered, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var recovery = new AgentTaskLandNotificationService(
+            new LandNotificationStore(recovered), new EfUnitOfWork(recovered), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await recovery.ReconcileAsync(note.Id, CancellationToken.None);
         await recovery.ReconcileAsync(note.Id, CancellationToken.None);
         var confirmed = await recovered.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
@@ -1034,7 +1042,7 @@ public sealed partial class PostLandMutationDeliveryTests
         LandNoteReceipt.IsReceipt(synthetic, synthetic).ShouldBeTrue("land-receipt-complete-body");
 
         var probe = new AgentTaskLandNotificationService(
-            db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         var other = Guid.NewGuid();
         var wrong = new TranscriptEntry
         {
@@ -1390,7 +1398,9 @@ public sealed partial class PostLandMutationDeliveryTests
         await land.RunAsync();
         await using var observer = land.CreateContext();
         var note = await observer.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == land.Fixture.TaskId);
-        var service = new AgentTaskLandNotificationService(observer, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(observer), new EfUnitOfWork(observer), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         (await AgentTaskCheckService.HasCompletionNoteAsync(observer, h.SessionId, land.Fixture.TaskId, CancellationToken.None))
             .ShouldBeFalse();
@@ -1465,7 +1475,9 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         queued.Status = QueuedMessageStatus.Sent;
@@ -1492,7 +1504,9 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         queued.Status = QueuedMessageStatus.Sent;
@@ -1517,7 +1531,9 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         queued.Status = QueuedMessageStatus.Sent;
@@ -1541,7 +1557,9 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
-        var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         queued.Status = QueuedMessageStatus.Sent;

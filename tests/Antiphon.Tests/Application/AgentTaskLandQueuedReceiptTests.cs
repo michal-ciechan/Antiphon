@@ -226,7 +226,9 @@ public sealed class AgentTaskLandQueuedReceiptTests
                     await db.SaveChangesAsync();
                 }
 
-                var service = new AgentTaskLandNotificationService(db, harness.Queue, new CompletionNoteFlushQueue(), harness.Runtime, TimeProvider.System);
+                var service = new AgentTaskLandNotificationService(
+                    new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, new CompletionNoteFlushQueue(),
+                    harness.Runtime, TimeProvider.System);
                 await service.ReconcileAsync(note.Id, CancellationToken.None);
                 await db.Entry(note).ReloadAsync();
                 note.QueueMessageId.ShouldNotBeNull();

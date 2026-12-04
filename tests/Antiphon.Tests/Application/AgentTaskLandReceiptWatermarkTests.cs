@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -559,7 +560,9 @@ public sealed class AgentTaskLandReceiptWatermarkTests
                     [h.Event(controlDestination, Floor + 5, TranscriptKinds.UserPrompt, control.Body)])).Single().ShouldBe(atOther);
                 var controlRow = await h.MarkSentAsync(control, destination: controlDestination);
                 await using var db = h.Fixture();
-                var today = new AgentTaskLandNotificationService(db, h.Bridge.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
+                var today = new AgentTaskLandNotificationService(
+                    new LandNotificationStore(db), new EfUnitOfWork(db), h.Bridge.Queue, new CompletionNoteFlushQueue(),
+                    h.Runtime, TimeProvider.System);
                 for (var i = 0; i < 3; i++) await today.ReconcileAsync(control.Id, ct);
                 var a = await h.NoteAsync(note.Id);
                 var b = await h.NoteAsync(control.Id);

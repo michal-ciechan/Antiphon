@@ -96,7 +96,7 @@ public sealed class AgentTaskWorktreeLockOutcomeTests
                         services.AddSingleton<CompletionNoteFlushQueue>(); services.AddSingleton<SpecialistFailureQueue>();
                         services.AddSingleton(sp => new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
                             NullLogger<PtyDeliveryProfile>.Instance, backendOverride: backend, windowsBuild: 19041));
-                        services.AddScoped<AgentTaskLandNotificationService>(); } });
+                        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>(); } });
                 // Off Windows every selector resolves to UnixPty. CARD-1224 measured that
                 // arm at 86_400 bytes and stopped the inbox fall-through. Windows still
                 // splits modern (86_400) from inbox (1_024). The outcome body stays inside

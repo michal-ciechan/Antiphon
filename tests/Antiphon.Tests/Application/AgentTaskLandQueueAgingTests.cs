@@ -279,7 +279,9 @@ public sealed class AgentTaskLandQueueAgingTests
         var flushes = new CompletionNoteFlushQueue();
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
-            await new AgentTaskLandNotificationService(db, caller.Queue, flushes, caller.Runtime, TimeProvider.System)
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db),
+                caller.Queue, flushes, caller.Runtime, TimeProvider.System)
                 .ReconcileAsync(noteId, CancellationToken.None);
         }
 
@@ -296,7 +298,9 @@ public sealed class AgentTaskLandQueueAgingTests
 
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
-            await new AgentTaskLandNotificationService(db, caller.Queue, flushes, caller.Runtime, TimeProvider.System)
+            await new AgentTaskLandNotificationService(
+                new LandNotificationStore(db), new EfUnitOfWork(db),
+                caller.Queue, flushes, caller.Runtime, TimeProvider.System)
                 .ReconcileAsync(noteId, CancellationToken.None);
             var saved = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == noteId);
             saved.State.ShouldBe(LandNotificationState.Confirmed);

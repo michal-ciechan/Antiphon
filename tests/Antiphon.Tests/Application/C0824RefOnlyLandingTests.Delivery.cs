@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -152,7 +153,9 @@ public sealed partial class C0824RefOnlyLandingTests
             async Task ReconcileAsync(LandDeliveryBoundary? cut)
             {
                 await using var db = h.CreateContext();
-                await new AgentTaskLandNotificationService(db, caller.Queue, flushes, caller.Runtime, clock, cut)
+                await new AgentTaskLandNotificationService(
+                    new LandNotificationStore(db), new EfUnitOfWork(db),
+                    caller.Queue, flushes, caller.Runtime, clock, cut)
                     .ReconcileAsync(note.Id, default);
             }
         }
@@ -243,7 +246,9 @@ public sealed partial class C0824RefOnlyLandingTests
             async Task ReconcileAsync(LandDeliveryBoundary? boundary)
             {
                 await using var db = h.CreateContext();
-                await new AgentTaskLandNotificationService(db, caller.Queue, flushes, caller.Runtime, h.Clock, boundary)
+                await new AgentTaskLandNotificationService(
+                    new LandNotificationStore(db), new EfUnitOfWork(db),
+                    caller.Queue, flushes, caller.Runtime, h.Clock, boundary)
                     .ReconcileAsync(note.Id, default);
             }
         }

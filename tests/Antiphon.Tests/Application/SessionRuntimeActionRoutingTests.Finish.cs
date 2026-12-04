@@ -582,7 +582,7 @@ public partial class SessionRuntimeActionRoutingTests
                 AddTaskServices(s);
                 s.AddSingleton<LandDeliveryBoundary>(boundary);
                 s.AddSingleton<CompletionNoteFlushQueue>();
-                s.AddScoped<AgentTaskLandNotificationService>();
+                s.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 s.AddSingleton(Options.Create(new BlockedTaskParkingOptions { Enabled = true }));
             }, o => o.AddInterceptors(fault));
             var parent = Guid.NewGuid();

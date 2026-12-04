@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -76,6 +77,3 @@ internal static class LandNoteReceipt
     public static bool IsReceipt(string expected, string promptText) =>
         LandNoteReceiptMatch.IsReceipt(expected, promptText);
 }
-
-/// <summary>CARD-1073. Sequence and text of one candidate prompt. Not a tracked entity.</summary>
-internal readonly record struct ReceiptPrompt(long Sequence, string Text);

@@ -695,7 +695,7 @@ public partial class DispatchBaseNotificationTests
         });
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddSingleton(boundary ?? new LandDeliveryBoundary());
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();

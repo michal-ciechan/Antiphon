@@ -221,7 +221,7 @@ internal sealed class LandOutcomeDeliveryHarness : IAsyncDisposable
         if (_boundary is not null)
             services.AddSingleton<LandDeliveryBoundary>(_boundary);
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(Land.Schema.ConnectionString)));
-        services.AddScoped<AgentTaskLandNotificationService>();
+        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddSingleton<IHostedService>(sp => new AgentTaskLandNotificationHostedService(
             sp.GetRequiredService<IServiceScopeFactory>(),
             sp.GetRequiredService<ILogger<AgentTaskLandNotificationHostedService>>()));

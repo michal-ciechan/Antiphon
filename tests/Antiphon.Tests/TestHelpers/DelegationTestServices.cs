@@ -54,6 +54,8 @@ internal static class DelegationTestServices
         services.TryAddSingleton<GitWorkspaceService>();
         services.TryAddSingleton<IGitWorkspace>(sp => sp.GetRequiredService<GitWorkspaceService>());
         services.TryAddSingleton<CompletionNoteFlushQueue>();
+        services.TryAddScoped<ILandNotificationStore, LandNotificationStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.TryAddScoped<AgentTaskLandNotificationService>();
         services.AddOptions<DelegationSettings>();
         services.TryAddSingleton<IAgentReportStore, Antiphon.Server.Infrastructure.Files.AgentReportStore>();

@@ -88,7 +88,9 @@ public sealed class AgentTaskLandReceiptWatermarkSafetyTests
 
     private static AgentTaskLandNotificationService FreshService(LandReceiptScanHarness h, AppDbContext db,
         LandDeliveryBoundary? boundary = null) =>
-        new(db, h.Bridge.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, boundary, scanCache: h.Cache);
+        new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), h.Bridge.Queue, new CompletionNoteFlushQueue(),
+            h.Runtime, TimeProvider.System, boundary, scanCache: h.Cache);
 
     private static AppDbContext CountedContext(LandReceiptScanHarness h, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] extra) =>
         new(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(h.ConnectionString))

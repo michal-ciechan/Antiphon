@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -251,7 +252,9 @@ public partial class AgentTaskReplyIntegrationTests
     {
         await using var db = CreateContext();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(10));
-        var service = new AgentTaskLandNotificationService(db, Queue(factory), new CompletionNoteFlushQueue(),
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), Queue(factory),
+            new CompletionNoteFlushQueue(),
             factory.ServiceProvider.GetRequiredService<AgentSessionRuntime>(), clock, boundary);
         await service.ReconcileAsync(id, CancellationToken.None);
     }

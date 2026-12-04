@@ -4,16 +4,14 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Durable handoff and transcript-only receipt. All typing belongs to the existing queue.</summary>
-public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMessageQueueService messages,
+public sealed class AgentTaskLandNotificationService(ILandNotificationStore store, IUnitOfWork uow, SessionMessageQueueService messages,
     CompletionNoteFlushQueue flushes, AgentSessionRuntime runtime, TimeProvider clock, LandDeliveryBoundary? boundary = null,
     IOptions<SupervisionSettings>? supervision = null,
     IAgentReportStore? reports = null, CheckCompactionBoundary? compactionBoundary = null,
@@ -73,7 +71,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
     public async Task ReconcileAsync(Guid id, CancellationToken ct, ISet<Guid>? busySessions = null,
         ISet<Guid>? transcriptPullsThisPass = null)
     {
-        var note = await LoadNoteAsync(id, ct);
+        var note = await store.LoadNoteAsync(id, ct);
         if (note.State is LandNotificationState.Confirmed or LandNotificationState.NotRequired
             or LandNotificationState.LegacyUnverified or LandNotificationState.Canceled)
         {
@@ -83,7 +81,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
         if (note.Kind == LandNotificationKind.ProviderInputWait && note.ReplyTo != AgentTaskReplyTo.Session)
         {
             note.State = note.ReplyTo == AgentTaskReplyTo.None ? LandNotificationState.NotRequired : LandNotificationState.DestinationUnavailable;
-            await db.SaveChangesAsync(ct);
+            await uow.SaveAsync(ct);
             return;
         }
         var now = clock.GetUtcNow().UtcDateTime;
@@ -99,7 +97,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             // CARD-1121 A-1: the one destination SELECT also projects the status and generation the
             // receipt scan cache binds; it adds no command.
             var destination = note.ParentSessionId is Guid parent
-                ? await LandNotificationReconcileQueries.SessionScanById(db, parent, ct)
+                ? await store.SessionScanByIdAsync(parent, ct)
                 : null;
             if (note.ParentSessionId is not Guid session || destination is null)
             {
@@ -107,7 +105,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 note.LastErrorCode = "destination_unavailable";
                 note.LastErrorAt = now;
                 note.NextAttemptAt = now.AddMinutes(5);
-                await db.SaveChangesAsync(ct);
+                await uow.SaveAsync(ct);
                 return;
             }
             // C488: the create and relink sites below wake once. A row already linked at the
@@ -117,7 +115,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             // Recover that evidence even if the caller has since stopped; status gates new input only.
             if (note.QueueMessageId is null)
             {
-                var existing = await LandNotificationReconcileQueries.MessageBySourceNotification(db, note.Id, ct);
+                var existing = await store.MessageBySourceNotificationAsync(note.Id, ct);
                 if (existing is not null)
                 {
                     if (existing.AgentSessionId != session || existing.ContentDigest != note.ContentDigest)
@@ -127,8 +125,8 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     note.State = LandNotificationState.AwaitingReceipt;
                     note.LastErrorCode = null;
                     if (IsCompletionNoteKind(note.Kind) && note.Kind != LandNotificationKind.LegacyCheckNote)
-                        await CompletionNoteStamp.ApplyAsync(db, note.TaskId, note.ContentDigest, existing.CreatedAt, ct);
-                    await db.SaveChangesAsync(ct);
+                        await store.StampCompletionAsync(note.TaskId, note.ContentDigest, existing.CreatedAt, ct);
+                    await uow.SaveAsync(ct);
                     // CARD-0481 F3 recovers a producer-committed row here; CARD-0550 observes the
                     // durable link through the same reuse boundary as keyed EnqueueAsync.
                     if (boundary is not null)
@@ -145,14 +143,14 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     await SettleHeldSupersededAsync(note, now, ct);
                     return;
                 }
-                var destinationStatus = await LandNotificationReconcileQueries.SessionStatusById(db, session, ct);
+                var destinationStatus = await store.SessionStatusByIdAsync(session, ct);
                 if (destinationStatus is SessionStatus.Stopped or SessionStatus.Failed)
                 {
                     note.State = LandNotificationState.DestinationUnavailable;
                     note.LastErrorCode = "destination_" + destinationStatus.ToString().ToLowerInvariant();
                     note.LastErrorAt = now;
                     note.NextAttemptAt = now.AddMinutes(5);
-                    await db.SaveChangesAsync(ct);
+                    await uow.SaveAsync(ct);
                     return;
                 }
                 // CARD-0544 D-9: a Completion enqueues its immutable snapshot rendering — header and
@@ -171,13 +169,13 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                         note.LastErrorAt = now;
                         note.EnqueueAttempts++;
                         note.NextAttemptAt = now.AddSeconds(RetrySeconds(note.EnqueueAttempts));
-                        await db.SaveChangesAsync(ct);
+                        await uow.SaveAsync(ct);
                         return;
                     }
                 }
                 if (busySessions?.Contains(session) == true)
                 {
-                    db.ChangeTracker.Clear();
+                    uow.Discard();
                     return;
                 }
                 if (boundary is not null) await boundary.ReachedAsync("before-enqueue", note.TaskId, note.Id, ct);
@@ -188,7 +186,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 var conversationKey = legacyCheck
                     ? $"check:{note.TaskId:N}"
                     : IsCompletionNoteKind(note.Kind)
-                    ? $"task:{await LandNotificationReconcileQueries.RootTaskIdById(db, note.TaskId, ct):N}"
+                    ? $"task:{await store.RootTaskIdByIdAsync(note.TaskId, ct):N}"
                     : note.Kind == LandNotificationKind.ProviderInputWait ? $"provider-wait:{note.Id:N}" : $"land:{note.Id:N}";
                 await messages.EnqueueAsync(session, note.Body, MessageSendMode.WhenIdle, ct,
                     legacyCheck ? QueuedMessageOrigin.Check : QueuedMessageOrigin.Delegation, conversationKey, note.TaskId, note.ContentDigest,
@@ -200,13 +198,13 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 // This outbox kind is also the caller's completion note. Preserve the
                 // check-suppression stamp, including recovery after a lost insert acknowledgement.
                 if (IsCompletionNoteKind(note.Kind) && note.Kind != LandNotificationKind.LegacyCheckNote)
-                    await CompletionNoteStamp.ApplyAsync(db, note.TaskId, note.ContentDigest, now, ct);
+                    await store.StampCompletionAsync(note.TaskId, note.ContentDigest, now, ct);
                 note.EnqueuedAt = now;
                 note.State = LandNotificationState.AwaitingReceipt;
                 note.LastErrorCode = null;
-                await db.SaveChangesAsync(ct);
+                await uow.SaveAsync(ct);
                 var created = note.QueueMessageId is Guid createdId
-                    ? await LandNotificationReconcileQueries.MessageById(db, createdId, ct)
+                    ? await store.MessageByIdAsync(createdId, ct)
                     : throw new InvalidOperationException("Sequence contains no elements.");
                 if (boundary is not null)
                     await boundary.ReachedAsync("queue-committed-before-wakeup", note.TaskId, created.Id, ct);
@@ -214,13 +212,13 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     flushes.TryEnqueue(session);
             }
             var row = note.QueueMessageId is Guid queuedId
-                ? await LandNotificationReconcileQueries.MessageOrDefaultById(db, queuedId, ct)
+                ? await store.MessageOrDefaultByIdAsync(queuedId, ct)
                 : null;
             if (row is null)
             {
                 note.LastErrorCode = "keyed_queue_row_missing";
                 note.LastErrorAt = now;
-                await db.SaveChangesAsync(ct);
+                await uow.SaveAsync(ct);
                 return; // Never replace a previously authoritative attempted/parked row.
             }
             if (note.Kind == LandNotificationKind.ProviderInputWait
@@ -228,12 +226,12 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             {
                 note.LastErrorCode = "provider_wait_queue_identity_mismatch";
                 note.LastErrorAt = now;
-                await db.SaveChangesAsync(ct);
+                await uow.SaveAsync(ct);
                 return;
             }
             // CARD-0747: a completion row carried to a successor session was delivered there.
             var carried = ReceiptScanTarget.FollowsCarriedCompletion(note, row)
-                ? await LandNotificationReconcileQueries.SessionScanById(db, row.AgentSessionId, ct)
+                ? await store.SessionScanByIdAsync(row.AgentSessionId, ct)
                 : null;
             var deliveredTo = carried is null ? session : row.AgentSessionId;
             if (TaskCompletionNotification.HasSnapshot(note)
@@ -242,7 +240,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             {
                 note.LastErrorCode = "completion_queue_identity_mismatch";
                 note.LastErrorAt = now;
-                await db.SaveChangesAsync(ct);
+                await uow.SaveAsync(ct);
                 return;
             }
             if (row.Status == QueuedMessageStatus.Canceled)
@@ -250,7 +248,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 // CARD-1773. Canceled is terminal. A later prompt must not confirm the note.
                 note.State = LandNotificationState.Canceled;
                 note.LastErrorCode = "queue_canceled_unconfirmed";
-                await db.SaveChangesAsync(ct);
+                await uow.SaveAsync(ct);
                 return;
             }
             if (note.Kind == LandNotificationKind.Held && row.Status == QueuedMessageStatus.Pending
@@ -261,7 +259,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                         busySessions is null ? null : ScanQueueLockWait))
                     await SettleHeldSupersededAsync(note, now, ct);
                 else
-                    db.ChangeTracker.Clear();
+                    uow.Discard();
                 return;
             }
             // C488: the 5s scan is the second recovery path after a wakeup lost once the row
@@ -293,7 +291,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     {
                         note.LastErrorCode = "completion_rendering_unrecorded";
                         note.LastErrorAt = now;
-                        await db.SaveChangesAsync(ct);
+                        await uow.SaveAsync(ct);
                         return;
                     }
                 }
@@ -301,7 +299,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 {
                     note.LastErrorCode = "completion_rendering_membership_mismatch";
                     note.LastErrorAt = now;
-                    await db.SaveChangesAsync(ct);
+                    await uow.SaveAsync(ct);
                     return;
                 }
                 else
@@ -317,7 +315,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     var saved = row.RemoteSpillBody;
                     if (saved is null)
                     {
-                        var cwd = await LandNotificationReconcileQueries.SessionCwdById(db, session, ct);
+                        var cwd = await store.SessionCwdByIdAsync(session, ct);
                         if (!string.IsNullOrWhiteSpace(cwd))
                         {
                             var path = TypedBodySpill.InboxAbsolutePath(cwd, row.Id.ToString("D"));
@@ -328,7 +326,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     {
                         note.LastErrorCode = "queue_pointer_content_mismatch";
                         note.LastErrorAt = now;
-                        await db.SaveChangesAsync(ct);
+                        await uow.SaveAsync(ct);
                         return;
                     }
                     expected = row.Body;
@@ -341,7 +339,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 {
                     note.LastErrorCode = "completion_delivery_generation_unknown";
                     note.LastErrorAt = now;
-                    await db.SaveChangesAsync(ct);
+                    await uow.SaveAsync(ct);
                     return;
                 }
                 // A parked delegate's caller may restart while delivery is uncertain. A
@@ -351,15 +349,15 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 {
                     note.LastErrorCode = "provider_wait_delivery_generation_unknown_or_changed";
                     note.LastErrorAt = now;
-                    await db.SaveChangesAsync(ct);
+                    await uow.SaveAsync(ct);
                     return;
                 }
                 if (note.Kind == LandNotificationKind.TaskCompletion && row.LastDeliveryGeneration is DateTime deliveredGeneration
-                    && (carried?.StartedAt ?? await LandNotificationReconcileQueries.SessionStartedAtById(db, session, ct)) != deliveredGeneration)
+                    && (carried?.StartedAt ?? await store.SessionStartedAtByIdAsync(session, ct)) != deliveredGeneration)
                 {
                     note.LastErrorCode = "completion_delivery_generation_changed";
                     note.LastErrorAt = now;
-                    await db.SaveChangesAsync(ct);
+                    await uow.SaveAsync(ct);
                     return;
                 }
                 // CARD-1157 D-1/D-3: a whitelisted keyed row is scanned on the session it was sent
@@ -370,7 +368,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 var scanStartedAt = destination.StartedAt;
                 if (ReceiptScanTarget.FollowsQueueDestination(note, row, expected))
                 {
-                    var followed = await LandNotificationReconcileQueries.SessionScanById(db, row.AgentSessionId, ct);
+                    var followed = await store.SessionScanByIdAsync(row.AgentSessionId, ct);
                     if (followed is not null)
                         (scanSession, scanStatus, scanStartedAt) = (row.AgentSessionId, followed.Status, followed.StartedAt);
                 }
@@ -397,10 +395,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     current = ReceiptStamp(await runtime.ObserveReceiptStateAsync(scanSession, ct), scanStartedAt);
                 // CARD-0641 D-2 kinds, destination and delivery floor: LandNoteReceipt, shared with
                 // the CARD-0650 watchdog's read-only note-debt check.
-                var prompts = LandNoteReceipt.Prompts(db.TranscriptEntries.AsNoTracking(), scanSession, note.IsLegacy,
-                    note.Kind, row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt,
-                    (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds);
-                if (prompts is null) return;
+                if (row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is null) return;
                 ReceiptPrompt? evidence = null;
                 // A proof omits exactly this one SELECT; the pull above, the bookkeeping and the
                 // final UPDATE below run on a hit as on a miss.
@@ -412,7 +407,8 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                         if (boundary is not null) await boundary.ReachedAsync("receipt-scan-before-stamp", note.TaskId, note.Id, ct);
                         before = ReceiptStamp(await runtime.ObserveReceiptStateAsync(scanSession, ct), scanStartedAt);
                     }
-                    evidence = await LandNoteReceipt.FirstReceiptAsync(prompts, expected, ct);
+                    evidence = await store.FindReceiptAsync(scanSession, note, row, expected,
+                        (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds, ct);
                     if (scan is not null)
                     {
                         // A certificate needs the same committed state on both sides of a scan that
@@ -448,7 +444,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     if (boundary is not null) await boundary.ReachedAsync("receipt-before-save", note.TaskId, note.Id, ct);
                     if (note.Kind == LandNotificationKind.ProviderInputWait)
                     {
-                        var receiptGeneration = await LandNotificationReconcileQueries.SessionStartedAtOrDefaultById(db, session, ct);
+                        var receiptGeneration = await store.SessionStartedAtOrDefaultByIdAsync(session, ct);
                         if (row.LastDeliveryGeneration is not DateTime attempted || receiptGeneration is not DateTime generation
                             || !SessionGeneration.Equal(attempted, generation)) return;
                     }
@@ -458,7 +454,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                     note.LastErrorCode = null;
                 }
             }
-            await db.SaveChangesAsync(ct);
+            await uow.SaveAsync(ct);
             if (scanCache is null) return;
             if (note.State == LandNotificationState.Confirmed)
                 scanCache.Invalidate(note.Id);
@@ -472,14 +468,14 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
         catch (SessionQueueBusyException busy) when (busySessions is not null)
         {
             // Nothing was written under the lock. Not a failed attempt: no bookkeeping, no backoff.
-            db.ChangeTracker.Clear();
+            uow.Discard();
             busySessions.Add(busy.SessionId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // An insert can have committed even when its acknowledgement failed. Keep its key.
-            db.ChangeTracker.Clear();
-            note = await LoadNoteAsync(id, ct);
+            uow.Discard();
+            note = await store.LoadNoteAsync(id, ct);
             if (note.ConfirmedAt is not null) return;
             note.EnqueueAttempts++;
             note.ConcurrencyToken = Guid.NewGuid();
@@ -487,7 +483,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             note.LastErrorCode = "notification_reconcile_failed:" + ex.GetType().Name;
             note.LastErrorAt = now;
             note.NextAttemptAt = now.AddSeconds(RetrySeconds(note.EnqueueAttempts));
-            await db.SaveChangesAsync(ct);
+            await uow.SaveAsync(ct);
         }
     }
 
@@ -501,7 +497,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
     public async Task<(ExpiryOutcome Outcome, LandNotificationKind Kind, LandNotificationState State)> ExpireAgedAsync(
         Guid id, DateTime cutoff, bool apply, CancellationToken ct)
     {
-        var note = await LoadNoteAsync(id, ct);
+        var note = await store.LoadNoteAsync(id, ct);
         var (kind, state) = (note.Kind, note.State);
         var outcome = await ExpireCoreAsync(note, cutoff, clock.GetUtcNow().UtcDateTime, apply, null, ct);
         return (outcome, kind, state);
@@ -516,12 +512,12 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
         {
             var outcome = await ExpireCoreAsync(note, now.AddDays(-days), now, apply: true,
                 busySessions is null ? null : ScanQueueLockWait, ct);
-            if (outcome == ExpiryOutcome.Changed) db.ChangeTracker.Clear();
+            if (outcome == ExpiryOutcome.Changed) uow.Discard();
             return outcome is ExpiryOutcome.Settled or ExpiryOutcome.Changed;
         }
         catch (SessionQueueBusyException busy) when (busySessions is not null)
         {
-            db.ChangeTracker.Clear();
+            uow.Discard();
             busySessions.Add(busy.SessionId);
             return true;
         }
@@ -540,8 +536,8 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             return ExpiryOutcome.NotOpen;
         if (!await IsTerminalAsync(note, ct)) return ExpiryOutcome.NonTerminal;
         var row = note.QueueMessageId is Guid queued
-            ? await LandNotificationReconcileQueries.MessageOrDefaultById(db, queued, ct)
-            : await LandNotificationReconcileQueries.MessageBySourceNotification(db, note.Id, ct);
+            ? await store.MessageOrDefaultByIdAsync(queued, ct)
+            : await store.MessageBySourceNotificationAsync(note.Id, ct);
         if (row is { Status: QueuedMessageStatus.Pending, DeliveryAttempts: > 0 }) return ExpiryOutcome.TypedPending;
         // A typed row whose receipt is already stored is confirmed by the ordinary reconcile, not expired.
         if (row is { Status: QueuedMessageStatus.Sent } && await HasStoredReceiptAsync(note, row, ct))
@@ -554,7 +550,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
         note.LastErrorCode = ReceiptExpiredCode;
         note.LastErrorAt = now;
         note.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await uow.SaveAsync(ct);
         scanCache?.Invalidate(note.Id);
         return ExpiryOutcome.Settled;
     }
@@ -573,11 +569,9 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             expected.Add(rendering.WireText);
         foreach (var session in new[] { row.AgentSessionId, note.ParentSessionId ?? Guid.Empty }.Where(s => s != Guid.Empty).Distinct())
         {
-            var prompts = LandNoteReceipt.Prompts(db.TranscriptEntries.AsNoTracking(), session, note.IsLegacy, note.Kind,
-                row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, tolerance);
-            if (prompts is null) continue;
+            if (row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is null) continue;
             foreach (var text in expected)
-                if (await LandNoteReceipt.FirstReceiptAsync(prompts, text, ct) is not null) return true;
+                if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is not null) return true;
         }
         return false;
     }
@@ -591,40 +585,21 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
     {
         if (note.Kind is LandNotificationKind.ProviderInputWait or LandNotificationKind.LegacyCheckNote) return false;
         if (note.RequestId is not null) return await RequestTerminalAsync(note, ct);
-        var status = await db.AgentTasks.AsNoTracking().Where(t => t.Id == note.TaskId)
-            .Select(t => (AgentTaskStatus?)t.Status).SingleOrDefaultAsync(ct);
+        var status = await store.TaskStatusAsync(note.TaskId, ct);
         return status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
     }
 
     private async Task<bool> RequestTerminalAsync(AgentTaskLandNotification note, CancellationToken ct) =>
         note.RequestId is Guid requestId
-        && await db.AgentTaskLandRequests.AsNoTracking().Where(r => r.Id == requestId)
-            .Select(r => (bool?)r.IsPending).SingleOrDefaultAsync(ct) == false;
+        && await store.RequestPendingAsync(requestId, ct) == false;
 
     private async Task SettleHeldSupersededAsync(AgentTaskLandNotification note, DateTime now, CancellationToken ct)
     {
         note.State = LandNotificationState.NotRequired;
         note.LastErrorCode = HeldSupersededCode;
         note.LastErrorAt = now;
-        await db.SaveChangesAsync(ct);
+        await uow.SaveAsync(ct);
         scanCache?.Invalidate(note.Id);
-    }
-
-    /// <summary>
-    /// One fresh tracked read. A context that does not already track the note (the hosted scan's
-    /// per-note scope) uses the compiled query. A caller that already tracks it keeps that instance:
-    /// reloading it is the single fresh read, so a stale concurrency token is not written back.
-    /// </summary>
-    private async Task<AgentTaskLandNotification> LoadNoteAsync(Guid id, CancellationToken ct)
-    {
-        var tracked = db.AgentTaskLandNotifications.Local.FirstOrDefault(n => n.Id == id);
-        if (tracked is not null)
-        {
-            await db.Entry(tracked).ReloadAsync(ct);
-            return tracked;
-        }
-
-        return await LandNotificationReconcileQueries.NoteById(db, id, ct);
     }
 
     /// <summary>
