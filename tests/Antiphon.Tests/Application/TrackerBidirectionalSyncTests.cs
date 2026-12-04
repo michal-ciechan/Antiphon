@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -27,6 +28,146 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public class TrackerBidirectionalSyncTests
 {
+    [Test]
+    public async Task Scheduled_import_commits_while_an_explicit_tracker_read_is_paused()
+    {
+        await using var seed = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        try
+        {
+            var explicitBoard = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false);
+            var scheduled = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false);
+            explicitBoard.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false, repository: "acme/paused");
+            scheduled.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(false, repository: "acme/ready");
+            await seed.SaveChangesAsync(ct);
+
+            using var handler = new PausedIssueHandler();
+            using var client = new HttpClient(handler);
+            var scheduledTracker = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config => config.Repository == "acme/ready"
+                    ? [Issue("acme/ready#1", "open", "Ready", "Body", [])]
+                    : []
+            };
+            await using var explicitDb = CreateContext();
+            await using var scheduledDb = CreateContext();
+            var importer = new ExternalTrackerSyncService(scheduledDb, [scheduledTracker], new MockEventBus(),
+                NullLogger<ExternalTrackerSyncService>.Instance);
+            var explicitRun = NewSut(explicitDb, new GitHubIssuesTracker(client), clock)
+                .RunAsync(explicitBoard.Board.Id, ct);
+            Task<int>? scheduledRun = null;
+            try
+            {
+                await handler.Entered.Task.WaitAsync(ct);
+                scheduledRun = importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+                var completed = await Task.WhenAny(scheduledRun, Task.Delay(TimeSpan.FromSeconds(5), ct));
+                completed.ShouldBeSameAs(scheduledRun, "the scheduled import must commit before the HTTP read is released");
+                (await scheduledRun).ShouldBe(1);
+                await using var verify = CreateContext();
+                (await verify.ExternalIssueRefs.AnyAsync(r =>
+                    r.Card.BoardId == scheduled.Board.Id && r.ExternalId == "acme/ready#1", ct)).ShouldBeTrue();
+            }
+            finally
+            {
+                handler.Release.TrySetResult();
+                await Task.WhenAll(explicitRun, scheduledRun ?? Task.CompletedTask);
+            }
+
+            (await explicitRun).Boards.Single().Error.ShouldBeNull();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Scheduled_import_preserves_the_healthy_board_when_a_later_key_query_fails()
+    {
+        await using var seed = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var a = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false);
+            var b = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: false);
+            var (healthy, faulted) = a.Board.Id.CompareTo(b.Board.Id) < 0 ? (a, b) : (b, a);
+            faulted.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(
+                false, tokenKey: "faulted-key", repository: "acme/faulted");
+            await seed.SaveChangesAsync(ct);
+
+            var fault = new ApiKeyReadFault();
+            await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+                TestDbFixture.CreateDbContextOptions()).AddInterceptors(fault).Options);
+            var tracker = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config => [Issue($"{config.Repository}#1", "open", "Candidate", "Body", [])]
+            };
+            var logger = new CapturingLogger<ExternalTrackerSyncService>();
+            var events = new MockEventBus();
+            var tokens = new TrackerTokenResolver(
+                db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+            var importer = new ExternalTrackerSyncService(db, [tracker], events, logger, tokenResolver: tokens);
+
+            var pulled = await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+
+            fault.SqlState.ShouldBe(PostgresErrorCodes.DivisionByZero);
+            logger.Messages.ShouldContain(message => message.Contains(faulted.Board.Id.ToString())
+                && message.Contains(nameof(TrackerImportFailure.KeyStoreFailure)));
+            pulled.ShouldBe(1, "the healthy board's import must survive the failed key query");
+            await using var verify = CreateContext();
+            var owners = await verify.ExternalIssueRefs.Where(r =>
+                r.Card.BoardId == healthy.Board.Id || r.Card.BoardId == faulted.Board.Id)
+                .Select(r => r.Card.BoardId).ToListAsync(ct);
+            owners.ShouldBe([healthy.Board.Id]);
+            events.PublishedEvents.Count(e => e.EventName == "BoardChanged").ShouldBe(1);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    private sealed class PausedIssueHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") };
+        }
+    }
+
+    private sealed class ApiKeyReadFault : DbCommandInterceptor
+    {
+        public string? SqlState { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM \"ApiKeys\"", StringComparison.Ordinal))
+                command.CommandText = "SELECT 1 / 0";
+            return ValueTask.FromResult(result);
+        }
+
+        public override Task CommandFailedAsync(
+            DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText == "SELECT 1 / 0" && eventData.Exception is PostgresException postgres)
+                SqlState = postgres.SqlState;
+            return Task.CompletedTask;
+        }
+    }
+
     [Test]
     [Arguments("https://evil.example/", "evil.example", false, null)]
     [Arguments("https://user:pw@api.github.com/", "api.github.com", false, null)]
@@ -1616,7 +1757,7 @@ public class TrackerBidirectionalSyncTests
             {
                 Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["bug", "status:review"])]
             };
-            var logger = new CapturingLogger();
+            var logger = new CapturingLogger<TrackerCardStatePushService>();
             var sut = NewSut(db, fake, clock, logger);
 
             var first = (await sut.RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
@@ -2479,7 +2620,7 @@ public class TrackerBidirectionalSyncTests
         try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { /* best effort */ }
     }
 
-    private sealed class CapturingLogger : ILogger<TrackerCardStatePushService>
+    private sealed class CapturingLogger<T> : ILogger<T>
     {
         public List<string> Messages { get; } = [];
 
