@@ -466,12 +466,13 @@ public sealed class C1514LandingSplitBudgetTests
             var reasons = new List<string>();
             foreach (var chunk in plan)
             {
+                var chunkId = Str(chunk, "id");
                 var gf = Str(chunk, "groupFilter");
                 var mf = Str(chunk, "methodFilter");
                 var ef = Str(chunk, "exactFilter");
                 var classes = Classes(chunk);
                 try { NightlyTestsPlan.NativeExecutionArguments(Trx, Diag, classes, ef, gf, mf); }
-                catch (NightlyRefusal ex) { invalid.Add(Str(chunk, "id") + ":" + ex.Message); }
+                catch (NightlyRefusal ex) { invalid.Add(chunkId + ":" + ex.Message); }
                 // What the TUnit filter selects: whole classes, an exact method, or every method starting with a (Name*) operand.
                 var hits = new List<PlainObject>();
                 var first = classes.Length > 0 ? classes[0] : "";
@@ -506,6 +507,10 @@ public sealed class C1514LandingSplitBudgetTests
                 // Every recorded class cost in this chunk, prorated to the nodes the chunk actually selected, must fit
                 // inside the chunk price. This is the group 28/65 check extended to every row in the cost file.
                 var chunkSeconds = Num(chunk, "seconds");
+                // Compare the planner's one-decimal estimate with the independent cost of the nodes its filter selects.
+                // The suite total depends on the current rc exclusions and measured costs.
+                if (Math.Abs(chunkSeconds - seconds) > 0.050001)
+                    reasons.Add(FormattableString.Invariant($"launch-cost:{chunkId}(planned={chunkSeconds:R}, selected={seconds:R})"));
                 var recordedNeed = 0.0;
                 foreach (var (bare, count) in placed)
                 {
@@ -513,11 +518,11 @@ public sealed class C1514LandingSplitBudgetTests
                     recordedNeed += portion;
                     if (portion > chunkSeconds + 0.25) reasons.Add("measured-exceeds-chunk:" + bare);
                 }
-                if (recordedNeed > chunkSeconds + 0.25) reasons.Add("measured-exceeds-chunk:" + Str(chunk, "id"));
-                if (seconds > maxSeconds) { maxSeconds = seconds; maxId = Str(chunk, "id") + "(" + string.Join(";", classes) + ")"; }
+                if (recordedNeed > chunkSeconds + 0.25) reasons.Add("measured-exceeds-chunk:" + chunkId);
+                if (seconds > maxSeconds) { maxSeconds = seconds; maxId = chunkId + "(" + string.Join(";", classes) + ")"; }
                 var filtered = ef.Length > 0 || mf.Length > 0;
                 var single = classes.Length == 1 && ((filtered && methods.Count == 1) || !filtered);
-                if (seconds > target + 0.01 && !single) overTarget.Add(Str(chunk, "id"));
+                if (seconds > target + 0.01 && !single) overTarget.Add(chunkId);
                 if (mf.Length > 0) methodGroups++;
                 if (filtered) splitIds[first] = splitIds.GetValueOrDefault(first) + 1;
             }
@@ -546,20 +551,6 @@ public sealed class C1514LandingSplitBudgetTests
             // 2026-11-25: +1 (155). CodexCliObservationTests and CodexCliObservationGapTests moved to their own namespace,
             // Antiphon.Tests.Application.Codex, so the planner (which packs by namespace) gives them their own launch.
             if (launches != 155) reasons.Add("launch-count");
-            // Unit 20 of the 2026-11-22 plan: +30 s. The rc Windows rows of three deleted Linux-only classes left the policy
-            // (CheckpointFixtureRoutingTests 4, CheckpointInheritedFileTests 4, CheckpointVerifierBoundsTests 2 listing nodes,
-            // Slow in a Check type: 3 s each), so the fixed listing's nodes for them now count.
-            // Unit 51: +1.5 s. RefreshGithubTokenRemoteCommandTests' rc Windows row left with that class (its cases run in process
-            // in RefreshGithubTokenScriptTests), so the fixed listing's three nodes for it (not Slow: 0.5 s each) now count.
-            // rc run 7f01f9b0: -275 s. The S4 migration lane (e60c78259, merged in 2397d9aec) rewrote
-            // scripts/lib/nightly-class-costs.json: the migration classes' measured rows left for Antiphon.Migrations.Tests.
-            // 2026-12-01: -39.5 s. StageOutcomeBackfillTests was deleted with its measured row (7 nodes, 43 s); the fixed
-            // listing's seven nodes for it now count at the 0.5 s node model (3.5 s).
-            // 2026-12-01: -81.5 s more. Stale timing keys refreshed: the fixed listing's Infrastructure AppDbContextModelTests and
-            // OrchestratorInstructionsMigrationShapeTests rows (the classes moved to Persistence.Tests, the second was deleted)
-            // and PipelineDefinitionMigrationTests (renamed PipelineDefinitionSchemaTests in Persistence.Tests) lost their measured
-            // rows, so their listing nodes count at the node model.
-            if (Math.Abs(suiteSeconds - 105979.33976455442) > 0.11) reasons.Add("suite-hours");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");
