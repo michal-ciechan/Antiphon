@@ -285,6 +285,19 @@ export function usePublishDryRun(runId: string) {
 }
 
 /**
+ * GitHub #145 item 3: promote a dry run to a live run (`approve`: also post its recorded approval). No notification on
+ * failure: the promote modal shows the refusal (an open live run, a moved or closed PR, an approval that needs approve).
+ */
+export function usePromoteDryRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (approve: boolean) => reviewApi().promoteDryRun(runId, approve),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/**
  * GitHub #145 item 2: bulk publish of unposted dry runs (`preview` lists them and posts nothing). No notification on
  * failure: the bulk publish modal shows the refusal and the per-run report.
  */

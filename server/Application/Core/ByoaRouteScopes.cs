@@ -69,6 +69,8 @@ public static class ByoaRouteScopes
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),
+        // GitHub #145: promotion posts the recorded review and makes the run live.
+        new("POST", "/api/review-runs/{id}/promote-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/close", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),

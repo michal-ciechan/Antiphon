@@ -418,6 +418,24 @@ public sealed class ByoaKeyApiTests(AntiphonWebAppFactory factory)
         (await SendAsync(client, HttpMethod.Post, path + "?approve=true", approver.Secret)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    [Test]
+    public async Task Promoting_a_dry_run_needs_reviews_write_and_posting_its_approval_also_needs_reviews_approve()
+    {
+        // GitHub #145 item 3: promotion posts the recorded review and makes the run live. An unknown run answers 404 once the scopes
+        // are enough, so a 404 here means the scope check let the request through.
+        using var client = factory.CreateClient();
+        var path = $"/api/review-runs/{Guid.NewGuid()}/promote-dry-run";
+        var dryRunner = await CreateAsync(client, "dry runner", ["reviews.dryrun"]);
+        var writer = await CreateAsync(client, "writer", ["reviews.write"]);
+        var approver = await CreateAsync(client, "writer and approver", ["reviews.write", "reviews.approve"]);
+
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, path, dryRunner.Secret), HttpStatusCode.Forbidden, "byoa_scope_required");
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, path + "?approve=true", writer.Secret),
+            HttpStatusCode.Forbidden, "byoa_scope_required");
+        (await SendAsync(client, HttpMethod.Post, path, writer.Secret)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(client, HttpMethod.Post, path + "?approve=true", approver.Secret)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     private async Task<(Guid WillFixId, Guid DismissId)> SeedRunWithFindingsAsync()
     {
         var now = DateTime.UtcNow;

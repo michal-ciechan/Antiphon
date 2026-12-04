@@ -1308,7 +1308,37 @@ well with `approve=true`.
 Shadowing a new repo then looks like this: poll it with `Review:Policy:Repos:<repo>:DryRun` set
 to true, read a week of dry runs, then preview and publish the open, current ones from **Publish
 dry runs**, and set `DryRun` back to false. PRs that already have a dry run keep it: they get a
-live review on the next `/antiphon review` comment or a manual review.
+live review on the next `/antiphon review` comment, a manual review or a promotion (below).
+
+**Promoting a dry run to a live run.** **Promote to live** in the run header, or
+`POST /api/review-runs/{id}/promote-dry-run`, turns a dry run into a live run on the same head
+instead of leaving it `Closed` at the first gate. What it does, in order:
+
+1. It checks, before posting anything, that the dry run is settled (`Closed`) and stopped where a
+   live run would go on: its last step has the outcome `would-wait` (a gate or event wait) or
+   `dry-run-complete` (before branch maintenance). A dry run that failed, hit a loop limit or found
+   the PR merged or closed is refused (409 `review_dry_run_not_promotable`): start a live run. It
+   also refuses while another run is the PR's open run (409 `review_open_run_exists`, with
+   `openRunId`; one open run per PR, so close that run first), and when the dry run recorded an
+   approval and `approve=true` was not sent (409 `review_dry_run_approval_required`: a live run
+   that approved has posted its approval).
+2. It posts what the dry run recorded and has not published, as `publish-dry-run` does: the
+   review (and its comment-to-finding mapping) and, with `approve=true`, the approval. It refuses
+   a closed PR (`review_dry_run_pr_closed`) or a moved head (`review_dry_run_stale`, "PR moved
+   since this dry run: re-run live"). It then posts the last recorded commit status of each
+   context at that head (`antiphon/review`, `antiphon/approval`), best effort unless
+   `StatusesRequired`.
+3. The run stops being a dry run (`dryRun: false`), becomes the PR's open run, and the step it
+   stopped at is queued again. The executor runs that step live and carries on from there: a gate
+   opens and waits for a person, `await-fixes` parks the run for a push, a merge gate waits to
+   merge, branch maintenance updates and merges. Nothing before that step runs again and no model
+   is called for it, so a promotion costs only what the live steps from there on cost.
+
+`dryRunWrites` keeps the dry run's record, with `published` and `promoted` writes added, and the
+run header shows "promoted from a dry run". Writes the dry run recorded besides the review,
+approval and statuses (thread replies, resolutions, conversation comments such as a gate's round
+summary) are not replayed; the live steps from the stopping point make their own. A BYOA key
+needs `reviews.write`, and `reviews.approve` as well with `approve=true`.
 
 ### Simple changes
 

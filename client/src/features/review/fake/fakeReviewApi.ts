@@ -878,6 +878,34 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return viewRun(run)
       }),
 
+    // GitHub #145: the fake has no executor walk to resume, so a promoted run parks awaiting fixes at once.
+    promoteDryRun: (runId, approve) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (!run.dryRun || run.subject.prNumber === null)
+          throw problem(409, 'Only a dry run of a pull request can be promoted.', undefined, 'review_not_a_dry_run')
+        const writes = run.dryRunWrites ?? []
+        if (!approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval'))
+          throw problem(409, 'The dry run approved the PR; send approve=true.', undefined, 'review_dry_run_approval_required')
+        const at = isoNow()
+        const sha = run.subject.headSha
+        run.dryRunWrites = [
+          ...writes,
+          ...(writes.some((w) => w.kind === 'review') && !writes.some((w) => w.kind === 'published') ? [{ at, kind: 'published', sha, summary: `published review fake (by ${actor()})` }] : []),
+          ...(approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval')
+            ? [{ at, kind: 'published-approval', sha, summary: `published the approval (by ${actor()})` }]
+            : []),
+          { at, kind: 'promoted', sha, summary: `promoted to a live run (by ${actor()})` },
+        ]
+        run.dryRun = false
+        run.status = 'AwaitingFixes'
+        run.stage = 'AwaitingFixes'
+        run.waitingOn = 'Author'
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
     // GitHub #145: the fake's PRs are always open and never move, so every unposted dry run is publishable.
     publishDryRuns: (request) =>
       respond(() => {

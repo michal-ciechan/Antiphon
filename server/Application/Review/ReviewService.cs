@@ -709,7 +709,7 @@ public sealed class ReviewService(
     }
 
     /// <summary>
-    /// The posts behind <see cref="PublishDryRunAsync"/> and <see cref="PublishDryRunsAsync"/>
+    /// The posts behind <see cref="PublishDryRunAsync"/>, <see cref="PublishDryRunsAsync"/> and <see cref="PromoteDryRunAsync"/>
     /// (GitHub #145). <paramref name="strict"/> refuses when there is nothing left to post (409
     /// <c>review_dry_run_nothing_recorded</c> or <c>review_dry_run_published</c>); without it, nothing left to post is not an
     /// error. <paramref name="requireOpen"/> refuses a merged or closed PR (409 <c>review_dry_run_pr_closed</c>). Returns what
@@ -795,6 +795,9 @@ public sealed class ReviewService(
     /// <summary>The dry-run write that records a published approval, apart from its review (CARD-2217).</summary>
     public const string DryRunPublishedApproval = "published-approval";
 
+    /// <summary>The dry-run write that records a dry run promoted to a live run (GitHub #145).</summary>
+    public const string DryRunPromoted = "promoted";
+
     /// <summary>
     /// A dry run checked publishable under its write lock: the run read fresh, the head its recording is for, its last
     /// non-empty recorded review and its recorded approval at that head (either may be null), the code host and the PR.
@@ -845,6 +848,151 @@ public sealed class ReviewService(
     }
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // ---- GitHub #145: promotion of a dry run to a live run ----
+
+    /// <summary>The outcomes a dry run's stopping step records: a gate or wait it would wait at, or branch maintenance.</summary>
+    private static readonly string[] DryRunStopOutcomes = ["would-wait", "dry-run-complete"];
+
+    /// <summary>
+    /// GitHub #145 item 3: turns a settled dry run into a live run on the same head. It refuses (409) unless the dry run
+    /// stopped where a live run would park or go on (its last step's outcome is <c>would-wait</c> at a gate or wait, or
+    /// <c>dry-run-complete</c> before branch maintenance; <c>review_dry_run_not_promotable</c>), the PR is open
+    /// (<c>review_dry_run_pr_closed</c>) and still at the recorded head (<c>review_dry_run_stale</c>), no live run is open on the
+    /// PR (<c>review_open_run_exists</c>, with <c>openRunId</c>; one open run per PR), and, when the dry run recorded an
+    /// approval, <paramref name="approve"/> is set (<c>review_dry_run_approval_required</c>), because a live run that approved
+    /// has posted its approval. Then it posts what the dry run recorded and is not yet published (the review, the approval, and
+    /// the last recorded commit status per context at that head), makes the run live (it becomes the PR's open run), and
+    /// re-queues the stopping step, so the executor runs that gate, wait or branch step live and continues the workflow from
+    /// there. Earlier steps are not run again and no model is called for them. Returns the run detail.
+    /// </summary>
+    public async Task<ReviewRunDetailDto> PromoteDryRunAsync(Guid id, bool approve, CancellationToken ct)
+    {
+        if (!await store.RunVisibleAsync(Scope, id, ct))
+            throw reads.RunNotFound(id);
+
+        // Every refusal that does not need the code host comes before anything is posted.
+        await PromotableAsync(id, approve, ct);
+        await PublishRecordedAsync(id, approve, strict: false, requireOpen: true, ct);
+        await ReplayRecordedStatusesAsync(id, ct);
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            db.ChangeTracker.Clear();
+            var (run, stop, openKey) = await PromotableAsync(id, approve, ct);
+            var now = Now();
+            run.DryRun = false;
+            run.GitHubRepositoryKey = openKey;
+            run.GitHubPrNumber = openKey is null ? null : run.Subject.PrNumber;
+            stop.Status = ReviewNodeStatus.Pending;
+            stop.Outcome = null;
+            stop.Summary = null;
+            stop.Warnings = null;
+            stop.OutputJson = null;
+            stop.StartedAt = null;
+            stop.CompletedAt = null;
+            run.Status = ReviewRunStatus.Queued;
+            run.WaitingOn = ReviewWaitingOn.Bot;
+            RecordPublished(run, DryRunPromoted, run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha,
+                $"promoted to a live run; continues at {stop.NodeId}", null);
+            run.UpdatedAt = now;
+            try
+            {
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (DbUpdateException ex) when (IsOpenRunConflict(ex))
+            {
+                throw new ConflictException("A live review run opened on this PR while promoting; the dry run stays a dry run.", ex,
+                    "review_open_run_exists");
+            }
+
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        await PublishAsync(id, ct);
+        executor.Wake();
+        return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>
+    /// The checks of <see cref="PromoteDryRunAsync"/> that need no code host, on the tracked run: the run, its stopping step
+    /// and the repository key it takes as the PR's open run (null off GitHub).
+    /// </summary>
+    private async Task<(ReviewRun Run, ReviewNodeExecution Stop, string? OpenKey)> PromotableAsync(Guid id, bool approve, CancellationToken ct)
+    {
+        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
+            .AsSplitQuery().SingleAsync(r => r.Id == id, ct);
+        await db.Entry(run).ReloadAsync(ct);
+        if (!run.DryRun || run.Subject.PrNumber is not { } number)
+            throw new ConflictException("Only a dry run of a pull request can be promoted.", "review_not_a_dry_run");
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+            throw new ConflictException($"The dry run is still {run.Status}; promote it once it has settled.", "review_dry_run_in_progress");
+
+        var iteration = run.Iterations.MaxBy(i => i.Iteration);
+        // The walk's frontier: the newest top-level step of the last iteration.
+        var stop = iteration is null ? null : run.Nodes
+            .Where(n => n.Iteration == iteration.Iteration && n.ItemKey == null)
+            .OrderByDescending(n => n.Sequence)
+            .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
+            .FirstOrDefault();
+        if (run.Status != ReviewRunStatus.Closed || stop is null || stop.Outcome is null || !DryRunStopOutcomes.Contains(stop.Outcome))
+            throw new ConflictException(
+                $"The dry run ended {run.Status} at {stop?.NodeId ?? "intake"} ({stop?.Outcome ?? "no outcome"}), not at a gate, a wait or "
+                + "branch maintenance, so there is nothing to continue; start a live run instead.", "review_dry_run_not_promotable");
+
+        var head = iteration!.HeadSha ?? run.Subject.HeadSha;
+        var writes = ReviewDryRunCodeHost.Read(run);
+        if (!approve && writes.Any(w => w.Kind == "approve" && Same(w.Sha, head))
+            && !writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, head)))
+            throw new ConflictException(
+                "The dry run approved the PR. A live run would have posted that approval, so promoting posts it: send approve=true.",
+                "review_dry_run_approval_required");
+
+        var openKey = run.Subject.Host == ReviewHost.GitHub ? run.Subject.ProviderRepositoryKey : null;
+        if (openKey is not null && await FindOpenRunAsync(openKey, number, ct) is { } open && open != run.Id)
+            throw new ConflictException($"Review run {open} is the PR's open run; close it before promoting this dry run.", "review_open_run_exists",
+                new Dictionary<string, object?> { ["openRunId"] = open });
+        return (run, stop, openKey);
+    }
+
+    /// <summary>
+    /// Promotion posts the last recorded commit status of each context at the dry run's head, as the live run would have set
+    /// them (best effort, as a live run's statuses are unless <c>StatusesRequired</c>).
+    /// </summary>
+    private async Task ReplayRecordedStatusesAsync(Guid id, CancellationToken ct)
+    {
+        var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Iterations).AsSplitQuery()
+            .SingleAsync(r => r.Id == id, ct);
+        var head = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
+        var statuses = ReviewDryRunCodeHost.Read(run)
+            .Where(w => w.Kind == "status" && Same(w.Sha, head))
+            .Select(w => ReviewDryRunCodeHost.ParseStatus(w.Summary))
+            .OfType<(string Context, CodeHostStatusState State, string Description)>()
+            .GroupBy(s => s.Context, StringComparer.Ordinal)
+            .Select(g => g.Last())
+            .ToList();
+        if (statuses.Count == 0 || run.Subject.Host != ReviewHost.GitHub)
+            return;
+
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
+        if (!binding.Host.Capabilities.SupportsCommitStatuses)
+            return;
+        var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
+        foreach (var status in statuses)
+        {
+            try
+            {
+                await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(status.Context, status.State, status.Description, link), ct);
+            }
+            catch (CodeHostException ex)
+            {
+                if (policy.Value.ForRepo(run.Subject.Repo).Policy.StatusesRequired)
+                    throw CodeHostRouter.ToHttp(ex);
+                logger?.LogInformation("Review run {RunId}: the recorded {Context} status was not posted on promotion: {Reason}", id, status.Context, ex.Message);
+            }
+        }
+    }
 
     // ---- GitHub #145: bulk publish of dry runs ----
 

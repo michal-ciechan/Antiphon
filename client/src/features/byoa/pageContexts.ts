@@ -56,6 +56,13 @@ function runRoutes(runId: string): ByoaApiRoute[] {
     { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
     { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'publish a dry run: posts its recorded review to the code host (approve=true also approves and needs reviews.approve)', scope: 'reviews.write' },
     { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
+    // GitHub #145 item 3.
+    {
+      method: 'POST',
+      path: `/api/review-runs/${runId}/promote-dry-run`,
+      description: 'promote a dry run to a live run: posts what it recorded and continues from where it stopped (approve=true posts its approval and needs reviews.approve)',
+      scope: 'reviews.write',
+    },
   ]
 }
 

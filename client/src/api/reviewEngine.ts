@@ -998,6 +998,12 @@ export interface ReviewApi {
    * recorded head (newest per PR), with a per-run report; `preview` posts nothing.
    */
   publishDryRuns(request: DryRunBulkPublishRequest): Promise<DryRunBulkPublishDto>
+  /**
+   * GitHub #145: `POST /api/review-runs/{id}/promote-dry-run[?approve=true]`: posts what the dry run recorded and makes it a
+   * live run that continues from the step it stopped at. 409 `review_open_run_exists` (with `openRunId`),
+   * `review_dry_run_approval_required`, `review_dry_run_stale`, `review_dry_run_pr_closed`, `review_dry_run_not_promotable`.
+   */
+  promoteDryRun(runId: string, approve: boolean): Promise<ReviewRunDetailDto>
   /** GitHub #100: the Kafka webhook trigger source's health (instance-wide access). */
   getTriggers(): Promise<ReviewTriggerStatusDto>
   /** Code host polling: the settings and the last pass. */
@@ -1076,6 +1082,7 @@ export const httpReviewApi: ReviewApi = {
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
+  promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),
   publishDryRuns: (request) =>
     apiPost(
       `/review-runs/publish-dry-runs${query({

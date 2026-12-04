@@ -349,6 +349,15 @@ public static class ReviewRunEndpoints
             return Results.Ok(await service.PublishDryRunAsync(id, approve == true, ct));
         }).AllowRepositoryReview();
 
+        // GitHub #145 item 3: promote a dry run to a live run on the same head; it publishes what it recorded and continues
+        // from the step it stopped at. The route row needs reviews.write; posting a recorded approval also needs reviews.approve.
+        runs.MapPost("/{id:guid}/promote-dry-run", async (Guid id, bool? approve, HttpContext http, ReviewService service, CancellationToken ct) =>
+        {
+            if (approve == true)
+                ByoaRequest.RequireScope(http, ByoaScopes.ReviewsApprove);
+            return Results.Ok(await service.PromoteDryRunAsync(id, approve == true, ct));
+        }).AllowRepositoryReview();
+
         // GitHub #145 item 2: publish every unposted dry run whose PR is open and still at the recorded head; preview=true posts nothing.
         runs.MapPost("/publish-dry-runs", async (string? repo, int? maxAgeDays, string? outcome, bool? approve, bool? preview, HttpContext http,
             ReviewService service, CancellationToken ct) =>

@@ -160,6 +160,8 @@ The table is `ByoaRouteScopes.Rules`; `GET /api/byoa/scopes` lists it per scope.
 
 GitHub #145: `POST /api/review-runs/publish-dry-runs?preview=true` (list the unposted dry runs a bulk publish would post)
 needs `reviews.read`; without `preview` it posts, so it needs `reviews.write`, and `reviews.approve` as well with `approve=true`.
+`POST /api/review-runs/{id}/promote-dry-run` (make a dry run live) needs `reviews.write`, and `reviews.approve` as well with
+`approve=true`.
 
 Implications: `.write` grants `.read` (and `reviews.write` grants `reviews.dryrun`); `.dryrun`, `.run` and
 `.approve` grant `.read`. Nothing else is implied, and there is no global wildcard.

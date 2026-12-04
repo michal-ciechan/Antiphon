@@ -126,6 +126,7 @@ public static class ByoaGuides
             | Respond to several findings | `POST {{BASE_URL}}/api/review-runs/{id}/responses` | reviews.write |
             | Ask for another round | `POST {{BASE_URL}}/api/review-runs/{id}/rounds` | reviews.write |
             | Re-read the PR from the code host | `POST {{BASE_URL}}/api/review-runs/{id}/refresh` | reviews.write |
+            | Promote a dry run to a live run: posts what it recorded, then continues from the gate or wait it stopped at (`approve=true` when it recorded an approval, which needs reviews.approve) | `POST {{BASE_URL}}/api/review-runs/{id}/promote-dry-run` | reviews.write |
             | Close a run | `POST {{BASE_URL}}/api/review-runs/{id}/close` | reviews.write |
             | Publish a dry run: post its recorded review to the code host | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run` | reviews.write |
             | Publish a dry run and post its recorded approval | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run?approve=true` | reviews.write and reviews.approve |

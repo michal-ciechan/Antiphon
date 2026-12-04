@@ -96,6 +96,24 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// GitHub #145: a recorded <c>status</c> write's summary (<c>context: state (description)</c>, as
+    /// <see cref="SetCommitStatusAsync"/> writes it) read back, or null when it is not in that form.
+    /// </summary>
+    public static (string Context, CodeHostStatusState State, string Description)? ParseStatus(string? summary)
+    {
+        if (string.IsNullOrEmpty(summary) || !summary.EndsWith(')'))
+            return null;
+        var colon = summary.IndexOf(": ", StringComparison.Ordinal);
+        if (colon <= 0)
+            return null;
+        var rest = summary[(colon + 2)..];
+        var open = rest.IndexOf(" (", StringComparison.Ordinal);
+        if (open <= 0 || !Enum.TryParse<CodeHostStatusState>(rest[..open], ignoreCase: true, out var state) || !Enum.IsDefined(state))
+            return null;
+        return (summary[..colon], state, rest[(open + 2)..^1]);
+    }
+
     public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct)
     {
         Record(new(now(), "approve", headSha, "approval review", body));
