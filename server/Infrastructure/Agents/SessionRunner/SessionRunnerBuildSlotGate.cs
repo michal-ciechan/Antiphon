@@ -91,6 +91,12 @@ public sealed class SessionRunnerBuildSlotGate(
                     GrantedTimestamp: time.GetTimestamp(), MemoryWait: Memory());
             }
 
+            if (answer?.DiskRefusal is { } diskRefusal)
+            {
+                Report(report, $"BUILD SLOT refused waited={(int)elapsed.TotalSeconds}s {diskRefusal}");
+                return new BuildSlotHold(BuildSlotHoldOutcome.DiskFloor, null, 0, elapsed, DiskRefusal: diskRefusal);
+            }
+
             // Only a reachable refusal is subject to the wait deadline. A failed request gets
             // its full grace, including when its first answer arrives past that deadline.
             if ((answer?.Busy is not null || answer?.MemoryFloor is not null) && elapsed >= wait)

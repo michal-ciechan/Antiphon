@@ -1650,6 +1650,22 @@ zero-progress Block are follow-on slices of the same card.
 The best single result of this period came from a `Debug` agent; the cheapest useful one was a haiku
 check at **$0.12**.
 
+### Runner disk admission (CARD-2269)
+
+`WorkspaceDiskAlarm:HoldFreeGiB` sets the dispatch floor and defaults to 30 GiB.
+The server binds it through its typed options. Set `WorkspaceDiskAlarm__HoldFreeGiB=0`
+to disable the dispatch floor while leaving percent alerts active. The build-slot broker
+has its own `SessionRunner__BuildSlots__MinFreeGiB` setting with the same default.
+Keep the two values aligned when adjusting both gates.
+
+A new delegate request targeting a runner below the floor returns HTTP 409 with
+code `disk_floor_below` and the runner, available GiB and floor in the detail.
+Treat this as a dispatch deferral. Already queued work stays queued and starts on
+the same eligible runner after recovery. Fresh telemetry can clear a hold for
+the affected path. Missing telemetry supplies no new hold. The Warning threshold
+uses `WorkspaceDiskAlarm:UsedPercent` (85 used by default). Critical fires at 92%
+used. The existing retention settings continue to own removal and its emergency budget.
+
 ### Concurrency settings tab (CARD-0506)
 
 `/settings?tab=concurrency` edits the CARD-0505 dispatch limits through the routes in

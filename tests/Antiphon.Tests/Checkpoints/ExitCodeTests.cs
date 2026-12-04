@@ -12,6 +12,8 @@ public sealed class ExitCodeTests
     [Arguments(6, 2, 2)]
     [Arguments(4, 6, 6)]
     [Arguments(5, 4, 4)]
+    [Arguments(4, 10, 10)]
+    [Arguments(10, 0, 10)]
     [Arguments(1, 5, 5)]
     [Arguments(3, 1, 1)]
     [Arguments(0, 3, 3)]

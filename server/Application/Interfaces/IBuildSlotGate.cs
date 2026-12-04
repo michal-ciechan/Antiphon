@@ -26,6 +26,7 @@ public enum BuildSlotHoldOutcome
     Unlimited,
     Unleased,
     Timeout,
+    DiskFloor,
 }
 
 /// <summary>
@@ -40,7 +41,8 @@ public sealed record BuildSlotHold(
     TimeSpan Waited,
     int QueuePosition = 0,
     long GrantedTimestamp = 0,
-    BuildSlotMemoryWait? MemoryWait = null);
+    BuildSlotMemoryWait? MemoryWait = null,
+    string? DiskRefusal = null);
 
 /// <summary>
 /// CARD-1470/1467: the verifier's wait on the runner's memory floor. <see cref="Waited"/> is the

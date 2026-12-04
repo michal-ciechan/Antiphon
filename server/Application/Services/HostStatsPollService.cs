@@ -26,7 +26,8 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly IServiceScopeFactory? _scopes;
     private sealed class DiskAlerts
     {
-        public AlertSeverity? HighestObserved { get; set; }
+        public AlertSeverity? PreviousSeverity { get; set; }
+        public bool WasAtWarningPercent { get; set; }
         public Dictionary<AlertSeverity, (Guid Id, AlertRaise Raise)> Pending { get; } = [];
     }
 
@@ -135,31 +136,41 @@ public sealed class HostStatsPollService : BackgroundService
         if (_diskPressure is null || _scopes is null)
             return;
         foreach (var id in ids)
-        foreach (var reading in _diskPressure.ReadVolumes(id, retainStaleHold: true))
+        foreach (var reading in _diskPressure.ReadAlertVolumes(id))
         {
             var disk = reading.Disk;
             var volume = (id, disk.Path);
-            if (!reading.Warn && !reading.Emergency && !reading.Hold)
+            AlertSeverity? severity = reading.CriticalPercent ? AlertSeverity.Critical
+                : reading.Emergency ? AlertSeverity.Error : reading.Warn ? AlertSeverity.Warning : null;
+            if (!_diskAlerts.TryGetValue(volume, out var alerts))
             {
-                if (_diskAlerts.TryGetValue(volume, out var recovered))
-                    recovered.HighestObserved = null;
-                continue;
+                if (severity is null)
+                    continue;
+                _diskAlerts.Add(volume, alerts = new DiskAlerts());
             }
 
-            if (!_diskAlerts.TryGetValue(volume, out var alerts))
-                _diskAlerts.Add(volume, alerts = new DiskAlerts());
-            var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
-            if (alerts.HighestObserved is { } highest && highest >= severity)
-                continue;
-            alerts.HighestObserved = severity;
-            if (alerts.Pending.ContainsKey(severity))
-                continue;
+            var crossedWarning = reading.WarningPercent && !alerts.WasAtWarningPercent;
+            var escalated = severity > alerts.PreviousSeverity || alerts.PreviousSeverity is null && severity is not null;
+            alerts.PreviousSeverity = severity;
+            alerts.WasAtWarningPercent = reading.WarningPercent;
 
-            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
-            alerts.Pending.Add(severity, (Guid.NewGuid(), new AlertRaise(
-                severity, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
-                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
-                $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{severity}")));
+            if (escalated && severity is { } raised)
+                QueueAlert(raised);
+            // The legacy absolute Error can already be active when the percentage crosses 15%.
+            if (crossedWarning && (!escalated || severity != AlertSeverity.Warning))
+                QueueAlert(AlertSeverity.Warning);
+
+            void QueueAlert(AlertSeverity level)
+            {
+                if (alerts.Pending.ContainsKey(level))
+                    return;
+                var free = FormattableString.Invariant($"{disk.FreeBytes / (double)RunnerDiskFloor.BytesPerGiB:0.#} GiB");
+                var percent = FormattableString.Invariant($"{100d * disk.FreeBytes / disk.TotalBytes:0.##}%");
+                alerts.Pending.Add(level, (Guid.NewGuid(), new AlertRaise(
+                    level, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
+                    $"{disk.Path} has {free} free ({percent}).",
+                    $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{level}")));
+            }
         }
 
         foreach (var (volume, alerts) in _diskAlerts.ToArray())
@@ -173,7 +184,7 @@ public sealed class HostStatsPollService : BackgroundService
                         .TryRaiseAsync(pending.Id, pending.Raise, ct))
                     alerts.Pending.Remove(severity);
             }
-            if (alerts.HighestObserved is null && alerts.Pending.Count == 0)
+            if (alerts.PreviousSeverity is null && alerts.Pending.Count == 0)
                 _diskAlerts.Remove(volume);
         }
     }

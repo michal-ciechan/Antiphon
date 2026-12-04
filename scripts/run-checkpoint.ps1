@@ -25,7 +25,7 @@
     Exit codes: 0 green; 1 one or more failed tests; 2 invalid input, a dirty tracked tree, a detected tracked change, a
     failed build, no TRX or ineligible source; 3 fewer than -MinExecuted executed tests, or an -Expect token that matched
     no executed name; 4 no host build slot within -SlotWaitMinutes (nothing was built or run); 9 the CLI or the tool could
-    not be built or started (one stderr line).
+    not be built or started (one stderr line), or 10 the host refused the build for low disk space.
 
     Owner: docs/testing-and-build.md, "Checkpoint manifest (CARD-0585)". ASCII-only.
 #>

@@ -46,6 +46,8 @@ public readonly record struct HostSample(
 public interface IHostStatsProbe
 {
     HostSample? Read();
+
+    IReadOnlyList<HostDiskSample> ReadDisks() => Read()?.Disks ?? [];
 }
 
 /// <summary>
@@ -55,15 +57,30 @@ public interface IHostStatsProbe
 public sealed class SystemHostStatsProbe : IHostStatsProbe, IHostMemoryProbe
 {
     private readonly IHostStatsProbe? _arm;
+    private readonly IReadOnlyList<string> _admissionVolumes;
 
     public SystemHostStatsProbe(HostStatsSettings settings)
     {
-        _arm = SelectArm(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), settings.Volumes ?? []);
+        _admissionVolumes = settings.AdmissionVolumes;
+        var volumes = (settings.Volumes ?? []).Concat(_admissionVolumes).Distinct(StringComparer.Ordinal).ToArray();
+        _arm = SelectArm(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), volumes);
     }
 
     public HostSample? Read() => _arm?.Read();
 
     public long? AvailableBytes => (_arm as IHostMemoryProbe)?.AvailableBytes;
+
+    // Broker admission reads disk space without advancing the telemetry sampler CPU counters.
+    public IReadOnlyList<HostDiskSample> ReadDisks()
+    {
+        var disks = new List<HostDiskSample>(_admissionVolumes.Count);
+        foreach (var path in _admissionVolumes)
+        {
+            if (!string.IsNullOrWhiteSpace(path) && HostStatsVolumes.Stat(path) is { } stat)
+                disks.Add(new HostDiskSample(path, stat.Free, stat.Total));
+        }
+        return disks;
+    }
 
     /// <summary>
     /// Pure platform switch. Constructing either arm does no OS call; the public constructors only

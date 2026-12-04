@@ -51,6 +51,22 @@ public sealed class LandVerificationBuildSlotTests
     }
 
     [Test]
+    public async Task Disk_floor_refusal_stops_the_verifier_before_starting_msbuild()
+    {
+        var f = new Fixture();
+        const string reason = "disk_floor_below: runner=desktop free=25 floor=30";
+        f.Client.BuildSlotAcquire = _ => new RunnerBuildSlotAnswer(null, DiskRefusal: reason);
+
+        var result = await f.VerifyAsync("/*/*/SomeTests/*");
+
+        result.Ok.ShouldBeFalse();
+        result.Step.ShouldBe("build-slot");
+        result.Tail.ShouldBe(reason);
+        f.Commands.ShouldBeEmpty();
+        f.Client.ReleasedBuildSlots.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task The_test_run_reuses_the_capped_build_artifacts()
     {
         var f = new Fixture();

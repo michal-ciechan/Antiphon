@@ -1,3 +1,5 @@
+using Antiphon.SessionRunner.Contracts;
+
 namespace Antiphon.SessionRunner;
 
 /// <summary>
@@ -21,6 +23,9 @@ public sealed class BuildSlotSettings
 
     /// <summary>A grant is refused while live available memory is below this (D-5); 0 disables the floor.</summary>
     public int MinAvailableMemoryMb { get; set; } = 6144;
+
+    /// <summary>Free GiB required on the runner work and temp filesystems. Zero disables the floor.</summary>
+    public int MinFreeGiB { get; set; } = RunnerDiskFloor.DefaultGiB;
 
     /// <summary>Above the 25.5-min full Antiphon.Tests run and the 21-min pathological build (CARD-0222).</summary>
     public int LeaseTtlMinutes { get; set; } = 90;
@@ -52,6 +57,8 @@ public sealed class BuildSlotSettings
             throw new InvalidOperationException($"{SectionName}:MaxCpuCount must be at least 1.");
         if (MinAvailableMemoryMb < 0)
             throw new InvalidOperationException($"{SectionName}:MinAvailableMemoryMb must not be negative.");
+        if (MinFreeGiB < 0)
+            throw new InvalidOperationException($"{SectionName}:MinFreeGiB must not be negative.");
         if (LeaseTtlMinutes < 1)
             throw new InvalidOperationException($"{SectionName}:LeaseTtlMinutes must be at least 1.");
         if (LeaseMaxHoldHours < 0)

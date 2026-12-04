@@ -188,6 +188,9 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080
       SessionRunner__BuildSlotsOnly: "true"
+      SessionRunner__HostStats__RunnerId: server2
+      # Local Docker volumes and the broker overlay share this host filesystem.
+      SessionRunner__HostStats__AdmissionVolumes__0: /
       SessionRunner__BuildSlots__MaxConcurrent: "4"
       SessionRunner__BuildSlots__MaxCpuCount: "6"
       SessionRunner__BuildSlots__MinAvailableMemoryMb: "16384"

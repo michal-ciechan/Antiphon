@@ -50,6 +50,7 @@ public static class BuildSlotRoutes
                     ["queuePosition"] = floor.Refusal.QueuePosition,
                     ["retryAfterMs"] = floor.Refusal.RetryAfterMs,
                 }),
+                BuildSlotOutcome.DiskFloor floor => Problem(StatusCodes.Status409Conflict, RunnerDiskFloor.Code, floor.Refusal.Detail),
                 BuildSlotOutcome.Invalid invalid => Problem(StatusCodes.Status400BadRequest, BuildSlotProblemTypes.Invalid, invalid.Reason),
                 _ => throw new InvalidOperationException($"unmapped build-slot outcome {outcome}"),
             };

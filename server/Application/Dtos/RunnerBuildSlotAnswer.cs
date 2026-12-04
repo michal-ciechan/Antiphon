@@ -10,4 +10,5 @@ namespace Antiphon.Server.Application.Dtos;
 public sealed record RunnerBuildSlotAnswer(
     BuildSlotGrant? Grant,
     BuildSlotBusy? Busy = null,
-    BuildSlotMemoryFloor? MemoryFloor = null);
+    BuildSlotMemoryFloor? MemoryFloor = null,
+    string? DiskRefusal = null);

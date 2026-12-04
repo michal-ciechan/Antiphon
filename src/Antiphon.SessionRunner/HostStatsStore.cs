@@ -24,6 +24,7 @@ public sealed class HostStatsStore : IHostStatsSource
     private readonly TimeProvider _time;
     private readonly BuildSlotBroker? _broker;
     private readonly Func<HostLoadCollectorDiagnostics>? _collector;
+    private readonly string[] _admissionVolumes;
     private int _next;
     private int _count;
 
@@ -41,6 +42,7 @@ public sealed class HostStatsStore : IHostStatsSource
         _time = time;
         _broker = broker;
         _collector = collector;
+        _admissionVolumes = settings.AdmissionVolumes;
     }
 
     /// <summary>The same object <see cref="Add"/> and the reads lock, so a test can hold it.</summary>
@@ -111,7 +113,11 @@ public sealed class HostStatsStore : IHostStatsSource
                 latest?.Cores,
                 latest is { } value ? ToCurrent(value) : null,
                 RollupsOf(samples, now),
-                slots) { Collector = _collector?.Invoke() };
+                slots)
+            {
+                Collector = _collector?.Invoke(),
+                AdmissionVolumes = _admissionVolumes.Length == 0 ? null : _admissionVolumes,
+            };
         }
     }
 

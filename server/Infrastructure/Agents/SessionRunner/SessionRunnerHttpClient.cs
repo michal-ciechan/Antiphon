@@ -567,6 +567,9 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
                     Busy: new BuildSlotBusy(Int("occupied"), Int("budget"), Int("queuePosition"), Int("retryAfterMs"))),
                 BuildSlotProblemTypes.MemoryFloor => new RunnerBuildSlotAnswer(null,
                     MemoryFloor: new BuildSlotMemoryFloor(Long("availableMb"), Long("floorMb"), Int("queuePosition"), Int("retryAfterMs"))),
+                RunnerDiskFloor.Code => new RunnerBuildSlotAnswer(null, DiskRefusal:
+                    root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String
+                        ? detail.GetString() ?? RunnerDiskFloor.Code : RunnerDiskFloor.Code),
                 _ => null,
             };
         }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -214,7 +215,7 @@ public static class DispatchHoldDetails
             return DispatchHoldClass.RemotePrep;
         if (reason.StartsWith("Held: host '", StringComparison.Ordinal))
             return reason.Contains("host 'local'", StringComparison.Ordinal) ? DispatchHoldClass.Cap : DispatchHoldClass.Runner;
-        if (reason.StartsWith("Held: RunnerUnavailable", StringComparison.Ordinal)
+        if (IsDiskFloorHold(reason) || reason.StartsWith("Held: RunnerUnavailable", StringComparison.Ordinal)
             || (reason.StartsWith("Held: runner '", StringComparison.Ordinal)
                 && reason.Contains("' at capacity ", StringComparison.Ordinal)))
             return DispatchHoldClass.Runner;
@@ -367,8 +368,12 @@ public static class DispatchHoldDetails
         return text[start..end].Trim();
     }
 
+    private static bool IsDiskFloorHold(string text) =>
+        text.StartsWith(RunnerDiskFloor.Code + ":", StringComparison.Ordinal);
+
     private static bool IsOrdinaryWait(string text) =>
-        text.Contains("concurrency cap reached", StringComparison.Ordinal)
+        IsDiskFloorHold(text)
+        || text.Contains("concurrency cap reached", StringComparison.Ordinal)
         || text.Contains("repository mutation lease is held by the land", StringComparison.Ordinal)
         || text.Contains("is landing", StringComparison.Ordinal)
         || text.Contains(RoutingPinPrefix, StringComparison.Ordinal)

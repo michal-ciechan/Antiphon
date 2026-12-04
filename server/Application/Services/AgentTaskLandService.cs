@@ -1987,6 +1987,8 @@ public sealed class AgentTaskLandService
             // the fallback build stays visible while it runs; a held slot clears it.
             slot = await buildSlots.AcquireAsync("land-verify " + name, Report, MemoryWait, ct);
             MemoryWait(slot.MemoryWait is { Fallback: true } fallback ? fallback : null);
+            if (slot.Outcome == BuildSlotHoldOutcome.DiskFloor)
+                return LandVerification.Failure("build-slot", slot.DiskRefusal ?? RunnerDiskFloor.Code);
             if (slot.Outcome == BuildSlotHoldOutcome.Timeout)
                 return LandVerification.Failure("build-slot", $"build_slot_timeout position={slot.QueuePosition}") with { MemoryWait = slot.MemoryWait };
         }

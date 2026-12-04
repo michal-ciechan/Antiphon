@@ -78,6 +78,7 @@ public sealed class BuildSlotClientTests
         lease.ExitCode.ShouldBe(10);
         lease.State.ShouldBe("refused");
         lease.SlotReason.ShouldBe("disk_floor_below");
+        lease.Diagnostic!.Detail.ShouldContain("disk_floor_below: runner=runner-a free=25 floor=30");
         handler.Calls.Count(call => call.Method == "POST").ShouldBe(1);
     }
 

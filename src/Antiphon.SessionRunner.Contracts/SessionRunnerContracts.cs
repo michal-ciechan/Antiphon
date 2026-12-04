@@ -1220,6 +1220,9 @@ public sealed record RunnerHostStatsDto(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public HostLoadCollectorDiagnostics? Collector { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AdmissionVolumes { get; init; }
 }
 
 /// <summary>CARD-0718. One series point. <paramref name="T"/> is the runner clock.</summary>

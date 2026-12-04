@@ -1538,7 +1538,9 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
     {
-        if (_runners is null || task.RunnerId is not { Length: > 0 } runnerId)
+        if (task.RunnerId is not { Length: > 0 } runnerId)
+            return _diskPressure?.AdmissionRefusal(null) is { } localDisk ? (HoldKind.RunnerDisk, localDisk.Detail) : null;
+        if (_runners is null)
             return null;
         // A mirror in flight belongs to the runner it was asked of. Rebinding first lets that
         // mirror's path land on the redirect, and the task then launches there in a directory
@@ -1571,8 +1573,8 @@ public sealed partial class AgentTaskDispatcher
 
         // CARD-0653: declared seats, before any claim or remote prep. Failed and stopped
         // sessions do not reserve. In-flight mirrors and prepared-but-unlaunched tasks do.
-        if (_diskPressure?.Read(runnerId, retainStaleHold: true) is { Hold: true } low)
-            return (HoldKind.RunnerDisk, $"runner_disk_low: {runnerId} {low.Disk.Path} has {low.Disk.FreeBytes} free bytes");
+        if (_diskPressure?.AdmissionRefusal(runnerId) is { } disk)
+            return (HoldKind.RunnerDisk, disk.Detail);
         var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
         if ((runnerLimit?.Effective ?? _runners.DeclaredCapacity(runnerId)) is int capacity)
         {

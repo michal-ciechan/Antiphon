@@ -46,6 +46,7 @@ builder.Host.UseSerilog((ctx, lc) =>
 if (builder.Configuration.GetValue<bool>("SessionRunner:BuildSlotsOnly"))
 {
     builder.Services.AddHealthChecks();
+    builder.Services.AddHostStatsProbe(builder.Configuration);
     builder.Services.AddBuildSlotBroker(builder.Configuration);
     configurationTiming.Complete();
     configurationTiming.Dispose();

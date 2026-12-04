@@ -100,6 +100,37 @@ public sealed class BuildSlotEndpointTests
         probe.TempFreeGiB = 30;
         using var recovered = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
         recovered.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var grant = await recovered.Content.ReadFromJsonAsync<BuildSlotGrant>();
+        grant.ShouldNotBeNull().LeaseId.ShouldNotBeNull();
+
+        probe.TempFreeGiB = 25;
+        using var retry = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
+        retry.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await retry.Content.ReadFromJsonAsync<BuildSlotGrant>()).ShouldNotBeNull().LeaseId.ShouldBe(grant.LeaseId);
+        using var newHolder = await host.Http.PostAsJsonAsync("build-slots", Request(102, "new-holder"));
+        newHolder.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        host.Broker.List().Waiters.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Production_disk_probe_refuses_against_an_existing_temp_filesystem()
+    {
+        var temp = Path.GetTempPath();
+        Directory.Exists(temp).ShouldBeTrue();
+        await using var host = await BuildSlotTestHost.StartAsync(new()
+        {
+            ["SessionRunner:BuildSlots:MinFreeGiB"] = int.MaxValue.ToString(),
+            ["SessionRunner:HostStats:AdmissionVolumes:0"] = temp,
+            ["PhoneHome:RunnerId"] = "native-probe",
+        }, productionDiskProbe: true);
+
+        using var response = await host.Http.PostAsJsonAsync("build-slots", Request(101, "native"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("type").GetString().ShouldBe("disk_floor_below");
+        body.RootElement.GetProperty("detail").GetString().ShouldStartWith("disk_floor_below: runner=native-probe free=");
+        host.Broker.List().Occupied.ShouldBe(0);
     }
 
     private sealed class DiskProbe : IHostStatsProbe

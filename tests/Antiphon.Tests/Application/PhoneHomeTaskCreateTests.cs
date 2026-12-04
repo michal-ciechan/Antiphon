@@ -100,6 +100,65 @@ public sealed class PhoneHomeTaskCreateTests
         probe.Client.Providers.ShouldBeEmpty();
     }
 
+    [Test]
+    public async Task Disk_floor_conflict_names_selected_runner_before_creating_a_task()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var repoRoot = RepoRoot();
+        const string runnerId = "runner-a";
+        const string goal = "disk-limited request";
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var cache = new HostStatsCache(new HostStatsSettings(), time);
+        var settings = new WorkspaceDiskAlarmSettings();
+        var pressure = new WorkspaceDiskPressure(cache, Options.Create(settings), time);
+        var policy = new PhoneHomeLaunchPolicy(Options.Create(new PhoneHomeRunnerSettings
+        {
+            Enabled = true, AllowedRunnerId = runnerId, AllowDelegatedTasks = true,
+            HostWorkspaceRoot = repoRoot, CallbackOrigin = "https://antiphon.desktop.codeperf.net", SharedSecret = "x",
+        }));
+        var service = new AgentTaskService(db,
+            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            Options.Create(new DelegationSettings { AllowedRoots = [repoRoot] }),
+            new MockEventBus(), new RecordingSessionStopper(), time, NullLogger<AgentTaskService>.Instance,
+            phoneHome: policy, diskPressure: pressure);
+        var caller = new AgentTaskService.Caller(null, null, repoRoot);
+        var request = new CreateAgentTaskRequest(goal, Kind: AgentTaskKind.Worker, Role: AgentTaskRole.Code,
+            AgentKind: AgentKind.ClaudeCode, Workspace: WorkspaceMode.Worktree, RunnerId: runnerId);
+
+        Observe(25);
+        var refused = await Should.ThrowAsync<ConflictException>(() => service.CreateAsync(request, caller, CancellationToken.None));
+        refused.Code.ShouldBe("disk_floor_below");
+        refused.StatusCode.ShouldBe(409);
+        refused.Message.ShouldBe("disk_floor_below: runner=runner-a free=25 floor=30");
+        (await db.AgentTasks.AnyAsync(task => task.Goal == goal)).ShouldBeFalse();
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        Observe(30);
+        var created = await service.CreateAsync(request, caller, CancellationToken.None);
+        created.Status.ShouldBe(AgentTaskStatus.Queued);
+
+        settings.HoldFreeGiB = 0;
+        time.Advance(TimeSpan.FromSeconds(5));
+        Observe(25);
+        var disabled = await service.CreateAsync(request with { Goal = "disk floor disabled" }, caller, CancellationToken.None);
+        disabled.Status.ShouldBe(AgentTaskStatus.Queued);
+
+        void Observe(long workFreeGiB)
+        {
+            var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+            cache.Record(runnerId, sample with
+            {
+                AdmissionVolumes = ["/runner-work", "/tmp"],
+                Current = sample.Current! with
+                {
+                    Disks = [new("/runner-work", workFreeGiB << 30, 200L << 30), new("/tmp", 100L << 30, 200L << 30),
+                        new("/state", 1L << 30, 200L << 30)],
+                },
+            });
+        }
+    }
+
     private static AgentTaskService Service(AppDbContext db, string repoRoot, ProbeDirectory probe)
     {
         var registry = new AgentRegistrySettings { GrokCredentialProbeEnabled = true };

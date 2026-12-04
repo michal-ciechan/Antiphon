@@ -1,3 +1,4 @@
+using Antiphon.SessionRunner.Contracts;
 using System.ComponentModel;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
@@ -102,6 +103,8 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         try
         {
             slot = await slots.AcquireAsync("land-index-regen " + name, static _ => { }, ct);
+            if (slot.Outcome == BuildSlotHoldOutcome.DiskFloor)
+                return new(false, false, slot.DiskRefusal ?? RunnerDiskFloor.Code, Elapsed());
             if (slot.Outcome == BuildSlotHoldOutcome.Timeout)
                 return new(false, false, "slot-timeout", Elapsed());
             if (slot.Outcome == BuildSlotHoldOutcome.Unleased)

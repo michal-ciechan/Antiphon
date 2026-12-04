@@ -1277,12 +1277,15 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   until the run has `finishedAt`. CARD-1804: the run exists when the 202 is answered. CARD-1812: the run row is saved
   without the request abort token. If the client is already gone before the 202, the run is finished with a Deferred
   `tick_cancelled` row and the tick does not start.
-- **Disk floor (CARD-2126):** the server watches fresh samples for the configured work volume, the runner root
-  and `/tmp`. `WorkspaceDiskLow` warns at 85% used or below 60 GiB free under the server2 profile. Below
-  40 GiB (`WorkspaceDiskAlarm:MinFreeGiB`) it raises an Error and the next retention tick uses its emergency
-  budget. Below 20 GiB (`HoldFreeGiB`) new delegated launches and workspace preparation wait on that runner
-  until a fresh sample recovers. The host poller routes each new incident and escalation through the existing alert
-  sinks, including Telegram channels subscribed at the corresponding severity.
+- **Disk admission and alerts (CARD-2269).** The dispatcher uses the runner's work and temp filesystem
+  readings and holds new work below 30 GiB free by default. Create answers HTTP 409 with
+  `disk_floor_below: runner=<id> free=<GiB> floor=<GiB>`. Queued tasks keep their runner and get the same
+  Held detail before workspace preparation. A partial or stale sample cannot clear a known low reading.
+  Older runners use the configured workspace, root and temp readings when present. The host poller sends
+  Warning at 15% free and Critical at 8% free through the existing alert sinks. Each monitored path
+  rearms after recovering above the corresponding threshold. `WorkspaceDiskLow` also displays the
+  configured absolute Warning and Error thresholds. The retention emergency budget still uses
+  `WorkspaceDiskAlarm:MinFreeGiB` (40 GiB in the checked-in profile).
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
   `PhoneHome:RetentionRecentUseMinutes` (10), and any tree one of its live sessions runs in
   (`recently_mirrored`, `workspace_in_use`). That covers a task re-dispatched between the server's reread
@@ -2036,6 +2039,14 @@ not a durable history. On Linux these are the worktree and state volume views, e
 share one underlying filesystem.
 
 The same compose file sets the server2 **host build budget** (CARD-0589): `SessionRunner__BuildSlots__MaxConcurrent: "4"`, `SessionRunner__BuildSlots__MaxCpuCount: "6"`, `SessionRunner__BuildSlots__MinAvailableMemoryMb: "16384"`. Ten seats share four concurrent build/test driver leases at `-maxcpucount:6` each, and no lease is granted below 16 GB available (24 cores, no cgroup memory cap, other services on the host). Seats are counted first, then slots, then the memory floor: a free seat can still queue its builds, and a free slot never admits a session. To change the budget, edit those values and redeploy the runner; `SessionRunner__BuildSlots__Enabled: "false"` makes every acquire answer unlimited. Check it after a deploy with `docker exec antiphon-runner-session-runner-1 curl -fsS http://127.0.0.1:8080/build-slots` (200, `budget` equal to the configured value). Delegates in the container reach it at that address, the Linux default of the build-slot command and of the checkpoint row (`ANTIPHON_BUILD_SLOTS_URL` overrides it). Contract, wait lines and exit codes: [testing-and-build.md](testing-and-build.md), Build slots (CARD-0589).
+
+The shared build-slot authority applies the same default disk floor. Its root overlay and the
+runner's local Docker work and temp volumes share the host filesystem in this deployment. The broker
+samples its own root through the host-stats probe, so it does not hold a reference to a runner volume
+during recycling. If those paths move to separate filesystems, configure the broker's
+`SessionRunner:HostStats:AdmissionVolumes` with paths on each backing filesystem visible to the
+broker before accepting builds on the new layout. Refresh the server, runners and shared broker
+through the normal rollout when activating the full backstop.
 
 ### server2 host-load history and the runner hold (CARD-1893)
 

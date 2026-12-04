@@ -168,6 +168,9 @@ namespace Antiphon.Nightly
 
         /// <summary>Interrupted while waiting: run nothing.</summary>
         Cancelled,
+
+        /// <summary>The runner refused admission because free disk space was below its floor.</summary>
+        DiskFloor,
     }
 
     /// <summary>One lease request's result (Enter-AntiphonBuildSlot's record).</summary>
@@ -670,6 +673,13 @@ namespace Antiphon.Nightly
                     };
                 }
 
+                if (answer.Status == 409 && type == "disk_floor_below")
+                {
+                    host.Out.WriteLine("BUILD SLOT refused waited=" + Number(Whole(elapsed)) + "s "
+                        + (Text(json, "detail") ?? type));
+                    return new BuildSlotLease { Outcome = BuildSlotOutcome.DiskFloor, WaitedSeconds = Whole(elapsed), Endpoint = endpoint };
+                }
+
                 if (answer.Status == 409 && (type == "build_slot_busy" || type == "build_slot_memory_floor"))
                 {
                     unreachableSince = -1;
@@ -888,6 +898,7 @@ namespace Antiphon.Nightly
     {
         /// <summary>No slot came within the wait; nothing ran.</summary>
         public const int SlotTimeout = 4;
+        public const int DiskFloor = 10;
 
         /// <summary>Interrupted (Ctrl+C or a termination signal): the child's tree was killed, the lease released.</summary>
         public const int Interrupted = 130;
@@ -915,6 +926,7 @@ namespace Antiphon.Nightly
             {
                 lease = BuildSlotBroker.Enter(label, options, host);
                 if (lease.Outcome == BuildSlotOutcome.Timeout) return SlotTimeout;
+                if (lease.Outcome == BuildSlotOutcome.DiskFloor) return DiskFloor;
                 if (lease.Outcome == BuildSlotOutcome.Cancelled) return Interrupted;
                 command = BuildSlotCommandLine.AddMaxCpuCount(command, lease.MaxCpuCount);
                 if (BuildSlotCommandLine.IsDotnetRunWithBuild(command)) host.Out.WriteLine(BuildSlotCommandLine.DotnetRunNote(lease.MaxCpuCount));

@@ -310,6 +310,8 @@ public sealed class BuildSlotClient : IBuildSlotClient
                         await _delay(delay < remaining ? delay : remaining, cancellationToken).ConfigureAwait(false);
                         continue;
                     }
+                    if (response.StatusCode == HttpStatusCode.Conflict && reason == "disk_floor_below")
+                        return RefusedLease(last, elapsed, label, ExitCodes.DiskFloor);
                     if ((int)response.StatusCode < 500)
                         return RefusedLease(last, elapsed, label);
                     answered = last;
@@ -395,10 +397,10 @@ public sealed class BuildSlotClient : IBuildSlotClient
         return new SlotSession("refused", 0, ExitCodes.Invalid, diagnostic.Reason, diagnostic);
     }
 
-    private SlotLease RefusedLease(SlotDiagnostic diagnostic, int waited, string label)
+    private SlotLease RefusedLease(SlotDiagnostic diagnostic, int waited, string label, int exitCode = ExitCodes.Invalid)
     {
         _log?.Invoke(diagnostic.Line(label, _sensitiveToken) + " final=refused");
-        return new SlotLease { State = "refused", ExitCode = ExitCodes.Invalid,
+        return new SlotLease { State = "refused", ExitCode = exitCode,
             MaxCpuCount = 0, WaitedSeconds = waited, SlotReason = diagnostic.Reason, Diagnostic = diagnostic };
     }
 

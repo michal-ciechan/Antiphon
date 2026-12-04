@@ -9,6 +9,7 @@ public abstract record BuildSlotOutcome
     public sealed record Granted(BuildSlotGrant Grant) : BuildSlotOutcome;
     public sealed record Busy(BuildSlotBusy Refusal) : BuildSlotOutcome;
     public sealed record MemoryFloor(BuildSlotMemoryFloor Refusal) : BuildSlotOutcome;
+    public sealed record DiskFloor(RunnerDiskFloor Refusal) : BuildSlotOutcome;
     public sealed record Invalid(string Reason) : BuildSlotOutcome;
 }
 
@@ -31,6 +32,8 @@ public sealed class BuildSlotBroker
     private readonly BuildSlotSettings _settings;
     private readonly IProcessLivenessProbe _liveness;
     private readonly IHostMemoryProbe _memory;
+    private readonly IHostStatsProbe? _hostStats;
+    private readonly HostStatsSettings? _hostStatsSettings;
     private readonly TimeProvider _time;
     private readonly ILogger<BuildSlotBroker> _logger;
     private readonly object _gate = new();
@@ -43,11 +46,15 @@ public sealed class BuildSlotBroker
         IProcessLivenessProbe liveness,
         IHostMemoryProbe memory,
         TimeProvider time,
-        ILogger<BuildSlotBroker> logger)
+        ILogger<BuildSlotBroker> logger,
+        IHostStatsProbe? hostStats = null,
+        IOptions<HostStatsSettings>? hostStatsSettings = null)
     {
         _settings = settings.Value;
         _liveness = liveness;
         _memory = memory;
+        _hostStats = hostStats;
+        _hostStatsSettings = hostStatsSettings?.Value;
         _time = time;
         _logger = logger;
         _metrics = new BuildSlotMetricsRecorder(UtcNow);
@@ -93,6 +100,13 @@ public sealed class BuildSlotBroker
             }
 
             var waiter = _waiters.FirstOrDefault(w => w.Pid == request.Pid && w.ProcessStartUtc == start.Value);
+            if (DiskRefusal() is { } disk)
+            {
+                if (waiter is not null)
+                    _waiters.Remove(waiter);
+                outcome = new BuildSlotOutcome.DiskFloor(disk);
+                return false;
+            }
             if (waiter is null)
             {
                 waiter = new Waiter(request.Pid, start.Value, label, now);
@@ -129,6 +143,21 @@ public sealed class BuildSlotBroker
             outcome = new BuildSlotOutcome.Granted(GrantOf(lease));
             return true;
         }
+    }
+
+    private RunnerDiskFloor? DiskRefusal()
+    {
+        if (_settings.MinFreeGiB == 0 || _hostStats is null || _hostStatsSettings is null)
+            return null;
+        var lowest = _hostStats.ReadDisks()
+            .Where(disk => _hostStatsSettings.AdmissionVolumes.Contains(disk.Path, StringComparer.Ordinal)
+                && RunnerDiskFloor.IsBelow(disk.FreeBytes, disk.TotalBytes, _settings.MinFreeGiB))
+            .OrderBy(disk => disk.FreeBytes).FirstOrDefault();
+        return lowest.Path is null ? null
+            : new RunnerDiskFloor(
+                _hostStatsSettings.RunnerId == PhoneHomeProtocol.LocalRunnerId
+                    ? RunnerPlatformWire.DesktopId : _hostStatsSettings.RunnerId,
+                lowest.FreeBytes, _settings.MinFreeGiB);
     }
 
     /// <summary>False when the lease is unknown (already released, reaped, or never granted).</summary>

@@ -41,7 +41,7 @@ internal sealed class BuildSlotTestHost : IAsyncDisposable
         IHostMemoryProbe? memory = null,
         TimeProvider? time = null,
         Action<BuildSlotRequest>? observeRequest = null,
-        IHostStatsProbe? hostStats = null)
+        IHostStatsProbe? hostStats = null, bool productionDiskProbe = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -51,6 +51,7 @@ internal sealed class BuildSlotTestHost : IAsyncDisposable
         if (hostStats is not null) builder.Services.AddSingleton(hostStats);
         if (memory is not null) builder.Services.AddSingleton(memory);
         if (time is not null) builder.Services.AddSingleton(time);
+        if (hostStats is not null || productionDiskProbe) builder.Services.AddHostStatsProbe(builder.Configuration);
         builder.Services.AddBuildSlotBroker(builder.Configuration);
 
         WebApplication app;

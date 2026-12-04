@@ -124,13 +124,6 @@ public sealed partial class AttentionService
         && (Int128)100 * (totalBytes - freeBytes) >= (Int128)usedPercent * totalBytes;
 
     /// <summary>
-    /// CARD-1794 (5): free bytes strictly below <paramref name="minFreeGiB"/> GiB on a usable reading. 0 is off.
-    /// </summary>
-    internal static bool IsWorkspaceDiskUnderFloor(long freeBytes, long totalBytes, int minFreeGiB) =>
-        minFreeGiB > 0 && totalBytes > 0 && freeBytes >= 0 && freeBytes <= totalBytes
-        && freeBytes < (long)minFreeGiB << 30;
-
-    /// <summary>
     /// The retention mode from configuration (test design §Slices: not from S1's settings type, so the
     /// slices stay independent). Anything but a parsed <c>true</c> for <c>Enabled</c> is Off.
     /// </summary>

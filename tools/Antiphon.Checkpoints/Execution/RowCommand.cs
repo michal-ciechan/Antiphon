@@ -207,6 +207,8 @@ internal static class RowCommand
         if (lease.ExitCode == ExitCodes.SlotTimeout)
             row.Console.WriteLine($"CHECKPOINT {row.Name} slot=timeout waited={lease.WaitedSeconds}s: no build slot within "
                 + input.SlotWaitMinutes.ToString(CultureInfo.InvariantCulture) + " minutes; nothing was built or run");
+        if (lease.ExitCode == ExitCodes.DiskFloor)
+            return new Outcome(ExitCodes.DiskFloor, lease.SlotReason);
         return lease.ExitCode == ExitCodes.Green ? null : new Outcome(lease.ExitCode);
     }
 

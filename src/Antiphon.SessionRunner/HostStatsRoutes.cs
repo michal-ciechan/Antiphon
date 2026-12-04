@@ -12,7 +12,7 @@ public static class HostStatsRoutes
 {
     public const string InvalidQueryCode = "invalid_host_stats_query";
 
-    public static IServiceCollection AddHostStats(this IServiceCollection services, IConfiguration configuration, bool startSampler = true)
+    internal static IServiceCollection AddHostStatsProbe(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<HostStatsSettings>()
             .Bind(configuration.GetSection(HostStatsSettings.SectionName))
@@ -26,18 +26,36 @@ public static class HostStatsRoutes
                         : [Directory.GetCurrentDirectory(), log];
                 }
 
+                if (settings.AdmissionVolumes.Length == 0)
+                {
+                    var workRoot = configuration["PhoneHome:AllowedCwd"]
+                        ?? (configuration.GetValue<bool>("PhoneHome:Enabled") ? new PhoneHomeSettings().AllowedCwd : null)
+                        ?? configuration["Git:WorktreeBasePath"]
+                        ?? Directory.GetCurrentDirectory();
+                    settings.AdmissionVolumes = [Path.GetFullPath(workRoot), Path.GetTempPath()];
+                }
+
+                settings.AdmissionVolumes = settings.AdmissionVolumes
+                    .Select(Path.TrimEndingDirectorySeparator)
+                    .Distinct(StringComparer.Ordinal).ToArray();
                 if (settings.AuthorityEndpoint is null && configuration["ANTIPHON_BUILD_SLOTS_URL"] is { } brokerUrl)
                     settings.AuthorityEndpoint = brokerUrl.TrimEnd('/') + "/host-load";
                 settings.RunnerId = configuration["PhoneHome:RunnerId"] ?? settings.RunnerId;
                 settings.Validate();
             })
             .ValidateOnStart();
+        services.TryAddSingleton<IHostStatsProbe>(sp =>
+            new SystemHostStatsProbe(sp.GetRequiredService<IOptions<HostStatsSettings>>().Value));
+        return services;
+    }
+
+    public static IServiceCollection AddHostStats(this IServiceCollection services, IConfiguration configuration, bool startSampler = true)
+    {
+        services.AddHostStatsProbe(configuration);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IProcessCpuProbe, SystemProcessCpuProbe>();
         services.TryAddSingleton<IHostProcessTable>(_ => HostProcessTables.Create());
         services.AddSingleton<SamplerProcessQuery>();
-        services.TryAddSingleton<IHostStatsProbe>(sp =>
-            new SystemHostStatsProbe(sp.GetRequiredService<IOptions<HostStatsSettings>>().Value));
         // Beats BuildSlotRoutes' TryAddSingleton either way, so the broker and the page share one probe.
         services.AddSingleton<IHostMemoryProbe>(sp => (IHostMemoryProbe)sp.GetRequiredService<IHostStatsProbe>());
         services.AddSingleton(sp => new HostStatsStore(

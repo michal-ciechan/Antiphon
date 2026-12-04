@@ -26,6 +26,9 @@ public sealed class HostStatsSettings
     /// </summary>
     public string[] Volumes { get; set; } = [];
 
+    /// <summary>Work and temp paths, included in host stats and checked before new builds.</summary>
+    public string[] AdmissionVolumes { get; set; } = [];
+
     public bool HistoryEnabled { get; set; } = true;
     public string? HistoryPath { get; set; }
     public string RunnerId { get; set; } = "local";

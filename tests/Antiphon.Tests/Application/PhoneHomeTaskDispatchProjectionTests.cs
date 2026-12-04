@@ -149,6 +149,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var reason = await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Held)
             .Select(e => e.Detail).SingleAsync();
         reason.ShouldBe($"disk_floor_below: runner={host.AllowedRunnerId} free=25 floor=30");
+        DispatchHoldDetails.ClassOf(reason).ShouldBe(DispatchHoldClass.Runner);
+        DispatchHoldDetails.Classify(reason).Class.ShouldBe(ExpectationHoldClass.OrdinaryWait);
 
         time.Advance(TimeSpan.FromSeconds(5));
         Observe(30);

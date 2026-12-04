@@ -87,6 +87,7 @@ public sealed class AgentTaskService
     // an unconfirmed one and reports the release as unknown.
     private readonly SeatOccupancyState? _seats;
     private readonly IAgentKindIntegrations _kindIntegrations;
+    private readonly WorkspaceDiskPressure? _diskPressure;
 
     public AgentTaskService(
         AppDbContext db,
@@ -134,9 +135,11 @@ public sealed class AgentTaskService
         // CARD-1470/1467. Optional: absent, the land status has no live memory-floor wait to show.
         LandVerificationWaits? landWaits = null,
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
-        IAgentKindIntegrations? kindIntegrations = null)
+        IAgentKindIntegrations? kindIntegrations = null,
+        WorkspaceDiskPressure? diskPressure = null)
     {
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
+        _diskPressure = diskPressure;
         _landWaits = landWaits;
         _leaseWaiters = leaseWaiters;
         _seats = seats;
@@ -1586,6 +1589,9 @@ public sealed class AgentTaskService
         {
             observedPlatform = RunnerPlatformWire.Normalize((await DescribePlacementAsync(remoteRunnerId, ct))?.Platform);
         }
+
+        if (!placementShape.ExistingProcess && _diskPressure?.AdmissionRefusal(remoteRunnerId) is { } disk)
+            throw new ConflictException(disk.Detail, RunnerDiskFloor.Code);
 
         // CARD-0666. Last of the refusals, and before the row exists: a start SHA only origin has is
         // fetched HERE (bounded, journaled), never in the dispatch claim under the repository lease.
