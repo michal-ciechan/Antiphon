@@ -24,6 +24,7 @@ namespace Antiphon.Tests.Agents;
 /// nonce with the synthetic Bearer proves the projection is consumable. Main suite: no real CLI, no opt-in.
 /// </summary>
 [Category("Integration")]
+[NotInParallel("AgentControl")]
 [ParallelLimiter<ProcessSpawnLimit>]
 public class CodexProviderEndpointProjectionTests
 {

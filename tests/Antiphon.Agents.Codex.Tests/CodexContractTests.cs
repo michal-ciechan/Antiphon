@@ -15,8 +15,9 @@ namespace Antiphon.Agents.Codex.Tests;
 /// <see cref="CodexComposerContractTests"/>. The shape follows the Herdr suite (HerdrContractTests, slice 17b) and
 /// Claude's FakeVsRealClipParityTests.
 /// <para>
-/// The round-trip row is the former CodexAdapterIntegrationTests (Antiphon.Tests, deleted: every assertion is here),
-/// now against the stub provider instead of a real model turn. Each row names the production reader it pins.
+/// The round-trip row is the stub-provider half of the former CodexAdapterIntegrationTests (Antiphon.Tests): the same
+/// production-adapter assertions against both targets. Its real-model half (a real streaming turn against the real
+/// service) is <see cref="CodexRealServiceAdapterTests"/>, real only and opt-in. Each row names the production reader it pins.
 /// </para>
 /// <para>
 /// The fake rows need no codex and no login. The real rows skip unless <c>ANTIPHON_REAL_CLI_STUB_TESTS=1</c> and a codex
@@ -77,7 +78,8 @@ public class CodexContractTests
     }
 
     /// <summary>
-    /// The former CodexAdapterIntegrationTests (CARD-0108 S3): the production <c>RunnerCodexAdapter</c> launched in the
+    /// The former CodexAdapterIntegrationTests on the stub provider (CARD-0108 S3; its real-model turn is
+    /// <see cref="CodexRealServiceAdapterTests"/>): the production <c>RunnerCodexAdapter</c> launched in the
     /// shape that test used (paste burst on, so the first CR can fold and <c>CodexSubmitConfirmation</c> must press
     /// Enter again, never re-type). Production readers: RunnerCodexAdapter.SendPromptAsync (CodexSubmitConfirmation
     /// against the UserPrompt row), RunnerCodexAdapter.WaitForTurnCompleteAsync (verdict and reply from the

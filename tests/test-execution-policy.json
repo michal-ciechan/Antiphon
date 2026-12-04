@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "bcf140722cc2e3cb5cf59168628e1795e5e0874bdfea70502cc9a05c50141fc6",
+  "policyHash": "40bf2af4f3c0fe2fa05169107d56b3a4c781d9fcd62e11d85db0e255c54f6fb7",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -148,6 +148,12 @@
         {
           "suite": "antiphon",
           "class": "ClaudeRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexRealServiceAdapterTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
         },
@@ -2571,7 +2577,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "8c85462f88a6b5ad027f59ab14a9f00fda1976396567f4d96cb8c486eb1d0854",
+    "hash": "91e832a37bacc7db0441afa389a5620ea1fd9f3cdab385830b3cb0b804589bd2",
     "path": "tests/test-selection-policy.json"
   }
 }

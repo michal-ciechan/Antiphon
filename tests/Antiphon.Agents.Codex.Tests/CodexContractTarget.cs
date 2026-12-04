@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Antiphon.Agents.Pty;
 using Antiphon.FakeLlmApi;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
@@ -10,6 +11,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Options;
+using Shouldly;
 using TUnit.Core.Exceptions;
 
 namespace Antiphon.Agents.Codex.Tests;
@@ -122,12 +124,19 @@ internal abstract class CodexContractTarget : IAsyncDisposable
             CodexDoneQuietPeriodMs = 3_000,
             CodexDoneMaxWaitMs = 120_000,
         });
-        _client = new DirectSessionRunnerClient(
-            Path.Combine(Root, "runner"), ptyBackend: OperatingSystem.IsWindows() ? "modern" : null, codexTranscript: true);
+        var requestedBackend = OperatingSystem.IsWindows() ? "modern" : null;
+        _client = new DirectSessionRunnerClient(Path.Combine(Root, "runner"), ptyBackend: requestedBackend, codexTranscript: true);
         _adapter = new RunnerCodexAdapter(_client, options);
         await _adapter.StartAsync(
             new AgentLaunchSpec("codex", AgentKind.Codex, app, args, env, Cwd, 120, 30, SessionId: SessionId),
             cancellationToken);
+        // The former CodexComposerCanaryTests' check: the deployment runs modern ConPTY (ADR 0002), and a quiet fallback
+        // to the inbox conhost would measure the wrong pty. Windows only; elsewhere the backend is the Unix pty.
+        if (requestedBackend == "modern")
+        {
+            _client.ActualBackend.ShouldBe(PtyBackend.ModernConPty,
+                $"[{Name}] modern ConPTY was requested; measuring the inbox conhost would measure the wrong pty");
+        }
         Console.WriteLine($"Codex contract {Name} target: app={app} root={Root} codexHome={CodexHome}");
     }
 

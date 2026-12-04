@@ -13,20 +13,28 @@ namespace Antiphon.Agents.Codex.Tests;
 /// <summary>
 /// Herdr/Codex extraction slice 18: what the Codex composer does with what Antiphon types into it, as one body run
 /// against BOTH the real codex and FakeCodex (<see cref="CodexContractTarget"/>). These are the measured facts of the
-/// former CodexComposerCanaryTests (CARD-0099 S2, codex-cli 0.147.0; deleted: every assertion it made is a row here),
+/// former CodexComposerCanaryTests (CARD-0099 S2, codex-cli 0.147.0; deleted: phases A to F are each a row here),
 /// plus the production-launch submit (CARD-0133) and the boot-pointer composer evidence (CARD-2046).
 /// <para>
 /// Ground truth is always the UserPrompt row the production tailer and CodexTranscriptNormalizer produced from the
 /// rollout, never the screen, exactly as in the canary. Each composer session first takes one warm-up turn through the
-/// production adapter, because the rollout does not exist (and the tailer cannot bind) until something submits.
-/// Unless a row says otherwise the session is launched in the canary's measured shape, paste burst on; the production
-/// launch adds <c>disable_paste_burst=true</c>.
+/// production adapter, because the rollout does not exist (and the tailer cannot bind) until something submits; the
+/// canary ran phase B first for the same reason, so here phase B runs on a warm session. Unless a row says otherwise
+/// the session is launched in the canary's measured shape, paste burst on; the production launch adds
+/// <c>disable_paste_burst=true</c>.
 /// </para>
 /// <para>
-/// Recorded, not asserted (as in the canary): whether text plus CR in one write submits (a coin flip on the real CLI,
-/// decided by how ConPTY chunks the write; FakeCodex models the inside-the-window case, so the CR is a newline), how many
-/// Enters a large body takes, and whether a paste renders as a <c>[Pasted Content N chars]</c> chip. Run the real rows
-/// as <see cref="CodexContractTests"/> says.
+/// Asserted: an empty-composer Enter adds no row (A); a body typed together with its CR reaches the rollout, directly or
+/// after Enter-only retries (B); a typed LF body lands byte-identical (C); a raw CRLF body lands as one row with each
+/// CRLF doubled (D); a bracketed paste row carries the whole body, not a chip (E); a large typed body lands after a
+/// settle and Enter-only retries (F); the production launch submits on its first separate Enter (CARD-0133); a typed
+/// pointer is whole in the composer before Enter and then submits whole (CARD-2046).
+/// </para>
+/// <para>
+/// Recorded only (logged, never asserted, as in the canary): whether the CR typed in the same write as its body
+/// submitted (B: a coin flip on the real CLI, decided by how ConPTY chunks the write; FakeCodex models the
+/// inside-the-window case, so the CR is a newline), how many Enters each body took (B to F), and the recorded length and
+/// whether the tail survived for the large typed body (F). Run the real rows as <see cref="CodexContractTests"/> says.
 /// </para>
 /// </summary>
 [NotInParallel("CodexContract")]
@@ -55,6 +63,35 @@ public class CodexComposerContractTests
 
         (await codex.UserPromptsAsync(cancellationToken)).Count.ShouldBe(before,
             $"[{target}] two bare Enters on an empty composer must add no prompt row");
+    }
+
+    /// <summary>
+    /// Canary phase B. Production reader: PtyAgentRunner.SendLineAsync sends its CR as a separate delayed write, and
+    /// CARD-0055's queue retry presses Enter again without re-typing. Body and CR typed in ONE write: whether that CR
+    /// submitted is RECORDED, never asserted (a coin flip on the real CLI, 1 run of 3 in the 0.147.0 measurement, decided
+    /// by how ConPTY chunks the write; FakeCodex folds it to a newline). Asserted, as the canary did: the body reaches
+    /// the rollout, directly or after Enter-only retries.
+    /// </summary>
+    [Test]
+    [Arguments("fake")]
+    [Arguments("real")]
+    [Timeout(240_000)]
+    public async Task Body_and_CR_in_one_write_lands_after_Enter_only_retries(
+        string target, CancellationToken cancellationToken)
+    {
+        CodexContractTargets.SkipIfNotEligible(target);
+        await using var codex = await StartWarmAsync(target, cancellationToken);
+
+        await codex.WriteAsync("CX-ONESHOT reply with exactly OK and nothing else\r", cancellationToken);
+        var direct = await codex.WaitForPromptAsync("CX-ONESHOT", TimeSpan.FromSeconds(25), cancellationToken);
+        Console.WriteLine($"[{target}] PHASE B text+CR-in-one-write submitted directly: {direct is not null} "
+            + "(MEASURED 0.147.0: true on 1 run of 3, false on the other 2; recorded, not asserted)");
+        if (direct is not null)
+            return;
+
+        var (row, enters) = await SubmitWithRetriesAsync(codex, "CX-ONESHOT", cancellationToken);
+        row.ShouldNotBeNull($"[{target}] the one-shot body never reached the rollout, with or without separate Enters");
+        Console.WriteLine($"[{target}] PHASE B landed after {enters} separate Enter(s): {Visible(row.Text)}");
     }
 
     /// <summary>

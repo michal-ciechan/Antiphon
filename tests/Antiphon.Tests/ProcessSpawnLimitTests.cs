@@ -58,7 +58,8 @@ public class ProcessSpawnLimitTests
         typeof(SessionRunnerRuntimeTests),
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
         // Antiphon.Tests.Tui, whose TuiProcessSpawnLimitTests holds them on its floor.
-        // Herdr/Codex extraction slice 18: CodexAdapterIntegrationTests became CodexContractTests (Antiphon.Agents.Codex.Tests).
+        // Herdr/Codex extraction slice 18: CodexAdapterIntegrationTests became CodexRealServiceAdapterTests (real model) and
+        // the CodexContractTests round-trip row (stub provider), both in Antiphon.Agents.Codex.Tests.
         typeof(ClaudeAdapterIntegrationTests),
         typeof(RunnerProcessProbeTests),
         typeof(AgentSessionServiceIntegrationTests),

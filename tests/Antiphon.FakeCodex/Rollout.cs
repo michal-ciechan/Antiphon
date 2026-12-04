@@ -21,6 +21,9 @@ internal sealed class Rollout : IDisposable
         _sessionId = sessionId;
     }
 
+    /// <summary>The rollout file's full path.</summary>
+    public string FilePath => _stream.Name;
+
     public static Rollout Create(string codexHome, string cwd, string model, string cliVersion, string provider)
     {
         var now = DateTime.Now;

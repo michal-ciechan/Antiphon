@@ -916,6 +916,16 @@
     },
     {
       "paths": [
+        "tests/Antiphon.Agents.Codex.Tests/CodexRealServiceAdapterTests.cs"
+      ],
+      "sets": [
+        "provider.codex.tui-live"
+      ],
+      "full": false,
+      "id": "P-TEST-c18c0dec0003"
+    },
+    {
+      "paths": [
         "tests/Antiphon.Agents.Codex.Tests/CodexAuthProbeTests.cs"
       ],
       "sets": [
@@ -2306,7 +2316,8 @@
         "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs",
         "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs",
-        "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexRealServiceAdapterTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
@@ -2330,6 +2341,11 @@
           "class": "Antiphon.Agents.Pty.Tests.CodexOverlayCanaryTests",
           "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
           "source": "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
+        },
+        {
+          "class": "Antiphon.Agents.Codex.Tests.CodexRealServiceAdapterTests",
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexRealServiceAdapterTests.cs"
         }
       ],
       "prerequisites": [
@@ -4073,7 +4089,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "8c85462f88a6b5ad027f59ab14a9f00fda1976396567f4d96cb8c486eb1d0854",
+  "catalogHash": "91e832a37bacc7db0441afa389a5620ea1fd9f3cdab385830b3cb0b804589bd2",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

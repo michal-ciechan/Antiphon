@@ -946,16 +946,19 @@ fresh cwd, the in-process session runner with the production rollout tailer, and
 pins:
 
 - trust dialog on a fresh cwd, answered by the ready gate (`CodexStartupScreen`, `CodexReadyWait`);
-- the production adapter round trip, reply and verdict from the rollout rows (the former
-  `CodexAdapterIntegrationTests`);
+- the production adapter round trip, reply and verdict from the rollout rows (the stub-provider half
+  of the former `CodexAdapterIntegrationTests`);
 - `--version` prints `codex-cli <semver>` for the real CLI, FakeCodex and `CodexVersionChild`
   (`CodexCliVersion.ParseBanner`);
-- the composer facts of the former `CodexComposerCanaryTests`: empty Enter submits nothing, a typed LF
-  body lands byte-identical, a raw CRLF body lands as one prompt with doubled newlines, a bracketed paste
-  lands as the body (not a chip), a large typed body lands with Enter-only retries;
+- the composer facts of the former `CodexComposerCanaryTests`: empty Enter submits nothing, a body
+  typed with its CR in one write lands after Enter-only retries (whether that CR submitted is only
+  recorded: a coin flip on the real CLI), a typed LF body lands byte-identical, a raw CRLF body lands
+  as one prompt with doubled newlines, a bracketed paste lands as the body (not a chip), a large typed
+  body lands with Enter-only retries;
 - the production launch (`disable_paste_burst=true`) submits on the first separate Enter (CARD-0133);
 - a typed brief pointer is whole in the composer before Enter (`CodexPointerComposerEvidence`).
 
+On Windows every row also asserts the session got the modern ConPTY backend it requested (ADR 0002).
 The fake rows need no codex. The real rows skip unless `ANTIPHON_REAL_CLI_STUB_TESTS=1` and a codex CLI
 is installed; `ANTIPHON_CODEX_EXE` names a candidate build, and a candidate path that does not exist
 fails the opted-in real row instead of falling back. **Run the real rows on every Codex CLI upgrade**
@@ -966,6 +969,15 @@ $env:ANTIPHON_REAL_CLI_STUB_TESTS = '1'
 # Optional: $env:ANTIPHON_CODEX_EXE = '<absolute path to the candidate codex binary>'
 pwsh -NoProfile -File scripts/build-slot.ps1 -Label codex-contract -- dotnet run --project tests/Antiphon.Agents.Codex.Tests -- --treenode-filter "/*/*/Codex*ContractTests/*" --report-trx
 ```
+
+The contract suite never spends a real model turn, so the real-model round trip is its own real-only
+class, `CodexRealServiceAdapterTests` (the real-service half of the former
+`CodexAdapterIntegrationTests`: headed and opt-in, `ANTIPHON_CODEX_HEADED_TESTS=1` and a seeded headed
+test home, `gpt-5.6-luna`, round-trip log in `TestOutput/CodexCanary`; selection set
+`provider.codex.tui-live`). FakeCodex ignores a launch argument it does not model and logs
+`fakecodex: ignoring unknown argument <x>` to stderr and to a `fakecodex-*.unknown-args.txt` file beside
+its rollout, so a new production Codex flag cannot fail a main-suite test on the fake with a usage error;
+it cannot tell whether an unknown flag takes a value, so a separate value is ignored the same way.
 
 The real-only Codex classes that are not contract rows live beside the suite in
 `Antiphon.Agents.Codex.Tests` (opt-in, unchanged gates): `CodexBootWedgeProbeTests`,

@@ -166,8 +166,12 @@ namespace Antiphon.LiveLane
         /// CodexComposerCanaryTests became the CodexContractTests and CodexComposerContractTests rows, provider.codex.tui-stub
         /// gained the contract files and members (tui-live lost the composer canary), and the catalog and policy hashes were
         /// resealed.
+        /// The slice 18 review fixes moved it from 6be335e4 to d92b2ec8: the real-model round trip came back as
+        /// CodexRealServiceAdapterTests (the former CodexAdapterIntegrationTests rc exclusion row, renamed, plus a new
+        /// CodexContractTests row; selection set provider.codex.tui-live gained the class), and the catalog and policy hashes
+        /// were resealed.
         /// </summary>
-        public const string Pinned = "6be335e46c487a80ae6eb04223107d47a33bc92f302fa992775a8e1300012315";
+        public const string Pinned = "d92b2ec82bfcf41f99c00e8c6e9a15a540ae04cc91698753237e2c32939c4176";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

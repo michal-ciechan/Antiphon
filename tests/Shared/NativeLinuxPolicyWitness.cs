@@ -89,7 +89,10 @@ public static class NativeLinuxPolicyWitness
     // Antiphon.Agents.Codex.Tests), and the CodexAdapterIntegrationTests (suite antiphon) and CodexComposerCanaryTests
     // records become CodexContractTests and CodexComposerContractTests in suite codex (the classes were replaced by the
     // contract suite) with a new reason. Record count and order are unchanged.
-    public const string LegacyExclusionDigest = "d430591da57e7776068074fe7b5d52407d1fe7e06c54bf8c5a8c5ba6bac22002";
+    // Slice 18 review: the former CodexAdapterIntegrationTests record is CodexRealServiceAdapterTests (suite codex, its
+    // original reason; the real-model round trip was restored as that class), and a new CodexContractTests record
+    // follows it. One record more; the order of the others is unchanged.
+    public const string LegacyExclusionDigest = "1ced02ec0f68a90b158d4e5360ccf79bbb180b4cce7abb8d4485cac0d5adb0a7";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

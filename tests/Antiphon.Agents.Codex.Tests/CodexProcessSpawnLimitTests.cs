@@ -30,6 +30,7 @@ public class CodexProcessSpawnLimitTests
             typeof(Antiphon.Agents.Pty.Tests.CodexCanaryTests),
             typeof(CodexComposerContractTests),
             typeof(CodexContractTests),
+            typeof(CodexRealServiceAdapterTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexDoneDetectionCanaryTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexMcpBootProbeTests),
             typeof(Antiphon.Agents.Pty.Tests.CodexOverlayCanaryTests),

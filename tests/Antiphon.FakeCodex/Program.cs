@@ -17,7 +17,10 @@ namespace Antiphon.FakeCodex;
 ///    <c>model_providers.&lt;name&gt;.{base_url,env_key}</c> (the RealCliStubEnv.ForCodex and endpoint-projection shape),
 ///    <c>disable_paste_burst</c> and <c>model_reasoning_effort</c>. Every other key is accepted and ignored.
 ///  * <c>--model</c> / <c>-m</c>, <c>--cd</c> / <c>-C</c>; <c>--no-alt-screen</c> and
-///    <c>--dangerously-bypass-approvals-and-sandbox</c> are accepted and ignored. Anything else is a usage error.
+///    <c>--dangerously-bypass-approvals-and-sandbox</c> are accepted and ignored. Any other argument is ignored with
+///    <c>fakecodex: ignoring unknown argument &lt;x&gt;</c> on stderr and in a sidecar beside the rollout, so a flag
+///    production adds cannot fail a main-suite test with a usage error. Limitation: the fake cannot tell whether an
+///    unknown flag takes a value, so a separate value token is ignored (and logged) as one more unknown argument.
 ///  * <c>CODEX_HOME</c> is required: the fake refuses to start without it rather than touch a real Codex home.
 ///
 /// TUI modelled (CodexComposerCanaryTests' measured list, codex-cli 0.147.0, and CARD-0133):
@@ -140,11 +143,22 @@ internal sealed class CodexOptions
                 case "--dangerously-bypass-approvals-and-sandbox":
                     break;
                 default:
-                    throw new ArgumentException($"unsupported argument '{a}' (fakecodex models the interactive TUI only)");
+                    // Lenient on purpose: a flag production adds to the Codex launch must not turn a main-suite test
+                    // on this fake (CodexProviderEndpointProjectionTests) red with a usage error. The fake cannot know
+                    // whether an unknown flag takes a value, so each token is ignored on its own: a separate value
+                    // ("--flag value") is logged and ignored as one more unknown argument, never consumed or parsed.
+                    o.Ignored.Add(a);
+                    Console.Error.WriteLine(IgnoredLine(a));
+                    break;
             }
         }
         return o;
     }
+
+    /// <summary>The arguments the parser did not model, in order (see <see cref="Parse"/>).</summary>
+    public List<string> Ignored { get; } = new();
+
+    public static string IgnoredLine(string argument) => "fakecodex: ignoring unknown argument " + argument;
 
     private void AddConfig(string pair)
     {
@@ -257,9 +271,35 @@ internal sealed class CodexApp
         return false;
     }
 
+    /// <summary>
+    /// Leaves the ignored arguments where a test that keeps the CODEX_HOME can read them after the pty screen has been
+    /// redrawn: <c>fakecodex-&lt;rollout name&gt;.unknown-args.txt</c> beside the rollout (a name the Codex tailer's
+    /// <c>rollout-*.jsonl</c> discovery never matches), one <see cref="CodexOptions.IgnoredLine"/> per argument.
+    /// </summary>
+    private void WriteIgnoredArgumentsSidecar(string rolloutPath)
+    {
+        if (_options.Ignored.Count == 0)
+            return;
+        var sidecar = Path.Combine(
+            Path.GetDirectoryName(rolloutPath)!,
+            "fakecodex-" + Path.GetFileNameWithoutExtension(rolloutPath) + ".unknown-args.txt");
+        try
+        {
+            File.WriteAllLines(sidecar, _options.Ignored.Select(CodexOptions.IgnoredLine));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Diagnostic only: the stderr lines already carried the same text.
+        }
+    }
+
     private void StartTurn(string prompt)
     {
-        _rollout ??= Rollout.Create(_codexHome, _cwd, _options.Model, Program.Version, _options.Provider is null ? "openai" : _options.Config["model_provider"]);
+        if (_rollout is null)
+        {
+            _rollout = Rollout.Create(_codexHome, _cwd, _options.Model, Program.Version, _options.Provider is null ? "openai" : _options.Config["model_provider"]);
+            WriteIgnoredArgumentsSidecar(_rollout.FilePath);
+        }
         _turnId = Guid.CreateVersion7().ToString();
         _rollout.TaskStarted(_turnId);
         _rollout.UserMessage(_turnId, prompt);
