@@ -81,8 +81,11 @@ public sealed class DispatcherAdmissionSchedulingTests
         {
             await using var f = await DispatcherAdmissionFixture.CreateAsync();
             f.Cooperative = cooperative;
+            var startupTime = f.Clock.GetUtcNow();
             await f.StartHeldAsync();
             await f.ArmSweepAsync();
+            (f.Clock.GetUtcNow() - startupTime).ShouldBe(TimeSpan.FromSeconds(5),
+                "the first maintenance poll must reach the seeded watchdog sentinel");
             var sweepDb = f.SweepDb.ShouldNotBeNull("the owned watchdog scope executed its suspect query");
             f.AdmissionDbs.ShouldNotBeEmpty();
             f.AdmissionDbs.ShouldAllBe(db => !ReferenceEquals(db, sweepDb));
