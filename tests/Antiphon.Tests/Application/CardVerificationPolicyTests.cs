@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -260,6 +261,8 @@ public sealed class CardVerificationPolicyTests
             services.AddScoped<ExternalTrackerSyncService>();
             services.AddSingleton<OrchestratorControlState>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<OrchestratorService>();
             services.AddScoped<CardWorkflowRunFactory>();
             services.AddScoped<AgentService>();

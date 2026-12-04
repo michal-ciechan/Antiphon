@@ -2,8 +2,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -18,23 +17,19 @@ public sealed class DelegationOpenGate
 {
     public const string AdvisoryLockKey = DispatchConcurrencyPolicy.CreateAdvisoryKey;
 
-    private static readonly AgentTaskStatus[] OpenStatuses =
-    [
-        AgentTaskStatus.Queued,
-        AgentTaskStatus.Dispatched,
-        AgentTaskStatus.Working,
-    ];
-
-    private readonly AppDbContext _db;
+    private readonly IDelegationOpenGateStore _store;
+    private readonly IAdvisoryLocks _locks;
     private readonly DelegationSettings _settings;
     private readonly DispatchConcurrencySettingsService? _concurrency;
 
     public DelegationOpenGate(
-        AppDbContext db,
+        IDelegationOpenGateStore store,
+        IAdvisoryLocks locks,
         IOptions<DelegationSettings> settings,
         DispatchConcurrencySettingsService? concurrency = null)
     {
-        _db = db;
+        _store = store;
+        _locks = locks;
         _settings = settings.Value;
         _concurrency = concurrency;
     }
@@ -64,7 +59,7 @@ public sealed class DelegationOpenGate
     /// Take the xact lock, count open non-specialists in <paramref name="projectId"/>
     /// (null is its own bucket), and throw 409 unless
     /// <paramref name="ignoreConcurrencyLimit"/> is set. Caller must already be
-    /// inside an EF transaction so the lock is held through insert.
+    /// inside a transaction so the lock is held through insert.
     /// </summary>
     public async Task<Snapshot> EnsureCanCreateAsync(
         Guid? projectId,
@@ -72,7 +67,7 @@ public sealed class DelegationOpenGate
         bool ignoreConcurrencyLimit,
         CancellationToken ct)
     {
-        await TakeLockAsync(ct);
+        await _locks.AcquireAsync(AdvisoryLockKey, ct);
         return await PreviewCanCreateAsync(projectId, role, ignoreConcurrencyLimit, ct);
     }
 
@@ -135,20 +130,9 @@ public sealed class DelegationOpenGate
             occupant.Title,
             occupant.Stuck);
 
-    private async Task TakeLockAsync(CancellationToken ct) =>
-        await _db.Database.ExecuteSqlRawAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('{AdvisoryLockKey}'))",
-            cancellationToken: ct);
-
     private async Task<Snapshot> LoadSnapshotAsync(Guid? projectId, AgentTaskRole role, CancellationToken ct)
     {
-        var rows = await _db.AgentTasks
-            .AsNoTracking()
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(t => OpenStatuses.Contains(t.Status))
-            .Where(t => t.ProjectId == projectId)
-            .Select(t => new { t.Id, t.Role, t.Status, t.Title, t.CreatedAt })
-            .ToListAsync(ct);
+        var rows = await _store.ReadOpenAsync(projectId, ct);
 
         var stuck = await LoadStuckLabelsAsync(rows.Select(r => r.Id).ToList(), ct);
         var open = rows
@@ -177,11 +161,7 @@ public sealed class DelegationOpenGate
         if (taskIds.Count == 0)
             return new Dictionary<Guid, string>();
 
-        var rows = await _db.WorktreeHealthFindings
-            .AsNoTracking()
-            .Where(f => f.ClearedAt == null && f.TaskId != null && taskIds.Contains(f.TaskId.Value))
-            .Select(f => new { TaskId = f.TaskId!.Value, f.Detail, f.Shape })
-            .ToListAsync(ct);
+        var rows = await _store.ReadFindingsAsync(taskIds, ct);
 
         return rows
             .GroupBy(r => r.TaskId)
@@ -211,28 +191,9 @@ public sealed class DelegationOpenGate
 
     private async Task<List<TaskPopulationRow>> LoadPopulationAsync(CancellationToken ct)
     {
-        var rows = await _db.AgentTasks.AsNoTracking()
-            .Select(t => new
-            {
-                t.Id,
-                t.ProjectId,
-                t.Role,
-                t.Status,
-                t.CreatedAt,
-                t.CapacityWaitRetained,
-                t.Title,
-            })
-            .ToListAsync(ct);
+        var rows = await _store.ReadPopulationAsync(ct);
         var stuck = await LoadStuckLabelsAsync(rows.Select(row => row.Id).ToList(), ct);
-        return rows.Select(row => new TaskPopulationRow(
-            row.Id,
-            row.ProjectId,
-            row.Role,
-            row.Status,
-            row.CreatedAt,
-            row.CapacityWaitRetained,
-            row.Title,
-            stuck.GetValueOrDefault(row.Id))).ToList();
+        return rows.Select(row => row with { Stuck = stuck.GetValueOrDefault(row.Id) }).ToList();
     }
 
     private static ConcurrencyLimitProblemDto ToPolicyProblem(

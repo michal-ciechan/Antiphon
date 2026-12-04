@@ -25,7 +25,6 @@
     <Compile Include="..\..\server\Application\Services\HerdrLaunchContextResolver.cs" />
     <Compile Include="..\..\server\Application\Services\HerdrPaneDisposalService.cs" />
     <Compile Include="..\..\server\Application\Services\HerdrPendingAlertState.cs" />
-    <Compile Include="..\..\server\Application\Services\HerdrPlacementLock.cs" />
     <Compile Include="..\..\server\Application\Services\HerdrSupervisionFailureEvidence.cs" />
     <Compile Include="..\..\server\Application\Services\HerdrSupervisionStateService.cs" />
     <Compile Include="..\..\server\Infrastructure\Supervision\HerdrLabelFollowHostedService.cs" />

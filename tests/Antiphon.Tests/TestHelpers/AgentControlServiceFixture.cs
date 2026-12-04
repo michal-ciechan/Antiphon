@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -95,6 +96,8 @@ internal static class AgentControlServiceFixture
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<AgentService>();

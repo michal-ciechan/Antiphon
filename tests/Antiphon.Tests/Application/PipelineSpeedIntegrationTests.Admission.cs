@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
@@ -37,7 +38,8 @@ public sealed partial class PipelineSpeedIntegrationTests
         await claimDb.Database.OpenConnectionAsync();
         // Fail on a conflicting FK lock, before either barrier's existing 30-second guard.
         await claimDb.Database.ExecuteSqlRawAsync("SET lock_timeout = '2s'");
-        var dispatcher = new OrchestratorService(claimDb, null!, null!, null!, null!, null!, null!, null!,
+        var dispatcher = new OrchestratorService(new OrchestratorStore(claimDb, Options.Create(new OrchestratorSettings())),
+            new EfUnitOfWork(claimDb), null!, null!, null!, null!, null!, null!, null!,
             new MockEventBus(), Options.Create(new OrchestratorSettings()), Options.Create(w.Delegation),
             w.Clock, NullLogger<OrchestratorService>.Instance);
         Task<Exception?>? claim = null;
@@ -219,7 +221,12 @@ public sealed partial class PipelineSpeedIntegrationTests
         w.ConfigureServices = services =>
         {
             services.AddSingleton<ILandingGit>(git);
-            if (obstacle == "capacity") services.AddScoped<DelegationOpenGate>();
+            if (obstacle == "capacity")
+            {
+                services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
+                services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+                services.AddScoped<DelegationOpenGate>();
+            }
         };
         await w.RestartAsync();
         Guid? foreignId = null;
@@ -265,7 +272,12 @@ public sealed partial class PipelineSpeedIntegrationTests
         w.ConfigureServices = services =>
         {
             services.AddSingleton<ILandingGit>(git);
-            if (obstacle == "capacity") services.AddScoped<DelegationOpenGate>();
+            if (obstacle == "capacity")
+            {
+                services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
+                services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+                services.AddScoped<DelegationOpenGate>();
+            }
         };
         await w.RestartAsync(keepInterceptor: true);
         Guid? foreignId = null;
@@ -454,6 +466,8 @@ public sealed partial class PipelineSpeedIntegrationTests
         w.ConfigureServices = services =>
         {
             services.AddSingleton<ILandingGit>(git);
+            services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
+            services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
             services.AddScoped<DelegationOpenGate>();
         };
         await w.RestartAsync(locks);
@@ -658,19 +672,20 @@ public sealed partial class PipelineSpeedIntegrationTests
         public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData data,
             int result, CancellationToken ct = default)
         {
-            Record(command.CommandText);
+            Record(command);
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData data,
             DbDataReader result, CancellationToken ct = default)
         {
-            Record(command.CommandText);
+            Record(command);
             return ValueTask.FromResult(result);
         }
 
-        private void Record(string sql)
+        private void Record(DbCommand command)
         {
+            var sql = command.CommandText;
             if (sql.Contains("FOR UPDATE") || sql.Contains("FOR NO KEY UPDATE"))
             {
                 if (sql.Contains("\"Cards\"")) { Order.Add("card"); _locked = Stopwatch.GetTimestamp(); }
@@ -678,7 +693,10 @@ public sealed partial class PipelineSpeedIntegrationTests
                 else if (sql.Contains("\"AgentTasks\"")) Order.Add("task");
             }
             if (sql.Contains("antiphon-host-budget")) Order.Add("host");
-            if (sql.Contains(DelegationOpenGate.AdvisoryLockKey)) Order.Add("concurrency");
+            if (sql.Contains("pg_advisory_xact_lock")
+                && (sql.Contains(DelegationOpenGate.AdvisoryLockKey)
+                    || command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, DelegationOpenGate.AdvisoryLockKey))))
+                Order.Add("concurrency");
         }
         public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default)
         {

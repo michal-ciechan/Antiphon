@@ -1082,9 +1082,7 @@ public class AgentTuiProfileServiceTests
             new Guid("a0000000-0000-0000-0000-000000000001"),
             "admin",
             "203.0.113.42");
-        var auditService = new AuditService(
-            db,
-            Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
+        var auditService = new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
         return new AgentTuiProfileService(
             new AgentTuiProfileStore(db),
             new EfUnitOfWork(db),
@@ -1104,9 +1102,7 @@ public class AgentTuiProfileServiceTests
             new Guid("a0000000-0000-0000-0000-000000000001"),
             "admin",
             "203.0.113.42");
-        var auditService = new AuditService(
-            db,
-            Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
+        var auditService = new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
         return new AgentTuiProfileService(
             new AgentTuiProfileStore(db),
             new EfUnitOfWork(db),

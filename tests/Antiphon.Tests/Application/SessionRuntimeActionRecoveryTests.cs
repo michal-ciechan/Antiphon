@@ -932,7 +932,7 @@ public class SessionRuntimeActionRecoveryTests
         await f.Store.ReadAsync(f.SessionId, default);
         var audit = Options.Create(new AuditSettings());
         var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit,
-            TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, audit), f.Store);
+            TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit), f.Store);
         var prune = retention.PruneQueuedMessagesAsync(default);
         Task<SessionStateStore.Lease>? writer = null;
         try

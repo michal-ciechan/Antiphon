@@ -167,7 +167,7 @@ public partial class StandingResumeReceiptReadinessTests
                 u.SetProperty(m => m.ChannelReplyDiscoveryClosedAt, discoveryClosedAt));
             var audit = Options.Create(new AuditSettings());
             var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, time,
-                NullLogger<DataRetentionService>.Instance, new AuditService(db, audit),
+                NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit),
                 h.Provider.GetRequiredService<SessionStateStore>());
             await retention.PruneQueuedMessagesAsync(default);
             (await db.SessionQueuedMessages.AnyAsync(m => m.Id == noteId)).ShouldBeTrue(

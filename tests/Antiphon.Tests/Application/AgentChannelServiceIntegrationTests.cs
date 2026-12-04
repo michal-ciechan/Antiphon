@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -627,6 +628,8 @@ public class AgentChannelServiceIntegrationTests
         // this harness's copy of that registration was missed at the time.
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         // CardService now depends on AgentReviewCheckpointService (files-review checkpoints);
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.

@@ -597,7 +597,7 @@ public class SessionRuntimeActionTests
         await retentionDb.SaveChangesAsync();
         var audit = Options.Create(new AuditSettings());
         var retention = new DataRetentionService(new DataRetentionStore(retentionDb, new EfUnitOfWork(retentionDb)), new EfUnitOfWork(retentionDb), Options.Create(new RetentionSettings()), audit,
-            clock, NullLogger<DataRetentionService>.Instance, new AuditService(retentionDb, audit), f.Store);
+            clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(retentionDb), new EfUnitOfWork(retentionDb), new EfSetBasedWriter(retentionDb), audit), f.Store);
         (await retention.PruneTranscriptsAsync(default)).ShouldBe(0);
         (await retention.PruneQueuedMessagesAsync(default)).ShouldBe(0);
         (await retention.PruneSessionsAsync(default)).ShouldBe(0);
@@ -612,7 +612,7 @@ public class SessionRuntimeActionTests
             await using var racingDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
                 .UseNpgsql(retentionDb.Database.GetConnectionString()).AddInterceptors(gate).Options);
             var racing = new DataRetentionService(new DataRetentionStore(racingDb, new EfUnitOfWork(racingDb)), new EfUnitOfWork(racingDb), Options.Create(new RetentionSettings()), audit,
-                clock, NullLogger<DataRetentionService>.Instance, new AuditService(racingDb, audit), f.Store);
+                clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(racingDb), new EfUnitOfWork(racingDb), new EfSetBasedWriter(racingDb), audit), f.Store);
             var prune = racing.PruneTranscriptsAsync(default);
             Task? ingest = null;
             try

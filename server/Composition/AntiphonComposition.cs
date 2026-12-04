@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Review.Artifacts.S3;
 using Antiphon.Review.Artifacts.Postgres;
 using Microsoft.Extensions.Logging;
@@ -582,6 +583,7 @@ internal static class AntiphonComposition
         // Cancel/escalate on a delegated task must actually stop the delegate, not just relabel the row.
         builder.Services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
         builder.Services.AddScoped<RunAttemptStallDetector>();
+        builder.Services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         builder.Services.AddScoped<OrchestratorService>();
         builder.Services.AddScoped<ExternalTrackerSyncService>();
         // Delegated agent tasks (feature 007). The reply service is a SINGLETON because the runtime's
@@ -598,6 +600,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<CardSiblingInspectionHostedService>();
         builder.Services.AddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
         builder.Services.AddScoped<DispatchBaseWarningIntentService>();
+        builder.Services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
         builder.Services.AddScoped<DelegationOpenGate>();
         builder.Services.AddScoped<WorktreeHealthService>();
         builder.Services.AddScoped<InterimVerificationPolicy>();
@@ -720,6 +723,7 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<CheckpointReceiptSettings>()
             .Bind(builder.Configuration.GetSection("CheckpointReceipts"));
         builder.Services.AddScoped<ICheckpointReceiptValidator, Antiphon.Server.Infrastructure.Verification.CheckpointReceiptValidator>();
+        builder.Services.AddScoped<IReviewEvidenceCorrectionStore, ReviewEvidenceCorrectionStore>();
         builder.Services.AddScoped<ReviewEvidenceCorrectionService>();
         builder.Services.AddScoped<IPipelineHandoffActionStore, PipelineHandoffActionStore>();
         builder.Services.AddScoped<ISpecialistTaskStore, SpecialistTaskStore>();
@@ -1180,6 +1184,7 @@ internal static class AntiphonComposition
             builder.Services.AddHostedService<ChannelBridgeService>();
             builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Messaging.InboundUnconsumedEventConsumer>();
         }
+        builder.Services.AddScoped<IAuditStore, AuditStore>();
         builder.Services.AddScoped<AuditService>();
         builder.Services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
         builder.Services.AddSingleton<AgentTuiRunnerCatalog>();
@@ -1220,6 +1225,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<HerdrPaneDisposalService>();
         builder.Services.AddOptions<HerdrLabelFollowSettings>().Bind(builder.Configuration.GetSection("HerdrLabelFollow"))
             .Validate(s => s.SweepPeriodSeconds > 0, "SweepPeriodSeconds must be positive").ValidateOnStart();
+        builder.Services.AddScoped<IHerdrLabelFollowStore, HerdrLabelFollowStore>();
         builder.Services.AddScoped<HerdrLabelFollowService>();
         builder.Services.AddHostedService<HerdrLabelFollowHostedService>();
         builder.Services.AddScoped<IHerdrPaneDisposalOwnership, HerdrPaneDisposalOwnership>();

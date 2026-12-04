@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -32,6 +33,8 @@ public sealed partial class PipelineSpeedIntegrationTests
         {
             await using var host = await PipelineHandoffPilotTests.PilotHost.CreateAsync(services =>
             {
+                services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
+                services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
                 services.AddScoped<DelegationOpenGate>();
                 services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));

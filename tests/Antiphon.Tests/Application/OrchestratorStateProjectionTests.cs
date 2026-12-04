@@ -443,7 +443,8 @@ public class OrchestratorStateProjectionTests
                 Definitions = { ["fake"] = new AgentDefinition { Kind = "Raw", Exe = "cmd.exe" } }
             }));
             return new OrchestratorService(
-                db,
+                new OrchestratorStore(db, settings),
+                new EfUnitOfWork(db),
                 registry,
                 new AgentSessionLaunchComposer(
                     db, delegation, registry, NullLogger<AgentSessionLaunchComposer>.Instance),

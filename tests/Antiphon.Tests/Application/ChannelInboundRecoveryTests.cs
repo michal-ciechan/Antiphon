@@ -414,7 +414,7 @@ public sealed partial class ChannelInboundRecoveryTests
                     }),
                     Options.Create(new AuditSettings { RetentionDays = 0 }), now,
                     NullLogger<DataRetentionService>.Instance,
-                    new AuditService(db, Options.Create(new AuditSettings { RetentionDays = 0 })));
+                    new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings { RetentionDays = 0 })));
                 (await retention.PruneChannelInboundPayloadsAsync(Ct)).ShouldBe(1);
                 if (queueState == "queue-pruned")
                     (await retention.PruneQueuedMessagesAsync(Ct)).ShouldBe(1);
@@ -587,7 +587,7 @@ public sealed partial class ChannelInboundRecoveryTests
             QueuedMessageRetentionDays = 0, TaskRetentionDays = 0,
         }), Options.Create(new AuditSettings { RetentionDays = 0 }), clock,
         NullLogger<DataRetentionService>.Instance,
-        new AuditService(db, Options.Create(new AuditSettings { RetentionDays = 0 })));
+        new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings { RetentionDays = 0 })));
 
     private static ChannelMessage Message(string chat, string native, string body, string sender = "alice") => new()
     {

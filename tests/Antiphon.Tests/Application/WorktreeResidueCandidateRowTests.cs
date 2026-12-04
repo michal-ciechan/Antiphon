@@ -163,7 +163,7 @@ public sealed class WorktreeResidueCandidateRowTests
             audit,
             clock,
             NullLogger<DataRetentionService>.Instance,
-            new AuditService(db, audit));
+            new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit));
     }
 
     private static WorktreeResidueRunCandidate Candidate(Guid runId, WorktreeResidueCandidateOutcome outcome, DateTime evaluatedAt) =>

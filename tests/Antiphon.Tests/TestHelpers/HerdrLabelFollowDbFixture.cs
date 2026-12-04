@@ -50,7 +50,7 @@ internal sealed class HerdrLabelFollowDbFixture : IAsyncDisposable
     public HerdrLabelFollowService Service(AppDbContext? context = null)
     {
         if (context is null) { context = Open(); _contexts.Add(context); }
-        return new(context, Runner, Bus, Clock, Options.Create(Settings), NullLogger<HerdrLabelFollowService>.Instance);
+        return new(new HerdrLabelFollowStore(context), new EfUnitOfWork(context), Runner, Bus, Clock, Options.Create(Settings), NullLogger<HerdrLabelFollowService>.Instance);
     }
     public Task<bool> ApplyAsync() => Service().ApplyAsync(AgentId, Dto, CancellationToken.None);
     public async Task<Agent> ReadAsync() { await using var db = Open(); return await db.Agents.AsNoTracking().SingleAsync(a => a.Id == AgentId); }

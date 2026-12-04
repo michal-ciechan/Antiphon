@@ -759,7 +759,7 @@ public class DispatchConcurrencyAdmissionTests
             new RecordingSessionStopper(),
             shop.Clock,
             NullLogger<AgentTaskService>.Instance,
-            openGate: new DelegationOpenGate(db, options, concurrency),
+            openGate: new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), options, concurrency),
             dispatchConcurrency: concurrency);
     }
 

@@ -225,7 +225,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
     public HerdrLabelFollowService Service()
     {
         var db = Open(); _contexts.Add(db);
-        return new(db, Client, Bus, Clock, Options.Create(new HerdrLabelFollowSettings()), NullLogger<HerdrLabelFollowService>.Instance);
+        return new(new HerdrLabelFollowStore(db), new EfUnitOfWork(db), Client, Bus, Clock, Options.Create(new HerdrLabelFollowSettings()), NullLogger<HerdrLabelFollowService>.Instance);
     }
     public async Task<Antiphon.Server.Domain.Entities.Agent> ReadAsync()
     { await using var db = Open(); return await db.Agents.AsNoTracking().SingleAsync(a => a.Id == AgentId); }

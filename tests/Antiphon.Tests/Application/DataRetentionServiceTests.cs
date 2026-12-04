@@ -116,7 +116,7 @@ public class DataRetentionServiceTests
         await using var db = f.Db();
         var service = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(new AuditSettings()),
             f.Clock, NullLogger<DataRetentionService>.Instance,
-            new AuditService(db, Options.Create(new AuditSettings())));
+            new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings())));
         await service.RunOnceAsync(CancellationToken.None);
         (await db.ChannelInbounds.AsNoTracking().Where(i => i.Id == before.Id)
             .Select(i => i.EnvelopeJson).SingleAsync()).ShouldBe(before.EnvelopeJson);
@@ -141,7 +141,7 @@ public class DataRetentionServiceTests
         await using var restarted = f.Db();
         var restartedService = new DataRetentionService(new DataRetentionStore(restarted, new EfUnitOfWork(restarted)), new EfUnitOfWork(restarted), Options.Create(settings),
             Options.Create(new AuditSettings()), f.Clock, NullLogger<DataRetentionService>.Instance,
-            new AuditService(restarted, Options.Create(new AuditSettings())));
+            new AuditService(new AuditStore(restarted), new EfUnitOfWork(restarted), new EfSetBasedWriter(restarted), Options.Create(new AuditSettings())));
         (await restartedService.PruneChannelInboundPayloadsAsync(CancellationToken.None)).ShouldBe(0);
         await restartedService.RunOnceAsync(CancellationToken.None);
         File.ReadAllBytes(savedFile).ShouldBe(bytes);
@@ -255,7 +255,7 @@ public class DataRetentionServiceTests
         await using var db = f.Db();
         var audit = new AuditSettings { RetentionDays = 0 };
         var service = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-            f.Clock, NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(audit)));
+            f.Clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)));
         await service.RunOnceAsync(CancellationToken.None);
         await using var verify = f.Db();
         (await verify.ChannelInbounds.AsNoTracking().Where(i => i.Id == guarded.InboundId)
@@ -548,7 +548,7 @@ public class DataRetentionServiceTests
         await using var db = f.Db();
         var audit = new AuditSettings { RetentionDays = 0 };
         var service = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-            f.Clock, NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(audit)));
+            f.Clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)));
         if (pass == "session") await service.PruneSessionsAsync(CancellationToken.None);
         if (pass == "transcript") await service.PruneTranscriptsAsync(CancellationToken.None);
         if (pass == "queue") await service.PruneQueuedMessagesAsync(CancellationToken.None);
@@ -589,7 +589,7 @@ public class DataRetentionServiceTests
         f.Clock.Advance(TimeSpan.FromHours(12));
         await using var laterDb = f.Db();
         var laterService = new DataRetentionService(new DataRetentionStore(laterDb, new EfUnitOfWork(laterDb)), new EfUnitOfWork(laterDb), Options.Create(settings), Options.Create(audit),
-            f.Clock, NullLogger<DataRetentionService>.Instance, new AuditService(laterDb, Options.Create(audit)));
+            f.Clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(laterDb), new EfUnitOfWork(laterDb), new EfSetBasedWriter(laterDb), Options.Create(audit)));
         await laterService.RunOnceAsync(CancellationToken.None);
         await using var later = f.Db();
         (await later.ChannelInbounds.AsNoTracking().Where(i => i.Id == inside.InboundId)
@@ -1313,7 +1313,7 @@ public class DataRetentionServiceTests
         {
             var audit = new AuditSettings { RetentionDays = 14 };
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -1429,7 +1429,7 @@ public class DataRetentionServiceTests
             var audit = new AuditSettings();
             return await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
                 TimeProvider.System, NullLogger<DataRetentionService>.Instance,
-                new AuditService(db, Options.Create(audit)), taskCursor: cursor).RunOnceAsync(CancellationToken.None);
+                new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)), taskCursor: cursor).RunOnceAsync(CancellationToken.None);
         }
 
         var first = await SweepAsync();
@@ -1590,7 +1590,7 @@ public class DataRetentionServiceTests
         {
             var audit = new AuditSettings();
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -1709,7 +1709,7 @@ public class DataRetentionServiceTests
             await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
                 .AddInterceptors(recorder).Options);
             var result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
             return (result, recorder.Statements);
         }
@@ -1788,7 +1788,7 @@ public class DataRetentionServiceTests
         {
             var audit = new AuditSettings();
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -1843,7 +1843,7 @@ public class DataRetentionServiceTests
         {
             var audit = new AuditSettings();
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -1886,7 +1886,7 @@ public class DataRetentionServiceTests
         {
             var audit = new AuditSettings();
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -1928,7 +1928,7 @@ public class DataRetentionServiceTests
         {
             var audit = new AuditSettings();
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -1980,7 +1980,7 @@ public class DataRetentionServiceTests
             .AddInterceptors(insert).Options))
         {
             result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(audit)))
+                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
 
@@ -3123,7 +3123,7 @@ public class DataRetentionServiceTests
             var audit = new AuditSettings { RetentionDays = 0 };
             var service = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
                 Clock, logger ?? NullLogger<DataRetentionService>.Instance,
-                new AuditService(db, Options.Create(audit)));
+                new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)));
             return await service.PruneChannelInboundPayloadsAsync(CancellationToken.None);
         }
 
@@ -3434,7 +3434,7 @@ public class DataRetentionServiceTests
             Options.Create(audit),
             TimeProvider.System,
             NullLogger<DataRetentionService>.Instance,
-            new AuditService(db, Options.Create(audit)));
+            new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)));
     }
 
     private static string NewMarker() => $"ret-{Guid.NewGuid():N}";

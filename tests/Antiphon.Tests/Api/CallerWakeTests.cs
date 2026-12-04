@@ -233,7 +233,7 @@ public partial class CallerWakeTests
         var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { QueuedMessageRetentionDays = 1 }),
             audit, rig.World.Clock, NullLogger<DataRetentionService>.Instance,
-            new AuditService(db, audit));
+            new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit));
         (await retention.PruneQueuedMessagesAsync(default)).ShouldBe(1);
         (await Owed()).ShouldBeTrue("the enqueue stamp survived retention, the caller still owes a read");
 
