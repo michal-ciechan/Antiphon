@@ -2724,16 +2724,17 @@
       "reason": "cap",
       "owed": 10,
       "first": [
+        "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyReadTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewEvidenceResettlementTests",
         "C0824RefOnlyDeliverableTests",
         "C0824RefOnlyPreparationTests",
-        "CompletionWarningDeliveryTests",
-        "DelegateBranchDeliveryTests"
+        "CompletionWarningDeliveryTests"
       ],
       "owedClasses": [
+        "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyDeliverableTests",
         "C0824RefOnlyPreparationTests",
@@ -2742,7 +2743,6 @@
         "DelegateBranchDeliveryTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewEvidenceResettlementTests",
-        "RunnerTaskSettlementTests",
         "WorktreeStartRefDispatchTests"
       ]
     },
@@ -22848,7 +22848,6 @@
       "path": "server/Application/Dtos/TaskProgressDtos.cs",
       "classes": [
         "BlockedTaskParkDeliveryTests",
-        "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyDebtTests",
         "C0824RefOnlySyncTests",
         "ContinuationSettlementTests",
@@ -22866,6 +22865,7 @@
         "RunnerCompletionProgressTests",
         "RunnerSettlementSyncTests",
         "RunnerSyncLeaseFairnessTests",
+        "RunnerTaskSettlementTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtPolicyTests",
         "SettlementSyncRecoveryTests",
