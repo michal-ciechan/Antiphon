@@ -92,8 +92,13 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// </summary>
     public string? VerificationCustodyBackend => _custodyBackend.Value;
 
-    // The DI singleton owns samples. Reads never launch a child.
+    // The DI singleton owns samples. Reads never launch a child. Read only through Codex (slice 14).
     internal CodexCliVersionProbe? CodexCliProbe { get; set; }
+
+    private readonly ICodexRunnerBackend _codex;
+
+    /// <summary>Slice 14: the runner's Codex code (CLI-version probe reads; the stateless parts are interface statics).</summary>
+    internal ICodexRunnerBackend Codex => _codex;
 
     private readonly ILinuxCustodyRecovery? _linuxRecovery;
 
@@ -224,6 +229,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         ParkWorkspaceForTest = _workspacePark?.Workspace;
         _backendDecision = new(() => BackendResolver(_settings.PtyBackend));
         CodexCliProbe = codexCliProbe;
+        _codex = ICodexRunnerBackend.Create(() => CodexCliProbe);
         _custody = new(() => new RunnerCustodyLedger(
             Path.Combine(_settings.SessionLogPath, "verification-custody"),
             recovery: _linuxRecovery ?? new LinuxInstalledCustodyRecovery(_processLiveness)) { StopIntents = StopIntents });
@@ -459,7 +465,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     }
 
     internal void RequireSupportedCodexModel(RunnerLaunchRequest request) =>
-        CodexCliProbe?.RequireSupportedModel(request);
+        _codex.RequireSupportedModel(request);
 
     public async Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct)
     {
@@ -707,7 +713,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
         // CARD-0497: rewrite a recognized npm Codex shim to node.exe + codex.js and apply the
         // launcher-aware budget before a session is registered, a host starts, or Herdr is contacted.
-        request = CodexWindowsLaunchPolicy.Apply(request, useHerdr);
+        request = ICodexRunnerBackend.ApplyWindowsLaunchPolicy(request, useHerdr);
         RecordCreationAttemptUnderGate(request.SessionId, request.AcceptedStartedAt);
 
         var session = new RunnerSession(request.SessionId, _settings, _events, _logger, _transcriptClaims, _processLiveness) { StopIntents = StopIntents };
@@ -888,14 +894,14 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         var advertised = features.Contains(RunnerCapabilityFeatures.RequiredPlatformV1)
             ? features
             : features.Append(RunnerCapabilityFeatures.RequiredPlatformV1).ToArray();
-        advertised = advertised.Contains(CodexCliVersionProbe.Capability)
-            ? advertised : advertised.Append(CodexCliVersionProbe.Capability).ToArray();
+        advertised = advertised.Contains(ICodexRunnerBackend.CliVersionCapability)
+            ? advertised : advertised.Append(ICodexRunnerBackend.CliVersionCapability).ToArray();
         advertised = advertised.Contains(ProviderDialogObservation.Capability)
             ? advertised : advertised.Append(ProviderDialogObservation.Capability).ToArray();
         advertised = advertised.Where(f => f != RunnerCapabilityFeatures.CompletedCardWorkspaceV1).ToArray();
         if (SupportsCompletedCardWorkspace)
             advertised = [.. advertised, RunnerCapabilityFeatures.CompletedCardWorkspaceV1];
-        var cli = CodexCliProbe?.Snapshot;
+        var cli = _codex.CliSnapshot;
         return new RunnerCapabilitiesDto(
             decision.Backend.ToString(), decision.Requested, decision.Reason, decision.FellBack,
             SupportedTranscriptFormats, build, sessionBackends,

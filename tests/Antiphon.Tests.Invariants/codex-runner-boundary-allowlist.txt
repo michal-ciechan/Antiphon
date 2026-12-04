@@ -1,0 +1,25 @@
+# Codex boundary allow-list for the session runner (owner decision 2026-12-01, Herdr/Codex extraction slice 14;
+# CodexRunnerBoundaryGuardTests; docs/agent-kinds.md §6 "Codex boundary", runner part). Non-Codex runner files
+# (src/Antiphon.SessionRunner, except Codex*.cs, ICodex*.cs and A2A/) that still name a runner Codex type: any
+# Codex*/ICodex* type the runner declares, except the port ICodexRunnerBackend. Do not add rows to make a new
+# reference pass: put it behind the port. The list only shrinks; a stale row fails.
+# R-groups: R1 Windows launch policy and launch refusals, R2 CLI-version probe, R3 transcript tailing,
+# R4 rollout probe, R5 auth probe, R6 resume detection, R7 subscription quota probe, R8 composition.
+#
+# R2: the runtime's public constructor takes the probe (seventh parameter) and keeps the internal settable
+# CodexCliProbe property. DI resolves the singleton probe into that parameter; CodexLaunchRefusalTests passes
+# codexCliProbe: by name, C1022BackendCapabilitiesTests sets the property, and CodexCliVersionTestFixture and
+# RunnerCodexCliEvidenceTests set it by reflection on the name "CodexCliProbe". Every read goes through
+# ICodexRunnerBackend (Create reads the property on each call). It goes when DI hands the runtime its
+# ICodexRunnerBackend instead.
+R2 | src/Antiphon.SessionRunner/SessionRunnerRuntime.cs | CodexCliVersionProbe
+#
+# R7: the phone-home subscription quota read (PhoneHomeOperation.ReadCodexQuota) is not in slice 14's scope (launch
+# policy, transcript tailing, the rollout probe, the auth and CLI-version probes, resume detection). The
+# dispatcher's public constructor takes the probe as its last optional parameter (CodexSubscriptionUsageProbeTests
+# passes codexQuota: by name), Program.cs resolves it into that parameter, and PhoneHome:CodexQuota binds onto
+# CodexQuotaProbeSettings, so renaming or moving the property would change the configuration shape. Slice 15
+# takes these with the Codex runner project.
+R7 | src/Antiphon.SessionRunner/PhoneHomeCommandDispatcher.cs | CodexSubscriptionUsageProbe
+R7 | src/Antiphon.SessionRunner/Program.cs | CodexSubscriptionUsageProbe
+R7 | src/Antiphon.SessionRunner/PhoneHomeSettings.cs | CodexQuotaProbeSettings

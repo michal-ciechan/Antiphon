@@ -826,6 +826,58 @@ preflight and credential custody (2), G Herdr transcript format (1) and I runner
 parsing (1), leaving 1: F the SQL composerless-recovery filter. J Codex settings and K workspace
 (`.codex/config.toml`) have no branch rows on the enum.
 
+#### Codex boundary in the session runner (slice 14)
+
+Inside `src/Antiphon.SessionRunner`, non-Codex runner code reaches the runner's Codex code only through
+the internal `ICodexRunnerBackend` (`ICodexRunnerBackend.cs`), the same shape as the Herdr runner port
+(`IHerdrRunnerBackend`, [Herdr boundary in the session runner](herdr-sessions.md#herdr-boundary-in-the-session-runner-slice-7)).
+It is Codex-specific, not a per-kind runner interface: the runner has no per-kind registry, and its
+Claude and Grok arms (tailers, resume flags, auth probes) stay inline where they were. The sealed
+`CodexRunnerBackend` is built per `SessionRunnerRuntime` (`SessionRunnerRuntime.Codex`) over a delegate
+that reads the runtime's `CodexCliProbe` property on every call, so a probe set after construction is
+still the one used. The stateless operations are interface statics that forward to the same Codex type
+with the same arguments. The operations, by group:
+
+- R1 Windows launch policy and launch refusals: `ApplyWindowsLaunchPolicy` (`CodexWindowsLaunchPolicy.Apply`,
+  CARD-0497: the npm shim rewrite and the launcher-aware command-line budget, at the same point in
+  `StartCoreAsync`), `IsLaunchRefusal` and `MapLaunchRefusal` (`POST /sessions` and `/sessions/platform-constrained`: 409 with the
+  refusal code), `IsCliModelUnsupported` (the phone-home launch catch).
+- R2 CLI-version probe: `CliVersionCapability`, `CliSnapshot` (`/capabilities`, the phone-home
+  capabilities and heartbeat), `RequireSupportedModel` (the launch pre-check), `ProbeCliVersionAsync`
+  (the phone-home CodexCliVersion operation).
+- R3 transcript tailing: `CreateTranscriptTailer` (the `CodexTranscriptTailer` constructor's parameters
+  and defaults; launch, Herdr attach and sidecar restore), `ResolveSessionsRoot`, `ResolveApiErrorTimeZoneId`.
+- R4 rollout probe: `ReadRolloutSessionId` (the 64 KiB lead scan `TranscriptSidecar` reads a native
+  conversation id with).
+- R5 auth probe: `AuthProviderName` (`"codex"`) and `AuthProbe(services)`; `RoutingProviderAuthProbe`
+  takes the Codex probe as an `IProviderAuthProbe`.
+- R6 resume detection: `IsResumeLaunch` (`resume`/`fork` subcommands; separate from the Claude
+  predicate, whose `-c` means `--continue`).
+- R8 composition: `CodexRunnerComposition.AddCodexRunner` (CLI-version settings validated on start, the
+  probe, its refresh service and the quota probe), `AddCodexAuthProbe` and
+  `PrepareCodexCliAdvertisementAsync` (the refresh before adoption releases registration), called where
+  those lines were. The route stays `app.MapCodexCliVersionRoutes()`.
+
+What stays, and why (the rows of `tests/Antiphon.Tests.Invariants/codex-runner-boundary-allowlist.txt`):
+
+- R2: the runtime constructor's `CodexCliVersionProbe?` parameter and its internal `CodexCliProbe`
+  property. DI injects the probe there, and tests pass it by name or set the property (two by
+  reflection on its name).
+- R7: the subscription quota read (`PhoneHomeOperation.ReadCodexQuota`), outside slice 14: the
+  dispatcher's constructor parameter, the `Program.cs` line that resolves it, and
+  `PhoneHomeSettings.CodexQuota` (a configuration shape).
+- Not type references, so not rows: `PhoneHomeCommandDispatcher.IsCodexExe`, `ImageCodexPath`,
+  `WithImageCodexPath` and the signed-out Codex launch backstop (phone-home admission beside the Claude
+  and Grok ones), `TranscriptTailerKind.Codex`, and `IPhoneHomeRuntimeSurface.RequireSupportedCodexModel`
+  / `GetCodexCliVersionAsync`.
+
+`CodexRunnerBoundaryGuardTests` (tests/Antiphon.Tests.Invariants, the same syntax scan as the Herdr
+runner guard) fails on a reference to a runner Codex type (every `Codex*`/`ICodex*` type the runner
+declares, except `ICodexRunnerBackend`) from a runner file that is not `Codex*.cs`, `ICodex*.cs` or under
+`A2A/` (the Codex-only `codex exec` endpoint) and has no allow-list row, on a stale row, and on a
+Codex-named type declared outside those files. The list only shrinks. Moving the code into
+`src/Antiphon.SessionRunner.Codex` is slice 15.
+
 ## 7. Pointing a CLI at a different API endpoint
 
 Production redirects use the provider endpoint setting in the project's or agent's **LLM endpoint**

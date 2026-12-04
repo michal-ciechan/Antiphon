@@ -91,9 +91,7 @@ public sealed record TranscriptSidecar
         string? nativeId;
         if (launch.Format == TranscriptFormats.Codex)
         {
-            var probe = new CodexRolloutProbe(path);
-            probe.Refresh(null, CodexRolloutProbe.LeadScanBytes);
-            nativeId = probe.RolloutSessionId;
+            nativeId = ICodexRunnerBackend.ReadRolloutSessionId(path);
         }
         else
         {

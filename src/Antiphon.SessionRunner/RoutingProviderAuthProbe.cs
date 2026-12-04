@@ -6,9 +6,10 @@ namespace Antiphon.SessionRunner;
 /// <summary>
 /// CARD-0647. One <see cref="IProviderAuthProbe"/> for the phone-home operation: Claude keeps
 /// CARD-0628's probe, Grok is presence of <c>GROK_HOME/auth.json</c>, and Codex (CARD-0660) is
-/// metadata-only presence of <c>CODEX_HOME/auth.json</c>.
+/// metadata-only presence of <c>CODEX_HOME/auth.json</c> (slice 14: reached through
+/// <see cref="ICodexRunnerBackend"/>; <paramref name="codex"/> is the registered Codex probe).
 /// </summary>
-public sealed class RoutingProviderAuthProbe(ClaudeAuthProbe claude, GrokAuthProbe grok, CodexAuthProbe codex) : IProviderAuthProbe
+public sealed class RoutingProviderAuthProbe(ClaudeAuthProbe claude, GrokAuthProbe grok, IProviderAuthProbe codex) : IProviderAuthProbe
 {
     public Task<RunnerProviderAuthDto> ProbeAsync(string provider, CancellationToken ct)
     {
@@ -16,7 +17,7 @@ public sealed class RoutingProviderAuthProbe(ClaudeAuthProbe claude, GrokAuthPro
             return grok.ProbeAsync(provider, ct);
         if (string.Equals(provider, ClaudeAuthProbe.ProviderName, StringComparison.OrdinalIgnoreCase))
             return claude.ProbeAsync(provider, ct);
-        if (string.Equals(provider, CodexAuthProbe.ProviderName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(provider, ICodexRunnerBackend.AuthProviderName, StringComparison.OrdinalIgnoreCase))
             return codex.ProbeAsync(provider, ct);
         throw new PhoneHomeAdmissionException(
             PhoneHomeProblemTypes.UnsupportedTarget,
@@ -41,14 +42,12 @@ public static class ProviderAuthProbeRegistration
         services.AddSingleton(sp => new GrokAuthProbe(
             sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value,
             sp.GetRequiredService<ILogger<GrokAuthProbe>>()));
-        // CARD-0660 D-6: Codex is metadata-only presence of CODEX_HOME/auth.json.
-        services.AddSingleton(sp => new CodexAuthProbe(
-            sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value,
-            sp.GetRequiredService<ILogger<CodexAuthProbe>>()));
+        // CARD-0660 D-6: Codex is metadata-only presence of CODEX_HOME/auth.json (CodexRunnerComposition).
+        services.AddCodexAuthProbe();
         services.AddSingleton<IProviderAuthProbe>(sp => new RoutingProviderAuthProbe(
             sp.GetRequiredService<ClaudeAuthProbe>(),
             sp.GetRequiredService<GrokAuthProbe>(),
-            sp.GetRequiredService<CodexAuthProbe>()));
+            ICodexRunnerBackend.AuthProbe(sp)));
         return services;
     }
 }
