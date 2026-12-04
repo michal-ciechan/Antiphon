@@ -13,11 +13,8 @@ public sealed class DispatcherAdmissionSchedulingTests
     public async Task C1519_freed_seat_is_admitted_while_maintenance_waits()
     {
         await using var f = await DispatcherAdmissionFixture.CreateAsync();
-        await f.StartHeldAsync();
-        await f.ArmSweepAsync();
+        await f.StartHeldWithSweepAsync();
         await f.FreeSeatAsync();
-        // The initial timers were observed armed before entering the real watchdog.
-        // Do not let an absent next timer replace the durable outcome assertion on old hosting.
         f.Clock.Advance(TimeSpan.FromSeconds(5));
         await DispatcherAdmissionFixture.ObserveAsync(async () => await f.IsDispatchedAsync() && f.Sink.Sessions.Count == 1);
         await f.AssertOutcomeAsync(dispatched: true);
@@ -27,9 +24,7 @@ public sealed class DispatcherAdmissionSchedulingTests
     public async Task C1519_full_capacity_and_repeated_wakes_preserve_single_admission()
     {
         await using var f = await DispatcherAdmissionFixture.CreateAsync();
-        await f.StartHeldAsync();
-        await f.ArmSweepAsync();
-        await DispatcherAdmissionFixture.WaitUntilAsync(() => Task.FromResult(f.Clock.HasPoll && f.Logger.Active == 0), "poll armed");
+        await f.StartHeldWithSweepAsync();
         for (var interval = 0; interval < 2; interval++)
         {
             var full = f.Logger.FullStarts;
@@ -82,8 +77,7 @@ public sealed class DispatcherAdmissionSchedulingTests
             await using var f = await DispatcherAdmissionFixture.CreateAsync();
             f.Cooperative = cooperative;
             var startupTime = f.Clock.GetUtcNow();
-            await f.StartHeldAsync();
-            await f.ArmSweepAsync();
+            await f.StartHeldWithSweepAsync();
             (f.Clock.GetUtcNow() - startupTime).ShouldBe(TimeSpan.FromSeconds(5),
                 "the first maintenance poll must reach the seeded watchdog sentinel");
             var sweepDb = f.SweepDb.ShouldNotBeNull("the owned watchdog scope executed its suspect query");
