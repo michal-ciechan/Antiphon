@@ -13,10 +13,11 @@ The interactive launch queue owns the session until workspace cleanup settles. A
 | V-3 | The existing interactive launch and readiness-enrichment retry behavior still passes. | CP-2 |
 | R-1 | Trace the public Start endpoint and its error mapping, including same-conversation Resume, Retry continuity, Fresh, and direct recovery siblings. Check both launch ownership decisions in the interactive Start path. | Source inspection |
 | R-2 | Check platform-dependent launch branches. | The change is to shared launch admission before any provider or OS-specific process launch. |
+| R-3 | Run the `input-delivery-uncertainty`, `test-lane-category` and `test-fixture-cleanup` impact rows matched by the control-service and test-file changes. | CP-3, CP-4 |
 
 ### Performance budget
 
-The witness reuses the launch failure class and its shared PostgreSQL fixture. A barrier in the existing journal write holds just the failed release, with a `finally` that releases it and joins the launch queue. The 10-second test budget matches the adjacent readiness retry witness. Estimates include the checkpoint build and are provisional, using the CARD-0311 S7 class budget as the reference. Checkpoint receipts record actual build, test and slot time. The whole Unit lane is nightly/rc.
+The witness reuses the launch failure class and its shared PostgreSQL fixture. A barrier in the existing journal write holds just the failed release, with a `finally` that releases it and joins the launch queue. The 10-second test budget matches the adjacent readiness retry witness. Estimates are provisional, based on the CARD-0311 S7 build and class budget and historical `AttentionServiceTests` rows of 70–84 seconds. CP-3 reuses CP-2's build. CP-4 builds the server-free invariant project. Checkpoint receipts record actual build, test and slot time. The whole Unit lane, derived readers and unmatched guards are nightly/rc. Every selected class is named in the table.
 
 ### Checkpoints
 
@@ -24,6 +25,8 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | Witness | `tests/Antiphon.Tests -> bin-c2248-witness-repair/` | standing-start-red | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/Standing_start_preserves_the_retry_prompt_while_failed_launch_cleanup_owns_the_session` | V-1 | one failure at the expected conflict assertion on the test-only commit | 1 | 11 |
 | CP-2 | Fix | `tests/Antiphon.Tests -> bin-c2248-fix/` | standing-start-green | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/*` | V-1, V-2, V-3 | direct class, 0 failed | 86 | 13 |
+| CP-3 | Fix | CP-2 (-NoBuild) | input-delivery-and-lane-impact | `/*/*/(AgentTaskMidTurnRefineTests*)|(AttentionServiceTests*)|(CodexCliObservationGapTests*)|(GrokRulesCompactionRecoveryTests*)|(GrokRulesReadyOrderingTests*)|(LandRefusalDeliveryWitnessTests*)|(PhoneHomeOutageMentionTests*)|(SessionMessageQueuePhoneHomeDropTests*)|(SessionQueueAbandonTests*)|(StandingSessionSwitchConcurrencyTests*)|(TestLaneCategoryGuardTests*)/*` | R-3 | each listed class executes, 0 failed | 11 | 8 |
+| CP-4 | Fix | `tests/Antiphon.Tests.Invariants -> bin-c2248-fixture-invariant/` | fixture-cleanup-impact | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | fixture cleanup invariant, 0 failed | 1 | 3 |
 
 ### Pending positive control
 

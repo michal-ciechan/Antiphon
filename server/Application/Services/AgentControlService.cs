@@ -224,8 +224,16 @@ public sealed class AgentControlService : ICompactionContinuationResume
             throw new ConflictException("Stop the current conversation before selecting another.", "standing_resume_current_active");
         if (!alreadyLive && herdrState.HerdrFailureHeldAt is not null)
             throw new ConflictException(_herdr.HeldMessage(agent.Name, herdrState), IHerdrLane.HeldCode);
+        var refuseDuringCleanup = !string.IsNullOrWhiteSpace(request.Prompt)
+            || !string.IsNullOrWhiteSpace(request.PolicyRefreshDelta)
+            || request.ResumeSessionId is not null || request.RetryContinuity;
         if (!alreadyLive && Guid.TryParse(agent.PersistentSessionId, out var pendingId) && _launchQueue.Owns(pendingId))
+        {
+            // A committed terminal row can be visible before the failed launch releases its workspace.
+            if (refuseDuringCleanup)
+                throw StartCleanupPending();
             return await _agentService.GetByIdAsync(agent.Id, ct);
+        }
 
         if (request.CapacityRecovery)
         {
@@ -341,7 +349,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         {
             sessionId = await StartInteractiveSessionAsync(
                 agent, remoteControlName, request.Fresh, launchEnvOverride, initialPrompt,
-                request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, automatic || request.CapacityRecovery, ct,
+                request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, refuseDuringCleanup,
+                automatic || request.CapacityRecovery, ct,
                 compactionRecoveryId, supervisedFresh, capacityAdmission);
             agent.CurrentCardId = null;
         }
@@ -428,6 +437,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         string? policyRefreshDelta,
         Guid? resumeSessionId,
         bool retryContinuity,
+        bool refuseDuringCleanup,
         bool automatic,
         CancellationToken ct,
         Guid? compactionRecoveryId = null,
@@ -588,9 +598,16 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 throw new ConflictException("The supervised conversation changed.", "standing_resume_current_changed");
             if (previous is not null && previous.Id != sourceId && _launchQueue.Owns(previous.Id))
                 throw new ConflictException("A launch still owns the selected conversation.", "standing_resume_target_active");
-            if (await HasLiveSessionAsync(agent, ct) || involved.Any(id => _launchQueue.Owns(id)))
+            var liveAtReservation = await HasLiveSessionAsync(agent, ct);
+            if (liveAtReservation || involved.Any(id => _launchQueue.Owns(id)))
             {
-                if (!fresh && previous?.Id == sourceId) return previous!.Id;
+                if (!fresh && previous?.Id == sourceId)
+                {
+                    // A concurrent launch could have failed during preflight. Its cleanup still owns the seat.
+                    if (!liveAtReservation && refuseDuringCleanup)
+                        throw StartCleanupPending();
+                    return previous!.Id;
+                }
                 throw new ConflictException("A conversation launch already owns this agent.", "standing_resume_current_active");
             }
             if (agent.UpdatedAt != expectedAgentVersion)
@@ -1562,6 +1579,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
         return state;
     }
+
+    private static ConflictException StartCleanupPending() =>
+        new("The previous launch is still cleaning up. Retry the same Start request.", "standing_start_cleanup_pending");
 
     private async Task<bool> HasLiveSessionAsync(Agent agent, CancellationToken ct)
     {
