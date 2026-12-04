@@ -96,10 +96,16 @@ public class AgentContextContractTests
     public void the_universal_agent_context_stays_within_the_raw_utf8_byte_budget()
     {
         var bytes = File.ReadAllBytes(Path.Combine(FindRepoRoot(), "AGENTS.md"));
+        var crlfByteCount = bytes.Length;
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            if (bytes[index] == '\n' && (index == 0 || bytes[index - 1] != '\r'))
+                crlfByteCount++;
+        }
 
-        bytes.Length.ShouldBeLessThanOrEqualTo(
+        crlfByteCount.ShouldBeLessThanOrEqualTo(
             AgentContextByteLimit,
-            "AGENTS.md is loaded by every project-facing agent; measure raw UTF-8 bytes, not characters");
+            "AGENTS.md is loaded by every project-facing agent and must fit in raw UTF-8 bytes on CRLF checkouts");
     }
 
     [Test]
