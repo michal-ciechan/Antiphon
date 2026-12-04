@@ -33,42 +33,6 @@ namespace Antiphon.Tests.Application;
 public class SessionReconciliationServiceTests
 {
     [Test]
-    public async Task Session_unknown_to_runner_is_failed_and_its_agent_reset()
-    {
-        var marker = NewMarker();
-        try
-        {
-            var (agent, session, startedAt) = await SeedWorkingAgentWithSessionAsync(
-                marker, SessionStatus.Running, staleAgent: true);
-
-            await using var db = CreateContext();
-            var eventBus = new MockEventBus();
-            var service = BuildService(db, new FakeRunnerClient { Sessions = [] }, eventBus);
-
-            await service.ScanAsync(CancellationToken.None);
-
-            await using var verify = CreateContext();
-            var dbSession = await verify.AgentSessions.SingleAsync(s => s.Id == session);
-            dbSession.Status.ShouldBe(SessionStatus.Failed);
-            dbSession.FailureReason.ShouldNotBeNull();
-            dbSession.FailureReason.ShouldContain("does not know this session");
-            dbSession.HerdrSupervisionFailureKind.ShouldBeNull();
-            dbSession.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
-            dbSession.EndedAt.ShouldNotBeNull();
-
-            var dbAgent = await verify.Agents.SingleAsync(a => a.Id == agent);
-            dbAgent.Status.ShouldBe(AgentStatus.Failed);
-
-            eventBus.PublishedEvents.ShouldContain(e => e.EventName == "SessionExited");
-            eventBus.PublishedEvents.ShouldContain(e => e.EventName == "AgentChanged");
-        }
-        finally
-        {
-            await CleanupAsync(marker);
-        }
-    }
-
-    [Test]
     public async Task Runner_reported_exit_is_mirrored_to_the_db_session()
     {
         var marker = NewMarker();
@@ -784,54 +748,6 @@ public class SessionReconciliationServiceTests
             await service.ScanAsync(CancellationToken.None);
 
             ownership.Resumes.ShouldBeEmpty();
-        }
-        finally
-        {
-            await CleanupAsync(marker);
-        }
-    }
-
-    [Test]
-    public async Task Starting_session_within_grace_is_left_alone()
-    {
-        var marker = NewMarker();
-        try
-        {
-            var (agentId, sessionId, startedAt) = await SeedWorkingAgentWithSessionAsync(
-                marker, SessionStatus.Starting, staleAgent: false);
-
-            await using var db = CreateContext();
-            var service = BuildService(db, new FakeRunnerClient { Sessions = [] }, new MockEventBus());
-
-            await service.ScanAsync(CancellationToken.None);
-
-            await using var verify = CreateContext();
-            (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Starting);
-            (await verify.Agents.SingleAsync(a => a.Id == agentId)).Status.ShouldBe(AgentStatus.Running);
-        }
-        finally
-        {
-            await CleanupAsync(marker);
-        }
-    }
-
-    [Test]
-    public async Task Working_agent_within_grace_is_left_alone_even_without_live_session()
-    {
-        var marker = NewMarker();
-        try
-        {
-            // Agent flipped to Working just now, session already closed — e.g. the launch queue is
-            // between "session row created" and "process running". Must not be touched yet.
-            var agentId = await SeedAgentAsync(marker, AgentStatus.Running, sessionId: Guid.NewGuid(), updatedAt: DateTime.UtcNow);
-
-            await using var db = CreateContext();
-            var service = BuildService(db, new FakeRunnerClient { Sessions = [] }, new MockEventBus());
-
-            await service.ScanAsync(CancellationToken.None);
-
-            await using var verify = CreateContext();
-            (await verify.Agents.SingleAsync(a => a.Id == agentId)).Status.ShouldBe(AgentStatus.Running);
         }
         finally
         {
@@ -2385,7 +2301,8 @@ public class SessionReconciliationServiceTests
         SessionGenerationCompatState? generationCompat = null,
         ISessionRunnerDirectory? directory = null) =>
         new(
-            db,
+            new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+            HerdrLane.ForContext(db, pendingAlerts),
             runnerClient,
             eventBus,
             alerts ?? new NoOpAlertService(),
@@ -2411,8 +2328,7 @@ public class SessionReconciliationServiceTests
             time ?? TimeProvider.System,
             logger ?? NullLogger<SessionReconciliationService>.Instance,
             ownership,
-            directory,
-            herdrLane: HerdrLane.ForContext(db, pendingAlerts));
+            directory);
 
     /// <summary>A runner that reports one session Running, with a real process behind it.</summary>
     private static FakeRunnerClient RunnerRunning(

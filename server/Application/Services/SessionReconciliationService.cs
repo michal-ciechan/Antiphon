@@ -3,11 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -45,7 +41,9 @@ public sealed class SessionReconciliationService
     private static readonly SessionStatus[] LiveStatuses =
         [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
-    private readonly AppDbContext _db;
+    private readonly ISessionReconciliationStore _store;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IRowLocks _rowLocks;
     private readonly ISessionRunnerClient _runnerClient;
     private readonly IEventBus _eventBus;
     private readonly IAlertService _alerts;
@@ -63,7 +61,10 @@ public sealed class SessionReconciliationService
     private readonly IHerdrLane _herdr;
 
     public SessionReconciliationService(
-        AppDbContext db,
+        ISessionReconciliationStore store,
+        IUnitOfWork unitOfWork,
+        IRowLocks rowLocks,
+        IHerdrLane herdrLane,
         ISessionRunnerClient runnerClient,
         IEventBus eventBus,
         IAlertService alerts,
@@ -77,13 +78,11 @@ public sealed class SessionReconciliationService
         ILogger<SessionReconciliationService> logger,
         ILaunchOwnership? ownership = null,
         ISessionRunnerDirectory? directory = null,
-        WorkspaceUseAdmission? workspaceAdmission = null,
-        // Herdr boundary: production resolves the scoped lane, which carries the singleton
-        // HerdrUnreachable pending-alert clock (this service is scoped per sweep, so the clock
-        // cannot live here). A hand-built harness gets a lane with a fresh clock of its own.
-        IHerdrLane? herdrLane = null)
+        WorkspaceUseAdmission? workspaceAdmission = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
+        _rowLocks = rowLocks;
         _runnerClient = runnerClient;
         _eventBus = eventBus;
         _alerts = alerts;
@@ -98,7 +97,7 @@ public sealed class SessionReconciliationService
         _ownership = ownership;
         _directory = directory;
         _workspaceAdmission = workspaceAdmission;
-        _herdr = herdrLane ?? HerdrLane.ForContext(db);
+        _herdr = herdrLane;
     }
 
     /// <summary>Runs one reconciliation sweep. Returns the number of rows it had to correct.</summary>
@@ -196,10 +195,7 @@ public sealed class SessionReconciliationService
 
     private async Task<int> RetryDirectResumeCancellationsAsync(string runnerId, DateTime now, CancellationToken ct)
     {
-        var pending = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.RunnerId == runnerId && s.Status == SessionStatus.Stopping
-                && s.FailureReason == DirectResumeCancellation.PendingReason)
-            .ToListAsync(ct);
+        var pending = await _store.ListPendingCancellationsAsync(runnerId, ct);
         var finished = 0;
         foreach (var session in pending)
         {
@@ -212,7 +208,7 @@ public sealed class SessionReconciliationService
                 if (!await _directory!.Resolve(runnerId)
                     .CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
                     continue;
-                if (!await DirectResumeCancellation.CompleteAsync(_db, session.Id, cardId, session.StartedAt, now, ct))
+                if (!await _store.CompleteCancellationAsync(session.Id, cardId, session.StartedAt, now, ct))
                     continue;
 
                 if (_workspaceAdmission is not null)
@@ -230,29 +226,17 @@ public sealed class SessionReconciliationService
     private async Task<int> ReconcileSessionsAsync(
         IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, CancellationToken ct, string? ownerRunnerId)
     {
-        await using var transaction = _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct) : null;
-        var liveSessionsQuery = _db.AgentSessions.Where(s => LiveStatuses.Contains(s.Status));
-        liveSessionsQuery = ownerRunnerId is null
-            ? liveSessionsQuery.Where(s => s.RunnerId == null)
-            : liveSessionsQuery.Where(s => s.RunnerId == ownerRunnerId);
-        var liveSessions = await liveSessionsQuery.ToListAsync(ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct);
+        var liveSessions = await _store.ListLiveAsync(LiveStatuses, ownerRunnerId, ct);
         var exitedById = runnerSessions.Where(s => s.Status == "Exited").ToDictionary(s => s.SessionId);
         var exitedIds = exitedById.Keys.ToArray();
-        var terminalQuery = _db.AgentSessions.Where(s => exitedIds.Contains(s.Id)
-            && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed));
-        terminalQuery = ownerRunnerId is null
-            ? terminalQuery.Where(s => s.RunnerId == null)
-            : terminalQuery.Where(s => s.RunnerId == ownerRunnerId);
         // No Exited snapshot means nothing can match: skip the round trip (CARD-1149/1150 budgets).
-        var terminal = exitedIds.Length == 0 ? [] : await terminalQuery.ToListAsync(ct);
+        var terminal = exitedIds.Length == 0 ? [] : await _store.ListTerminalAsync(exitedIds, ownerRunnerId, ct);
         foreach (var row in terminal)
         {
             var snapshot = exitedById.GetValueOrDefault(row.Id);
             if (snapshot is null || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, row.StartedAt)) continue;
-            await _db.AgentSessions.FromSqlInterpolated(
-                $"""SELECT * FROM "AgentSessions" WHERE "Id" = {row.Id} FOR UPDATE""").AsNoTracking().SingleAsync(ct);
-            await _db.Entry(row).ReloadAsync(ct);
+            await LockAndReloadAsync(row, ct);
             if (row.Status is not (SessionStatus.Stopped or SessionStatus.Failed)
                 || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, row.StartedAt)) continue;
             if (!SessionExitEvidence.Apply(row, snapshot.ExitCode, snapshot.ExitSignal, snapshot.ExitStopIntent))
@@ -272,9 +256,7 @@ public sealed class SessionReconciliationService
 
         foreach (var session in liveSessions)
         {
-            await _db.AgentSessions.FromSqlInterpolated(
-                $"""SELECT * FROM "AgentSessions" WHERE "Id" = {session.Id} FOR UPDATE""").AsNoTracking().SingleAsync(ct);
-            await _db.Entry(session).ReloadAsync(ct);
+            await LockAndReloadAsync(session, ct);
             if (!LiveStatuses.Contains(session.Status) || DirectResumeCancellation.IsPending(session))
                 continue;
             // A Starting session may legitimately not have reached the runner yet.
@@ -342,9 +324,8 @@ public sealed class SessionReconciliationService
             return 0;
         }
 
-        await _db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         await _alerts.RaiseAsync(
             new AlertRaise(
                 AlertSeverity.Warning, "reconciler", "Reconciliation closed phantom session(s)",
@@ -363,6 +344,14 @@ public sealed class SessionReconciliationService
         return closedSessionIds.Count;
     }
 
+    private async Task LockAndReloadAsync(AgentSession session, CancellationToken ct)
+    {
+        // The original single-row lock read threw if the session disappeared after selection.
+        if (!await _rowLocks.LockAsync<AgentSession>(session.Id, ct))
+            throw new InvalidOperationException("Sequence contains no elements.");
+        await _store.ReloadAsync(session, ct);
+    }
+
     /// <summary>
     /// Ends a pass-1 run that closed nothing. The save is skipped when the tracker is clean, but an
     /// owned transaction is committed either way: the alert service saves through this context, so
@@ -370,12 +359,11 @@ public sealed class SessionReconciliationService
     /// flushed inside it, and disposing it uncommitted would roll them back. A commit runs no save
     /// interceptor. A caller's transaction stays the caller's to end.
     /// </summary>
-    private async Task CommitPassAsync(IDbContextTransaction? transaction, CancellationToken ct)
+    private async Task CommitPassAsync(ITransactionScope transaction, CancellationToken ct)
     {
-        if (_db.ChangeTracker.HasChanges())
-            await _db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        if (_store.HasChanges())
+            await _unitOfWork.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>
@@ -394,8 +382,7 @@ public sealed class SessionReconciliationService
         // CARD-1150: the same query also admits a Running session whose current Dispatched task
         // still owes a brief (none, or one Pending row that was never attempted). Receipts,
         // attempted rows and canceled rows stay out of this select. One round trip, no second sweep.
-        var candidates = InterruptedLaunchCandidates(owner);
-        var rows = await candidates.ToListAsync(ct);
+        var rows = await _store.ListInterruptedLaunchCandidatesAsync(owner, ct);
         if (rows.Count == 0)
             return;
 
@@ -412,7 +399,7 @@ public sealed class SessionReconciliationService
                 continue;
             if (_ownership.Owns(session.Id))
                 continue;
-            if (await CheckCompactionAdmission.BlocksGenericLaunchResumeAsync(_db, session.Id, session.StartedAt, ct))
+            if (await _store.BlocksLaunchResumeAsync(session.Id, session.StartedAt, ct))
                 continue;
 
             if (session.Status == SessionStatus.Starting)
@@ -434,45 +421,6 @@ public sealed class SessionReconciliationService
             var agent = await FindOwningAgentAsync(session.Id, ct);
             _ownership.ResumeInterrupted(session.Id, agent?.Id ?? Guid.Empty);
         }
-    }
-
-    /// <summary>
-    /// Pass 1c candidates. Starting rows stay in the select. A Running row is in it only when a
-    /// current Dispatched task on that session has no brief in the dispatch window, or exactly
-    /// the never-attempted Pending brief. A UserPrompt after dispatch excludes the row.
-    /// </summary>
-    private IQueryable<AgentSession> InterruptedLaunchCandidates(string? owner)
-    {
-        var query = _db.AgentSessions.Where(s =>
-            s.Status == SessionStatus.Starting
-            || (s.Status == SessionStatus.Running
-                && _db.AgentTasks.Any(t =>
-                    t.AgentSessionId == s.Id
-                    && t.Status == AgentTaskStatus.Dispatched
-                    && t.DispatchedAt != null
-                    && !_db.TranscriptEntries.Any(e =>
-                        e.AgentSessionId == s.Id
-                        && e.Kind == TranscriptKinds.UserPrompt
-                        && (e.Timestamp ?? e.CreatedAt) > t.DispatchedAt)
-                    && (!_db.SessionQueuedMessages.Any(m =>
-                            m.AgentSessionId == s.Id
-                            && m.Origin == QueuedMessageOrigin.Delegation
-                            && (m.ExecutionTaskId == t.Id || m.SourceTaskId == t.Id)
-                            && m.CreatedAt >= t.DispatchedAt)
-                        || _db.SessionQueuedMessages.Any(m =>
-                            m.AgentSessionId == s.Id
-                            && m.Origin == QueuedMessageOrigin.Delegation
-                            && m.ExecutionTaskId == t.Id
-                            && m.Status == QueuedMessageStatus.Pending
-                            && m.DeliveryAttempts == 0
-                            && m.SentAt == null
-                            && m.CanceledAt == null
-                            && m.LastDeliveryStartedAt == null
-                            && m.DeliveryVerdict == null
-                            && m.CreatedAt >= t.DispatchedAt)))));
-        return owner is null
-            ? query.Where(s => s.RunnerId == null)
-            : query.Where(s => s.RunnerId == owner);
     }
 
     /// <summary>
@@ -507,7 +455,7 @@ public sealed class SessionReconciliationService
 
             if (agent is not null)
             {
-                _db.AgentIncidents.Add(new AgentIncident
+                _store.AddIncident(new AgentIncident
                 {
                     Id = Guid.NewGuid(),
                     AgentId = agent.Id,
@@ -518,7 +466,7 @@ public sealed class SessionReconciliationService
                     FailureReason = runnerSession.Pending,
                     CreatedAt = now,
                 });
-                await _db.SaveChangesAsync(ct);
+                await _unitOfWork.SaveAsync(ct);
             }
 
             await _alerts.RaiseAsync(
@@ -538,7 +486,7 @@ public sealed class SessionReconciliationService
     }
 
     private Task<bool> IsChannelBoundAsync(Guid agentId, CancellationToken ct) =>
-        _db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == agentId, ct);
+        _store.HasChannelAsync(agentId, ct);
 
     /// <summary>
     /// Pass 3 (CARD-0056) — the mirror of pass 1: the runner is still serving a session the DB has
@@ -569,9 +517,7 @@ public sealed class SessionReconciliationService
             return 0;
 
         var ids = running.Select(s => s.SessionId).ToList();
-        var rows = await _db.AgentSessions
-            .Where(s => ids.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, ct);
+        var rows = await _store.FindSessionsAsync(ids, ct);
 
         var corrections = 0;
         var orphans = new List<Guid>();
@@ -736,11 +682,8 @@ public sealed class SessionReconciliationService
         }
 
         var probedGeneration = row.StartedAt;
-        await using var transaction = _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct) : null;
-        await _db.AgentSessions.FromSqlInterpolated(
-            $"""SELECT * FROM "AgentSessions" WHERE "Id" = {row.Id} FOR UPDATE""").AsNoTracking().SingleAsync(ct);
-        await _db.Entry(row).ReloadAsync(ct);
+        await using var transaction = await _unitOfWork.BeginAsync(ct);
+        await LockAndReloadAsync(row, ct);
         if (row.Status != SessionStatus.Failed
             || !SessionGeneration.Equal(row.StartedAt, probedGeneration))
         {
@@ -759,7 +702,7 @@ public sealed class SessionReconciliationService
         var claimed = agent is not null;
         if (agent is { Status: AgentStatus.Failed })
         {
-            await _db.Entry(agent).ReloadAsync(ct);
+            await _store.ReloadAsync(agent, ct);
             if (string.Equals(agent.PersistentSessionId, row.Id.ToString("D"), StringComparison.OrdinalIgnoreCase)
                 && agent.Status == AgentStatus.Failed)
             {
@@ -787,7 +730,7 @@ public sealed class SessionReconciliationService
 
         if (agent is not null && claimed)
         {
-            _db.AgentIncidents.Add(new AgentIncident
+            _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agent.Id,
@@ -802,9 +745,8 @@ public sealed class SessionReconciliationService
 
         try
         {
-            await _db.SaveChangesAsync(ct);
-            if (transaction is not null)
-                await transaction.CommitAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -930,23 +872,17 @@ public sealed class SessionReconciliationService
         {
             try
             {
-                var options = (DbContextOptions<AppDbContext>)_db.GetService<IDbContextOptions>();
-                await using var isolated = new AppDbContext(options);
-                if (!await isolated.AgentIncidents.AnyAsync(i => i.Id == escalation.IncidentId, ct))
+                await _store.PersistEscalationIncidentAsync(new AgentIncident
                 {
-                    isolated.AgentIncidents.Add(new AgentIncident
-                    {
-                        Id = escalation.IncidentId,
-                        AgentId = agent.Id,
-                        SessionId = row.Id,
-                        Kind = AgentIncidentKind.SessionReAdopted,
-                        Severity = AlertSeverity.Critical,
-                        Message = ColumnText.Clip(detail, AgentIncident.MessageMaxLength),
-                        FailureReason = ColumnText.Clip("ReAdoptCapReached", AgentIncident.FailureReasonMaxLength),
-                        CreatedAt = escalation.OriginalAt,
-                    });
-                    await isolated.SaveChangesAsync(ct);
-                }
+                    Id = escalation.IncidentId,
+                    AgentId = agent.Id,
+                    SessionId = row.Id,
+                    Kind = AgentIncidentKind.SessionReAdopted,
+                    Severity = AlertSeverity.Critical,
+                    Message = ColumnText.Clip(detail, AgentIncident.MessageMaxLength),
+                    FailureReason = ColumnText.Clip("ReAdoptCapReached", AgentIncident.FailureReasonMaxLength),
+                    CreatedAt = escalation.OriginalAt,
+                }, ct);
 
                 escalation.IncidentPersisted = true;
             }
@@ -1031,7 +967,7 @@ public sealed class SessionReconciliationService
     }
 
     private Task<Agent?> FindOwningAgentAsync(Guid sessionId, CancellationToken ct) =>
-        _db.Agents.FirstOrDefaultAsync(a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+        _store.FindClaimantAsync(sessionId, ct);
 
     /// <summary>
     /// Raises the alert, and hangs an incident off the owning agent when there is one. The incident
@@ -1048,7 +984,7 @@ public sealed class SessionReconciliationService
     {
         if (agent is not null)
         {
-            _db.AgentIncidents.Add(new AgentIncident
+            _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agent.Id,
@@ -1061,7 +997,7 @@ public sealed class SessionReconciliationService
                 FailureReason = ColumnText.Clip(failureReason, AgentIncident.FailureReasonMaxLength),
                 CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
             });
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
         }
 
         await _alerts.RaiseAsync(
@@ -1086,9 +1022,7 @@ public sealed class SessionReconciliationService
     private async Task<int> ReconcileAgentsAsync(DateTime now, CancellationToken ct)
     {
         var agentGrace = TimeSpan.FromMilliseconds(Math.Max(0, _settings.AgentGraceMs));
-        var workingAgents = await _db.Agents
-            .Where(a => a.Status == AgentStatus.Running)
-            .ToListAsync(ct);
+        var workingAgents = await _store.ListRunningAgentsAsync(ct);
 
         var changedAgentIds = new List<Guid>();
         foreach (var agent in workingAgents)
@@ -1101,8 +1035,7 @@ public sealed class SessionReconciliationService
                 continue;
 
             var hasLiveSession = Guid.TryParse(agent.PersistentSessionId, out var sessionId)
-                && await _db.AgentSessions.AnyAsync(
-                    s => s.Id == sessionId && LiveStatuses.Contains(s.Status), ct);
+                && await _store.HasLiveSessionAsync(sessionId, LiveStatuses, ct);
             if (hasLiveSession)
                 continue;
 
@@ -1117,7 +1050,7 @@ public sealed class SessionReconciliationService
         if (changedAgentIds.Count == 0)
             return 0;
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await _alerts.RaiseAsync(
             new AlertRaise(
                 AlertSeverity.Warning, "reconciler", "Reconciliation failed phantom Working agent(s)",
@@ -1182,10 +1115,7 @@ public sealed class SessionReconciliationService
             .ToList();
 
         var runningIds = running.Select(s => s.SessionId).ToList();
-        var knownIds = await _db.AgentSessions
-            .Where(s => runningIds.Contains(s.Id))
-            .Select(s => s.Id)
-            .ToListAsync(ct);
+        var knownIds = await _store.ListKnownIdsAsync(runningIds, ct);
         var known = knownIds.ToHashSet();
         var unclaimed = running.Where(s => !known.Contains(s.SessionId)).ToList();
 
@@ -1211,7 +1141,7 @@ public sealed class SessionReconciliationService
             || (!census.IsUnavailable && surplus > _settings.PtyHostSurplusCriticalThreshold);
         var severity = critical ? AlertSeverity.Critical : AlertSeverity.Warning;
 
-        var liveDbRows = await _db.AgentSessions.CountAsync(s => LiveStatuses.Contains(s.Status), ct);
+        var liveDbRows = await _store.CountLiveAsync(LiveStatuses, ct);
         var oldestUnclaimed = unclaimed.Count == 0
             ? (TimeSpan?)null
             : now - unclaimed.Min(s => s.StartedAt);

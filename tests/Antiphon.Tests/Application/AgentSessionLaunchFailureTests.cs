@@ -828,8 +828,10 @@ public class AgentSessionLaunchFailureTests
                 orchestrator.Pause();
                 (await orchestrator.PollTickAsync(ct)).Reconciled.ShouldBe(0);
 
+                var reconciliationDb = sweep.ServiceProvider.GetRequiredService<AppDbContext>();
                 var reconciliation = new SessionReconciliationService(
-                    sweep.ServiceProvider.GetRequiredService<AppDbContext>(), host.Local,
+                    new SessionReconciliationStore(reconciliationDb), new EfUnitOfWork(reconciliationDb),
+                    new EfRowLocks(reconciliationDb), HerdrLane.ForContext(reconciliationDb), host.Local,
                     sweep.ServiceProvider.GetRequiredService<IEventBus>(), sweep.ServiceProvider.GetRequiredService<IAlertService>(),
                     new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
                     new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
