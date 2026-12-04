@@ -192,7 +192,8 @@ public sealed class ReviewService(
         // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
         // open run for the captured repository identity and PR number is returned unchanged.
         // GitHub #88/#94: a dry run is never the PR's open run, so it neither blocks nor replaces a live review.
-        var dryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.DryRun;
+        // GitHub #145: a repo's ShadowUntil keeps its runs dry until that moment, then they start live on their own.
+        var dryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.IsDryRunAt(Now());
         var openKey = request.Host == ReviewHost.GitHub && !dryRun ? pr.Repository?.Key : null;
         var openNumber = openKey is null ? null : request.PrNumber;
         if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)

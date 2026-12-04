@@ -175,6 +175,23 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #88: every new run is a dry run (nothing sent to the code host), for shadowing a repo before going live.</summary>
     public bool DryRun { get; set; }
 
+    /// <summary>
+    /// GitHub #145: every run started before this moment is a dry run, and runs start live from then on, so a newly polled
+    /// repo starts silent and goes live on its own. A date without a time is midnight UTC, and a time without an offset is
+    /// UTC. Null (the default) shadows nothing; <see cref="DryRun"/> true keeps every run dry whatever the date.
+    /// </summary>
+    public DateTime? ShadowUntil { get; set; }
+
+    /// <summary>GitHub #88/#145: whether a run started at <paramref name="utcNow"/> is a dry run under this policy.</summary>
+    public bool IsDryRunAt(DateTime utcNow) => DryRun || (ShadowUntil is { } until && utcNow < AsUtc(until));
+
+    private static DateTime AsUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
+
     /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
     public ReviewSarifSettings? Sarif { get; set; }
 
@@ -271,6 +288,7 @@ public sealed class ReviewPolicySettings
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.DryRun = entry.DryRun ?? DryRun;
+        policy.ShadowUntil = entry.ShadowUntil ?? ShadowUntil;
         policy.Sarif = entry.Sarif ?? Sarif;
         policy.FileConventions = entry.FileConventions ?? FileConventions;
         policy.Facts = entry.Facts ?? Facts;
@@ -365,6 +383,9 @@ public sealed class ReviewRepoPolicySettings
     public int? CrossCheckDedupeLines { get; set; }
 
     public bool? DryRun { get; set; }
+
+    /// <summary>GitHub #145: this repo's runs are dry runs until this moment (see the instance <c>ShadowUntil</c>).</summary>
+    public DateTime? ShadowUntil { get; set; }
 
     public ReviewSarifSettings? Sarif { get; set; }
 
