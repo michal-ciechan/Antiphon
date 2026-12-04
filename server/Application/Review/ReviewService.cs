@@ -4,11 +4,13 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -37,7 +39,11 @@ public sealed class ReviewService(
     IReviewRepoAccess? repoAccess = null,
     Decisions.DecisionChain? decisions = null,
     CliReviewAgentRunner? cliReviewers = null,
-    IOptions<ReviewKafkaEventSettings>? kafkaEvents = null)
+    IOptions<ReviewKafkaEventSettings>? kafkaEvents = null,
+    ReviewConfigEvents? configEvents = null,
+    IReviewExtensionRegistry? extensions = null,
+    ILogger<ReviewService>? logger = null,
+    IOptions<ReviewTraceViewerSettings>? traceViewer = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -69,6 +75,7 @@ public sealed class ReviewService(
     public ReviewViewerDto GetViewer() => viewer.ToDto() with
     {
         MaySaveInstanceWorkflow = reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer),
+        TraceViewerUrl = traceViewer?.Value.NormalizedViewerUrl,
     };
 
     // ---- Runs ----
@@ -136,7 +143,7 @@ public sealed class ReviewService(
         CreateRunAsync(request, trigger, steerPrompt, repositoryKey: null, ct);
 
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
-        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct)
+        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -225,6 +232,7 @@ public sealed class ReviewService(
             WorkflowName = workflow.Name,
             WorkflowHash = workflow.Hash,
             WorkflowRevisionId = workflow.Id,
+            TemplateSnapshotJson = templateCandidate is null ? null : ReviewWalk.ToJson(templateCandidate),
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,
@@ -711,8 +719,10 @@ public sealed class ReviewService(
             {
                 if (!binding.Host.Capabilities.CanPostReviews)
                     throw new ConflictException("The code host takes no reviews.", "review_host_cannot_post");
+                // GitHub #135: a review is never posted with an empty body; one recorded before the guard keeps a heading.
+                var body = ReviewPostGuard.IsEmpty(recorded.Body) ? $"**Antiphon review**, round {run.Round}" : recorded.Body!;
                 var posted = await WriteCodeHostAsync(() =>
-                    binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, recorded.Body ?? "", recorded.Comments ?? []), ct));
+                    binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, body, recorded.Comments ?? []), ct));
                 var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id && f.ExternalCommentId == null).ToListAsync(ct);
                 foreach (var comment in posted.Comments)
                 {
@@ -774,10 +784,12 @@ public sealed class ReviewService(
             throw new ConflictException("Only a dry run of a pull request can be published.", "review_not_a_dry_run");
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
             throw new ConflictException($"The dry run is still {run.Status}; publish it once it has settled.", "review_dry_run_in_progress");
-        if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review") is not { Sha: { Length: > 0 } sha } recorded)
+        // GitHub #135: a recorded review with no body and no comments is never posted.
+        if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review" && (!ReviewPostGuard.IsEmpty(w.Body) || w.Comments is { Count: > 0 }))
+            is not { Sha: { Length: > 0 } sha } recorded)
             throw new ConflictException("The dry run recorded no review to publish.", "review_dry_run_nothing_recorded");
 
-        var binding = router.Resolve(run.Subject);
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
         if (!Same(pr.HeadSha, sha))
             throw new ConflictException(
@@ -825,6 +837,7 @@ public sealed class ReviewService(
 
         var binding = router.Resolve(run.Subject);
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
+        binding = router.AuditWrites(binding, run.Id, pr.HeadSha);
         var now = Now();
         await SyncThreadsAsync(run, now, ct);
         var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
@@ -906,7 +919,7 @@ public sealed class ReviewService(
     {
         try
         {
-            var binding = router.Resolve(run.Subject);
+            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
             if (binding.Host.Capabilities.CanPostConversation)
                 await binding.Host.PostConversationCommentAsync(binding.Target, "**Antiphon review finished**\n\n" + report.Summary(), ct);
         }
@@ -985,15 +998,23 @@ public sealed class ReviewService(
         CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
     {
         var settings = policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify;
-        if (!settings.Enabled || decisions is null || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
+        var extension = extensions is null || string.IsNullOrWhiteSpace(settings.Extension) ? null : settings.Extension;
+        if (!settings.Enabled || (decisions is null && extension is null) || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
             return null;
         var last = run.Iterations.Where(i => i.HeadSha != null).MaxBy(i => i.Iteration);
         var scope = new FixVerifyScope(baseSha ?? last?.BaseSha ?? run.Subject.BaseSha, last?.BaseSha, finalHead, reviewedHead,
             f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue));
         try
         {
-            var result = await new ReviewFixVerifier(decisions, settings, () => now)
-                .VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => db.ReviewFindingEvents.Add(e), null, ct);
+            var cache = new ReviewExtensionCallCache();
+            var context = new ReviewExtensionContext(run.GitHubRepositoryKey, run.GitHubPrNumber, scope.BaseSha, scope.Head, run.Round);
+            var verifier = new ReviewFixVerifier(decisions, settings, () => now)
+            {
+                CallExtension = extension is null ? null
+                    : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(extensions!, cache, context, extension,
+                        ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
+            };
+            var result = await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => db.ReviewFindingEvents.Add(e), null, ct);
             return result.Report;
         }
         catch (CodeHostException)
@@ -1173,7 +1194,7 @@ public sealed class ReviewService(
             return;
         try
         {
-            var binding = router.Resolve(run.Subject);
+            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
             if (!binding.Host.Capabilities.SupportsCommitStatuses)
                 return;
             // The run link Publish posts (GH-59): an absent or invalid base posts no link.
@@ -1256,18 +1277,26 @@ public sealed class ReviewService(
     public async Task<(Guid Id, string Hash)> EnsureEffectiveRevisionAsync(CancellationToken ct)
     {
         var (workflow, name, overlay) = workflows.ResolveEffective();
+        (Guid Id, string Hash) effective;
         if (overlay is null && workflow is not null)
-            return (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
-        if (workflow is not null)
+            effective = (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
+        else if (workflow is not null)
         {
             var hash = workflow.Hash();
-            return (await EnsureRevisionAsync(workflow, name, hash, ct), hash);
+            effective = (await EnsureRevisionAsync(workflow, name, hash, ct), hash);
+        }
+        else
+        {
+            var prefix = workflows.OverlayRevisionPrefix + " ";
+            var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Name.StartsWith(prefix))
+                .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Id, w.Hash }).FirstOrDefaultAsync(ct);
+            effective = lastGood is not null ? (lastGood.Id, lastGood.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
         }
 
-        var prefix = workflows.OverlayRevisionPrefix + " ";
-        var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Name.StartsWith(prefix))
-            .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Id, w.Hash }).FirstOrDefaultAsync(ct);
-        return lastGood is not null ? (lastGood.Id, lastGood.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
+        if (configEvents is { Enabled: true })
+            await configEvents.ObserveAsync("review:default-workflow", "review.workflow.revision_activated", null,
+                effective.Hash, new { id = effective.Id, hash = effective.Hash, scope = "Default" }, ct);
+        return effective;
     }
 
     /// <summary>The stored revision of the default workflow, created on first use (design 3.3).</summary>
@@ -1487,14 +1516,17 @@ public sealed class ReviewService(
             Action = request.Action,
             ActorLogin = viewer.Login,
             ActorDisplayName = viewer.DisplayName,
+            ViaByoaKeyId = viewer.ByoaKeyId,
             ReasonCategory = request.ReasonCategory,
             Scope = request.Action is ReviewFindingAction.Dismiss ? request.Scope ?? ReviewDismissScope.Instance : request.Scope,
             Text = string.IsNullOrWhiteSpace(request.Text) ? null : request.Text.Trim(),
             SyncState = ReviewSyncState.Pending,
             CreatedAt = now,
         };
-        db.Add(evt);
+        // The navigation first, then the context: db.Add's fix-up already puts evt into the loaded finding.Events, so
+        // adding it to the list afterwards listed the event twice in the response (GitHub #133). Fix-up skips one already there.
         finding.Events.Add(evt);
+        db.Add(evt);
         finding.SyncState = ReviewSyncState.Pending;
         finding.UpdatedAt = now;
     }
@@ -1689,6 +1721,7 @@ public sealed class ReviewService(
         gate.Decision = request.Decision;
         gate.DecidedAt = now;
         gate.DecidedBy = viewer.Login;
+        gate.DecidedViaByoaKeyId = viewer.ByoaKeyId;
         gate.SteerPrompt = steer;
         if (gate.NodeId is not null)
         {
@@ -1698,7 +1731,7 @@ public sealed class ReviewService(
                 waiting.Status = ReviewNodeStatus.Succeeded;
                 waiting.Outcome = decision.Outcome;
                 waiting.CompletedAt = now;
-                waiting.Summary = $"{request.Decision} by {viewer.Login}";
+                waiting.Summary = $"{request.Decision} by {viewer.Login}{ReviewViewer.Via(viewer.ByoaKeyId)}";
             }
         }
 
@@ -1752,11 +1785,57 @@ public sealed class ReviewService(
         }
 
         run.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
+        // GitHub #135: the decision commits under the run's write lock (the lock a walk's save and a close take) and only while the
+        // gate is still open, so of two racing decisions one wins and the other is refused; the winner posts the decision once.
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalk.LockIterationWriteAsync(db, run.Id, ct);
+            var current = await db.ReviewGates.AsNoTracking().Where(g => g.Id == gate.Id).Select(g => g.Status).SingleAsync(ct);
+            if (current == ReviewQueueItemStatus.Done)
+            {
+                db.ChangeTracker.Clear();
+                throw new ConflictException($"Review gate {gateId} is already decided.", "review_gate_decided");
+            }
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if (walked)
+            await PostGateDecisionAsync(run, gate, request.Decision, ct);
         await PublishAsync(run.Id, ct);
         if (decision.Transition == ReviewGateTransition.StartIteration || (walked && decision.Transition == ReviewGateTransition.FollowEdge))
             executor.Wake();
         return await GetRunAsync(run.Id, ct);
+    }
+
+    /// <summary>
+    /// GitHub #135: a decided approval or review gate says so on the PR: approved by whom, another round with its steer, or closed.
+    /// Called once, by the request whose decision committed (<see cref="DecideAsync"/>), so the post is once per gate decision. A
+    /// dry run records it instead. Best effort: a host without conversation comments or a refused post leaves the decision as it is.
+    /// </summary>
+    private async Task PostGateDecisionAsync(ReviewRun run, ReviewGate gate, ReviewGateDecision decision, CancellationToken ct)
+    {
+        if (gate.Kind == ReviewGateKind.MergeGate || run.Subject.PrNumber is null)
+            return;
+        var body = ReviewGateSummary.DecisionBody(gate.Kind, decision, gate.DecidedBy ?? viewer.Login, ReviewViewer.Via(gate.DecidedViaByoaKeyId),
+            gate.SteerPrompt, run.Round, ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id));
+        if (ReviewPostGuard.SkipEmpty(body, logger, run.Id, $"decision on gate {gate.Id}"))
+            return;
+        try
+        {
+            var binding = router.Resolve(run.Subject);
+            var host = run.DryRun ? new ReviewDryRunCodeHost(binding.Host, run, Now) : binding.Host;
+            if (!host.Capabilities.CanPostConversation)
+                return;
+            await host.PostConversationCommentAsync(binding.Target, body, ct);
+            if (run.DryRun)
+                await db.SaveChangesAsync(ct);
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogWarning("Review run {RunId}: the decision on gate {GateId} was not posted to the code host: {Message}", run.Id, gate.Id, ex.Message);
+        }
     }
 
     private async Task<ReviewGate> OpenGateAsync(Guid gateId, CancellationToken ct)
@@ -1940,10 +2019,11 @@ public sealed class ReviewService(
                 if (includeUsage && task.Status == AgentTaskStatus.Working
                     && task.AgentSessionId is { } sessionId && task.DispatchedAt is { } dispatchedAt)
                 {
-                    var spend = await usage.ForSessionAsync(sessionId, dispatchedAt, now, ct);
+                    var spend = await DelegationUsageRollup.ForSessionAsync(
+                        usage, sessionId, task.AgentKind, dispatchedAt, now, ct);
                     execution = execution with
                     {
-                        InputTokens = spend.InputTokens + spend.CacheReadTokens + spend.CacheCreationTokens,
+                        InputTokens = spend.TotalInputTokens,
                         OutputTokens = spend.OutputTokens,
                     };
                 }
@@ -2062,8 +2142,19 @@ public sealed class ReviewService(
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
             NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd,
-            NodeApprovalFields.Read(n));
+            NodeApprovalFields.Read(n))
+        {
+            CacheReason = CacheReason(n),
+        };
     }
+
+    /// <summary>GitHub #136: the reason the step kept, else a fixed one for a bypass; null when the cache was not in play.</summary>
+    public static string? CacheReason(ReviewNodeExecution n) => n.CacheStatus switch
+    {
+        null => null,
+        ReviewModelCacheOutcome.Bypassed => Cache.ReviewModelCacheExplainer.BypassedReason,
+        _ => Cache.ReviewModelCacheRecord.Reason(n.OutputJson),
+    };
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>
     private ReviewGateDto ToDto(ReviewGate g, GateSubject subject, WorkflowDefinition workflow)
@@ -2073,7 +2164,8 @@ public sealed class ReviewService(
         return new ReviewGateDto(
             g.Id, g.RunId, g.Kind, g.Status, g.TeamKey, g.AssigneeLogin, g.AssigneeDisplayName, g.OpenedAt, g.DecidedAt, g.DecidedBy,
             g.Decision, g.SteerPrompt, g.Reasons, allowed.Select(rule => rule.Decision).ToArray(), cannot is null, cannot,
-            g.Passes.OrderBy(p => p.At).Select(p => new GatePassDto(p.Login, p.Reason, p.At)).ToList());
+            g.Passes.OrderBy(p => p.At).Select(p => new GatePassDto(p.Login, p.Reason, p.At)).ToList(),
+            g.DecidedViaByoaKeyId is not null);
     }
 
     public static ReviewFindingDto ToDto(ReviewFinding f) => new(
@@ -2081,7 +2173,7 @@ public sealed class ReviewService(
         f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
         f.ExternalThreadUrl,
         f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
-            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt)).ToList());
+            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList());
 
     private static ReviewNodeExecution PendingIntake(Guid runId, int iteration, int sequence) => new()
     {

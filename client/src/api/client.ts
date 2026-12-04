@@ -165,6 +165,13 @@ export async function apiGet<T>(path: string): Promise<T> {
   return handleResponse<T>(response)
 }
 
+/** A GET whose body is text rather than JSON (an NDJSON export, for example); a failure rejects as `apiGet` does. */
+export async function apiGetText(path: string): Promise<string> {
+  const response = await apiFetch(path, { method: 'GET' })
+  if (!response.ok) return handleResponse<string>(response)
+  return response.text()
+}
+
 export async function apiPost<T>(path: string, body: unknown, headers?: Record<string, string>): Promise<T> {
   const response = await apiFetch(path, {
     method: 'POST',

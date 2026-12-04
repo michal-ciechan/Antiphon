@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Review.Extensions.Mcp;
 using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -43,6 +44,32 @@ public sealed class McpReviewExtensionBackendTests
         fake.Methods.ShouldBeEmpty();
     }
 
+    [Test]
+    public async Task Reuses_listings_and_idempotent_results_with_server_credentials()
+    {
+        var methods = new List<string>();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Secrets:McpCatalog"] = "fake-catalog-token" }).Build();
+        var settings = new McpReviewExtensionSettings
+        {
+            McpAllowedHosts = ["catalog.example.invalid"],
+            McpServers = { ["catalog"] = "https://catalog.example.invalid/mcp" },
+            McpBearerSecrets = { ["catalog"] = "Secrets:McpCatalog" },
+            McpToolListCacheSeconds = 60,
+            Extensions = { ["owners"] = new() { Server = "catalog", Tool = "get_owner", Idempotent = true, CacheSeconds = "60" } },
+        };
+        var backend = new McpReviewExtensionBackend(new SettingsMonitor(settings), configuration)
+        {
+            CreateHandler = () => new FakeMcpServer("ok", methods, "fake-catalog-token"),
+        };
+        (await backend.InvokeAsync("owners", Request, CancellationToken.None)).CacheHit.ShouldBeFalse();
+        (await backend.InvokeAsync("owners", Request, CancellationToken.None)).CacheHit.ShouldBeTrue();
+        var anotherPr = Request with { Context = Request.Context with { PullRequest = 3 } };
+        (await backend.InvokeAsync("owners", anotherPr, CancellationToken.None)).Status.ShouldBe("ok");
+        methods.Count(method => method == "tools/list").ShouldBe(1);
+        methods.Count(method => method == "tools/call").ShouldBe(2);
+    }
+
     private static McpReviewExtensionBackend Backend(FakeMcpServer fake, string host) => new(new SettingsMonitor(new()
     {
         McpAllowedHosts = [host],
@@ -57,14 +84,19 @@ public sealed class McpReviewExtensionBackendTests
         public IDisposable? OnChange(Action<McpReviewExtensionSettings, string?> listener) => null;
     }
 
-    private sealed class FakeMcpServer(string outcome) : HttpMessageHandler
+    private sealed class FakeMcpServer(string outcome, List<string>? methods = null, string? credential = null) : HttpMessageHandler
     {
-        public List<string> Methods { get; } = [];
+        public List<string> Methods { get; } = methods ?? [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             request.Method.ShouldBe(HttpMethod.Post);
             request.RequestUri!.AbsoluteUri.ShouldBe("https://catalog.example.invalid/mcp");
+            if (credential is not null)
+            {
+                request.Headers.Authorization?.Scheme.ShouldBe("Bearer");
+                request.Headers.Authorization?.Parameter.ShouldBe(credential);
+            }
             using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
             var message = json.RootElement;
             var method = message.GetProperty("method").GetString()!;
@@ -78,6 +110,8 @@ public sealed class McpReviewExtensionBackendTests
                     {"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"test","version":"1"}}
                     """);
 
+            if (method == "tools/list")
+                return Response(id, """{"tools":[{"name":"get_owner","inputSchema":{"type":"object"}}]}""");
             method.ShouldBe("tools/call");
             var parameters = message.GetProperty("params");
             parameters.GetProperty("name").GetString().ShouldBe("get_owner");

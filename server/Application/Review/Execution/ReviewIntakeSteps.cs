@@ -47,7 +47,9 @@ public static class ReviewIntakeSteps
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending,
             $"Picked up by Antiphon (round {walk.Run.Round}, iteration {walk.Iteration.Iteration})", ct);
         var scope = await walk.ScopeAsync(ct);
-        var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note));
+        // GitHub #137: the scope's size is counted as intake's is, without the SizeExclude files, with the total beside it.
+        var size = ReviewSize.Measure(scope.Files, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Services.GetService<ReviewFileClassifier>());
+        var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note, size));
         NodeUsage? usage = null;
         var output = new Dictionary<string, object?> { ["range"] = scope.Range, ["description"] = scope.Description };
 
@@ -133,7 +135,7 @@ public static class ReviewIntakeSteps
             var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, token);
             var diff = await walk.DiffAsync(scope.Range, token);
             var note = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
-            window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
+            window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
             return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
         }, ct);
         var chain = ReviewWorkflowSteps.ChainName(node);
@@ -154,7 +156,7 @@ public static class ReviewIntakeSteps
         run.Categories = run.Categories.Union(outcome.Categories, StringComparer.Ordinal).ToList();
         var others = decided.Calls.Where(c => c.Outcome == "ok" && c.Provider != usage.Provider).Select(c => c.Provider).Distinct().ToList();
         var summary = ReviewCategorisation.Describe(outcome) + (others.Count > 0 ? $"; escalated to {string.Join(", ", others)}" : "")
-            + (window is { Complete: false } ? $"\nSaw {window.Describe()}" : "");
+            + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"Categorised: {outcome.ChangeKind}", ct);
         return NodeResult.Ok(outcome.ChangeKind, summary, outcome, usage);
     }

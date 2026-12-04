@@ -4,6 +4,8 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Options;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -12,19 +14,26 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>One raw part of an execution: <c>pack</c>, or a reviewer attempt's <c>input</c> (brief) or <c>output</c> (answer).</summary>
 public sealed record ReviewExecutionArtifactDto(string Part, int? Attempt, Guid? TaskId, bool Available, string? Reason);
 
+public sealed record RetainedReviewTranscriptDto(string Part, int Attempt, Guid? TaskId, string? Status,
+    DateTimeOffset? CapturedAt, string? NativeConversationId, bool Truncated);
+
+public sealed record RetainedReviewTranscriptEventsDto(IReadOnlyList<string> Events, int? NextOffset);
+
 public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKind Kind, IReadOnlyList<ReviewExecutionArtifactDto> Items);
 
 /// <summary>
 /// Lists and pages stored one-shot artifacts or delegated reviewer task text by scoped execution id.
 /// </summary>
 public sealed class ReviewExecutionArtifactReadService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer,
-    IReviewArtifactStore artifacts)
+    IReviewArtifactStore artifacts, IOptions<ReviewArtifactSettings>? settings = null)
 {
     public const string Pack = "pack";
     public const string Input = "input";
     public const string Output = "output";
     public const string Expired = "expired";
     public const string Pending = "pending";
+
+    private bool Exclude => settings?.Value.ExcludePullRequestText == true;
 
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
@@ -39,17 +48,32 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             var location = execution.Location;
             var parts = await artifacts.ListAsync(location, ct);
             var inputs = parts.Where(part => part.Part == Input).Select(part => part.Attempt).ToHashSet();
-            var outputs = parts.Where(part => part.Part == Output).Select(part => part.Attempt).ToHashSet();
-            var transcripts = parts.Where(part => part.Part == ReviewCliTranscript.Part).Select(part => part.Attempt).Order();
+            var outputs = parts.Where(part => part.Part == ReviewArtifactParts.OutputMetadata || !Exclude && part.Part == Output)
+                .Select(part => part.Attempt).ToHashSet();
+            var extra = parts.Where(part => part.Part is ReviewArtifactParts.PromptSpans or ReviewArtifactParts.PackSpans
+                or ReviewArtifactParts.Pack || !Exclude && ReviewArtifactParts.IsTranscript(part.Part));
+            if (Exclude)
+            {
+                foreach (var attempt in inputs.ToArray())
+                    if (await ReadStoredAsync(location, attempt, Input, ct) is null)
+                        inputs.Remove(attempt);
+            }
+
             var retained = inputs.Union(outputs).Order().SelectMany(attempt => new ReviewExecutionArtifactDto[]
             {
                 new(Input, attempt, null, inputs.Contains(attempt), inputs.Contains(attempt) ? null : Expired),
                 new(Output, attempt, null, outputs.Contains(attempt), outputs.Contains(attempt) ? null : Pending),
-            }).Concat(transcripts.Select(attempt => new ReviewExecutionArtifactDto(
-                ReviewCliTranscript.Part, attempt, null, true, null))).ToArray();
-            if (retained.Length > 0)
+            }).ToList();
+            foreach (var part in extra.OrderBy(part => part.Attempt))
+            {
+                if (!Exclude || await ReadStoredAsync(location, part.Attempt, part.Part, ct) is not null)
+                    retained.Add(new(part.Part, part.Attempt, null, true, null));
+            }
+            if (retained.Count > 0)
                 return new(executionId, execution.Kind, retained);
         }
+        if (Exclude)
+            return new(executionId, execution.Kind, []);
         if (NoRawReason(execution) is { } none)
             return new(executionId, execution.Kind, [new(Input, null, null, false, none), new(Output, null, null, false, none)]);
 
@@ -68,6 +92,58 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             items.Add(new(Output, attempt, taskId, kept && hasAnswer, !kept ? Expired : hasAnswer ? null : Pending));
         }
         return new(executionId, execution.Kind, items);
+    }
+
+    public async Task<IReadOnlyList<RetainedReviewTranscriptDto>> ListTranscriptsAsync(
+        Guid runId, Guid executionId, Guid? taskId, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        if (Exclude || !artifacts.Enabled) return [];
+        var parts = await artifacts.ListAsync(execution.Location, ct);
+        var result = new List<RetainedReviewTranscriptDto>();
+        foreach (var part in parts.Where(part => ReviewArtifactParts.IsTranscript(part.Part)).OrderBy(part => part.Attempt))
+        {
+            var text = await artifacts.ReadAsync(execution.Location, part.Attempt, part.Part, ct);
+            if (text is null) continue;
+            var header = RetainedTranscriptHeader.Parse(text);
+            if (taskId is not null && taskId != header?.TaskId) continue;
+            result.Add(new(part.Part, part.Attempt, header?.TaskId, header?.Status, header?.CapturedAt,
+                header?.NativeConversationId, header?.Truncated == true));
+        }
+        return result.OrderBy(item => item.Attempt).ThenBy(item => item.CapturedAt).ToArray();
+    }
+
+    public async Task<RetainedReviewTranscriptEventsDto> ReadTranscriptEventsAsync(Guid runId, Guid executionId,
+        string part, int attempt, Guid? taskId, int offset, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        if (!ReviewArtifactParts.IsTranscript(part) || attempt < 1 || offset < 0 || Exclude || !artifacts.Enabled)
+            throw reads.NotFound("Review transcript", executionId.ToString());
+        var text = await artifacts.ReadAsync(execution.Location, attempt, part, ct);
+        if (text is null || taskId is not null && RetainedTranscriptHeader.Parse(text)?.TaskId != taskId)
+            throw reads.NotFound("Review transcript", executionId.ToString());
+
+        using var reader = new StringReader(text);
+        for (var index = 0; index < offset && reader.ReadLine() is not null; index++) { }
+        var events = new List<string>();
+        var bytes = 0;
+        while (events.Count < 50 && bytes < 64 * 1024 && reader.ReadLine() is { } line)
+        {
+            // Oversized events remain available through the raw, byte-paged artifact endpoint.
+            if (Encoding.UTF8.GetByteCount(line) > 16 * 1024)
+                line = """{"type":"antiphon_large_event","description":"Open the raw artifact to read this event."}""";
+            events.Add(line);
+            bytes += Encoding.UTF8.GetByteCount(line);
+        }
+        return new(events, reader.Peek() < 0 ? null : offset + events.Count);
+    }
+
+    internal async Task<string?> ReadTemplateRenderAsync(Guid runId, Guid executionId, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        return !Exclude && artifacts.Enabled
+            ? await artifacts.ReadAsync(execution.Location, 1, ReviewArtifactParts.TemplateRender, ct)
+            : null;
     }
 
     public async Task<ReviewExecutionSummaryPageDto> ReadPageAsync(Guid runId, Guid executionId, string part, int? attempt,
@@ -123,17 +199,43 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
     {
         string? text = null;
-        if (artifacts.Enabled && part is Input or Output or ReviewCliTranscript.Part)
+        if (artifacts.Enabled && (part is Input or Output or Pack or ReviewArtifactParts.PromptSpans
+            or ReviewArtifactParts.PackSpans || ReviewArtifactParts.IsTranscript(part)))
         {
             var location = execution.Location;
             var selected = attempt ?? (await artifacts.ListAsync(location, ct))
-                .Where(entry => entry.Part == part).Select(entry => entry.Attempt).DefaultIfEmpty().Max();
+                .Where(entry => entry.Part == part || part == Output && entry.Part == ReviewArtifactParts.OutputMetadata)
+                .Select(entry => entry.Attempt).DefaultIfEmpty().Max();
             if (selected > 0)
-                text = await artifacts.ReadAsync(location, selected, part, ct);
+                text = await ReadStoredAsync(location, selected, part, ct);
         }
-        if (text is null && NoRawReason(execution) is null)
+        if (text is null && !Exclude && NoRawReason(execution) is null)
             text = await ReadAsync(execution, part, attempt, ct);
         return text;
+    }
+
+    private async Task<string?> ReadStoredAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
+    {
+        if (part == Output)
+        {
+            var metadata = await artifacts.ReadAsync(location, attempt, ReviewArtifactParts.OutputMetadata, ct);
+            if (metadata is not null || Exclude)
+                return metadata;
+        }
+
+        if (!Exclude)
+            return await artifacts.ReadAsync(location, attempt, part, ct);
+
+        var pair = part switch
+        {
+            Input or ReviewArtifactParts.PromptSpans => (Input, ReviewArtifactParts.PromptSpans),
+            Pack or ReviewArtifactParts.PackSpans => (Pack, ReviewArtifactParts.PackSpans),
+            _ => default,
+        };
+        if (pair.Item1 is null) return null;
+        var input = await artifacts.ReadAsync(location, attempt, pair.Item1, ct);
+        var map = await artifacts.ReadAsync(location, attempt, pair.Item2, ct);
+        return ReviewPromptArtifacts.IsExcluded(map, input) ? part == pair.Item1 ? input : map : null;
     }
 
     private async Task<string?> ReadAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)

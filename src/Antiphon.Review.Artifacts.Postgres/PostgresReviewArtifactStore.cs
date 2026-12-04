@@ -106,6 +106,53 @@ public sealed class PostgresReviewArtifactStore(Func<NpgsqlConnection> createCon
         return await command.ExecuteNonQueryAsync(ct);
     }
 
+    // GitHub #134: the run-aware pruner. Rows are grouped and deleted by their RunId column only.
+    public bool CanPrune => true;
+
+    public async Task<ReviewArtifactInventory> InventoryAsync(CancellationToken ct)
+    {
+        await using var connection = createConnection();
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT "RunId", min("CreatedAt"), max("LastWrittenAt"), count(*)::int, coalesce(sum(octet_length("Body")), 0)::bigint
+            FROM "ReviewArtifactBlobs" GROUP BY "RunId"
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var runs = new List<ReviewArtifactRunUsage>();
+        while (await reader.ReadAsync(ct))
+            runs.Add(new(reader.GetGuid(0), DateOnly.FromDateTime(reader.GetDateTime(1)),
+                DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc), reader.GetInt64(4), reader.GetInt32(3)));
+        return new ReviewArtifactInventory(runs.OrderBy(run => run.OldestDate).ToArray());
+    }
+
+    public async Task<IReadOnlyList<ReviewArtifactRunDeletion>> DeleteRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    {
+        var ids = runIds.Distinct().ToArray();
+        var results = new List<ReviewArtifactRunDeletion>(ids.Length);
+        foreach (var id in ids)
+        {
+            // One statement per run (pooled connections), so a failure on one run is reported on it and the rest still go.
+            try
+            {
+                await using var connection = createConnection();
+                await connection.OpenAsync(ct);
+                await using var command = new NpgsqlCommand("""
+                    WITH deleted AS (DELETE FROM "ReviewArtifactBlobs" WHERE "RunId" = @run RETURNING octet_length("Body") AS size)
+                    SELECT count(*)::int, coalesce(sum(size), 0)::bigint FROM deleted
+                    """, connection);
+                command.Parameters.AddWithValue("run", id);
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                results.Add(await reader.ReadAsync(ct) ? new(id, reader.GetInt32(0), reader.GetInt64(1)) : new(id, 0, 0));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is NpgsqlException or IOException or InvalidOperationException)
+            {
+                logger.LogWarning("Could not prune review artifacts of run {RunId}: {ErrorType}", id, ex.GetType().Name);
+                results.Add(new(id, 0, 0, Error: ex.GetType().Name));
+            }
+        }
+        return results;
+    }
+
     private static NpgsqlCommand Scoped(NpgsqlConnection connection, ReviewArtifactLocation location, string sql)
     {
         var command = new NpgsqlCommand(sql, connection);

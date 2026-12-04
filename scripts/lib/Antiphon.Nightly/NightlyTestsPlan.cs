@@ -617,15 +617,17 @@ namespace Antiphon.Nightly
         /// Resolve-NightlyTestHost: tests/&lt;assembly&gt;/bin/Debug/net9.0/&lt;assembly&gt;.exe when it exists; else the .dll
         /// under dotnet exec (dotnet as Get-Command finds it); else the legacy .exe path.
         /// </summary>
-        public static NightlyTestHost TestHost(string repoRoot, string assembly)
+        public static NightlyTestHost TestHost(string repoRoot, string assembly) => TestHost(repoRoot, assembly, requireDll: false);
+
+        internal static NightlyTestHost TestHost(string repoRoot, string assembly, bool requireDll)
         {
             var root = repoRoot ?? "";
             var name = assembly ?? "";
             var dir = Path.Combine(root, "tests", name, "bin", "Debug", "net9.0");
             var exe = Path.Combine(dir, name + ".exe");
             var dll = Path.Combine(dir, name + ".dll");
-            if (Exists(exe)) return new NightlyTestHost(exe, Array.Empty<string>(), dll);
-            if (Exists(dll)) return new NightlyTestHost(OwnedLauncher.FindApplication("dotnet") ?? "dotnet", new[] { "exec", dll }, dll);
+            if (!requireDll && Exists(exe)) return new NightlyTestHost(exe, Array.Empty<string>(), dll);
+            if (requireDll || Exists(dll)) return new NightlyTestHost(OwnedLauncher.FindApplication("dotnet") ?? "dotnet", new[] { "exec", dll }, dll);
             var legacy = Path.Combine(root, string.Format(CultureInfo.CurrentCulture, "tests\\{0}\\bin\\Debug\\net9.0\\{0}.exe", name).Replace('\\', Path.DirectorySeparatorChar));
             return new NightlyTestHost(legacy, Array.Empty<string>(), legacy);
         }

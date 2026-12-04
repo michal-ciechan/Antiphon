@@ -6,6 +6,12 @@ public interface IReviewUnitSplitter
 {
     bool Supports(string path);
     IReadOnlyList<ReviewUnitSpan> Split(string path, string text, int preferredMaxChars, CancellationToken ct);
+
+    ReviewUnitParse Parse(string path, string text, int preferredMaxChars, CancellationToken ct) =>
+        new(Split(path, text, preferredMaxChars, ct), [], []);
 }
+
+public sealed record ReviewUnitParse(IReadOnlyList<ReviewUnitSpan> Spans, IReadOnlyList<string> Imports,
+    IReadOnlyList<string> Namespaces);
 
 public sealed record ReviewUnitSpan(string Kind, string Name, int Start, int End);

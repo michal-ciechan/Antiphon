@@ -25,6 +25,7 @@
     <ProjectReference Include="../Antiphon.CliLauncher/Antiphon.CliLauncher.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../GitIndexFlags.cs" Link="GitIndexFlags.cs" />
     <!-- CARD-1313: the selector identity (TestSelection.SelectorFiles). The running selector compares its own sources
          with the candidate's blobs, so they travel with the assembly. -->
     <EmbeddedResource Include="TestSelection.cs;TestSelectionCatalog.cs;TestSelectionGit.cs;TestSelectionJson.cs" LogicalName="selector/%(Filename)%(Extension)" />

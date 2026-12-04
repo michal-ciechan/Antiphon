@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Interfaces;
 
@@ -85,6 +86,38 @@ public sealed record ReviewExecutionRef(Guid Id, Guid RunId, int Iteration, Revi
 
 /// <summary>A reviewer attempt's task: its brief (goal) and answer.</summary>
 public sealed record ReviewerTaskText(Guid Id, AgentTaskStatus Status, string Goal, string? Result, string? ResultFilePath);
+
+/// <summary>
+/// GitHub #127: one session transcript row of a reviewer task, slimmed for the trace export. It keeps ids, kinds, times,
+/// model, usage and tool coordinates; of the text it keeps only <see cref="TextChars"/>, a tool call's stored input
+/// (already capped at 10,000 characters by the runner's normalizers, redacted before use) and a compaction boundary's
+/// short marker text. <see cref="Time"/> is the record's own timestamp, else its ingestion time.
+/// </summary>
+public sealed record ReviewerTranscriptRow(
+    long Sequence, string Kind, DateTime Time, string? Uuid, string? ApiCallId, string? Model, string? StopReason,
+    string? ToolName, string? ToolUseId, bool? ToolIsError, string? ToolInput, int TextChars, string? BoundaryText,
+    int? InputTokens, int? OutputTokens, int? CacheReadTokens, int? CacheCreationTokens,
+    bool? IsApiError, string? ApiErrorClass, int? ApiErrorStatus)
+{
+    /// <summary>The slim row of a stored entry, as the database store projects it.</summary>
+    public static ReviewerTranscriptRow From(TranscriptEntry entry) => new(
+        entry.Sequence, entry.Kind, entry.Timestamp ?? entry.CreatedAt, entry.Uuid, entry.ApiCallId, entry.Model, entry.StopReason,
+        entry.ToolName, entry.ToolUseId, entry.ToolIsError,
+        entry.Kind == TranscriptKinds.ToolCall ? entry.ToolInput : null,
+        entry.Text?.Length ?? 0,
+        entry.Kind == TranscriptKinds.CompactBoundary ? entry.Text : null,
+        entry.InputTokens, entry.OutputTokens, entry.CacheReadTokens, entry.CacheCreationTokens,
+        entry.IsApiError, entry.ApiErrorClass, entry.ApiErrorStatus);
+}
+
+/// <summary>
+/// GitHub #127: a reviewer task's session transcript, windowed to the task: rows from its dispatch (else its creation)
+/// to its completion when it has one, so a pooled session's earlier or later tasks never appear.
+/// <see cref="RowsTruncated"/> is true when the window held more rows than the store was asked for.
+/// </summary>
+public sealed record ReviewerSessionTranscript(
+    Guid ExecutionId, Guid TaskId, int Attempt, Guid SessionId, AgentKind AgentKind, bool Finished, DateTime? CompletedAt,
+    IReadOnlyList<ReviewerTranscriptRow> Rows, bool RowsTruncated);
 
 /// <summary>Model usage across node executions.</summary>
 public sealed record ReviewModelUsage(string Model, string? Provider, ReviewTransport? Transport, int Calls, decimal Cost);
@@ -173,6 +206,15 @@ public interface IReviewStore
     /// exactly or, without one, whose id text starts with the lower-case <paramref name="idPrefix"/>.
     /// </summary>
     Task<List<Guid>> ReviewerTaskIdsAsync(ReviewRunScope scope, Guid? taskId, string? idPrefix, int take, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #127: the session transcripts of the run's reviewer tasks (tasks whose reviewer run is
+    /// <paramref name="runId"/> and that are bound to a session), when the run is in scope; empty otherwise. At most
+    /// <paramref name="maxTasks"/> tasks (by execution, attempt and id) and <paramref name="maxRowsPerSession"/> rows each, in
+    /// sequence order, each windowed to its task (see <see cref="ReviewerSessionTranscript"/>).
+    /// </summary>
+    Task<List<ReviewerSessionTranscript>> ReviewerSessionsAsync(ReviewRunScope scope, Guid runId, int maxTasks, int maxRowsPerSession,
+        CancellationToken ct);
 
     /// <summary>The context pack's content when its run is in scope.</summary>
     Task<string?> ContextPackAsync(ReviewRunScope scope, Guid runId, int iteration, string group, CancellationToken ct);

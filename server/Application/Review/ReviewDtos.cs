@@ -176,7 +176,14 @@ public sealed record NodeExecutionDto(
     string? CacheKey = null,
     decimal CacheSavedUsd = 0m,
     NodeApprovalDto? Approval = null,
-    Guid? ReviewerTaskId = null);
+    Guid? ReviewerTaskId = null)
+{
+    /// <summary>
+    /// GitHub #136: the one-line reason for the cache status (<c>miss: cli.version 2.1.327 → 2.1.330; everything else
+    /// equal</c>, <c>hit: served from an entry cached …</c>), as worked out when the step ran; null when none was kept.
+    /// </summary>
+    public string? CacheReason { get; init; }
+}
 
 /// <summary>
 /// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.
@@ -190,13 +197,17 @@ public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, strin
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
 /// categories, and select's chosen checks. Null for other executions and for output it cannot read.
+/// GitHub #128: <see cref="Calls"/> is every chain call a Decision or Completion execution stored (bounded, null for older
+/// rows), like a Prompt execution's attempts; <see cref="CallsOmitted"/> counts calls left out by the cap.
 /// </summary>
 public sealed record NodeDecisionDto(
     string? ChangeKind,
     DecisionScoresDto? Scores,
     IReadOnlyList<string>? Categories,
     IReadOnlyList<DecisionCheckDto>? SelectedChecks,
-    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null);
+    IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null,
+    IReadOnlyList<Decisions.DecisionCallTrace>? Calls = null,
+    int CallsOmitted = 0);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
@@ -217,6 +228,7 @@ public sealed record PromptFieldDto(string Key, string Value);
 public sealed record PromptAttemptDto(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens,
     decimal CostUsd, string CostBasis, long LatencyMs);
 
+/// <param name="ViaByoa">GitHub #133: the actor responded through a BYOA key.</param>
 public sealed record FindingEventDto(
     Guid Id,
     ReviewFindingAction Action,
@@ -226,7 +238,8 @@ public sealed record FindingEventDto(
     ReviewDismissScope? Scope,
     string? Text,
     ReviewSyncState SyncState,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool ViaByoa = false);
 
 public sealed record ReviewFindingDto(
     Guid Id,
@@ -302,6 +315,7 @@ public sealed record BatchFindingResponse(
 
 public sealed record BatchFindingResponsesRequest(IReadOnlyList<BatchFindingResponse> Responses);
 
+/// <param name="DecidedViaByoa">GitHub #133: <c>DecidedBy</c> decided through a BYOA key.</param>
 public sealed record ReviewGateDto(
     Guid Id,
     Guid RunId,
@@ -319,7 +333,8 @@ public sealed record ReviewGateDto(
     IReadOnlyList<ReviewGateDecision> AllowedDecisions,
     bool ViewerCanDecide,
     string? ViewerCannotDecideReason,
-    IReadOnlyList<GatePassDto> Passes);
+    IReadOnlyList<GatePassDto> Passes,
+    bool DecidedViaByoa = false);
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 
@@ -342,6 +357,12 @@ public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnl
 
     /// <summary>GitHub #96: the e-mail a trusted proxy sent.</summary>
     public string? Email { get; init; }
+
+    /// <summary>
+    /// GitHub #124: <c>Review:Trace:ViewerUrl</c>, the external trace viewer's URL template with its <c>{traceId}</c>
+    /// placeholder unfilled (the client fills it per run); null when none is configured.
+    /// </summary>
+    public string? TraceViewerUrl { get; init; }
 }
 
 public sealed record ModelUsageDto(string Model, string Provider, ReviewTransport Transport, int Calls, decimal CostUsd);

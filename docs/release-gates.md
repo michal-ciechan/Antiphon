@@ -117,6 +117,45 @@ queue. The master schedule keeps its existing missed-run and readiness consequen
 is never killed to make master green. Assembly-local `ParallelLimiter<ProcessSpawnLimit>`
 limiters are per test project and are **not** cross-process locks; this file is.
 
+### Opt-in rc Impact build scope
+
+Set the process environment variable `ANTIPHON_RC_BUILD_MODE=selected` when
+starting the next owned qualification supervisor. The starter binds it for
+the detached launch and the nightly tests hop. An unset variable, an empty
+value, or `clean` selects the existing whole-solution build. Other values
+refuse at binding. Full qualification uses the whole-solution build while
+the selected build awaits its native Windows witness.
+
+The selected build writes `rc-preparation.slnf` under the run log directory.
+Its roots come from every native suite the pinned policy and effective suite
+selection can prepare, including suites later omitted by Impact carry.
+MSBuild resolves the project references and the existing build-only helper
+targets. The client and script preparation paths still apply. Selected Impact
+requires every native root to have an enabled Debug build mapping before it
+can build either the filter or the full solution under Debug Any CPU. A
+missing or disabled root stops preparation even when its old host is still
+on disk. When the mappings are valid but the filter is unavailable, the run
+records the reason and builds the whole solution.
+
+Selected Impact checks the pinned source for Git index flags that can hide
+tracked edits. After the build, it validates each required DLL and its runtime
+files, then uses that DLL with `dotnet exec` for discovery and execution.
+Suite discovery and dispatch keep their existing order and filters.
+
+Use `rc-build-prerequisite.json` to inspect the requested and effective modes,
+pin, policy hash, planned roots, executable, exact argv and result. Join that
+record to the existing setup, build and per-suite planning phases and to
+`dispatch-schedule.json` in the same run. A source or required-host proof
+failure after the build stops discovery. If an optimization-only failure
+needs a clean retry, retain its logs and start a fresh run at the same pin
+with `ANTIPHON_RC_BUILD_MODE=clean` after the previous native owner releases
+its lock. The new launch takes its own build slot.
+
+The next eligible Windows Impact run should witness the detached handoff,
+the MSBuild closure and staged helper files. Compare its discovered UIDs
+and selected dispatch entries with a clean run at the same pin and with the
+same suite and carry inputs. Impact retains its existing gate-credit rules.
+
 ## Inspecting and stopping a qualification
 
 The repository provides a read-only observer. Populate every variable from the

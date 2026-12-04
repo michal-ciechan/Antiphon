@@ -2,7 +2,7 @@
 
 Set `Review:Events:Kafka:Enabled` to `true` with `BootstrapServers` and `Topic` to capture and deliver review events. Capture and delivery default to off. The producer supports `ClientId`, `SecurityProtocol`, `SaslMechanism`, `SaslUsernameConfigKey`, `SaslSecretConfigKey` and `SslCaLocation`. Allowlist exact event types with `EventTypes` and case-insensitive owner/repository names with `Repos`. Empty lists admit all events. Filters apply when the publisher drains the outbox.
 
-The JSON value uses CloudEvents 1.0. The Kafka key is the run UUID. Headers are UTF-8 strings named `ce_type`, `ce_id`, `schema_version` (currently `1`), `repo` and `pr`. The PR header is empty for local runs. The schema identifier is `urn:antiphon.review.v1`.
+The value uses a CloudEvents 1.0 envelope. The Kafka key and CloudEvents subject are the run UUID for run events. Runless events use the scope keys below. Headers are UTF-8 strings named `content-type`, `ce_type`, `ce_id`, `schema_version` (currently `1`), `repo` and `pr`. The PR header is empty when the event has no PR. The schema identifier is `urn:antiphon.review.v1`.
 
 `Topic` is the default destination. Set `FamilyTopics` entries such as
 `Review:Events:Kafka:FamilyTopics:finding` to route a family to a dedicated topic.
@@ -10,6 +10,14 @@ Family names are case-insensitive and come from the second segment of the event
 type. Keep all families on the default topic if consumers require Kafka
 partition ordering across event types for a run. With dedicated topics Kafka
 partition ordering applies within each topic.
+
+`Format` defaults to `json`. Set it to `msgpack` to encode the envelope as a
+MessagePack map, or set a per-topic override such as
+`Review:Events:Kafka:TopicFormats:review-compact=msgpack`. The `content-type`
+header and the envelope's `datacontenttype` carry `application/json` or
+`application/msgpack`. With older messages, an absent header means JSON.
+Outbox rows store the canonical change as PostgreSQL JSONB, so replay uses the
+current wire format even for older rows.
 
 `IncludeBodies` defaults to false. When enabled, captured finding events can
 include `body`, reply events can include `text`, and gate events can include
@@ -39,23 +47,73 @@ including on replay.
 
 The outbox records these persisted changes:
 
+Each node execution emits `review.node.started` on its first transition to
+Running. Internal requeue and reclaim transitions while a fan-out waits for
+reviewers are omitted from `review.run.status_changed`. Stage changes still
+emit an event.
+
 | Type | Fields in `data.change` |
 | --- | --- |
 | `review.run.created`, `review.run.status_changed`, `review.run.finished` | Status, stage, round and dry-run flag. Finished covers Closed, Merged and Failed. |
 | `review.run.round_started` | Iteration record ID, iteration, round, trigger and head SHA when available. |
 | `review.run.dry_run_recorded` | Zero-based index into the run's recorded writes. |
-| `review.node.started`, `review.node.completed`, `review.node.failed` | Execution ID, node ID, iteration, kind, status, outcome, provider, model, token counts, cost in USD and duration in milliseconds when available. Agent, decision, completion and prompt nodes include a relative URL for the scoped artifact listing in the artifactsUrl field. The listing reports current availability. When a transition saves decision output, `decisionAnswers` carries the per-question confidence, refusal, provider, model, threshold and escalation history. |
+| `review.node.started`, `review.node.completed`, `review.node.failed` | Execution ID, node ID, iteration, kind, status, outcome, provider, model, token counts, cost in USD and duration in milliseconds when available. Agent, decision, completion and prompt nodes include a relative URL for the scoped artifact listing in the artifactsUrl field. The listing reports current availability. When a transition saves decision output, `decisionAnswers` carries the per-question confidence, refusal, provider, model, threshold and escalation history. When the model-call cache was in play (GitHub #118), `cache` carries `status` (`hit`, `miss`, `bypassed`), `key`, `savedUsd` and the one-line `reason` the step kept (GitHub #136), for example `miss: cli.version 2.1.327 → 2.1.330; everything else equal`; it is null otherwise. The field is optional and additive. |
 | `review.needs_human.decided` | The `needed` boolean. A workflow policy decision also includes the node ID, iteration, reasons and policy source. |
 | `review.simple_change.matched`, `review.simple_change.rejected` | Node ID, iteration, policy source, matched rule IDs and file/key/value details when available. Rejections include the first failure and any structured rule mismatches. |
 | `review.finding.raised`, `review.finding.posted`, `review.finding.status_changed` | Finding ID, key, check ID, severity, status and external comment/thread IDs and URL when available. A posting also includes `postingMode`: `inline`, `proxy_thread`, `summary` or `external_thread` for an imported finding. |
 | `review.finding.dropped_by_verifier` | Execution ID, node ID, iteration, zero-based drop index, group, check, file, line, anchor and verifier probability when available. |
 | `review.finding.reply_received` | Stored response ID, finding ID and key, action, actor login and external thread references. An imported reply includes `importedCommentId` and is captured even when classified as Fixed or Dispute. |
-| `review.finding.thread_resolved` | Finding ID and key, thread ID and URL. A resolution by the response synchronizer includes the response ID. A resolution recorded during thread import uses `source: "code_host"`, including for a blocker that stays open. |
-| `review.codehost.thread_reply_posted`, `review.codehost.thread_resolved` | Repo, PR, latest recorded head SHA when available, finding and response IDs, thread references and `result` (`ok` or `refused`). Refusals include the failure kind and HTTP status when available. |
+| `review.finding.thread_resolved`, `review.finding.thread_reopened` | Finding ID and key, thread ID and URL, and `source: "code_host"`. The host thread state is tracked independently of the finding's status. |
+| `review.codehost.write_intended` | Idempotency key (also the intent event ID), reserved outcome ID, operation, host, repository identity when known, repo, PR, SHA and operation-specific resource identifiers. |
+| `review.codehost.thread_reply_posted`, `review.codehost.thread_resolved` | Repo, PR, latest recorded head SHA when available, result, idempotency key, and finding and response references when available. A confirmed reply includes the parent comment ID and the new comment ID and URL. |
+| `review.model.call_captured` | Execution ID, node ID, iteration, attempt, call kind, provider, transport, model, status, exclusion flag and retained artifacts. Each reference includes a run/execution/attempt/part ID, API URL, and SHA-256 of the retained UTF-8 content. |
+| `review.codehost.status_set`, `review.codehost.review_posted`, `review.codehost.approved`, `review.codehost.comment_posted`, `review.codehost.reaction_added`, `review.codehost.branch_updated`, `review.codehost.merged` | Repo, PR, target SHA when known, and result. Success carries operation metadata such as an external ID or URL when available. Refusals carry the failure kind and HTTP status when the adapter supplies one. |
+| `review.workflow.revision_activated` | Effective revision ID, hash, scope, and author or round when applicable. Scoped editor saves activate their saved revision for intake. A next-round revision emits on installation into the run. |
+| `review.checks.catalogue_changed` | Check IDs, contributing layers, and base SHA of the observed effective catalogue. |
+| `review.source.pin_moved` | Accepted decision ID, source name, previous and new pin, configured SHA and actor. |
+| `review.settings.changed` | Configuration sections observed changing. Includes policy defaults, catalogue and overlay paths, reviewer instructions configuration, owners, workflow editors and runs-list settings. |
 | `review.gate.opened`, `review.gate.assigned`, `review.gate.decided` | Gate ID, node ID, iteration, kind, assignee login, decision and deciding login when available. |
 | `review.gate.superseded` | The same gate fields when an outstanding gate was retired without a decision. |
 
-Events are captured in the same PostgreSQL transaction as tracked changes, the executor's queued-to-running claim and bulk executor failure or node retirement. Bulk transitions select and update nodes under the run write lock. Code-host reply and resolution results are recorded with the response sync state after the remote call. Capture describes the final state written by each save. The drainer processes committed rows in outbox sequence order and retains them after acknowledgement or filtering. It resolves repository, PR and URL from the run at dispatch time. Missing subject metadata is null in the JSON and empty in headers. Kafka failures keep the head row pending and retry with exponential backoff. A successful send followed by an interrupted database acknowledgement can redeliver the same ID. Consumers should deduplicate by `id`.
+Tracked changes, bulk executor changes, workflow saves, and accepted source pins commit with their outbox rows. When auditing is enabled, every logical host write commits its intent in an independent transaction before dispatch. The synchronous receipt or the reconciler inserts one operation-specific outcome using the reserved outcome ID. Consumers join the two on `data.change.idempotencyKey`.
+
+Every 30 seconds the reconciler looks for intents at least five minutes old with no outcome. GitHub comment, reply, review, approval and commit status lookups use a per-write marker. GitHub status descriptions display the marker and fit the remaining description into the existing 140-character limit. Thread resolution can be confirmed from current host state. Other writes, including branch updates, merges and reactions, may lack uniquely attributable evidence. The reconciler makes a bounded read and emits `result: "ok"` with evidence or `result: "unknown"` with a reason. Reconciliation never resends a mutation. The first receipt wins if the live writer and the reconciler race. The key correlates one attempt, while separate caller retries have their own keys. Acknowledged intents are retained until a receipt exists, and a receipt stays available while its intent is retained.
+
+For example, after a review write is confirmed by reconciliation, the outcome type is `review.codehost.review_posted` and its change includes:
+
+```json
+{
+  "idempotencyKey": "8cd6ac90-6087-4a9f-bf6d-93dacdc9eb0e",
+  "repo": "octo/widget",
+  "pr": 42,
+  "result": "ok",
+  "reconciled": true,
+  "details": { "id": "1234", "url": "https://github.example/octo/widget/pull/42#pullrequestreview-1234" }
+}
+```
+
+Model call events are emitted for retained decision and completion calls, one-shot reviewers and settled delegated reviewers. With PR-text exclusion enabled, the input reference covers the redacted retained input, and the output reference covers metadata only. The event carries no prompt or response text. Artifact URLs use the normal scoped authorization and expire with artifact retention.
+
+Runless polling acknowledgements, reactions and repository configuration use `repo:<immutable repository key>` where known or `repo:<lowercase owner/name>` otherwise. Instance settings and instance workflow edits use `review:instance`, the effective built-in/overlay selection uses `review:default-workflow`, and pin decisions use `review:source:<source name>`. The partition key is also the subject for these events. Config changes outside Antiphon are captured when it subsequently observes an effective change, including the first observation. An identical observation does not emit again across restarts or retention. Configuration values and prompt/template bodies stay out of these events. Runless events without repository names have empty `repo` headers and are excluded when the repository allowlist is set.
+
+For example, accepting a source pin publishes `review.source.pin_moved` with key and subject `review:source:shared-checks` and a change such as
+
+```json
+{
+  "sourceName": "shared-checks",
+  "fromSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "toSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "actor": "review-operator"
+}
+```
+
+The drainer processes committed rows in outbox sequence order. Pending rows persist across Kafka outages. The first eligible row holds the queue during its durable exponential backoff, capped at 64 seconds. At `MaxPublishAttempts` (default 20), the drainer stores a dead-letter timestamp and a sanitized last error code and advances to the next row. Dead-lettered events remain unpublished and are retained until an operator retries them. Successful sends and filtered rows are acknowledged. A successful send followed by an interrupted database acknowledgement can redeliver the same ID. Consumers should deduplicate by `id`.
+
+Acknowledged rows are pruned in batches after `RetentionDays` (default 30), measured from acknowledgement. Replay and pruning share the drainer's database lock. The `Antiphon.Review.Outbox` meter exposes `review.outbox.pending`, `review.outbox.dead_letters`, `review.outbox.oldest_unpublished_age` (seconds for the oldest pending event, zero for an empty queue), and `review.outbox.publish_failures`.
+
+An instance-wide review operator can list dead letters at
+`GET /api/review-events/dead-letters?after=0&limit=50`, using the last row's sequence as the next cursor.
+`POST /api/review-events/dead-letters/{id}/retry` returns the event to pending with its original ID and sequence and a fresh attempt budget. The publisher applies current routing and filters. A retry after subsequent events have shipped can arrive later in Kafka than those events.
 
 An instance-wide review operator can call
 `POST /api/review-runs/{id}/events/replay` to return acknowledged events for
@@ -65,10 +123,4 @@ IDs and timestamps. Current filters and topic routing apply, and existing
 pending events participate in the same drain. A consumer intentionally
 rebuilding state should account for its existing deduplication history.
 
-Remaining coverage includes status, review, approval, top-level comment, branch
-update and merge writes, and config events. Host resolution capture covers
-findings whose state changes and blockers for which a resolution note is
-recorded. Repeated resolution after a host reopens a thread and resolutions of
-already-closed findings require persistent host thread state. MessagePack,
-model prompt capture, outbox retention, dead-letter handling and backlog/lag
-metrics are follow-ups.
+Existing accepted findings with a host thread or comment ID carry their recorded resolution into the new column. Other findings establish their host thread state on the next observation. Reopening clears the persisted resolution and emits once per observed transition. It also reopens a finding whose Accepted status came from host resolution. Verified fixes and manually dismissed findings keep their disposition.

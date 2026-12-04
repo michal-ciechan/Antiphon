@@ -399,6 +399,67 @@ public class ReviewModelCacheTests
             .ShouldBe("modelCache must be one of use, refresh, bypass (got 'force').");
     }
 
+    /// <summary>
+    /// GitHub #136: each keyed call records its lookup with the key manifest, and a stored entry carries that manifest and
+    /// the step's execution as its origin beside the answer, which still reads back as the answer.
+    /// </summary>
+    [Test]
+    public async Task A_step_records_each_lookup_with_its_manifest_and_the_entry_keeps_the_manifest_and_origin()
+    {
+        var harness = new Harness(ReviewModelCacheModes.Always);
+        var runId = Guid.NewGuid();
+        var executionId = Guid.NewGuid();
+        var context = new ReviewModelCacheContext(runId, false, null, executionId, "categorise", null, 2);
+        using (ReviewModelCacheScope.Enter(context))
+            await harness.DecideAsync();
+        await harness.Cache.CommitAsync(context, CancellationToken.None);
+
+        var miss = context.Lookups.ShouldHaveSingleItem();
+        miss.Kind.ShouldBe(ReviewModelCacheKey.DecisionKind);
+        miss.Status.ShouldBe(ReviewModelCacheOutcome.Miss);
+        miss.Key.ShouldBe(context.Summary()!.Key);
+        miss.Manifest.Single(c => c.Name == "provider.model").Label.ShouldBe("m1");
+        var entry = harness.Store.Entries[miss.Key];
+        var (manifest, origin) = ReviewModelCacheRecord.ReadEntry(entry.Response);
+        manifest.ShouldBe(miss.Manifest);
+        origin.ShouldBe(new ReviewModelCacheOrigin(runId, executionId, "categorise", null, 2));
+
+        var second = new ReviewModelCacheContext(Guid.NewGuid(), false, null);
+        using (ReviewModelCacheScope.Enter(second))
+            await harness.DecideAsync();
+        harness.LastResult!.Answers["yes_or_no"].Value.ShouldBe("yes", "the stamped entry still reads back as the answer");
+        var hit = second.Lookups.ShouldHaveSingleItem();
+        hit.Status.ShouldBe(ReviewModelCacheOutcome.Hit);
+        hit.Manifest.ShouldBe(miss.Manifest);
+
+        var bypass = new ReviewModelCacheContext(Guid.NewGuid(), false, ReviewModelCacheDirectives.Bypass);
+        using (ReviewModelCacheScope.Enter(bypass))
+            await harness.DecideAsync();
+        bypass.Lookups.ShouldBeEmpty("a call that is not keyed has no manifest");
+    }
+
+    [Test]
+    public async Task A_reviewer_result_carries_its_lookup_and_the_entry_names_the_reviewer_execution_as_origin()
+    {
+        var harness = new Harness(ReviewModelCacheModes.Always);
+        var runner = harness.Cache.Wrap(new ScriptedRunner());
+        var request = Reviewer();
+        var context = new ReviewModelCacheContext(request.RunId, false, null, Guid.NewGuid(), "review", null, 1);
+        ReviewAgentResult done;
+        using (ReviewModelCacheScope.Enter(context))
+        {
+            await runner.RunAsync(request, CancellationToken.None);
+            done = await runner.RunAsync(request with { Handle = "h1" }, CancellationToken.None);
+        }
+        await harness.Cache.CommitAsync(context, CancellationToken.None);
+
+        done.CacheLookup!.Kind.ShouldBe(ReviewModelCacheKey.ReviewerKind);
+        done.CacheLookup.Status.ShouldBe(ReviewModelCacheOutcome.Miss);
+        done.CacheLookup.Manifest.Select(c => c.Name).ShouldContain("pack");
+        var (_, origin) = ReviewModelCacheRecord.ReadEntry(harness.Store.Entries[done.CacheLookup.Key].Response);
+        origin.ShouldBe(new ReviewModelCacheOrigin(request.RunId, request.NodeExecutionId, null, "correctness", 1));
+    }
+
     private static ReviewAgentRequest Reviewer() => new(Guid.NewGuid(), 1, 1, "correctness", "# pack\nthe diff", "abc123", ["SEED-0001"],
         "acme/widgets", 41, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1, Tier: "standard", NodeExecutionId: Guid.NewGuid());
 

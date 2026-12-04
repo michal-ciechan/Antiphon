@@ -24,11 +24,16 @@ namespace Antiphon.Server.Application.Services;
 public static class DelegationCost
 {
     /// <summary>
-    /// Bumped whenever the COSTING MODEL changes (not when a rate does). Stamped on every task
-    /// priced by this code; rows still carrying 0 were priced by the pre-CARD-0023 model and are
-    /// surfaced as legacy estimates rather than silently trusted.
+    /// The default pricing model version. Rows still carrying 0 were priced by the
+    /// pre-CARD-0023 model and are surfaced as legacy estimates.
     /// </summary>
     public const int PricingVersion = 2;
+
+    private const int GrokPricingVersion = 3;
+
+    /// <summary>The version stamped after converting the agent kind's usage into billable buckets.</summary>
+    public static int PricingVersionFor(AgentKind agentKind) =>
+        agentKind == AgentKind.Grok ? GrokPricingVersion : PricingVersion;
 
     /// <summary>
     /// Dollar cost of one session's spend. <paramref name="atUtc"/> is when the work RAN — a task

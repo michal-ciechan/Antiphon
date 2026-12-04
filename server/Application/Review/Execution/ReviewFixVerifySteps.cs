@@ -35,7 +35,12 @@ public static class ReviewFixVerifySteps
         var head = walk.Iteration.HeadSha ?? walk.HeadSha;
         var scope = new FixVerifyScope(walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, previous.BaseSha, head, previous.HeadSha!,
             f => RaisedAt(walk.Run.Iterations, f, current));
-        var verifier = new ReviewFixVerifier(walk.Services.GetService<DecisionChain>(), settings, walk.Now);
+        var verifier = new ReviewFixVerifier(walk.Services.GetService<DecisionChain>(), settings, walk.Now)
+        {
+            CallExtension = string.IsNullOrWhiteSpace(settings.Extension) ? null
+                : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(walk, settings.Extension,
+                    ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
+        };
         var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Db.ReviewFindingEvents.Add(e),
             node.StringParam("chain"), ct);
         var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;

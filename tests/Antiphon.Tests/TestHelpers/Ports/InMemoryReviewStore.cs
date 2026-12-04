@@ -21,6 +21,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
     public List<ReviewWorkflowRevision> Revisions { get; } = [];
     public List<AgentTask> Tasks { get; } = [];
     public List<AgentSession> Sessions { get; } = [];
+    public List<TranscriptEntry> Transcripts { get; } = [];
 
     private static bool InScope(ReviewRunScope scope, ReviewRun run) => scope.RepositoryKeys is not { } keys
         || (run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey is { } key && keys.Contains(key));
@@ -170,6 +171,37 @@ internal sealed class InMemoryReviewStore : IReviewStore
             .Where(t => t.ReviewerRunId is { } run && RunInScope(scope, run))
             .Where(t => taskId is { } full ? t.Id == full : idPrefix is null || t.Id.ToString().StartsWith(idPrefix, StringComparison.Ordinal))
             .Select(t => t.Id).Take(take).ToList());
+
+    public Task<List<ReviewerSessionTranscript>> ReviewerSessionsAsync(ReviewRunScope scope, Guid runId, int maxTasks,
+        int maxRowsPerSession, CancellationToken ct)
+    {
+        if (!RunInScope(scope, runId))
+            return Task.FromResult(new List<ReviewerSessionTranscript>());
+        var rowCap = Math.Max(0, maxRowsPerSession);
+        var result =
+            (from task in Tasks
+             join session in Sessions on task.AgentSessionId equals (Guid?)session.Id
+             where task.ReviewerRunId == runId && task.ReviewerNodeId != null
+             orderby task.ReviewerNodeId, task.ReviewerAttempt, task.Id
+             select (Task: task, Session: session))
+            .Take(Math.Max(0, maxTasks))
+            .Select(pair =>
+            {
+                var (task, session) = pair;
+                var windowStart = task.DispatchedAt ?? task.CreatedAt;
+                var rows = Transcripts
+                    .Where(t => t.AgentSessionId == session.Id && (t.Timestamp ?? t.CreatedAt) >= windowStart
+                        && (task.CompletedAt is not { } to || (t.Timestamp ?? t.CreatedAt) <= to))
+                    .OrderBy(t => t.Sequence).Take(rowCap + 1).Select(ReviewerTranscriptRow.From).ToList();
+                var truncated = rows.Count > rowCap;
+                if (truncated)
+                    rows.RemoveRange(rowCap, rows.Count - rowCap);
+                return new ReviewerSessionTranscript(task.ReviewerNodeId!.Value, task.Id, task.ReviewerAttempt ?? 1, session.Id,
+                    session.AgentKind, task.CompletedAt is not null, task.CompletedAt, rows, truncated);
+            })
+            .ToList();
+        return Task.FromResult(result);
+    }
 
     public Task<string?> ContextPackAsync(ReviewRunScope scope, Guid runId, int iteration, string group, CancellationToken ct) =>
         Task.FromResult(Packs.Where(p => p.RunId == runId && p.Iteration == iteration && p.GroupKey == group && RunInScope(scope, p.RunId))

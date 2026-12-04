@@ -64,10 +64,13 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         var command = settings.Value.Cli.CommandFor(profile);
         var started = Stopwatch.GetTimestamp();
         ReviewChildProcess.Outcome outcome;
+        var native = request.CaptureNativeEventLineAsync is { } sink
+            ? new ReviewOneShotNativeTranscript(profile.Name, adapter.Environment, sink) : null;
         try
         {
             outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
-                request.Timeout, adapter.Environment, ct, request.CaptureEventLineAsync);
+                request.Timeout, LaunchEnvironment(adapter, request), ct,
+                native is null ? request.CaptureEventLineAsync : CaptureEventAsync);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
         {
@@ -81,6 +84,12 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
                 ClaudeCliFailureKind.Start);
         }
 
+        finally
+        {
+            if (native is not null)
+                await native.CollectAsync();
+        }
+
         request.CaptureOutput?.Invoke(new(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError));
         if (outcome.TimedOut)
             throw new ClaudeCliException($"{profile.Label} did not finish within {Describe(request.Timeout)}. Its process tree was killed.",
@@ -90,6 +99,28 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             profile.Label, request.Model, Stopwatch.GetElapsedTime(started).TotalSeconds, result.Model, result.InputTokens, result.OutputTokens,
             result.CostUsd);
         return result with { CliName = profile.Name, CliVersion = await VersionAsync(command, adapter, ct) };
+
+        async Task CaptureEventAsync(string line)
+        {
+            native!.Observe(line);
+            if (request.CaptureEventLineAsync is { } streamSink)
+                await streamSink(line);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #129: the environment changes for a call: the request's <see cref="ClaudeCliRequest.LaunchEnvironment"/> under
+    /// the profile adapter's own (so the nesting markers are always removed). Without request variables this is the
+    /// adapter's environment itself, so a launch without trace propagation is unchanged.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string?> LaunchEnvironment(ICliProfileAdapter adapter, ClaudeCliRequest request)
+    {
+        if (request.LaunchEnvironment is not { Count: > 0 } extra)
+            return adapter.Environment;
+        var merged = new Dictionary<string, string?>(extra, StringComparer.Ordinal);
+        foreach (var (name, value) in adapter.Environment)
+            merged[name] = value;
+        return merged;
     }
 
     /// <summary>GitHub #118: the profile's executable version (read once per command), for the model-call cache key.</summary>

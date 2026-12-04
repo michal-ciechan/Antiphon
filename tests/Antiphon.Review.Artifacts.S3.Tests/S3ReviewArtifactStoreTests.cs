@@ -2,6 +2,7 @@ using System.Net;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Antiphon.Tests.Review;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,8 +13,18 @@ using TUnit.Core;
 namespace Antiphon.Review.Artifacts.S3.Tests;
 
 [Category("Unit")]
-public sealed class S3ReviewArtifactStoreTests
+public sealed class S3ReviewArtifactStoreTests : ReviewArtifactStoreContract
 {
+    [Test]
+    public async Task Shared_artifact_store_contract()
+    {
+        var clock = CreateClock();
+        using var store = new S3ReviewArtifactStore(new MemoryS3(clock),
+            new ReviewArtifactSettings { RetentionDays = 1, S3 = new() { Bucket = "reviews" } },
+            clock, NullLogger<S3ReviewArtifactStore>.Instance);
+        await VerifyAsync(store, clock);
+    }
+
     [Test]
     public async Task Preserves_dated_keys_and_gzip_and_expires_objects_using_conditional_delete()
     {
@@ -64,6 +75,72 @@ public sealed class S3ReviewArtifactStoreTests
         (await store.ReadAsync(retry, 2, "input", ct)).ShouldBeNull();
     }
 
+    [Test]
+    public async Task Maps_missing_keys_but_surfaces_bucket_and_permission_errors()
+    {
+        var clock = new FakeTimeProvider();
+        var client = new MemoryS3(clock);
+        var settings = new ReviewArtifactSettings { S3 = new() { Bucket = "reviews" } };
+        using var store = new S3ReviewArtifactStore(client, settings, clock, NullLogger<S3ReviewArtifactStore>.Instance);
+        var location = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 1, clock.GetUtcNow().UtcDateTime);
+        var ct = CancellationToken.None;
+
+        (await store.ReadAsync(location, 1, "input", ct)).ShouldBeNull();
+        await store.DeleteAsync(location, 1, "input", ct);
+        client.GetFailure = new AmazonS3Exception("bucket missing") { StatusCode = HttpStatusCode.NotFound, ErrorCode = "NoSuchBucket" };
+        (await Should.ThrowAsync<AmazonS3Exception>(() => store.ReadAsync(location, 1, "input", ct)))
+            .ErrorCode.ShouldBe("NoSuchBucket");
+
+        var denied = new AmazonS3Exception("denied") { StatusCode = HttpStatusCode.Forbidden, ErrorCode = "AccessDenied" };
+        client.GetFailure = denied;
+        (await Should.ThrowAsync<AmazonS3Exception>(() => store.ReadAsync(location, 1, "input", ct)))
+            .ErrorCode.ShouldBe("AccessDenied");
+        client.PutFailure = denied;
+        await store.WriteAsync(location, 1, "input", "unwritten", ct);
+        (await store.ListAsync(location, ct)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Inventory_groups_managed_keys_by_run_and_run_deletion_removes_only_that_runs_keys()
+    {
+        // GitHub #134: the pruner's whole-run listing and deletion over the bucket.
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
+        var client = new MemoryS3(clock);
+        var settings = new ReviewArtifactSettings { S3 = new() { Bucket = "reviews", Prefix = "tenant/review" } };
+        using var store = new S3ReviewArtifactStore(client, settings, clock, NullLogger<S3ReviewArtifactStore>.Instance);
+        var ct = CancellationToken.None;
+        var started = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc);
+        var gone = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 1, started, started, "owner/repo", 7, "review", "security");
+        var legacy = new ReviewArtifactLocation(gone.RunId, Guid.NewGuid(), 2, started.AddDays(1));
+        var kept = gone with { RunId = Guid.NewGuid(), ExecutionId = Guid.NewGuid() };
+        await store.WriteAsync(gone, 1, "input", "brief", ct);
+        await store.WriteAsync(gone, 1, "output", "answer", ct);
+        await store.WriteAsync(legacy, 1, "input", "legacy brief", ct);
+        await store.WriteAsync(kept, 1, "input", "kept brief", ct);
+        client.Objects[$"tenant/review/2026/11/01/{gone.RunId:N}/notes.txt"] = new([1, 2, 3], started, "unmanaged");
+        client.Objects[$"tenant/other/2026/11/01/{gone.RunId:N}/1/{gone.ExecutionId:N}/1-input.txt.gz"] = new([1], started, "outside");
+
+        store.CanPrune.ShouldBeTrue();
+        var inventory = await store.InventoryAsync(ct);
+        inventory.Runs.Select(run => run.RunId).ShouldBe([gone.RunId, kept.RunId], ignoreOrder: true);
+        var usage = inventory.Runs.Single(run => run.RunId == gone.RunId);
+        usage.Files.ShouldBe(3);
+        usage.OldestDate.ShouldBe(new DateOnly(2026, 11, 1));
+        usage.LastWrittenAt.ShouldBe(clock.GetUtcNow().UtcDateTime, "the last write is later than the end of the newest dated folder");
+        usage.Bytes.ShouldBe(client.Objects.Where(o => o.Key.Contains(gone.RunId.ToString("N")) && o.Key.EndsWith(".txt.gz")
+            && o.Key.StartsWith("tenant/review/")).Sum(o => (long)o.Value.Body.Length));
+        inventory.FreeBytes.ShouldBeNull();
+
+        var deleted = await store.DeleteRunsAsync([gone.RunId], ct);
+        deleted.ShouldHaveSingleItem().Files.ShouldBe(3);
+        deleted[0].Bytes.ShouldBe(usage.Bytes);
+        client.Objects.Keys.ShouldNotContain(key => key.StartsWith("tenant/review/2026/") && key.EndsWith(".txt.gz") && key.Contains(gone.RunId.ToString("N")));
+        client.Objects.Keys.ShouldContain($"tenant/review/2026/11/01/{gone.RunId:N}/notes.txt", "an unmanaged key is never deleted");
+        client.Objects.Keys.ShouldContain($"tenant/other/2026/11/01/{gone.RunId:N}/1/{gone.ExecutionId:N}/1-input.txt.gz", "outside the prefix");
+        (await store.ReadAsync(kept, 1, "input", ct)).ShouldBe("kept brief");
+        (await store.DeleteRunsAsync([Guid.NewGuid()], ct)).ShouldHaveSingleItem().Files.ShouldBe(0);
+    }
+
     private sealed record StoredObject(byte[] Body, DateTime Written, string ETag);
 
     private sealed class MemoryS3(FakeTimeProvider clock) : AmazonS3Client(
@@ -72,10 +149,14 @@ public sealed class S3ReviewArtifactStoreTests
         public Dictionary<string, StoredObject> Objects { get; } = new(StringComparer.Ordinal);
         public ServerSideEncryptionMethod? LastEncryption { get; private set; }
         public Action<string>? BeforeDelete { get; set; }
+        public AmazonS3Exception? GetFailure { get; set; }
+        public AmazonS3Exception? PutFailure { get; set; }
 
         public override async Task<PutObjectResponse> PutObjectAsync(PutObjectRequest request, CancellationToken ct)
         {
             request.BucketName.ShouldBe("reviews");
+            if (PutFailure is { } failure)
+                throw failure;
             using var buffer = new MemoryStream();
             await request.InputStream.CopyToAsync(buffer, ct);
             var bytes = buffer.ToArray();
@@ -87,6 +168,8 @@ public sealed class S3ReviewArtifactStoreTests
 
         public override Task<GetObjectResponse> GetObjectAsync(string bucketName, string key, CancellationToken ct)
         {
+            if (GetFailure is { } failure)
+                throw failure;
             if (!Objects.TryGetValue(key, out var item))
                 throw new AmazonS3Exception("missing") { StatusCode = HttpStatusCode.NotFound, ErrorCode = "NoSuchKey" };
             return Task.FromResult(new GetObjectResponse { ResponseStream = new MemoryStream(item.Body), LastModified = item.Written });
@@ -102,7 +185,7 @@ public sealed class S3ReviewArtifactStoreTests
                 NextContinuationToken = keys.FirstOrDefault(),
                 S3Objects = keys.Take(1).Select(key => new S3Object
                 {
-                    Key = key, LastModified = Objects[key].Written, ETag = Objects[key].ETag,
+                    Key = key, LastModified = Objects[key].Written, ETag = Objects[key].ETag, Size = Objects[key].Body.Length,
                 }).ToList(),
             });
         }

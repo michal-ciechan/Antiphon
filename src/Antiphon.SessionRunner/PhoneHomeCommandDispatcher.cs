@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Antiphon.Agents.Pty;
 using Antiphon.SessionRunner.Contracts;
@@ -70,6 +70,11 @@ public interface IPhoneHomeRuntimeSurface
     RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
         GetTranscript(sessionId, since, stream);
     Task SendInputAsync(Guid sessionId, string input, CancellationToken ct);
+    Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct) =>
+        SendInputAsync(sessionId, request.Input, ct);
+    IReadOnlyList<RunnerTaskConversation> GetTaskTranscriptRanges(Guid sessionId, Guid taskId) => [];
+    Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        Task.FromResult<RunnerTranscriptRangePage?>(null);
     Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct);
     Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct);
     Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct);
@@ -425,6 +430,11 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(ReadSessionId(request), ReadIfNoneMatch(request), ct), RunnerReadJson.PhoneSnapshot),
                 PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request),
                     ReadSince(request), ReadStream(request), ReadTranscriptPage(request)), RunnerReadJson.PhoneTranscript),
+                PhoneHomeOperation.TaskTranscriptRanges => Result(request, _runtime.GetTaskTranscriptRanges(ReadSessionId(request),
+                    request.Payload!.Value.Deserialize<RunnerTaskTranscriptRangesRequest>(PhoneHomeFraming.Json)!.TaskId)),
+                PhoneHomeOperation.TaskTranscriptRange => Result(request, await _runtime.ReadTaskTranscriptRangeAsync(ReadSessionId(request),
+                    request.Payload!.Value.Deserialize<RunnerTranscriptRangeRequest>(PhoneHomeFraming.Json)!, ct)
+                    ?? new RunnerTranscriptRangePage([], 0, true, false)),
                 PhoneHomeOperation.Input => await InputAsync(request, ct),
                 PhoneHomeOperation.WorkspaceMirror => await MutateAsync(request, async () =>
                 {
@@ -1193,7 +1203,7 @@ public sealed class PhoneHomeCommandDispatcher
         var body = request.Payload?.Deserialize<RunnerInputRequest>(PhoneHomeFraming.Json)
             ?? throw new ArgumentException("Input body is required.");
         await WriteSpillIfPresentAsync(request, ct);
-        await _runtime.SendInputAsync(ReadSessionId(request), body.Input, ct);
+        await _runtime.SendTaskInputAsync(ReadSessionId(request), body, ct);
         return Result(request, new { ok = true });
     }
 

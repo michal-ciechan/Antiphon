@@ -19,6 +19,12 @@ public sealed class ReviewDecisionSettings
     /// <summary>Optional lower estimated token limits by input name for prompt templates.</summary>
     public Dictionary<string, int> StateTemplateTokenBudgets { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>Input names in order of removal when a rendered state exceeds the total budget.</summary>
+    public List<string> StateTemplateTruncationPriority { get; set; } = [];
+
+    /// <summary>A passing candidate eval required to activate a named template when configured.</summary>
+    public Dictionary<string, string> StateTemplateActivationEvals { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Providers by id.</summary>
     public Dictionary<string, ReviewDecisionProvider> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

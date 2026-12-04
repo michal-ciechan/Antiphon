@@ -32,7 +32,9 @@ public static class ReviewArtifactFormat
     private static string Slug(string value) =>
         "_" + new string(value.Take(48).Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
 
-    public static bool ValidPart(string part) => part is "input" or "output" or "transcript";
+    public static bool ValidPart(string part) => part is "input" or "output" or ReviewArtifactParts.PromptSpans
+        or ReviewArtifactParts.Pack or ReviewArtifactParts.PackSpans or ReviewArtifactParts.OutputMetadata
+        or ReviewArtifactParts.TemplateRender or ReviewArtifactParts.EvalState || ReviewArtifactParts.IsTranscript(part) || ReviewArtifactParts.IsEvalChunk(part);
 
     public static string FileName(int attempt, string part) =>
         $"{attempt.ToString(CultureInfo.InvariantCulture)}-{part}.txt.gz";
@@ -76,19 +78,26 @@ public static class ReviewArtifactFormat
         }
 
         await using var gzip = new GZipStream(destination, CompressionLevel.Fastest, leaveOpen: true);
-        var bytes = Encoding.UTF8.GetBytes(text);
-        if (bytes.Length <= maxBytes)
+        await gzip.WriteAsync(Encoding.UTF8.GetBytes(Truncate(text, maxBytes, out _)), ct);
+    }
+
+    public static string Truncate(string text, int maxBytes, out int retainedChars)
+    {
+        retainedChars = text.Length;
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
+            return text;
+
+        const string marker = "\n[artifact truncated]";
+        var remaining = maxBytes - marker.Length;
+        retainedChars = 0;
+        foreach (var rune in text.EnumerateRunes())
         {
-            await gzip.WriteAsync(bytes, ct);
-            return;
+            remaining -= rune.Utf8SequenceLength;
+            if (remaining < 0) break;
+            retainedChars += rune.Utf16SequenceLength;
         }
 
-        ReadOnlyMemory<byte> marker = "\n[artifact truncated]"u8.ToArray();
-        var length = maxBytes - marker.Length;
-        while ((bytes[length] & 0xC0) == 0x80)
-            length--;
-        await gzip.WriteAsync(bytes.AsMemory(0, length), ct);
-        await gzip.WriteAsync(marker, ct);
+        return text[..retainedChars] + marker;
     }
 
     public static async Task<string> ReadGzipAsync(Stream source, CancellationToken ct)

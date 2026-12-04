@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -15,7 +16,8 @@ public sealed record CodeHostBinding(ICodeHost Host, CodeHostTarget Target);
 /// names a host id (absent: <c>github</c>, or <c>local</c> for a row with a path), the host's kind
 /// must match the subject's, and the first adapter that serves that kind takes it.
 /// </summary>
-public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<ReviewCodeHostSettings> settings)
+public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<ReviewCodeHostSettings> settings,
+    IServiceScopeFactory? scopes = null, IOptions<ReviewKafkaEventSettings>? events = null)
 {
     private readonly IReadOnlyList<ICodeHost> _hosts = hosts.ToList();
 
@@ -46,6 +48,36 @@ public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<Review
     {
         var binding = Resolve(subject.Host, subject.Repo, subject.PrNumber, Blank(subject.BaseRef), Blank(subject.HeadRef));
         return binding with { Target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(subject.ProviderRepositoryKey) } };
+    }
+
+    internal CodeHostBinding AuditWrites(CodeHostBinding binding, Guid? runId = null, string? headSha = null,
+        CodeHostFindingWrite? finding = null)
+    {
+        if (scopes is null || events?.Value.Enabled != true)
+            return binding;
+
+        return binding with { Host = new ReviewAuditedCodeHost(binding.Host, headSha, BeginAsync, FinishAsync, finding) };
+
+        async Task BeginAsync(CodeHostWriteIntent intent, CancellationToken ct)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>().RecordHostIntentAsync(runId, intent, ct);
+        }
+
+        async Task FinishAsync(CodeHostWriteIntent intent, object data)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>().RecordHostOutcomeAsync(runId, intent, data, CancellationToken.None);
+        }
+    }
+
+    internal Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostWriteIntent intent, CancellationToken ct)
+    {
+        var binding = Resolve(intent.Host, intent.Repo, intent.Pr, null, null);
+        if (binding.Target.HostId != intent.HostId)
+            return Task.FromResult<CodeHostWriteEvidence?>(null);
+        var target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(intent.RepositoryKey) };
+        return binding.Host.FindWriteAsync(target, intent, ct);
     }
 
     /// <summary>A code host failure as the API reports it to a caller.</summary>

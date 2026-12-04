@@ -149,6 +149,16 @@ public static class ReviewThreadSync
 
     private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
+        var resolvedThreadId = thread.IsResolved ? thread.ThreadId : null;
+        if (finding.ObservedResolvedThreadId != resolvedThreadId)
+        {
+            // Accepted comes from host resolution. Verified and manually dismissed findings keep their disposition.
+            if (resolvedThreadId is null && finding.Status == ReviewFindingStatus.Accepted)
+                finding.Status = ReviewFindingStatus.Open;
+            finding.ObservedResolvedThreadId = resolvedThreadId;
+            finding.UpdatedAt = now;
+        }
+
         var open = finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix or ReviewFindingStatus.Disputed;
         if (open && thread.IsResolved && !external && finding.Severity == ReviewSeverity.Blocker)
         {
@@ -176,7 +186,6 @@ public static class ReviewThreadSync
         if (open && thread.IsResolved)
         {
             finding.Status = ReviewFindingStatus.Accepted;
-            finding.ObservedResolvedThreadId = thread.ThreadId;
             finding.UpdatedAt = now;
             return true;
         }

@@ -1,3 +1,9 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
@@ -88,6 +94,58 @@ public class ReviewEvalsTests
         ReviewEvals.ParseTrigger(ReviewEvals.Trigger("abc123def456", "core", "loop-abort")).ShouldBe(("abc123def456", "core", "loop-abort"));
         ReviewEvals.ParseTrigger("manual").ShouldBeNull();
         ReviewEvals.Trigger("abc123def456", "s", new string('x', ReviewEvals.MaxSuiteCaseLength - 2)).Length.ShouldBe(64);
+    }
+
+    [Test]
+    public async Task Retained_artifact_bundle_replays_the_existing_grader_without_a_database_or_provider()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var suite = root.CreateSubdirectory("core");
+            await File.WriteAllTextAsync(Path.Combine(suite.FullName, "loop-abort.yaml"), Case + "\n" + """
+                  verify:
+                    - file: Sync.cs
+                      title: aborts the loop
+                      outcome: summary-only
+                """);
+            var configured = Options.Create(new ReviewSettings { EvalSuitesPath = root.FullName });
+            var retention = Options.Create(new ReviewArtifactSettings { Path = root.FullName, MaxBytes = 1024 });
+            var artifacts = new FileReviewArtifactStore(retention, TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
+            var grader = new ReviewEvalService(null!, null!, null!, new("tester", null, []),
+                new ReviewReadScope(null!, configured, null!), null!, configured);
+            var state = Run(new ReviewEvalFinding("F1", "src/Sync.cs", 40, ReviewSeverity.Major,
+                "One failed call aborts the loop", new string('x', 1400), true)) with
+            {
+                VerifyDecisions = [new("src/Sync.cs", 40, "One failed call aborts the loop", "summary-only")],
+                SavedUsd = 0.03m,
+            };
+            var location = new ReviewArtifactLocation(state.RunId, Guid.NewGuid(), 1, DateTime.UtcNow);
+            var ct = CancellationToken.None;
+            await ReviewEvalArtifactReplay.SaveAsync(artifacts, location, state, exclude: false, ct);
+            (await artifacts.ListAsync(location, ct)).Count(p => ReviewArtifactParts.IsEvalChunk(p.Part)).ShouldBe(2);
+            var restored = await ReviewEvalArtifactReplay.LoadAsync(artifacts, location, exclude: false, ct);
+            restored.ShouldNotBeNull();
+            var bundle = new ReviewEvalArtifactBundle(1, "eval123", "core", [new("loop-abort", restored)]);
+            var serialized = JsonSerializer.Serialize(bundle);
+            var replay = grader.Replay(JsonSerializer.Deserialize<ReviewEvalArtifactBundle>(serialized)!);
+            var expected = ReviewEvals.Summarise("eval123", "core",
+                [ReviewEvals.Score(ReviewEvals.Load(root.FullName, "core").Single(), state)]);
+            JsonSerializer.Serialize(replay).ShouldBe(JsonSerializer.Serialize(expected));
+            replay.Cases.Single().Passed.ShouldBeTrue();
+            (await ReviewEvalArtifactReplay.LoadAsync(artifacts, location, exclude: true, ct)).ShouldBeNull();
+
+            await ReviewEvalArtifactReplay.SaveAsync(artifacts, location, state, exclude: true, ct);
+            var safe = await ReviewEvalArtifactReplay.LoadAsync(artifacts, location, exclude: true, ct);
+            safe.ShouldNotBeNull();
+            safe.Findings.Single().Title.ShouldBeEmpty();
+            safe.Findings.Single().Body.ShouldBeEmpty();
+            safe.VerifyDecisions.Single().Title.ShouldBeEmpty();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     private static ReviewEvalRunState Run(params ReviewEvalFinding[] findings) =>

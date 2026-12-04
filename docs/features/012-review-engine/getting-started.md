@@ -250,6 +250,67 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
 
+**`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
+
+| Key | Meaning |
+|---|---|
+| `Enabled` (false) | Launch each reviewer with `TRACEPARENT` = `00-<trace id>-<span id>-01`, where the trace id is the run id and the span is the reviewer's `invoke_agent` span, with the same ids as `GET /api/review-runs/{id}/trace` (GitHub #112). Off: the reviewer's command line and environment are exactly as before. A `cli` reviewer gets it in its process environment, whatever its CLI profile. A `delegation` reviewer gets it in its task's launch overlay (`LaunchEnvOverride`, next to `REVIEW_PACK_ACCESS`). Like any overlay, that makes the task start a fresh process instead of reusing a warm one. |
+| `OtlpEndpoint` (none) | The OTLP/HTTP receiver (for example an OpenTelemetry Collector, `http://collector:4318`) for the CLI's own spans. It must be an absolute `http` or `https` URL with no user name or password, or the server stops at startup naming the key. No headers are sent, so use a receiver that needs no credential. |
+| `CliTelemetry` (false) | Also turn on Claude Code's own beta trace export for Claude Code reviewers (a `cli` reviewer on the `claude-code` profile, or a `delegation` reviewer with `Kind` ClaudeCode): `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` = `OtlpEndpoint` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Only traces are exported: `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` are set to `none`, and inherited OTLP headers, per-signal endpoints and headers, and TLS client settings are cleared (`ReviewTracePropagation.InheritedOtlpSettings`), so the server's own collector settings and credentials do not reach this endpoint. `OtlpEndpoint` may not carry user information, a query or a fragment, and the startup error never repeats its value. Its spans (`claude_code.interaction`, `claude_code.llm_request`, `claude_code.tool`, ...) then nest under the reviewer's span. Requires `Enabled` and `OtlpEndpoint`; `CliTelemetry` without an endpoint stops startup. Codex reads its trace exporter only from an `[otel]` section in its `config.toml`, which Antiphon does not write, so a Codex reviewer gets `TRACEPARENT` alone. |
+| `IncludeContent` (false) | With `CliTelemetry`, set `OTEL_LOG_USER_PROMPTS=1` and `OTEL_LOG_TOOL_DETAILS=1`, so prompts and tool details reach the endpoint. Off: both are cleared, including any inherited value. |
+
+This section only points the reviewer CLI's own spans somewhere. Antiphon's own run spans go out through
+`Review:Trace:Otlp` below (GitHub #125), or can be loaded by hand from `GET /api/review-runs/{id}/trace`. Either way the CLI's
+spans hang off the reviewer span by id.
+
+**`Review:Trace:Otlp`** (GitHub #125: the run's spans to an OTLP receiver, off by default)
+
+| Key | Meaning |
+|---|---|
+| `Enabled` (false) | Export review run spans. Off: the exporter reads nothing and sends nothing. |
+| `Endpoint` (none) | The OTLP/HTTP base URL, as for `OTEL_EXPORTER_OTLP_ENDPOINT`. The exporter adds `/v1/traces`. For example: `http://collector:4318` (an OpenTelemetry Collector or Jaeger), `http://phoenix:6006` (Phoenix, with `http/protobuf`), or `https://cloud.langfuse.com/api/public/otel` (Langfuse). It must be an absolute `http` or `https` URL with no user name, password, query or fragment. It is required with `Enabled`. A bad value stops the server at startup; the error names the key and never repeats the value. |
+| `Protocol` (`http/json`) | `http/json`, or `http/protobuf` (binary protobuf, written without a protobuf package). `grpc` is not supported and stops startup. To reach a gRPC-only receiver, relay through a Collector. |
+| `HeadersConfigKey` (none) | The configuration key that holds the request headers, in the `OTEL_EXPORTER_OTLP_HEADERS` form `name=value,name2=value2`, with percent-encoded values. For example, set it to `Review:Secrets:OtlpHeaders`, then put `Authorization=Basic%20<base64 of public:secret>` there for Langfuse, through user secrets or the environment (`Review__Secrets__OtlpHeaders`), never in `appsettings.json`. The value is read at startup and never logged. It is sent only to `Endpoint`, never to a reviewer. A key with no value, or a value that is not in that form, stops startup without repeating it. |
+| `IncludeContent` (false) | Also export free text: node summaries (`antiphon.summary`), a failed node's status message, warning messages, and session tool arguments. Off: those are removed. Ids, names, kinds, times, outcomes, models, usage, cost and counts still go. |
+| `IncludeSessions` (false) | Also export each delegated reviewer's session spans (`chat` and `execute_tool`, GitHub #127) under its `invoke_agent` span. |
+| `ReconcileOnFinish` (false) | When a run finishes, send its whole trace again, not just the root and iterations. This repairs anything a failed export or a long outage lost. |
+| `PollSeconds` (5), `StartupLookbackMinutes` (60) | How often to scan for new completions, and how far back the first scan after startup looks |
+| `TimeoutSeconds` (10), `MaxAttempts` (5), `InitialBackoffMilliseconds` (500), `MaxBackoffSeconds` (30) | Per request. The exporter retries 408, 429, 502, 503 and 504 responses, transport errors and timeouts, doubling the delay up to the cap. It uses a `Retry-After` header instead when the header's wait fits under the cap. Any other status is not retried. After the last attempt the spans are dropped and counted. |
+| `MaxSpansPerRequest` (512), `MaxNodesPerPass` (500) | Batch limits. A larger span set is sent in several requests, and the next scan picks up the remaining completions. |
+
+How it works:
+
+- **What is sent and when.** When a node execution completes, the exporter sends that execution's spans: the node span, its
+  chain-call spans and, with `IncludeSessions`, its session spans. These are exactly what `ReviewTraceMapper` gives
+  `GET /api/review-runs/{id}/trace`, with the same trace and span ids, so they line up with `TRACEPARENT` and with a manual
+  export. A fan-out's items are their own executions and are sent when each one completes. The root and iteration spans are
+  sent when the run finishes, because only then do they end. Until then a backend shows the node spans under a parent that
+  has not arrived yet.
+- **Durability, with no new table.** The exporter scans committed review state: node executions with a new `CompletedAt`, and
+  runs with a new terminal status. So a span is never sent before its state change has committed. The scan position is kept
+  in memory. After a restart the exporter looks back `StartupLookbackMinutes` and sends that window again with the same ids;
+  backends that key spans by id (Langfuse, Phoenix) keep one copy. A completion older than that window when the server comes
+  back is not sent unless `ReconcileOnFinish` sends the whole trace later. A finished run that is updated again, or a retried
+  node, is sent again under the same ids. With several server replicas, each replica exports.
+- **No effect on runs.** The exporter is its own background service. It only reads, never takes part in the executor's
+  transaction, and treats every failure as something to log by type and count. A failure never changes, delays or fails a run.
+- **Metrics** (meter `Antiphon.Review.Trace`):
+  - `review.trace.otlp.spans.exported`
+  - `review.trace.otlp.spans.dropped`, tagged with `reason`: `rejected` or `exhausted`
+  - `review.trace.otlp.export.failures`, tagged with `reason`: `http_<status>`, `timeout`, `transport`, `error`, `map` or `pass`
+  - `review.trace.otlp.export.lag`, a histogram in seconds from the completion to the receiver's acceptance, tagged with
+    `kind`: `node` or `run`
+- **Logs** carry the run id, span count, reason and attempt. They never carry the endpoint, headers or span content.
+- **Relationship to `Review:Trace:Propagation:OtlpEndpoint`.** The two sections are separate. Both may name the same
+  Collector; propagation's endpoint takes a base URL in the same form. The exporter never reads propagation's endpoint, and
+  propagation never sends the exporter's headers to a reviewer.
+
+**`Review:Trace`** (GitHub #124: the run page's Trace tab, [details](#the-runs-trace-the-trace-tab-github-124))
+
+| Key | Meaning |
+|---|---|
+| `ViewerUrl` (none) | The external trace viewer, as a URL template such as `https://phoenix.example.com/projects/review/traces/{traceId}`. The Trace tab replaces `{traceId}` with the run's trace id and shows an **Open in Phoenix/Langfuse** button. It must contain `{traceId}`, no other `{...}` placeholder, and be an absolute `http` or `https` URL with no user name or password; otherwise the server stops at startup naming the key. Every review viewer receives it, as `traceViewerUrl` on `GET /api/review-me`. |
+
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 
 **`Review:Polling`**
@@ -309,6 +370,45 @@ is compared with origin's default branch as last fetched.
 **`Review:Executor`**: `Enabled` (true), `PollSeconds` (10), `LeaseSeconds` (300).
 
 **`Review:Policy`**: see section 8.
+
+**`Review:Files`** (GitHub #138: file classes)
+
+Every changed file is one of six classes: `Production`, `Test`, `Config`, `Docs`, `Snapshot` (snapshots and
+fixtures) or `Generated` (generated code and lockfiles). The diff window that categorise and select see
+(`DiffWindowChars`, section 8) ranks and summarises by class, and the PR size exclusions of GitHub #137 (`Review:Policy:SizeExclude`, section 8)
+read the same classes. Globs match the repo-relative path with `/` separators, case-sensitively, with `*` and `**`.
+The first class that matches wins, in this order: `Production` (no globs by default, so it works as an override),
+`Generated`, `Snapshot`, `Docs`, `Test`, `Config`. A path no glob matches is production.
+
+| Key | Meaning |
+|---|---|
+| `Classes:<class>:Globs` (the defaults below) | Replaces the class's default globs. An empty list binds as unset and keeps the defaults; to take files out of a class, list them under `Production`. |
+| `Classes:<class>:ExtraGlobs` (none) | Globs added to the class's globs, for example `["**/Approvals/**"]` under `Snapshot`. |
+| `Classes:<class>:Summarise` (true for `Snapshot` and `Generated`, false otherwise) | When the diff does not fit `DiffWindowChars`, the class's files are shown as a count only ("218 snapshot/fixture files changed, +900 -400 lines; summarised, not shown"). Nothing is summarised when the whole diff fits, or when no other class changed. `Production` cannot be summarised. |
+
+Default globs:
+
+| Class | Globs |
+|---|---|
+| `Generated` | `**/*.g.cs`, `**/*.g.i.cs`, `**/*.generated.*`, `**/*.Designer.cs`, `**/Migrations/*.Designer.cs`, `**/*ModelSnapshot.cs`, `**/generated/**`, `**/Generated/**`, `**/__generated__/**`, `**/dist/**`, `**/node_modules/**`, `**/obj/**`, `**/bin/**`, `**/vendor/**`, `**/*.min.js`, `**/*.min.css`, `**/*.map`, `**/package-lock.json`, `**/npm-shrinkwrap.json`, `**/pnpm-lock.yaml`, `**/packages.lock.json`, `**/go.sum`, `**/*.lock` |
+| `Snapshot` | `**/*.verified.*`, `**/*.received.*`, `**/*.approved.*`, `**/__snapshots__/**`, `**/*.snap`, `**/fixtures/**`, `**/Fixtures/**`, `**/__fixtures__/**`, `**/testdata/**`, `**/TestData/**` |
+| `Docs` | `**/*.md`, `**/*.mdx`, `**/*.rst`, `**/*.adoc`, `**/docs/**`, `**/Docs/**` |
+| `Test` | `**/test/**`, `**/tests/**`, `**/Test/**`, `**/Tests/**`, `**/__tests__/**`, `**/spec/**`, `**/specs/**`, `**/testing/**`, `**/*.Tests/**`, `**/*.Test/**`, `**/*Tests.cs`, `**/*Test.cs`, `**/*Tests.java`, `**/*Test.java`, `**/*.test.*`, `**/*.spec.*`, `**/test_*.py`, `**/*_test.py`, `**/*_test.go` |
+| `Config` | `**/*.json`, `**/*.yaml`, `**/*.yml`, `**/*.toml`, `**/*.ini`, `**/*.config`, `**/*.props`, `**/*.targets`, `**/*.csproj`, `**/*.sln`, `**/*.slnx`, `**/.editorconfig`, `**/.gitignore`, `**/.gitattributes` |
+
+An unknown class name, `Production:Summarise: true`, or an empty glob, a glob with `\`, a leading `/` or a `..`
+segment stops startup naming its key (for example `Review:Files:Classes:Snapshots is not a file class`).
+
+```json
+"Review": {
+  "Files": {
+    "Classes": {
+      "Snapshot": { "ExtraGlobs": ["**/Approvals/**"] },
+      "Production": { "Globs": ["tests/Shared/Contracts/**"] }
+    }
+  }
+}
+```
 
 ## 5. Models: who answers what
 
@@ -459,6 +559,14 @@ answer probabilities still drive the review gates.
 Set `QuestionConfidenceThresholds:<question-id>` on any decision provider to override its
 `ConfidenceThreshold` for that question. The chain uses the effective threshold to decide whether
 to ask the next provider and records it in the answer trace.
+
+Decision and Completion executions also store every chain call they made (GitHub #128), in their
+output as `decisionCalls` and in the run view's `decision.calls`: chain, entry, provider,
+transport, model, outcome, the questions asked, tokens, cost, cost basis, latency and start time.
+The list keeps the first 64 calls (`decisionCallsOmitted` counts the rest), at most 16 question
+names per call, and text cut to 128 characters. Like a Prompt node's attempts, it holds no prompt,
+input or response. The run trace export (`GET /api/review-runs/{id}/trace`) turns each stored call
+into a `chat` span, so escalations show call by call.
 
 For escalation dashboards, collect the `Antiphon.Review.Decisions` meter and divide the increase in
 `review.decision.answers.escalated` by the increase in `review.decision.answers.evaluated` over the
@@ -932,7 +1040,8 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and are posted every round |
 | `HumanRequiredCategories` | migration, auth, security, public-api, infra, session-runtime | A change in one of these needs a person to approve |
 | `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person |
-| `LargeSizes` | L, XL | Change sizes that need a person |
+| `LargeSizes` | L, XL | Change sizes that need a person. The gate reads the counted size (`SizeExclude`, next row), not the total. `["none"]`, alone, turns the size gate off; this is how a repo entry says "no size gate", because .NET configuration binds `[]` as unset. `none` listed with a bucket stops startup. |
+| `SizeExclude` | `Classes`: Snapshot, Generated; `Globs`: none | GitHub #137. Files that do not count toward the PR size. `Classes` names file classes of `Review:Files` (section 4.3: `Test`, `Config`, `Docs`, `Snapshot`, `Generated`); the defaults leave out approval-test snapshots, fixtures, lockfiles, migration designers and other generated files. `["none"]` excludes no class. `Globs` adds repo-relative globs (`/` separators, case-sensitive) whose files do not count whatever their class. Example: `{ "Classes": ["Snapshot", "Generated", "Docs"], "Globs": ["src/Api/openapi.json"] }`. Size buckets are XS under 10 changed lines, S under 50, M under 250, L under 1000, else XL. Intake records both the counted size and the total, in its summary and its output (`size`), for example `222 files, +1007 -471, size M (170 counted lines; 1478 total, XL, incl. 218 snapshot/fixture files)`; delta's summary shows its scope the same way. `Production`, an unknown class, `none` with other classes, or a bad glob stops startup. A repo entry's `SizeExclude` replaces the members it sets and keeps the instance value of the others. Categorise and select still see the total in their file list. |
 | `HumanRequiredConcededDisputesAtLeast` | 2 | Conceded disputes that need a person |
 | `HumanRequiredWhenUnverifiedHighSeverity` | true | A selected major or blocker check whose findings could not be verified needs a person |
 | `SelectThreshold` | 0.5 | The probability needed to select a check |
@@ -940,14 +1049,14 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
-| `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Production code comes first, then tests and docs, then generated files and lockfiles, and each file gets a share. Verify sees only the files its findings are in, plus each finding's hunk. Each step's summary says what was cut. |
+| `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
 | `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change, fenced so the suggestion is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. It ends at the first enabled gate or event wait, or before branch maintenance. It records the writes from the steps it reaches (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). The stopping step records what the run would wait for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
-| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · round 2 · 3m12s · [run](link)`. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
+| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · 3m12s · [run](link)`. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000 | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed) on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. |
@@ -984,7 +1093,7 @@ values:
 }
 ```
 
-- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
+- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`, `SizeExclude` (GitHub #137),
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
   `SimpleChange` (next section), `Facts` and `NoHuman` (approval rationale, GitHub #117), and
@@ -993,6 +1102,9 @@ values:
   Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
   configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
   a repo, give it a value that never matches, such as `"HumanRequiredCategories": ["none"]`.
+  `"LargeSizes": ["none"]` is the documented way to turn off the size gate for a repo (GitHub #137);
+  prefer it to a bucket that never occurs. With size exclusions, a repo whose PRs are large only
+  because of regenerated snapshots usually needs neither.
 - The key is `owner/name`, matched without regard to case, or a glob with `*` and `?`. An exact
   key wins over a glob. Among globs, the one with the most literal characters wins.
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or
@@ -1139,8 +1251,9 @@ with no value renders visibly as `{{name?}}`, and rendering never fails.
   `nodes[].approval`), shown in the decide section, and added after the first line of the approval
   review body. Without a rationale the body stays `Approved by Antiphon: round N is clean and no rule
   needs a human.`
-- `{{approval.rationale}}` is the summary-template slot reserved for GitHub #114, which isn't built.
-  The Kafka event field (GitHub #106) isn't built either.
+- `{{approval.rationale}}` places the rationale in an authored bot approval body: the bot-approve
+  node's `summaryTemplate` (GitHub #135, "Gate round summary and approval body"). The Kafka event
+  field (GitHub #106) isn't built.
 - A template with an unclosed `{{`, a slot name other than letters, digits, `.`, `_` and `-`, an
   empty template, a path pattern without a capture, a change-ticket pattern that is not a valid
   regular expression, or a `RequireFacts` entry with no allowed value stops startup with its
@@ -1362,7 +1475,7 @@ supplies the content.
 
 Set `Review:ContextSelection:Verify:Mode` to `Units` to rank structural context at the
 reviewed head for each finding when using the default verify builder. `Diff` is the
-default, and reviewer packs use their existing diff context. Unit mode keeps each
+default. Unit mode keeps each
 finding's hunk and uses a diff window when it cannot select an anchor or rank the context.
 
 YAML and JSON contribute mapping keys and list items. Large collections are split into
@@ -1384,13 +1497,36 @@ Python decorators and C++ template prefixes with their declarations. Class and
 struct headers are separate from their members, and functions and methods retain
 their bodies. Top-level code such as macro definitions is available as statement
 units. `.h` files use the C++ grammar. Unavailable parsers, files with syntax
-errors, and files over 1,000,000 characters use paragraph units.
+errors, and files over 1,000,000 characters use paragraph units. TypeScript and JavaScript
+also use paragraph units.
 
-The `ChangedAndRelated` verify pool adds `relatedFiles` from the finding's checks
-as declared at the pinned base. Literal paths are read at the pinned head.
-Case-sensitive `*` and `**` patterns expand against the pinned head's file listing,
-with up to 100 glob matches per finding in ordinal path order. Literal paths still
-work when the host cannot list files.
+The `ChangedAndRelated` verify pool adds paths declared by the finding's checks
+at the pinned base and discovers links from the finding's file at the pinned head.
+For check-based lookups, discovery starts from changed files that match the check's
+path, language or symbol triggers, or from changed files for checks without those triggers.
+Declared paths also seed discovery. Case-sensitive `*` and `**` patterns expand in
+ordinal path order. Literal declarations work when the host cannot list files.
+
+Discovery uses C# using directives and namespaces, Python imports and C/C++ includes
+(including paths relative to the including file),
+with lexical fallback when parsing is unavailable. It also matches test/source names
+across directories such as `src`, `test`, `tests` and `*.Tests`, and looks for shared
+references to declared symbols. Results cap at 100 paths, with declarations first.
+Each lookup examines up to 24 seed paths, an 8,000-path source catalog, and up to
+64 nearby checkout candidates plus 24 import or test-pair matches for symbol scanning.
+The review walk caches discoveries and up to 192 parsed head files per iteration.
+Ranking and discovery skip binary files and files over 256,000 characters.
+
+Reviewer packs default to `Review:ContextSelection:Packs:Mode: Diff`. For the
+per-check experiment, set the mode to `UnitsPerCheck` and optionally set
+`Review:ContextSelection:Packs:BudgetTokens` (4,000 by default). Each selected check
+gets its own reviewer and an evidence section with ranked head units, related files
+and a scoped diff excerpt. Up to three quarters of the evidence budget goes to units.
+PR metadata, reviewer instructions, shipped ranges and analyzer output still accompany
+each pack. The experimental mode builds the evidence directly and replaces the
+`packs` template for that run. It records the mode and ranked unit metadata in the
+BuildPacks output. Run the same eval suite under each setting and compare the cases'
+`packMode`, recall, noise and cost, using the same model-cache policy for both runs.
 
 The first four templates use plain text with named placeholders and a fixed list of
 literal-argument calls.
@@ -1429,8 +1565,17 @@ Patch for the current review scope: {{ diff.scope() }}
   100 units with names, line ranges, IDs and estimated tokens.
   `file.unit("src/Lease.cs", "Lease.Release")` reads the content of units with that
   exact name, including parts of oversized units, subject to the template budget.
-  `files.related("lease")` lists the paths resolved from the named check's
-  `relatedFiles` declarations.
+  `files.related("lease")` lists declared and discovered related paths for the named check.
+  `units.ranked("lease", 4000, {"top":12,"path":"src/**/*.cs","kind":"member","tests":false,"pool":"changed+related"})`
+  returns scored whole units with content from the current scope at the pinned head.
+  Use a candidate ID such as `"C1"` after collate to rank for a finding and prioritize
+  its anchor. The optional token budget is 32–5,000 (default 4,000). The optional
+  object accepts `top` (1–100, default 100), a case-sensitive `path` glob, a splitter
+  `kind`, a `tests` boolean, and `pool` (`changed+related` by default, or `changed-files`).
+  Ranking considers matching identifiers and check triggers, changed head lines,
+  change size, additions paired with deletions as a churn signal, related links, and
+  file type, favoring production code. Equal ranks use ordinal path and source order.
+  The token budget includes JSON quoting, and the template's per-input cap can lower it.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
   location, author and comment text returned by the code host. `pr.threads.by("author")`
   selects threads opened by the PR opener. Use `"antiphon"` for the host's posting
@@ -1449,6 +1594,58 @@ Referenced inputs are resolved once per render. Diffs, commit listings, head pat
 metadata, threads, posting identity and bounded file reads also use the walk's caches.
 Text inputs are labeled and JSON-quoted. For these
 inputs, set `Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap.
+
+Diff calls accept a final JSON options object. For example,
+`{{ diff.base({"context":1,"hunks_only":true,"exclude":["**/*.lock"],"order":"risk","max_tokens":2000}) }}`
+shows a filtered excerpt of the pinned provider patch. Use `files` and `exclude` for exact-case
+repository globs, `renames:false` to omit renamed sections, and `ignore_whitespace:true` to
+omit adjacent whitespace-only replacements. Context can only be reduced to the requested
+radius from the context supplied by the provider. Hunk coordinates still describe the original
+patch. Risk ordering uses the review diff window's production, test and generated file ranks.
+`files.related("src/Lease.cs")` looks for nearby files, source/test pairs, imports and matching
+symbol definitions or references at the pinned head. Existing check IDs still select the
+check's configured related paths and discovered context.
+
+Optional host inputs include `repo.languages()`, `repo.default_branch()`, `pr.labels`,
+`pr.linked_issues()`, `pr.checks()`, `pr.reviews()`, `pr.files_viewed` and
+`pr.comments.since("full-commit-sha")`. The comment cutoff is the commit's committer timestamp.
+These provider reads are bounded to the first page and missing host evidence renders as
+unavailable. `run.previous()` reads earlier categorisation and outcomes for the same review
+subject. `repo.history.findings("src/Lease.cs")` returns up to 50 earlier findings and their
+last recorded disposition for that path in the same provider repository. Dry runs are excluded.
+
+Policy evidence includes `policy.select_threshold`, `policy.verify_drop_below`,
+`policy.human_required_categories` and `policy.human_gate_after_bot_only_rounds`. The
+`bump.detected()` and `bump.source_range()` inputs use the shipped-source policy and
+its existing bounded code-host resolution.
+
+Use `Review:Decisions:StateTemplateTruncationPriority` to list exact placeholder names in
+removal order when the overall render limit is reached. The renderer preserves literal template
+text and keeps the 256,000-character hard ceiling. Templates with no applicable priority
+entries still fail when they exceed that ceiling.
+
+Instance-wide reviewers can submit proposed text for an existing run to
+`POST /api/review-runs/{id}/template-preview` with `template`, `text`, and an optional
+`iteration`. The preview supports categorise, select, packs, verify and publish with read-only
+evidence. Publish uses the pinned workflow's summary renderer and the selected
+iteration's stored Publish placements. Before Publish has run, the findings
+section is empty. The preview returns rendered text and section character counts
+without posting a review or recording a render artifact.
+When review artifact storage is enabled and PR text retention is permitted,
+`GET /api/review-runs/{id}/executions/{executionId}/template-render` shows the recorded override
+render, its SHA-256, section character counts and the inputs shortened by the renderer. This
+endpoint requires instance-wide review access and follows artifact retention.
+
+The first template read pins all five template overrides and their render budget settings in
+the run. Later rounds and executor restarts use that snapshot.
+
+To qualify a proposed override, submit a normal eval run with `template` and `templateText` in
+the request. Every case receives the candidate in its dry-run snapshot. Once all cases pass and
+at least one successful node has rendered that candidate, configure
+`Review:Decisions:StateTemplateActivationEvals:<name>` with the eval ID to require that proof
+for the named template. The gate verifies the candidate text's SHA-256 before a live run pins
+it. Without an eval ID for a template name, the existing direct configuration path remains available.
+
 For literal-argument calls, use the function name without parentheses or arguments as the
 budget key, for example `file.around`. The estimate
 uses four rendered characters per token and includes JSON escaping and the truncation marker.
@@ -1623,7 +1820,47 @@ in the PR segment. The server also reads legacy files at the execution's recorde
 write. Set `Review:Artifacts:SweepEnabled` to `true` for physical expiry at startup and hourly
 afterward. Leave it off when the share or bucket has its own lifecycle policy. When sharing a
 filesystem root, use the same sweep setting across writers so file replacement and deletion
-coordinate through the directory lock.
+coordinate through the directory lock. The sweep expires single parts by their write time and does
+not check whether the run is still open. The pruner described next removes whole finished runs.
+
+#### Pruning stored artifacts (GitHub #134)
+
+`RetentionDays` alone only hides old parts. The server's pruner deletes them. It runs at startup and
+then every `Review:Artifacts:Prune:Interval` (default `01:00:00`, between one minute and seven days).
+It is on by default when `Review:Artifacts:Path` is set. Set `Review:Artifacts:Prune:Enabled` to
+`false` to turn it off, or to `true` to prune an S3 or Postgres store. Because the pruner runs inside
+the server, it works on a ReadWriteOnce volume that only the server pod can mount.
+
+The pruner deletes all the artifacts of a run at once, and only for finished runs. A run is finished
+when it is merged or closed, or when it has been failed for longer than
+`Review:RunsList:FailedActiveDays`. Its finish time is its last update. An open run is never pruned,
+however old its artifacts are. A run with no row in the database is dated by the newest dated
+folder, or the newest write if that is later. It is pruned only when that date is older than the
+cutoff. Two rules pick runs:
+
+- Retention: runs that finished more than `Review:Artifacts:RetentionDays` (default 30) ago.
+- Size cap: when `Review:Artifacts:MaxTotalBytes` is above 0 (the default 0 means no cap) and the
+  store is larger, the oldest finished runs go first until the store is under the cap. Runs that
+  finished in the last hour are skipped, so a late write never races a delete.
+
+Every pass logs the runs, files and bytes it freed, the open runs it kept and any failures. A failed
+run is logged and the pass carries on. For the file store the pruner works only inside the
+configured root. It resolves each path in full and requires it to be strictly under the root. It
+never follows or deletes a symbolic link, junction or mount point. It deletes only run folders in the
+dated layout (`yyyy/MM/dd/<run>` or `yyyy/MM/dd/repo/pr/<run>`, where the run is a 32-digit hex ID),
+and only the files in their `iteration/execution` folders, one exact path at a time. It removes
+empty folders up to the root but never the root itself. Anything else in a run folder is kept, and so
+is the folder. The Postgres store deletes a run's rows by `RunId`. The S3 store deletes only the
+run's keys in the dated layout under its prefix, using the same conditional delete as the sweep.
+
+`GET /api/review-artifacts/status` reports the store's size, file count, oldest dated folder and the
+last prune. For the file store it also reports the volume's free and total bytes. `lowSpace` is
+`true` when free space is below `Review:Artifacts:LowSpaceFreeBytes` (default 1 GiB). After each
+prune the server also logs a warning when space is low. `POST /api/review-artifacts/prune` previews
+the next pass and deletes nothing. Add `?dryRun=false` to prune now. Both routes need instance-wide
+review access. The meter `Antiphon.Review.Artifacts` publishes `review.artifacts.pruned.runs`,
+`review.artifacts.pruned.bytes`, `review.artifacts.prune.failures`, and the gauges
+`review.artifacts.bytes`, `review.artifacts.files` and `review.artifacts.free_bytes`.
 
 To use an S3-compatible bucket, set `Review:Artifacts:Store` to `S3`. Under
 `Review:Artifacts:S3`, set `Bucket` and optionally `Prefix` (default `review-artifacts`) and
@@ -1644,6 +1881,73 @@ not copy existing artifacts.
 
 Artifacts are opt-in because prompts can include PR text and repository content. The server applies
 best-effort token redaction before writing. Restrict access to the storage directory.
+
+Reviewer and verifier attempts can include an `input-spans` JSON file beside `input`. Each
+span identifies its source and gives UTF-16 offsets into the retained prompt after normalization,
+redaction and truncation. Delegated reviewers that fetch a context pack retain a separate
+`pack` and `pack-spans` pair. The files are available through the node artifact listing and
+run ZIP when the maps fit the store's size cap.
+
+Set `Review:Artifacts:ExcludePullRequestText` to `true` to omit PR title and description spans
+and opaque context that may contain PR prose, such as custom templates, model-generated
+findings, analyzer output and unclassified decision state. Attributable code evidence such
+as a diff or whole file is retained. Raw responses, stderr and transcripts can echo their
+inputs, so this mode keeps only call metadata from those captures. Reviewers and verifiers
+still receive their full prompts. The artifact API and ZIP omit legacy parts without a
+matching exclusion map and skip raw delegated task history in this mode. This setting does
+not delete existing data or change the session runner's own transcript retention.
+The default is `false`. Artifact capture itself is opt-in.
+
+Eval runs also retain a versioned snapshot of the grading evidence when the workflow stops
+or parks. Download it with `GET /api/review-evals/runs/{evalId}/artifacts` and submit that JSON to
+`POST /api/review-evals/replay`. The replay reads the configured suite and grades the saved
+findings, selections, verifier decisions and usage. It requires no review run database,
+checkout, code host, or model provider. Raw calls for comparison are available in each
+case run's artifact ZIP. With PR-text exclusion enabled, the export omits titles and finding
+bodies that could echo PR text. The same report schema is returned, but checks that require
+that text can produce different results.
+
+### The run's trace: the Trace tab (GitHub #124)
+
+The run page has a **Trace** tab (`/reviews/<run id>?tab=trace`). It reads the run's trace export,
+`GET /api/review-runs/{id}/trace?format=jsonl` (GitHub #112), and draws it as a waterfall:
+
+- One row per span, nested by parent span id: the run, each iteration, each node execution (a fan-out
+  item under its fan-out), and under a node its model calls (a Prompt node's chain calls, and the stored
+  Decision and Completion calls, GitHub #128).
+- Each bar is placed by the span's start and end, relative to the start of the run. Its colour is the
+  span status: green for ok, red for error, grey for unset, and blue for a step still running.
+- Each row shows latency, input and output tokens, and cost, from the span attributes
+  (`gen_ai.usage.*`; the run row shows the `antiphon.*` totals). Hover a bar for its times, model and exact cost.
+- Collapse or expand any span with children, or use **Collapse all** and **Expand all**. A large trace
+  draws 300 rows at first; **Show more** adds 300 at a time.
+- **Include sessions** adds `sessions=true`: each delegated reviewer's session transcript as `chat` and
+  `execute_tool` spans under its reviewer (GitHub #127). On a long run this export is slower.
+- The **OTLP/JSON** and **JSONL** links download the same trace, for loading into Phoenix, Langfuse or
+  another OpenTelemetry backend.
+
+A delegated reviewer's row (`invoke_agent <group>`) has a session button. The button takes the
+reviewer task id from the span's `antiphon.agent_task` event (the latest attempt), reads the task
+(`GET /api/agent-tasks/{id}`), and opens its session (`agentSessionId`) in the app's session transcript
+view, in a side drawer. The drawer also links to the task on the Delegations board. A one-shot `cli`
+reviewer has no task, so it has no button; its transcript is the execution's **Transcript** artifact
+(above). Reading the task needs access to the agent tasks API, which a repository-only sign-in does
+not have.
+
+Set `Review:Trace:ViewerUrl` to add an **Open in Phoenix/Langfuse** button to the tab. The value is a
+URL template, and `{traceId}` is replaced with the run's trace id (the run id as 32 hex characters).
+The ids are the ones the export uses, so the button finds the run once its spans are in that backend.
+
+```json
+{ "Review": { "Trace": { "ViewerUrl": "https://phoenix.example.com/projects/review/traces/{traceId}" } } }
+```
+
+For Langfuse the template is `https://langfuse.example.com/project/<project id>/traces/{traceId}`. The
+server checks the template at startup. It must contain `{traceId}` and no other `{...}` placeholder.
+With the placeholder filled, it must be an absolute `http` or `https` URL with no user name or password,
+because every review viewer receives it. Otherwise the server stops and names the key, without
+repeating the value. The template reaches the client as `traceViewerUrl` on `GET /api/review-me`.
+Unset (the default), the tab shows no viewer button.
 
 ### Regression evals (GitHub #94)
 
@@ -1686,9 +1990,13 @@ expect:
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
   baseline, fail now) and those that improved.
+- `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` (GitHub #130) compares each case's run with the
+  baseline eval's run node by node, aligned by (iteration, node id, item key): outcome, status, model, provider, tokens,
+  cost and duration, with deltas, plus the nodes that ran in only one of them. The web page
+  `/reviews/evals/{evalId}?baseline=<evalId>` shows the score with this diff beside each case.
 
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
-are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
+are at most 46 characters. Instance-wide review access is required. Not built yet: a UI to start evals or import cases, gates that require a passing eval
 before an activation, and importing labelled outcomes from past runs.
 
 #### Calibrating verifier thresholds (GitHub #108)
@@ -1709,6 +2017,45 @@ the existing exact-key and glob selection rules. The facts threshold continues t
 Run the same suite at each setting and compare the results against the baseline eval. Check the
 stored facts and worth scores and reasons when a decision changes. Start with the existing 0.5
 defaults and use labelled replay evidence to justify any change.
+
+### Compare shared and per-check reviewer packs (GitHub #107)
+
+Put the labelled cases under `Review:EvalSuitesPath/<suite>`. Pin each case's base, head
+and workflow revision. Use `expect.mustFind` for the expected findings and label them
+exhaustively if you want precision to estimate false positives. Enable eval artifact
+retention before running the suite. Phrase-based expectations need the retained finding
+text, so use `Review:Artifacts:ExcludePullRequestText: false` on the eval instance when
+those expectations are present.
+
+Run the same suite on the eval instance in `Diff` and `UnitsPerCheck`, configured via
+`Review:ContextSelection:Packs:Mode`. Keep the review configuration, input suite and model
+versions fixed between runs. Start each run with `POST /api/review-evals/runs` and body
+`{"suite":"<suite>","modelCache":"bypass"}` to measure uncached usage and cost. Once both
+evals finish, export each bundle with `GET /api/review-evals/runs/{evalId}/artifacts` and
+save them as `shared.json` and `units-per-check.json`. Use bundles captured by a version
+that records pack sizes and token usage. The comparison rejects incomplete suites, wrong
+modes and pairs with different pinned code or workflow inputs.
+
+With an instance-wide review credential in `$headers` and the Antiphon base URL in
+`$baseUrl`, replay both bundles and write the report with one PowerShell command.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$baseUrl/api/review-evals/compare-packs" -Headers $headers -ContentType 'application/json' -Body ('{"shared":' + (Get-Content shared.json -Raw) + ',"unitsPerCheck":' + (Get-Content units-per-check.json -Raw) + '}') | ConvertTo-Json -Depth 30 | Set-Content pack-comparison.json
+```
+
+Each case shows both eval scores, the retained findings and their expected matches.
+A null finding key marks a miss. Recall divides matched expectations by all
+`mustFind` expectations. Precision divides distinct matched findings by all retained
+findings, including unposted ones. As in ordinary eval scoring, each expectation credits
+its first eligible match, so additional duplicates count against precision. Undefined
+ratios are null, and overall ratios use pooled counts. Input and output tokens are recorded
+execution usage. Pack sizes are estimates at four characters per token and appear per
+pack and in total. Cost reports spend and cache savings separately.
+
+For node-level changes, use the report's IDs with
+`GET /api/review-evals/runs/{unitsPerCheckEvalId}/trace-diff?baseline={sharedEvalId}`
+on the instance retaining both runs. The comparison itself replays the exported
+evidence without code-host or model calls.
 
 ### Model-call cache for replays and A/B evals (GitHub #118)
 
@@ -1757,6 +2104,20 @@ Review:
   play), `cacheKey` and `cacheSavedUsd` (what the hits cost when first made). A hit spends nothing, so `costUsd` stays what
   was actually spent; the run detail adds `cacheSavedUsd` for the run, the node side panel shows
   `cache hit <key prefix> saved $…`, and an eval score reports `costUsd` (spent) and `savedUsd` per case and in total.
+- **Why a miss missed (GitHub #136).** Every keyed call has a key manifest: the named components the key was hashed from
+  (`kind`, `schema`, `epoch`, `provider.id`, `provider.dialect`, `provider.transport`, `provider.endpoint`,
+  `provider.model`, `cli.name`, `cli.version`, `cli.flags`, `cli.tools`, `sampling.*`, `request.state`,
+  `request.questions`, `request.instructions`, `request.expect`, `input.<name>`, `request.brief`, `pack.prefix`,
+  `pack.suffix`, `repository.*`, `agent.*`), each with a 12-hex hash and a label (the value for a setting, only the size
+  for a text). The manifest and the origin (run and execution) are stored in a cache entry's response JSON, and the step's
+  lookups beside the execution's output (`modelCache`). When a step misses, the server compares the miss with the nearest
+  of the newest 5 earlier executions of the same node and item on the same repository and PR (the newest 20 runs
+  searched) and keeps a one-line reason: `miss: cli.version 2.1.327 → 2.1.330; pack.suffix changed; everything else equal`,
+  `miss: no prior entry for this call`, or `miss: the same key was cached … but is no longer usable`. The node side panel
+  shows the reason with a details link to `GET /api/review-runs/{id}/nodes/{executionId}/cache` (the manifest, a hit's
+  origin run, node and date, a miss's nearest entries and differing components); the eval score and trace diff report
+  `cacheMisses` (`38 misses: 30 pack.suffix, 8 cli.version`); the BYOA page context of a node and the node events carry
+  the status and reason. An execution with no output keeps no manifest.
 - **Storage and cleanup.** Entries live in the database table `ReviewModelCacheEntries`. After a step that stored
   something, at most once per `PruneIntervalMinutes`, the server deletes expired entries, entries of another epoch or
   schema version, and then the least recently used entries past `MaxEntries` or `MaxMegabytes`.
@@ -1986,13 +2347,13 @@ for this iteration.
 | `{{tokens.input}}`, `{{tokens.output}}`, `{{calls}}`, `{{models}}` | Token totals, the number of model calls (a model-call cache hit is not a call), and the models used. Needs `ShowCost` |
 | `{{duration.run}}`, `{{duration.iteration}}` | Time since the run, and this iteration, started (`45s`, `3m12s`, `1h02m`) |
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
-| `{{decisions.escalations}}` | Section slot reserved for decision escalations (GitHub #104, not built). It renders **Escalations · Unavailable** |
+| `{{decisions.escalations}}` | GitHub #132. Section slot: each decision answer a later chain entry gave (GitHub #104 traces), with its stage, question, the providers it was handed off from and the model that answered, or **None**. `CostLayout` picks a list or a table. It shows no per-escalation cost; the `ShowCost` footer gives the escalated calls' extra cost when they were stored (GitHub #128). Needs `ShowCost` |
 
 The usage slots (GitHub #114) are filled by the server from the usage already stored on the run's
 node executions. Rendering them never calls a model. Publish runs before route and decide, so the
 figures are the cost **up to publish**, and the breakdown headings say so. Amounts have 2 decimal
 places, or 4 under 0.01, behind `Review:Policy:CostCurrencySymbol` (amounts are USD). The
-`cost.*`, `tokens.*`, `calls` and `models` slots render only when `Review:Policy:ShowCost` is
+`cost.*`, `tokens.*`, `calls`, `models` and `decisions.escalations` slots render only when `Review:Policy:ShowCost` is
 `summary` or `footer` for the repo. While it is `off` they render empty, and the execution records
 a warning. All the new slots pass template validation either way.
 
@@ -2005,7 +2366,75 @@ Publish omits whole finding entries and adds a notice. The omitted findings rema
 The engine still decides which findings are posted and where. A summary is posted only if at
 least one finding qualifies and the code host accepts reviews on the PR. A configured public run
 URL is added once after rendering, unless the template places `{{runLink}}` itself, and is also
-appended to each inline comment.
+appended to each inline comment. A summary that renders empty (for example a template of only
+`{{findings}}` on a round whose only news is the fix check) is never posted as an empty review:
+with inline comments the review gets the standard heading, and with none nothing is posted and the
+execution records a warning (GitHub #135).
+
+#### Gate round summary and approval body (GitHub #135)
+
+Publish runs before route and decide, so its summary cannot say whether a person must approve.
+When a gate that waits for a person opens (an approval gate or a review gate, not the merge gate),
+the gate posts a round summary as a PR conversation comment, because the code host cannot edit a
+review that is already posted. It posts once per gate, when the gate opens. The default reads:
+
+```
+**Antiphon review**, round 2 (iteration 3): no open findings (F1 fixed in `abc1234`).
+
+A human approval is still required because:
+- the PR is large (size XL, LargeSizes)
+- check persistent-data requires a human
+
+Waiting on @acme/payments. [Open the gate in Antiphon](<https://antiphon.example/reviews/...>)
+```
+
+The same gate sets `antiphon/approval` to pending with the short reasons, for example
+`Human approval: XL size; persistent-data check`, cut on a whole character with an ellipsis at
+GitHub's 140-character limit, and with the run page (where the gate is decided) as its target URL.
+When the gate is decided, the decision is posted once: `approved by lee`, `lee asked for another
+round (round 3)` with the steer, or `closed by lee`. The decision commits under the run's write
+lock while the gate is still open, so a second decision is refused (409 `review_gate_decided`) and
+posts nothing. A dry run posts none of these. It records the pending status and the round summary
+among its `dryRunWrites` (kinds `status` and `comment`) and ends Closed at the gate. A host without
+conversation comments gets the status only.
+
+A gate node's `summaryTemplate` replaces the default round summary. It uses the Publish template
+grammar, with exactly one standalone `{{defaultBody}}` or `{{gate.reasons}}`:
+
+| Slot | What it inserts |
+|---|---|
+| `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}`, `{{runLink}}` | As in Publish |
+| `{{round.outcome}}` | The round's outcome: no open findings, with the findings the fix check closed and their commits, or the open findings above the bar by key |
+| `{{gate.kind}}` | `approval gate` or `review gate` |
+| `{{gate.reasons}}` | Section slot: why a person is needed, one list item per reason, as literal text |
+| `{{gate.team}}` | The owning team: `@org/team` for a GitHub team, otherwise the team key without `@`; empty when the gate has none |
+| `{{gate.link}}` | `[Open the gate in Antiphon](<run link>)`; empty without `Review:PublicBaseUrl` |
+| `{{defaultBody}}` | The default round summary |
+
+```yaml
+  human-approve:
+    kind: gate
+    queue: owning-team
+    decisions: [approve, another-round, close]
+    summaryTemplate: |
+      Round {{round}}: {{round.outcome}}.
+
+      {{gate.reasons}}
+
+      Waiting on {{gate.team}}. {{gate.link}}
+```
+
+When no person is needed, the bot approval carries the GitHub #117 rationale. The bot-approve
+node's `summaryTemplate` replaces the approval body, with exactly one standalone `{{defaultBody}}`
+(the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.` and any
+advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
+plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. An authored
+approval body gets no `ShowCost` footer. Workflow validation rejects an invalid gate or approval
+template (`invalid-summary-template`); at run time an invalid or empty one falls back to the
+default with a warning on the execution.
+
+Antiphon never posts an empty-bodied review, comment or reply: every code-host write that carries a
+body skips and logs one that is empty or only whitespace (logger `Antiphon.Review.CodeHostPosts`).
 
 The executor polls eligible work every 10 seconds by default. If a worker disappears after
 committing Verify, another worker can claim the Running review after the lease expires

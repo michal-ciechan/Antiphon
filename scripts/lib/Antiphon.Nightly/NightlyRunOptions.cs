@@ -29,7 +29,7 @@ namespace Antiphon.Nightly
             "--prior-failures-digest", "--seed-source-candidate-id", "--trigger", "--profile", "--expected-sha", "--candidate-id", "--release-root",
             "--coordination-root", "--run-id", "--continue-run-id", "--continue-parent-pid", "--continue-parent-started-at", "--result-file",
             "--requested-selection-mode", "--incremental-approval-digest", "--incremental-baseline-sha",
-            "--incremental-inventory-path", "--incremental-inventory-digest", "--incremental-owed-digest",
+            "--incremental-inventory-path", "--incremental-inventory-digest", "--incremental-owed-digest", "--rc-build-mode",
         };
 
         /// <summary>The switches of the command.</summary>
@@ -52,6 +52,7 @@ namespace Antiphon.Nightly
         public string StateRoot { get; set; } = "";
 
         public string SelectionMode { get; set; } = "Full";
+        public string RcBuildMode { get; set; }
 
         /// <summary>
         /// CARD-1836 S6: the mode the cut was asked for (blank, or Incremental). The run still executes its
@@ -126,6 +127,7 @@ namespace Antiphon.Nightly
                     ?? throw new NightlyUsageException("--selection-mode expects one of " + string.Join(", ", NightlyTestsOptions.SelectionModes) + ", not '" + mode + "'");
             }
             o.Repository = Text("--repository", o.Repository);
+            o.RcBuildMode = flags.Has("--rc-build-mode") ? flags.Value("--rc-build-mode") ?? "" : null;
             o.BaselineSha = Text("--baseline-sha", o.BaselineSha);
             o.BaselineReceiptPath = Text("--baseline-receipt-path", o.BaselineReceiptPath);
             o.QualificationPath = Text("--qualification-path", o.QualificationPath);
@@ -183,6 +185,7 @@ namespace Antiphon.Nightly
             Add("--remote-url", RemoteUrl, d.RemoteUrl);
             Add("--state-root", StateRoot, d.StateRoot);
             Add("--selection-mode", SelectionMode, d.SelectionMode);
+            if (RcBuildMode != null) args.AddRange(new[] { "--rc-build-mode", RcBuildMode });
             Add("--repository", Repository, d.Repository);
             Add("--baseline-sha", BaselineSha, d.BaselineSha);
             Add("--baseline-receipt-path", BaselineReceiptPath, d.BaselineReceiptPath);

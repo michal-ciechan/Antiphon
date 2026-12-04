@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -41,9 +42,13 @@ public sealed record RunnerRequestIntent(RunnerRequestSource Source, string? Rem
     /// <summary>Public catalogue id for a desktop alias: always <c>desktop</c>.</summary>
     public static string DesktopPublicId => RunnerPlatformWire.DesktopId;
 
+    /// <summary>A stored runner binding is desktop when absent or set to a legacy desktop alias.</summary>
+    internal static bool IsDesktopBinding([NotNullWhen(false)] string? storedRunnerId) =>
+        string.IsNullOrWhiteSpace(storedRunnerId) || IsDesktopAlias(storedRunnerId);
+
     public static string? CanonicalRunnerId(string? runnerId)
     {
-        if (string.IsNullOrWhiteSpace(runnerId) || IsDesktopAlias(runnerId))
+        if (IsDesktopBinding(runnerId))
             return null;
         return runnerId.Trim();
     }

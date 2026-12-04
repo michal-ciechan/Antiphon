@@ -24,6 +24,9 @@ public sealed record DecisionCall(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     internal string? PublicDiagnostic { get; init; }
+
+    /// <summary>GitHub #128: when the call began (UTC); null where the runner had no clock.</summary>
+    public DateTime? StartedAt { get; init; }
 }
 
 public sealed record DecisionEscalation(string FromProvider, string ToProvider, double? Confidence, double Threshold);
@@ -32,6 +35,17 @@ public sealed record DecisionAnswerTrace(
     string Question, string? Value, double? Confidence, IReadOnlyDictionary<string, double>? Probabilities,
     bool Refused, string? Provider, string? Model, double? Threshold, bool Escalated,
     IReadOnlyList<DecisionEscalation> Escalations);
+
+/// <summary>
+/// GitHub #128: one chain call as a Decision or Completion execution stores it in <c>decisionCalls</c>: the same metadata a
+/// Prompt node keeps per call (GH-63) plus the chain, the entry index, the questions asked and when the call began. Text is
+/// truncated and the question list capped (<see cref="NodeDecisionFields"/>); <paramref name="QuestionCount"/> is the full
+/// count. No prompt, input, response or provider diagnostic is stored.
+/// </summary>
+public sealed record DecisionCallTrace(
+    string Chain, int Entry, string Provider, string Transport, string? Model, string Outcome,
+    IReadOnlyList<string> Questions, int QuestionCount, long InputTokens, long OutputTokens, decimal CostUsd, string CostBasis,
+    long LatencyMs, DateTime? StartedAt);
 
 /// <summary>The merged answers of a chain, one per question, and every call it made.</summary>
 public sealed record DecisionChainResult(IReadOnlyDictionary<string, DecisionAnswer> Answers, IReadOnlyList<DecisionCall> Calls)
@@ -200,6 +214,7 @@ public sealed class DecisionChain(
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var started = Stopwatch.GetTimestamp();
+            var startedAt = time.GetUtcNow().UtcDateTime;
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -220,14 +235,17 @@ public sealed class DecisionChain(
                 }
 
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, "ok", asked,
-                    result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started)));
+                    result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started))
+                {
+                    StartedAt = startedAt,
+                });
                 return result;
             }
             catch (DecisionProviderException ex)
             {
                 var outcome = Outcome(ex.Kind);
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual",
-                    Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic });
+                    Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
                 if (ex.Kind == DecisionFailureKind.Rejected)
                 {
                     logger.LogError("Decision chain {Chain} entry {Entry} ({Provider}) rejected the request: {Status} {Message}",
@@ -254,8 +272,11 @@ public sealed class DecisionChain(
         return null;
     }
 
-    private static DecisionCall Skipped(string chain, int index, ReviewDecisionChainEntry entry, IReadOnlyList<string> asked, string outcome) =>
-        new(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual", TimeSpan.Zero);
+    private DecisionCall Skipped(string chain, int index, ReviewDecisionChainEntry entry, IReadOnlyList<string> asked, string outcome) =>
+        new(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual", TimeSpan.Zero)
+        {
+            StartedAt = time.GetUtcNow().UtcDateTime,
+        };
 
     private static string Outcome(DecisionFailureKind kind) => kind switch
     {

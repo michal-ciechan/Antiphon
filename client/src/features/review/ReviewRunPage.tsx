@@ -1,7 +1,7 @@
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbTimeline } from 'react-icons/tb'
+import { TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useByoaPageContext } from '../byoa/byoaContext'
@@ -17,12 +17,13 @@ import { RequestRoundModal } from './run/RequestRoundModal'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
 import { TimelineTab } from './run/TimelineTab'
+import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
 import { useNow } from './useNow'
 import { personLabel } from './reviewFormat'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
-const TABS = ['findings', 'workflow', 'timeline'] as const
+const TABS = ['findings', 'workflow', 'timeline', 'trace'] as const
 type Tab = (typeof TABS)[number]
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
@@ -60,7 +61,7 @@ function RunSkeleton() {
 }
 
 /**
- * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline tabs (?tab=). `?finding=<key>`
+ * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace tabs (?tab=). `?finding=<key>`
  * opens the Findings tab on that finding (the link in each inline comment and thread reply, GH-59). The
  * viewer is `GET /api/review-me`; what they may decide comes from each gate's `viewerCanDecide`.
  */
@@ -163,6 +164,9 @@ export function ReviewRunPage() {
           <Tabs.Tab value="timeline" leftSection={<TbTimeline size={14} />}>
             Timeline
           </Tabs.Tab>
+          <Tabs.Tab value="trace" leftSection={<TbListTree size={14} />}>
+            Trace
+          </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="findings" pt="sm">
           {findings.error && !findings.data ? (
@@ -193,6 +197,10 @@ export function ReviewRunPage() {
         </Tabs.Panel>
         <Tabs.Panel value="timeline" pt="sm">
           {tab === 'timeline' && <TimelineTab run={r} now={now} />}
+        </Tabs.Panel>
+        <Tabs.Panel value="trace" pt="sm">
+          {/* GitHub #124: fetched only while visible; a sessions trace can be large */}
+          {tab === 'trace' && <TraceTab run={r} />}
         </Tabs.Panel>
       </Tabs>
       <style>{PULSE_CSS}</style>

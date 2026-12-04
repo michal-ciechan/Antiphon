@@ -6,6 +6,8 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
 
@@ -23,16 +25,57 @@ public static class ReviewRunEndpoints
             throw new ForbiddenException($"{resource} need instance-wide review access.", "review_instance_scope_required");
     }
 
+    internal sealed record TemplatePreviewRequest(string Template, string Text, int? Iteration);
+
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
         var review = app.MapGroup("").WithTags("Review engine");
         var runs = review.MapGroup("/api/review-runs");
+
+        review.MapGet("/api/review-extensions", (string? repositoryKey, IReviewExtensionRegistry registry,
+            ReviewReadScope reads, ReviewViewer viewer) =>
+        {
+            RequireInstance(reads, viewer, "Review extensions");
+            return Results.Ok(registry.List(repositoryKey));
+        }).AllowRepositoryReview();
+        review.MapPost("/api/review-extensions/{name}/test", async (string name, ReviewExtensionRequest request,
+            IReviewExtensionRegistry registry, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review extensions");
+            if (request.Arguments is null || request.Context?.RepositoryKey is not { Length: > 0 } repositoryKey)
+                return Results.BadRequest();
+            var descriptor = registry.List(repositoryKey).FirstOrDefault(entry =>
+                string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (descriptor is null)
+                return Results.NotFound();
+            if (!descriptor.TestEnabled)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Ok(await registry.InvokeAsync(descriptor.Name, request, ct));
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32 * 1024)).AllowRepositoryReview();
 
         // GitHub #100: the Kafka webhook trigger source's health and counts.
         review.MapGet("/api/review-triggers", (ReviewTriggerHealth health, ReviewReadScope reads, ReviewViewer viewer) =>
         {
             RequireInstance(reads, viewer);
             return Results.Ok(health.ToDto());
+        }).AllowRepositoryReview();
+
+        // GitHub #134: the artifact store's size, free space and last prune; prune now (a dry-run preview unless dryRun=false).
+        var artifactsGroup = review.MapGroup("/api/review-artifacts");
+        artifactsGroup.MapGet("/status", async (HttpContext http, ReviewArtifactPruner pruner, ReviewReadScope reads, ReviewViewer viewer,
+            CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review artifacts");
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await pruner.StatusAsync(ct));
+        }).AllowRepositoryReview();
+        artifactsGroup.MapPost("/prune", async (string? dryRun, HttpContext http, ReviewArtifactPruner pruner, ReviewReadScope reads,
+            ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review artifacts");
+            http.Response.Headers.CacheControl = "no-store";
+            var preview = string.IsNullOrWhiteSpace(dryRun) || ParseBool("dryRun", dryRun);
+            return Results.Ok(await pruner.PruneAsync(preview, ct));
         }).AllowRepositoryReview();
 
         // GitHub #68: upstream changes to pinned review sources.
@@ -66,6 +109,29 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ImportRunAsync(suite, request, ct))).AllowRepositoryReview();
         evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
+        // GitHub #130: each case's run against the baseline eval's run, node by node, from the runs' traces (#112).
+        evals.MapGet("/runs/{evalId}/trace-diff", async (string evalId, string? baseline, HttpContext http, ReviewEvalService service,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.TraceDiffAsync(evalId, baseline, ct));
+        }).AllowRepositoryReview();
+
+        evals.MapGet("/runs/{evalId}/artifacts", async (string evalId, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.ExportArtifactsAsync(evalId, ct));
+        }).AllowRepositoryReview();
+        evals.MapPost("/replay", (ReviewEvalArtifactBundle bundle, HttpContext http, ReviewEvalService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.Replay(bundle));
+        }).AllowRepositoryReview();
+        evals.MapPost("/compare-packs", (ReviewEvalPackComparisonRequest request, HttpContext http, ReviewEvalService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.ComparePacks(request));
+        }).AllowRepositoryReview();
 
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,
@@ -116,12 +182,73 @@ public static class ReviewRunEndpoints
             return Results.Accepted(value: new { requeued });
         }).AllowRepositoryReview();
 
+        var deadLetters = review.MapGroup("/api/review-events/dead-letters");
+        deadLetters.MapGet("/", async (long? after, int? limit, ReviewReadScope reads, ReviewViewer viewer,
+            IReviewOutboxDispatcher outbox, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review dead letters");
+            return Results.Ok(await outbox.ListDeadLettersAsync(after ?? 0, Math.Clamp(limit ?? 50, 1, 200), ct));
+        }).AllowRepositoryReview();
+        deadLetters.MapPost("/{id:guid}/retry", async (Guid id, ReviewReadScope reads, ReviewViewer viewer,
+            IOptions<ReviewKafkaEventSettings> settings, IReviewOutboxDispatcher outbox, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review dead-letter retries");
+            if (!settings.Value.Enabled)
+                throw new ConflictException("Review Kafka events are disabled.", "review_events_disabled");
+            if (!await outbox.RetryDeadLetterAsync(id, ct))
+                throw new NotFoundException("Review dead letter", id);
+            return Results.Accepted();
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/executions/{executionId:guid}/summary", async (Guid id, Guid executionId, int? offset, int? limit,
             HttpContext http, ReviewExecutionSummaryReadService summaries, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await summaries.ReadPageAsync(id, executionId, offset ?? 0, limit, ct));
         }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/template-render", async (Guid id, Guid executionId,
+            HttpContext http, ReviewReadScope reads, ReviewViewer viewer, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Rendered review templates");
+            http.Response.Headers.CacheControl = "no-store";
+            var render = await artifacts.ReadTemplateRenderAsync(id, executionId, ct);
+            return render is null ? Results.NotFound() : Results.Content(render, "application/json");
+        }).AllowRepositoryReview();
+
+        runs.MapPost("/{id:guid}/template-preview", async (Guid id, TemplatePreviewRequest request, HttpContext http,
+            ReviewReadScope reads, ReviewViewer viewer, IReviewStore store, AppDbContext db,
+            ReviewWorkflowService workflows, TimeProvider time, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review template previews");
+            http.Response.Headers.CacheControl = "no-store";
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish") || string.IsNullOrWhiteSpace(request.Text))
+                return Results.BadRequest();
+            var run = await store.FindRunAsync(ReviewRunScope.Instance, id, ReviewRunGraph.Walk, tracked: false, ct)
+                ?? throw reads.RunNotFound(id);
+            var iteration = request.Iteration is int number
+                ? run.Iterations.FirstOrDefault(item => item.Iteration == number)
+                : run.Iterations.MaxBy(item => item.Iteration);
+            if (iteration is null)
+                return Results.NotFound();
+            var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(http.RequestServices, db, run, iteration, workflow, time);
+            IReadOnlyDictionary<string, int>? sectionCharacters = null;
+            IReadOnlyList<string>? truncated = null;
+            try
+            {
+                void Inspect(IReadOnlyDictionary<string, int> sizes, IReadOnlyList<string> dropped) =>
+                    (sectionCharacters, truncated) = (sizes, dropped);
+                var rendered = request.Template == "publish"
+                    ? await ReviewSummaryRenderer.PreviewAsync(walk, request.Text, Inspect, ct)
+                    : await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text, inspect: Inspect);
+                return Results.Ok(new { rendered, sectionCharacters, truncated });
+            }
+            catch (FormatException ex)
+            {
+                throw new BadRequestException(ex.Message, "invalid_review_template");
+            }
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/artifacts.zip", async (Guid id, HttpContext http,
             ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
@@ -148,11 +275,36 @@ public static class ReviewRunEndpoints
             }).AllowRepositoryReview();
         }
 
-        // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
-        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, HttpContext http, ReviewTraceExportService traces, CancellationToken ct) =>
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/transcripts", async (Guid id, Guid executionId,
+            Guid? taskId, HttpContext http, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var document = await traces.ExportAsync(id, format, ct);
+            return Results.Ok(await artifacts.ListTranscriptsAsync(id, executionId, taskId, ct));
+        }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/transcripts/{part}", async (Guid id, Guid executionId,
+            string part, int attempt, Guid? taskId, int? offset, HttpContext http,
+            ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ReadTranscriptEventsAsync(id, executionId, part, attempt, taskId, offset ?? 0, ct));
+        }).AllowRepositoryReview();
+
+        // GitHub #136: an execution's model-call cache lookup: the key manifest, a hit's origin, a miss's nearest earlier entries.
+        runs.MapGet("/{id:guid}/nodes/{executionId:guid}/cache", async (Guid id, Guid executionId, HttpContext http,
+            ReviewModelCacheReadService cache, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await cache.GetAsync(id, executionId, ct));
+        }).AllowRepositoryReview();
+
+        // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
+        // GitHub #127: ?sessions=true adds each delegated reviewer's session transcript as chat and execute_tool spans.
+        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, bool? sessions, HttpContext http, ReviewTraceExportService traces,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var document = await traces.ExportAsync(id, format, sessions ?? false, ct);
             http.Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
             return Results.Text(document.Content, $"{document.ContentType}; charset=utf-8");
         }).AllowRepositoryReview();
@@ -206,12 +358,14 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.RequestRoundAsync(id, request?.SteerPrompt, viewer.Login, ct)))
             .AllowRepositoryReview();
 
-        runs.MapPost("/{id:guid}/responses", async (Guid id, BatchFindingResponsesRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.RespondBatchAsync(id, request, ct)))
+        // GitHub #133: a dismissal or a cleared blocker made with a BYOA key answers with the approval hint.
+        runs.MapPost("/{id:guid}/responses", async (Guid id, BatchFindingResponsesRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
+            ByoaRequest.OkWithApprovalHint(http, await service.RespondBatchAsync(id, request, ct),
+                request.Responses?.Any(r => IsApprovingResponse(r.Action)) == true))
             .AllowRepositoryReview();
 
-        review.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.RespondAsync(id, request, ct)))
+        review.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
+            ByoaRequest.OkWithApprovalHint(http, await service.RespondAsync(id, request, ct), IsApprovingResponse(request.Action)))
             .AllowRepositoryReview();
 
         review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
@@ -225,8 +379,8 @@ public static class ReviewRunEndpoints
         gates.MapPost("/pass", async (Guid id, GatePassRequest request, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.PassAsync(id, request.Reason, ct)))
             .AllowRepositoryReview();
-        gates.MapPost("/decision", async (Guid id, GateDecisionRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.DecideAsync(id, request, ct)))
+        gates.MapPost("/decision", async (Guid id, GateDecisionRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
+            ByoaRequest.OkWithApprovalHint(http, await service.DecideAsync(id, request, ct)))
             .AllowRepositoryReview();
 
         review.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer()))
@@ -273,6 +427,10 @@ public static class ReviewRunEndpoints
     // Admission is per handler so a new review route starts with instance-wide access.
     private static RouteHandlerBuilder AllowRepositoryReview(this RouteHandlerBuilder endpoint) =>
         endpoint.WithMetadata(new RepositoryReviewEndpoint());
+
+    /// <summary>GitHub #133: the finding responses that count as approving (a dismissal, a cleared blocker).</summary>
+    internal static bool IsApprovingResponse(ReviewFindingAction action) =>
+        action is ReviewFindingAction.Dismiss or ReviewFindingAction.NotABlocker;
 
     private static async Task<IReadOnlyDictionary<ReviewPollingRepo, string>?> PollingScopeAsync(
         ReviewPollingSettings settings, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct)

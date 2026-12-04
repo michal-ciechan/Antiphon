@@ -243,6 +243,9 @@ namespace Antiphon.Nightly
 
             try
             {
+                string rcBuildMode;
+                try { rcBuildMode = RcPrerequisiteBuild.BindMode(options.RcBuildMode ?? host.Variables(RcPrerequisiteBuild.Variable)); }
+                catch (NightlyRefusal ex) { Say(ex.Message); return Refuse(ex.Message, "build-mode", 2); }
                 if (profile != "nightly" && profile != "rc")
                 {
                     Say("REFUSED: unknown profile " + profile + ".");
@@ -470,6 +473,8 @@ namespace Antiphon.Nightly
                         var hopArgs = SelfHopArguments(options, cloneScript, checkoutRoot, logRoot, stateRoot, profile, runId, host.Processes.CurrentPid,
                             ReleaseGateCredit.RequiredUtc(shared.Record?.ProcessStartedAt), candidateId, timingRoot, baselineSha, selectionAttemptPath,
                             selectionAttemptDigest, selectionPath, selectionDigest, priorFailuresPath, priorFailuresDigest);
+                        if (options.RcBuildMode != null || rcBuildMode != RcPrerequisiteBuild.Clean)
+                            hopArgs = hopArgs.Concat(new[] { "-RcBuildMode", rcBuildMode }).ToArray();
                         var launch = new NightlyLaunch("pwsh", hopArgs, checkoutRoot);
                         hopCommand = launch.CommandText;
                         var hop = host.Launch(launch);
@@ -535,6 +540,7 @@ namespace Antiphon.Nightly
 
                 var tests = TestsHopOptions(options, checkoutRoot, runDir, sha, profile, runId, candidateId, timingRoot, baselineSha, selectionAttemptPath,
                     selectionAttemptDigest, selectionPath, selectionDigest, priorFailuresPath, priorFailuresDigest, rcEvidenceRoot);
+                if (options.RcBuildMode != null || rcBuildMode != RcPrerequisiteBuild.Clean) tests.RcBuildMode = rcBuildMode;
                 var cli = CliPath(bindings);
                 if (string.IsNullOrWhiteSpace(cli)) throw new NightlyRefusal("nightly-tests-cli-unresolved");
                 var testsLaunch = new NightlyLaunch("dotnet", new[] { "exec", cli, "nightly-tests" }.Concat(tests.ToArguments()).ToArray(), checkoutRoot);
@@ -888,7 +894,7 @@ namespace Antiphon.Nightly
             var t = new NightlyTestsOptions
             {
                 RepoRoot = checkoutRoot, LogRoot = runDir, Sha = sha ?? "", GitRef = "origin/" + options.Ref, Trigger = options.Trigger ?? "", Profile = profile,
-                RunId = runId, Attempt = options.Attempt,
+                RunId = runId, Attempt = options.Attempt, RcBuildMode = options.RcBuildMode,
             };
             if (!string.IsNullOrEmpty(selectionAttemptPath))
             {

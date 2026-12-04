@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary><see cref="ModelCache"/> (GitHub #118): every case run's cache directive, <c>use</c> (default), <c>refresh</c> or <c>bypass</c>.</summary>
-public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null);
+public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId);
 
@@ -35,7 +35,10 @@ public sealed class ReviewEvalService(
     ReviewWorkflowService workflows,
     ReviewViewer viewer,
     ReviewReadScope reads,
-    IOptions<ReviewSettings> settings)
+    IReviewStore store,
+    IOptions<ReviewSettings> settings,
+    IReviewArtifactStore? artifacts = null,
+    IOptions<ReviewArtifactSettings>? artifactSettings = null)
 {
     private string Root
     {
@@ -86,6 +89,15 @@ public sealed class ReviewEvalService(
             throw new ValidationException("modelCache", ex.Message);
         }
 
+        ReviewTemplateSnapshot? candidate = null;
+        if (request.Template is not null || request.TemplateText is not null)
+        {
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish")
+                || string.IsNullOrWhiteSpace(request.TemplateText) || request.TemplateText.Length > ReviewStateTemplate.MaxTemplateChars)
+                throw new ValidationException("template", "An eval candidate needs a known template and bounded template text.");
+            candidate = new(new() { [request.Template] = new(request.TemplateText, "eval") }, new(), []);
+        }
+
         var evalId = Guid.NewGuid().ToString("N")[..12];
         var started = new List<ReviewEvalStartedCase>();
         foreach (var c in cases)
@@ -93,7 +105,7 @@ public sealed class ReviewEvalService(
             var run = await reviews.CreateRunAsync(
                 new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
                     CliProfile: c.CliProfile, ModelCache: modelCache),
-                ReviewEvals.Trigger(evalId, suite, c.Name), null, ct);
+                ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate);
             started.Add(new(c.Name, run.Id));
         }
 
@@ -140,7 +152,102 @@ public sealed class ReviewEvalService(
         return score with { BaselineEvalId = baseline.EvalId, Diff = ReviewEvals.Diff(score, baseline) };
     }
 
-    private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)
+    public async Task<ReviewEvalArtifactBundle> ExportArtifactsAsync(string evalId, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        if (artifacts is not { Enabled: true })
+            throw new NotFoundException("Review eval artifacts", evalId);
+
+        var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
+        var iterations = await db.ReviewIterations.AsNoTracking()
+            .Where(i => i.Iteration == 1 && i.Trigger.StartsWith(prefix)).ToListAsync(ct);
+        var cases = iterations.Select(i => (i.RunId, Tag: ReviewEvals.ParseTrigger(i.Trigger)))
+            .Where(i => i.Tag is not null && i.Tag.Value.EvalId == evalId).ToList();
+        if (cases.Count == 0)
+            throw new NotFoundException("Review eval", evalId);
+
+        var suite = cases[0].Tag!.Value.Suite;
+        var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
+        var entries = new List<ReviewEvalArtifactCase>();
+        var ids = cases.Select(i => i.RunId).ToList();
+        var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Nodes)
+            .AsSplitQuery().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        foreach (var entry in cases.OrderBy(i => i.Tag!.Value.Case, StringComparer.Ordinal))
+        {
+            if (runs.GetValueOrDefault(entry.RunId) is { } run && ReviewEvalArtifactReplay.Location(run) is { } location
+                && await ReviewEvalArtifactReplay.LoadAsync(artifacts, location, exclude, ct) is { } state)
+                entries.Add(new(entry.Tag!.Value.Case, state));
+        }
+        if (entries.Count == 0)
+            throw new NotFoundException("Review eval artifacts", evalId);
+        return new(1, evalId, suite, entries);
+    }
+
+    public ReviewEvalScore Replay(ReviewEvalArtifactBundle bundle)
+    {
+        RequireInstanceScope();
+        return ReviewEvalArtifactReplay.Grade(bundle, LoadSuite(bundle.Suite));
+    }
+
+    public ReviewEvalPackComparison ComparePacks(ReviewEvalPackComparisonRequest request)
+    {
+        RequireInstanceScope();
+        if (request.Shared is null || request.UnitsPerCheck is null || request.Shared.Suite != request.UnitsPerCheck.Suite)
+            throw new ValidationException("artifacts", "Supply shared and unitsPerCheck bundles for the same suite.");
+        return ReviewEvalPackComparison.Build(request.Shared, request.UnitsPerCheck, LoadSuite(request.Shared.Suite));
+    }
+
+    /// <summary>
+    /// GitHub #130: each case's run against the baseline eval's run for the same case, aligned by (iteration, node id,
+    /// item key) through <see cref="ReviewTraceDiffMapper"/>. Instance-wide access is checked before anything is read, and
+    /// each run is then loaded through the viewer's read scope, as the trace export (#112) loads it.
+    /// </summary>
+    public async Task<ReviewEvalTraceDiff> TraceDiffAsync(string evalId, string? baselineEvalId, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        if (string.IsNullOrWhiteSpace(baselineEvalId))
+            throw new ValidationException("baseline", "baseline (the eval id to compare with) is required.");
+        evalId = (evalId ?? "").Trim();
+        baselineEvalId = baselineEvalId.Trim();
+
+        var (suite, tagged) = await EvalRunsAsync(evalId, ct);
+        var (_, baselineTagged) = await EvalRunsAsync(baselineEvalId, ct);
+        var runs = CaseRuns(tagged);
+        var baselineRuns = CaseRuns(baselineTagged);
+
+        var scope = reads.ScopeFor(viewer);
+        var cases = new List<ReviewEvalTraceDiffCase>();
+        foreach (var name in runs.Keys.Union(baselineRuns.Keys).Order(StringComparer.Ordinal))
+        {
+            Guid? runId = runs.TryGetValue(name, out var r) ? r : null;
+            Guid? baselineRunId = baselineRuns.TryGetValue(name, out var b) ? b : null;
+            var run = runId is { } id ? await store.FindRunAsync(scope, id, ReviewRunGraph.Detail, tracked: false, ct) : null;
+            var baseline = baselineRunId is { } bid ? await store.FindRunAsync(scope, bid, ReviewRunGraph.Detail, tracked: false, ct) : null;
+            cases.Add(run is null
+                ? new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.RunMissing, null)
+                : baseline is null
+                    ? new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.BaselineMissing, null)
+                    : new ReviewEvalTraceDiffCase(name, runId, baselineRunId, ReviewTraceDiffMapper.Compared, ReviewTraceDiffMapper.Diff(run, baseline)));
+        }
+
+        // GitHub #136: each side's cache misses by reason, read from what each miss kept when its step ran.
+        return new ReviewEvalTraceDiff(evalId, baselineEvalId, suite, cases)
+        {
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, tagged.Select(t => t.RunId).ToList(), ct),
+            BaselineCacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, baselineTagged.Select(t => t.RunId).ToList(), ct),
+        };
+    }
+
+    private static Dictionary<string, Guid> CaseRuns(IReadOnlyList<(Guid RunId, string Case)> tagged)
+    {
+        var map = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var (runId, name) in tagged)
+            map.TryAdd(name, runId);
+        return map;
+    }
+
+    /// <summary>The eval's suite and its case runs, read from the runs' first-iteration triggers; 404 when no run belongs to it.</summary>
+    private async Task<(string Suite, IReadOnlyList<(Guid RunId, string Case)> Runs)> EvalRunsAsync(string evalId, CancellationToken ct)
     {
         var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
         var iterations = await db.ReviewIterations.AsNoTracking()
@@ -151,7 +258,33 @@ public sealed class ReviewEvalService(
             throw new NotFoundException("Review eval", evalId, $"No runs belong to eval {evalId}.");
 
         var tagged = iterations.Select(i => (i.RunId, Tag: ReviewEvals.ParseTrigger(i.Trigger))).Where(i => i.Tag is not null).ToList();
-        var suite = tagged[0].Tag!.Value.Suite;
+        return (tagged[0].Tag!.Value.Suite, tagged.Select(t => (t.RunId, t.Tag!.Value.Case)).ToList());
+    }
+
+    internal async Task<bool> ApprovesTemplateAsync(string evalId, string name, string hash, CancellationToken ct)
+    {
+        var score = await ScoreOneAsync(evalId, ct);
+        if (score.Cases.Count == 0 || score.Cases.Any(item => !item.Passed || item.RunId is null))
+            return false;
+        var runIds = score.Cases.Select(item => item.RunId!.Value).ToArray();
+        var runs = await db.ReviewRuns.AsNoTracking().Where(run => run.DryRun && runIds.Contains(run.Id))
+            .Select(run => new { run.Id, run.TemplateSnapshotJson }).ToListAsync(ct);
+        if (runs.Count != runIds.Length || runs.Any(run => run.TemplateSnapshotJson is not { } json
+            || System.Text.Json.JsonSerializer.Deserialize<ReviewTemplateSnapshot>(json, ReviewWalk.Json)
+                ?.Templates.GetValueOrDefault(name) is not { Source: "eval", Text: { } text }
+            || ReviewStateTemplate.Hash(text) != hash))
+            return false;
+
+        var marker = $"Review {name} template (eval, SHA-256 {hash}),";
+        var nodes = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(node => runIds.Contains(node.RunId) && node.Status == ReviewNodeStatus.Succeeded && node.Warnings != null)
+            .Select(node => new { node.RunId, node.Warnings }).ToListAsync(ct);
+        return nodes.Any(node => node.Warnings!.Any(warning => warning.StartsWith(marker, StringComparison.Ordinal)));
+    }
+
+    private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)
+    {
+        var (suite, tagged) = await EvalRunsAsync(evalId, ct);
         var runIds = tagged.Select(t => t.RunId).ToList();
         var runs = await db.ReviewRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         var findings = (await db.ReviewFindings.AsNoTracking().Where(f => runIds.Contains(f.RunId)).ToListAsync(ct)).ToLookup(f => f.RunId);
@@ -160,7 +293,7 @@ public sealed class ReviewEvalService(
                 .ToListAsync(ct))
             .Where(n => n.NodeId == "select")
             .GroupBy(n => n.RunId)
-            .ToDictionary(g => g.Key, g => ReviewWalk.Output<SelectOutput>(g.OrderByDescending(n => n.Iteration).First())?.Selected ?? []);
+            .ToDictionary(g => g.Key, g => ReviewWalk.Output<SelectOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Selected ?? []);
 
         // GitHub #118: what each run's cache hits saved (the spent cost is the run's own CostUsd).
         var saved = await db.ReviewNodeExecutions.AsNoTracking()
@@ -173,33 +306,32 @@ public sealed class ReviewEvalService(
         var scores = new List<ReviewEvalCaseScore>();
         foreach (var c in cases)
         {
-            var runId = tagged.FirstOrDefault(t => t.Tag!.Value.Case == c.Name).RunId;
+            var runId = tagged.FirstOrDefault(t => t.Case == c.Name).RunId;
             ReviewEvalRunState? state = null;
             if (runId != Guid.Empty && runs.TryGetValue(runId, out var run))
             {
-                state = new ReviewEvalRunState(run.Id, run.Status, run.Categories, selects.GetValueOrDefault(run.Id) ?? [],
-                    findings[run.Id].Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)).ToList(),
-                    run.CostUsd, saved.GetValueOrDefault(run.Id));
-                if (c.Expect.Verify.Count > 0)
+                state = ReviewEvalArtifactReplay.Project(run, findings[run.Id], selects.GetValueOrDefault(run.Id) ?? [],
+                    [], saved.GetValueOrDefault(run.Id));
+                var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+                var packIds = workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToList();
+                var verifyIds = workflow.Nodes.Where(n => c.Expect.Verify.Count > 0 && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
+                var evidenceIds = packIds.Concat(verifyIds).Distinct().ToList();
+                var rows = await db.ReviewNodeExecutions.AsNoTracking()
+                    .Where(n => n.RunId == runId && evidenceIds.Contains(n.NodeId) && n.ItemKey == null
+                        && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                    .ToListAsync(ct);
+                state = state with
                 {
-                    var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-                    var verifyIds = workflow.Nodes.Where(n => n.Run == "VerifyFindings").Select(n => n.Id).ToList();
-                    var rows = await db.ReviewNodeExecutions.AsNoTracking()
-                        .Where(n => n.RunId == runId && verifyIds.Contains(n.NodeId) && n.ItemKey == null
-                            && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
-                        .ToListAsync(ct);
-                    state = state with
-                    {
-                        VerifyDecisions = rows.GroupBy(n => (n.NodeId, n.Iteration))
-                            .SelectMany(g => ReviewWalk.Output<VerifyOutput>(g.MaxBy(n => n.Sequence))?.Decisions ?? []).ToList(),
-                    };
-                }
+                    VerifyDecisions = ReviewEvalArtifactReplay.Decisions(rows.Where(n => verifyIds.Contains(n.NodeId))),
+                    PackMode = ReviewEvalArtifactReplay.PackMode(rows.Where(n => packIds.Contains(n.NodeId)))?.ToString(),
+                };
             }
 
             scores.Add(ReviewEvals.Score(c, state));
         }
 
-        return ReviewEvals.Summarise(evalId, suite, scores);
+        // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).
+        return ReviewEvals.Summarise(evalId, suite, scores) with { CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, runIds, ct) };
     }
 
     private IReadOnlyList<ReviewEvalCase> LoadSuite(string suite)

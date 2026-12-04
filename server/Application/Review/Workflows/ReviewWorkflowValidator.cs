@@ -182,6 +182,7 @@ public static class ReviewWorkflowValidator
         {
             ValidateNode(node, ids, diagnostics);
             ReviewPublishConfiguration.Validate(workflow, node, diagnostics.Add);
+            ValidateRoundSummaryTemplate(node, diagnostics);
             if (node.Kind == ReviewNodeKind.Wait || (node.Kind == ReviewNodeKind.Gate && GateBreaksCycles(node)))
                 bounded.Add(node.Id);
         }
@@ -193,6 +194,24 @@ public static class ReviewWorkflowValidator
 
     private static bool ValidNodeId(string? id) => !string.IsNullOrEmpty(id) && char.IsAsciiLetter(id[0])
         && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    /// <summary>
+    /// GitHub #135: a gate's <c>summaryTemplate</c> (the round summary posted when it opens) and the bot-approve node's (the
+    /// approval body) use the Publish template grammar with their own slots.
+    /// </summary>
+    private static void ValidateRoundSummaryTemplate(WorkflowNode node, DiagnosticList diagnostics)
+    {
+        ReviewSummaryTemplateKind? kind = node.Kind == ReviewNodeKind.Gate ? ReviewSummaryTemplateKind.Gate
+            : node.Kind == ReviewNodeKind.Code && node.Run == "BotApprove" ? ReviewSummaryTemplateKind.Approval
+            : null;
+        if (kind is null || !node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw)
+            || ReviewSummaryTemplate.TryParse(raw, null, out _, kind.Value))
+            return;
+        var coverage = kind == ReviewSummaryTemplateKind.Gate ? "defaultBody or gate.reasons" : "defaultBody";
+        diagnostics.Add(Error("invalid-summary-template",
+            $"Node '{node.Id}' has an invalid summaryTemplate: use known slots for a {(kind == ReviewSummaryTemplateKind.Gate ? "gate" : "bot approval")} summary and exactly one standalone {coverage} slot in visible top-level Markdown text.",
+            [node.Id]) with { Field = ReviewPublishConfiguration.TemplateField });
+    }
 
     private static void ValidateControlNode(ValidationGraph graph, WorkflowNode node, DiagnosticList diagnostics)
     {

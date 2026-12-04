@@ -110,6 +110,7 @@ public static class ReviewReviewSteps
         if (groups.Count == 0)
             return NodeResult.Ok(null, "No reviewer groups: nothing to review");
 
+        var packRefs = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.Packs ?? [];
         var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
             .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
             .ToDictionaryAsync(p => p.GroupKey, ct);
@@ -137,6 +138,7 @@ public static class ReviewReviewSteps
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
+            ReviewModelCacheLookup? cacheLookup = null;
             try
             {
                 while (true)
@@ -144,9 +146,11 @@ public static class ReviewReviewSteps
                     var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
-                        ReviewArtifactLocation.For(walk.Run, child)), ct);
+                        ReviewArtifactLocation.For(walk.Run, child),
+                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans), ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
+                    cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
                     {
                         const string retrySummary = "reviewer creation waiting for workspace admission";
@@ -205,6 +209,10 @@ public static class ReviewReviewSteps
                 Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
             }
 
+            // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
+            if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
+                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
+
             if (!await walk.SaveReviewerIfCurrentAsync(ct))
                 return NodeResult.Poll("The reviewer iteration ended.");
             if (unchanged)
@@ -248,6 +256,36 @@ public static class ReviewReviewSteps
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var extensionLocations = new Dictionary<AbfFinding, ReviewAnchorLocation>();
+        var sections = ReviewDiffAnchors.Sections(diff);
+        foreach (var extension in ReviewExtensionSteps.Evidence(walk))
+        {
+            var group = $"ext:{extension.Extension}";
+            var findings = new List<AbfFinding>();
+            foreach (var finding in extension.Evidence!.Findings ?? [])
+            {
+                var location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line);
+                if (location is null && walk.Host.Capabilities.CanReadFiles)
+                {
+                    if (!files.TryGetValue(finding.File, out var text))
+                        files[finding.File] = text = await walk.Host.ReadFileAsync(walk.Binding.Target,
+                            walk.Iteration.HeadSha ?? walk.HeadSha, finding.File, ct);
+                    location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line, text);
+                }
+                if (location is not { } resolved)
+                {
+                    dropped.Add(new(group, finding.RuleId, finding.File, "", "extension line unavailable at the reviewed head",
+                        finding.Severity, 1, FirstLine(finding.Message), finding.Line));
+                    continue;
+                }
+                var row = new AbfFinding($"F{findings.Count + 1}", finding.RuleId, finding.Severity, 1, finding.File,
+                    resolved.Anchor, finding.Message, FirstLine(finding.Message), [], null, null, finding.Line);
+                extensionLocations[row] = resolved.Location;
+                findings.Add(row);
+            }
+            if (findings.Count > 0)
+                outputs.Add((group, new ReviewerOutput(findings, [], null, [])));
+        }
 
         foreach (var (group, output) in outputs)
         {
@@ -267,7 +305,8 @@ public static class ReviewReviewSteps
                 }
 
                 string? fileText = null;
-                var location = ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
+                var location = extensionLocations.GetValueOrDefault(finding)
+                    ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
                 if (location is null && walk.Host.Capabilities.CanReadFiles)
                 {
                     if (!files.TryGetValue(finding.File, out fileText))
@@ -378,7 +417,8 @@ public static class ReviewReviewSteps
             new AbfQuestion(FactsName(c.Cid), "noul", $"Are the behaviour and trigger of {c.Cid} real at head?", []),
             new AbfQuestion(WorthName(c.Cid), "noul", $"Assuming the facts hold, is {c.Cid} worth raising?", []),
         }).ToList();
-        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct);
+        var templateSelections = new List<ReviewFindingContext>();
+        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct, findingContexts: templateSelections);
         var prDescription = templateContext is not null || walk.Run.Subject.PrNumber is null
             ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
@@ -389,9 +429,11 @@ public static class ReviewReviewSteps
             var related = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             if (settings.Verify.Pool == ReviewContextPool.ChangedAndRelated)
             {
+                var scope = await walk.ScopeAsync(ct);
                 foreach (var candidate in candidates)
                 {
-                    related[candidate.Cid] = await walk.RelatedPathsAsync((candidate.AlsoChecks ?? []).Prepend(candidate.Check), ct);
+                    related[candidate.Cid] = await walk.RelatedPathsAsync((candidate.AlsoChecks ?? []).Prepend(candidate.Check),
+                        ct, scope: scope, anchorPath: candidate.File);
                 }
             }
             (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
@@ -402,7 +444,8 @@ public static class ReviewReviewSteps
         var fallback = candidates.Where(candidate => !covered.Contains(candidate.Cid)).ToList();
         var diff = templateContext is not null || fallback.Count == 0 ? null
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
-        var selections = units.Count == 0 ? null : units.Select(context => context.Selection).ToList();
+        var allSelections = units.Select(context => context.Selection).Concat(templateSelections).ToList();
+        var selections = allSelections.Count == 0 ? null : allSelections;
         var description = templateContext is not null ? "the configured verify template"
             : units.Count == 0 ? diff!.Describe() + " of the findings' files"
             : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings"
@@ -423,13 +466,13 @@ public static class ReviewReviewSteps
             [
                 new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
                     $"{c.Cid} [{c.Severity}, check {c.Check}] {c.File}:{c.Line}\nanchor: {c.Anchor}\n{c.Title}\n{c.Body}"
-                    + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))),
-                .. (templateContext is null ? [] : new[] { new CompletionInput("review-context", templateContext) }),
-                .. (string.IsNullOrWhiteSpace(prDescription) ? [] : new[] { new CompletionInput("pr-description", prDescription) }),
-                .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text)),
-                .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) }),
+                    + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))) { ArtifactSource = "model-evidence" },
+                .. (templateContext is null ? [] : new[] { new CompletionInput("review-context", templateContext) { ArtifactSource = "template-context" } }),
+                .. (string.IsNullOrWhiteSpace(prDescription) ? [] : new[] { new CompletionInput("pr-description", prDescription) { ArtifactSource = "pr-description" } }),
+                .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
+                .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) { ArtifactSource = "diff" } }),
             ],
-            "decision-response/1.0");
+            "decision-response/1.0") { HasArtifactSources = true };
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {
@@ -451,7 +494,7 @@ public static class ReviewReviewSteps
 
         var usage = NodeUsage.Add(NodeUsage.From(answered.Calls, answered.CostUsd), selectionUsage);
         var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
-        var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc);
+        var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc, allowAnswerContinuation: true);
         if (parsed.Value is null)
         {
             var codes = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error).Select(d => d.Code).Distinct());
@@ -463,14 +506,17 @@ public static class ReviewReviewSteps
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var decisions = new List<VerifyDecision>();
+        var unverifiedCount = 0;
         foreach (var candidate in candidates)
         {
             var facts = parsed.Value.Answer(FactsName(candidate.Cid));
             var worth = parsed.Value.Answer(WorthName(candidate.Cid));
             var assessment = new ReviewVerification(facts is { Refused: false } ? facts.Probability : null,
                 worth is { Refused: false } ? worth.Probability : null, facts?.Reason, worth?.Reason);
-            if (facts is not null || worth is not null)
+            if (assessment is not { Facts: null, Worth: null, FactsReason: null, WorthReason: null })
                 assessments.Add(candidate.Cid, assessment);
+            if (assessment.Facts is null)
+                unverifiedCount++;
             var bypass = ReviewRoundsPolicy.IsBypass(candidate.Flags, policy);
             var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy);
             decisions.Add(new VerifyDecision(candidate.File, candidate.Line, candidate.Title, outcome));
@@ -485,9 +531,17 @@ public static class ReviewReviewSteps
             keptIds.Add(candidate.Cid);
         }
 
-        return NodeResult.Ok(null, $"{keptIds.Count} kept, {dropped.Count} disproved; saw {description}",
-            new VerifyOutput(keptIds, dropped, true)
-            { ContextSelections = selections, Assessments = assessments, Decisions = decisions }, usage);
+        var summary = $"{keptIds.Count - unverifiedCount} kept, {dropped.Count} disproved; saw {description}";
+        var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
+        var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
+            { ContextSelections = selections, Assessments = assessments, Decisions = decisions };
+        if (degradation is null)
+            return NodeResult.Ok(null, summary, verification, usage);
+
+        summary = $"{summary}; {degradation}";
+        return walk.ContinuesOnFailure(node)
+            ? NodeResult.Ok(null, summary, verification, usage).AsDegraded(degradation)
+            : NodeResult.Fail(summary, usage, verification);
     }
 
     /// <summary>
@@ -654,6 +708,7 @@ public static class ReviewReviewSteps
         var fixReport = ReviewFixVerifySteps.Report(walk);
         var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport);
         var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive) == true;
+        var emptySkipped = false;
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
         {
             var runLink = walk.PublicRunLink;
@@ -680,33 +735,46 @@ public static class ReviewReviewSteps
                 ? new CodeHostReviewComment(host.Path, host.Line,
                     ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))
                 : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))).ToList();
-            var posted = await walk.Host.PostReviewAsync(walk.Binding.Target, new CodeHostReview(walk.Iteration.HeadSha ?? walk.HeadSha, body, comments), ct);
-            reviewId = posted.ReviewId;
-            reviewUrl = posted.Url;
-            var remaining = posted.Comments.ToList();
-            foreach (var (finding, candidate) in inline)
+            // GitHub #135: never an empty-bodied review. An authored template can render nothing on a round whose only news is
+            // the fix check (no new finding, the fix check outside the template): with inline comments the review keeps a heading,
+            // and with none there is nothing to post.
+            if (ReviewPostGuard.IsEmpty(body) && comments.Count > 0)
+                body = $"**Antiphon review**, round {run.Round} (iteration {walk.Iteration.Iteration})" + (runLink is null ? "" : $"\n\n{runLink}");
+            if (ReviewPostGuard.SkipEmpty(body, ReviewPostGuard.Logger(walk.Services), run.Id, "publish review summary"))
             {
-                var (path, line) = proxyHosts.TryGetValue(finding, out var proxyHost) ? (proxyHost.Path, proxyHost.Line) : (finding.FilePath, candidate.Line);
-                var comment = remaining.FirstOrDefault(c => c.Path == path && c.Line == line);
-                if (comment is not null)
+                walk.Warnings.Add("The review summary rendered empty and there were no inline comments, so no review was posted.");
+                emptySkipped = true;
+            }
+            else
+            {
+                var posted = await walk.Host.PostReviewAsync(walk.Binding.Target, new CodeHostReview(walk.Iteration.HeadSha ?? walk.HeadSha, body, comments), ct);
+                reviewId = posted.ReviewId;
+                reviewUrl = posted.Url;
+                var remaining = posted.Comments.ToList();
+                foreach (var (finding, candidate) in inline)
                 {
-                    remaining.Remove(comment);
-                    finding.ExternalCommentId = comment.CommentId;
-                    finding.ExternalThreadId = comment.ThreadId;
-                    finding.ExternalThreadUrl = comment.Url;
+                    var (path, line) = proxyHosts.TryGetValue(finding, out var proxyHost) ? (proxyHost.Path, proxyHost.Line) : (finding.FilePath, candidate.Line);
+                    var comment = remaining.FirstOrDefault(c => c.Path == path && c.Line == line);
+                    if (comment is not null)
+                    {
+                        remaining.Remove(comment);
+                        finding.ExternalCommentId = comment.CommentId;
+                        finding.ExternalThreadId = comment.ThreadId;
+                        finding.ExternalThreadUrl = comment.Url;
+                    }
+
+                    finding.Posted = true;
+                    finding.PostingMode = proxyHost is null ? "inline" : "proxy_thread";
+                    finding.UpdatedAt = walk.Now();
                 }
 
-                finding.Posted = true;
-                finding.PostingMode = proxyHost is null ? "inline" : "proxy_thread";
-                finding.UpdatedAt = walk.Now();
-            }
-
-            foreach (var finding in summaryOnly)
-            {
-                finding.Posted = true;
-                finding.PostingMode = "summary";
-                finding.ExternalThreadUrl ??= posted.Url;
-                finding.UpdatedAt = walk.Now();
+                foreach (var finding in summaryOnly)
+                {
+                    finding.Posted = true;
+                    finding.PostingMode = "summary";
+                    finding.ExternalThreadUrl ??= posted.Url;
+                    finding.UpdatedAt = walk.Now();
+                }
             }
         }
 
@@ -717,7 +785,7 @@ public static class ReviewReviewSteps
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, blocking.Count == 0 ? CodeHostStatusState.Success : CodeHostStatusState.Failure,
             description, ct);
 
-        var where = canPost ? "posted" : "kept in Antiphon (the code host takes no reviews)";
+        var where = emptySkipped ? "not posted (empty summary)" : canPost ? "posted" : "kept in Antiphon (the code host takes no reviews)";
         var summary = $"{created.Count} findings: {inline.Count} inline, {summaryOnly.Count} in the summary, {belowBar.Count} below round {run.Round}'s bar; {where}";
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)
@@ -813,7 +881,7 @@ public static class ReviewReviewSteps
         var files = candidates.Select(c => c.File).Distinct(StringComparer.Ordinal).Where(sections.ContainsKey).ToList();
         if (files.Count == 0)
             return ReviewDiffWindow.Build(diff, budget);
-        return ReviewDiffWindow.Build(string.Concat(files.Select(f => sections[f])), budget);
+        return ReviewDiffWindow.Build(string.Concat(files.Select(f => sections[f])), budget, summarise: false);
     }
 }
 

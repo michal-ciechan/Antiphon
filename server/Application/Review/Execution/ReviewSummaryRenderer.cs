@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -16,9 +17,40 @@ internal static class ReviewSummaryRenderer
 
     internal sealed record RenderedSummary(string Body, int SummaryOnlyCount);
 
+    internal static async Task<string> PreviewAsync(ReviewWalk walk, string template,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>> inspect, CancellationToken ct)
+    {
+        var execution = walk.LatestOf(ReviewPublishConfiguration.Step);
+        var node = execution is not null ? walk.Workflow.Node(execution.NodeId)
+            : walk.Workflow.Nodes.FirstOrDefault(node => node.Run == ReviewPublishConfiguration.Step);
+        if (node is null || !ReviewPublishConfiguration.TryRead(walk.Workflow, node, out var configuration))
+            throw new FormatException("The pinned workflow has no usable Publish node.");
+
+        ReviewPublishInputs? inputs = null;
+        var consumer = execution ?? new ReviewNodeExecution { Iteration = walk.Iteration.Iteration, Sequence = int.MaxValue };
+        if (configuration is not null)
+            ReviewPublishInputs.TryResolve(walk, consumer, configuration, out inputs, out _);
+
+        var resolver = new ReviewInputResolver(walk, consumer);
+        var verifyRow = inputs?.VerifyRow ?? (configuration is null ? resolver.LatestOf("VerifyFindings") : null);
+        var verify = inputs?.Verify ?? ReviewInputResolver.Read<VerifyOutput>(verifyRow);
+        var published = ReviewInputResolver.Read<PublishOutput>(execution);
+        var keys = (published?.Inline ?? []).Concat(published?.SummaryOnly ?? []).Distinct().ToList();
+        Dictionary<string, ReviewFinding> findings = keys.Count == 0 ? new(StringComparer.Ordinal) :
+            await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == walk.Run.Id && keys.Contains(f.Key))
+                .ToDictionaryAsync(f => f.Key, StringComparer.Ordinal, ct);
+        return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
+            published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
+            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(ReviewFixVerifySteps.Report(walk)), inspect).Body;
+
+        List<ReviewFinding> Select(IReadOnlyList<string>? group) =>
+            (group ?? []).Select(key => findings.GetValueOrDefault(key)).OfType<ReviewFinding>().ToList();
+    }
+
     public static RenderedSummary Render(ReviewWalk walk, WorkflowNode node, ReviewPublishConfiguration? configuration, ReviewPublishInputs? inputs,
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
-        string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null)
+        string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
         if (templateOverride.Text is { } overrideText)
@@ -67,12 +99,16 @@ internal static class ReviewSummaryRenderer
                 var final = runLink is null || runLinkPlaced ? rendered : WithRunLink(rendered, runLink, newline);
                 if (Encoding.UTF8.GetByteCount(final) <= MaxCustomBodyBytes)
                 {
-                    if (templateOverride.Text is { } text)
-                        ReviewStateTemplate.Record(walk, "publish", text, templateOverride.Source,
-                            sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal));
+                    var sizes = sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal);
+                    if (inspect is not null)
+                        inspect(sizes, []);
+                    else if (templateOverride.Text is { } text)
+                        ReviewStateTemplate.Record(walk, "publish", text, templateOverride.Source ?? "instance", sizes, final);
                     return new(final, summaryOnly.Count);
                 }
             }
+            if (inspect is not null)
+                throw new FormatException("Invalid or oversized Publish summary template.");
             walk.Warnings.Add("Invalid or oversized Publish summary template; used the default summary.");
 
             string Resolve(string name)
@@ -112,7 +148,7 @@ internal static class ReviewSummaryRenderer
             "selectedChecks" => SelectedChecks(inputs?.Selection),
             "composedText" => Placed(),
             "runLink" => LinkPlaced(),
-            "decisions.escalations" => "**Escalations** · Unavailable",
+            // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
             _ when ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots => Hidden(),
             _ when (usage ??= ReviewRunUsage.From(walk)).Slot(name, display) is { } value => value,
             _ => throw new InvalidOperationException("Unrecognised Publish summary slot."),

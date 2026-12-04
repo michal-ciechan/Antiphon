@@ -19,6 +19,109 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewExtensionTests
 {
     [Test]
+    public async Task Bundled_path_check_is_discovered_without_a_backend_and_keeps_repository_admission()
+    {
+        var clients = new FakeClient("{}", "GET");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Review:Extensions:path_check:Repositories:0"] = "repo-1",
+            ["Review:Extensions:path_check:AllowTest"] = "true",
+        }).Build();
+        using var registry = new HttpReviewExtensionRegistry(configuration, clients);
+        var descriptor = registry.List("repo-1").ShouldHaveSingleItem();
+        descriptor.Kind.ShouldBe("builtin");
+        descriptor.InputSchema.ShouldNotBeNull();
+        descriptor.TestEnabled.ShouldBeTrue();
+        registry.List("other").ShouldHaveSingleItem().TestEnabled.ShouldBeFalse();
+
+        ReviewExtensionSteps.TryBind("""ext.path_check({"path":"config/example.pem"})""", out var name, out var arguments)
+            .ShouldBeTrue();
+        (await registry.InvokeAsync(name, Request("other") with { Arguments = arguments }, CancellationToken.None))
+            .Status.ShouldBe("not-enabled");
+        var result = await registry.InvokeAsync(name, Request("repo-1") with { Arguments = arguments }, CancellationToken.None);
+        result.Status.ShouldBe("ok");
+        result.Evidence!.Findings!.ShouldHaveSingleItem().File.ShouldBe("config/example.pem");
+        result.Evidence.Decision.ShouldBe("needs-human");
+        clients.Calls.ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments("""{"findings":[{"severity":"major","file":"src/a.cs","line":2,"message":"Check the call","ruleId":"X1"}],"decision":"needs-human"}""", "ok")]
+    [Arguments("""{"findings":[{"severity":"urgent","file":"src/a.cs","line":2,"message":"Check the call","ruleId":"X1"}]}""", "invalid-output")]
+    [Arguments("""{"decision":"allow"}""", "invalid-output")]
+    public async Task Validates_the_typed_review_contract(string response, string status)
+    {
+        using var registry = Registry(response, out _, contract: "review");
+        var result = await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None);
+        result.Status.ShouldBe(status);
+        if (status == "ok")
+        {
+            result.Evidence!.Decision.ShouldBe("needs-human");
+            result.Evidence.Findings!.Single().Line.ShouldBe(2);
+        }
+    }
+
+    [Test]
+    public async Task Shared_calls_keep_argument_types_and_cache_by_name_and_arguments()
+    {
+        using var registry = Registry("true", out var client, method: "POST");
+        using var services = new ServiceCollection().AddSingleton<IReviewExtensionRegistry>(registry).BuildServiceProvider();
+        var workflow = ReviewWorkflowYaml.Parse("""
+            workflow: extensions
+            version: 1
+            nodes:
+              catalog:
+                kind: extension
+                run: ext.catalog
+            edges: []
+            """);
+        var walk = new ReviewWalk(services, null!, new ReviewRun { GitHubRepositoryKey = "repo-1" },
+            new ReviewIteration { Iteration = 1 }, workflow, TimeProvider.System);
+        ReviewExtensionSteps.TryBind("""ext.catalog({"value":42,"active":true})""", out var name, out var arguments).ShouldBeTrue();
+        ReviewExtensionSteps.TryBind("""ext.catalog({"active":true,"value":42})""", out _, out var reordered).ShouldBeTrue();
+
+        var first = await ReviewExtensionSteps.CallAsync(walk, name, arguments, CancellationToken.None);
+        var second = await ReviewExtensionSteps.CallAsync(walk, name, reordered, CancellationToken.None);
+        first.Status.ShouldBe("ok");
+        first.CacheHit.ShouldBeFalse();
+        second.CacheHit.ShouldBeTrue();
+        second.ArgumentsHash.ShouldBe(first.ArgumentsHash);
+        client.Calls.ShouldBe(1);
+        using var sent = JsonDocument.Parse(client.Body!);
+        sent.RootElement.GetProperty("arguments").GetProperty("value").GetInt32().ShouldBe(42);
+    }
+
+    [Test]
+    public async Task Template_placeholder_keeps_nested_JSON_and_resolves_review_references()
+    {
+        var workflow = new WorkflowDefinition("extensions", 1, [], [], []);
+        var run = new ReviewRun { Subject = new ReviewSubject { Title = "ABC-123" } };
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var walk = new ReviewWalk(services, null!, run, new ReviewIteration(), workflow, TimeProvider.System);
+        var (state, _) = await ReviewStateTemplate.RenderAsync(
+            """Ticket: {{ ext.catalog({"title":{"$ref":"pr.title"}}) }}.""",
+            new Dictionary<string, Func<CancellationToken, Task<string>>>(), CancellationToken.None, expression =>
+            {
+                ReviewExtensionSteps.TryBind(expression, out _, out var arguments).ShouldBeTrue();
+                ReviewExtensionSteps.ResolveReferences(walk, arguments);
+                return _ => Task.FromResult(arguments["title"].GetString()!);
+            });
+        state.ShouldBe("Ticket: ABC-123.");
+    }
+
+    [Test]
+    public async Task Input_schema_and_test_permission_use_repository_admission()
+    {
+        using var registry = Registry("{}", out var client, method: "POST", allowTest: true,
+            inputSchema: """{"type":"object","required":["service"]}""");
+        registry.List("repo-1").Single(entry => entry.Name == "catalog").TestEnabled.ShouldBeTrue();
+        registry.List("other").Single(entry => entry.Name == "catalog").TestEnabled.ShouldBeFalse();
+        registry.List(null).Single(entry => entry.Name == "catalog").InputSchema.ShouldNotBeNull();
+        (await registry.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("input-schema-mismatch");
+        client.Calls.ShouldBe(0);
+    }
+
+    [Test]
     public async Task Extension_posts_named_inputs_and_review_context()
     {
         var workflow = ReviewWorkflowYaml.Parse("""
@@ -221,7 +324,8 @@ public sealed class ReviewExtensionTests
 
     private static HttpReviewExtensionRegistry Registry(string response, out FakeClient client,
         string allowedHost = "catalog.example.invalid", string method = "GET", string cacheSeconds = "0",
-        string? schema = null, string kind = "http", IReviewExtensionBackend? backend = null)
+        string? schema = null, string kind = "http", IReviewExtensionBackend? backend = null,
+        string? contract = null, string? inputSchema = null, bool allowTest = false)
     {
         client = new FakeClient(response, method);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -231,6 +335,9 @@ public sealed class ReviewExtensionTests
             ["Review:Extensions:catalog:Method"] = method,
             ["Review:Extensions:catalog:CacheSeconds"] = cacheSeconds,
             ["Review:Extensions:catalog:Schema"] = schema,
+            ["Review:Extensions:catalog:InputSchema"] = inputSchema,
+            ["Review:Extensions:catalog:ResultContract"] = contract,
+            ["Review:Extensions:catalog:AllowTest"] = allowTest.ToString(),
             ["Review:Extensions:catalog:Url"] = "https://catalog.example.invalid/team",
             ["Review:Extensions:catalog:Repositories:0"] = "repo-1",
         }).Build();

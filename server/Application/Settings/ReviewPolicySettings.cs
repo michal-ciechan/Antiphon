@@ -28,14 +28,29 @@ public sealed class ReviewPolicySettings
     /// <summary><c>approval.humanRequiredWhen.categories</c>, matched against the run's categories.</summary>
     public List<string>? HumanRequiredCategories { get; set; }
 
+    /// <summary>Extension calls evaluated at the human approval question and before bot approval.</summary>
+    public List<string> ApprovalExtensionCalls { get; set; } = [];
+
     /// <summary><c>approval.humanRequiredWhen.blastRadius.external_contract</c> on the 1-5 scale (p 0.6 maps to 3; 4 is p &gt;= 0.625).</summary>
     public int HumanRequiredExternalContractAtLeast { get; set; } = 4;
 
     /// <summary><c>approval.humanRequiredWhen.blastRadius.reversal_after_months</c>, 1-5.</summary>
     public int HumanRequiredReversalAtLeast { get; set; } = 4;
 
-    /// <summary><c>approval.humanRequiredWhen.size</c>: these size buckets are large.</summary>
+    /// <summary>
+    /// <c>approval.humanRequiredWhen.size</c>: these size buckets of the counted size (GitHub #137, <see cref="SizeExclude"/>)
+    /// are large. Configuration binds <c>[]</c> as unset, so <c>["none"]</c> (alone) means no size gate.
+    /// </summary>
     public List<string>? LargeSizes { get; set; }
+
+    /// <summary>The sentinel a list setting that cannot be bound empty uses for "no entries" (<c>LargeSizes</c>, <c>SizeExclude:Classes</c>).</summary>
+    public const string NoneSentinel = "none";
+
+    /// <summary>
+    /// GitHub #137: files that do not count toward the PR size. Null (the default) leaves out the snapshot/fixture and
+    /// generated classes of <c>Review:Files</c>; the total over every file is still recorded and shown.
+    /// </summary>
+    public ReviewSizeExcludeSettings? SizeExclude { get; set; }
 
     /// <summary><c>approval.humanRequiredWhen.concededDisputes</c>.</summary>
     public int HumanRequiredConcededDisputesAtLeast { get; set; } = 2;
@@ -232,7 +247,11 @@ public sealed class ReviewPolicySettings
         var policy = (ReviewPolicySettings)MemberwiseClone();
         policy.Repos = new(StringComparer.OrdinalIgnoreCase);
         policy.HumanRequiredCategories = entry.HumanRequiredCategories ?? HumanRequiredCategories;
+        policy.ApprovalExtensionCalls = entry.ApprovalExtensionCalls ?? ApprovalExtensionCalls;
         policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
+        policy.SizeExclude = entry.SizeExclude is { } sizeExclude
+            ? new ReviewSizeExcludeSettings { Classes = sizeExclude.Classes ?? SizeExclude?.Classes, Globs = sizeExclude.Globs ?? SizeExclude?.Globs }
+            : SizeExclude;
         policy.HumanRequiredExternalContractAtLeast = entry.HumanRequiredExternalContractAtLeast ?? HumanRequiredExternalContractAtLeast;
         policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
         policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
@@ -287,7 +306,13 @@ public sealed class ReviewPolicySettings
     public IReadOnlyList<string> EffectiveHumanRequiredCategories =>
         HumanRequiredCategories ?? ["migration", "auth", "security", "public-api", "infra", "session-runtime"];
 
-    public IReadOnlyList<string> EffectiveLargeSizes => LargeSizes ?? ["L", "XL"];
+    /// <summary>The large size buckets; empty (no size gate) when <see cref="LargeSizes"/> lists <c>none</c>.</summary>
+    public IReadOnlyList<string> EffectiveLargeSizes => LargeSizes switch
+    {
+        null => ["L", "XL"],
+        { } sizes when sizes.Any(s => string.Equals(s?.Trim(), NoneSentinel, StringComparison.OrdinalIgnoreCase)) => [],
+        { } sizes => sizes,
+    };
 
     public IReadOnlyList<string> EffectiveContractGlobs => ContractGlobs
         ?? ["**/*.proto", "**/openapi*.*", "**/*.graphql", "**/Migrations/**", "**/migrations/**", "**/*.sql"];
@@ -300,8 +325,13 @@ public sealed class ReviewPolicySettings
 public sealed class ReviewRepoPolicySettings
 {
     public List<string>? HumanRequiredCategories { get; set; }
+    public List<string>? ApprovalExtensionCalls { get; set; }
 
+    /// <summary><c>["none"]</c> turns the size gate off for this repo (an empty list binds as unset).</summary>
     public List<string>? LargeSizes { get; set; }
+
+    /// <summary>GitHub #137: each member set replaces the instance member; a member left unset keeps the instance value.</summary>
+    public ReviewSizeExcludeSettings? SizeExclude { get; set; }
 
     public int? HumanRequiredExternalContractAtLeast { get; set; }
 
@@ -367,6 +397,9 @@ public sealed class ReviewFixVerifySettings
 
     /// <summary>The cheap decision chain asked first; a workflow node's <c>chain</c> param overrides it.</summary>
     public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>A repository-admitted extension name to consult before the model chain.</summary>
+    public string? Extension { get; set; }
 
     /// <summary>
     /// The strong decision chain a verdict below <see cref="Threshold"/> is escalated to. Not configured by default
@@ -500,6 +533,26 @@ public sealed class ReviewSarifSettings
         ["warning"] = "minor",
         ["note"] = "nit",
     };
+}
+
+/// <summary>
+/// GitHub #137: <c>Review:Policy:SizeExclude</c>, the files left out of the counted PR size (the size bucket the large-PR
+/// gate reads). The total over every file is recorded beside it.
+/// </summary>
+public sealed class ReviewSizeExcludeSettings
+{
+    /// <summary>
+    /// File classes of <c>Review:Files</c> (<c>Test</c>, <c>Config</c>, <c>Docs</c>, <c>Snapshot</c>, <c>Generated</c>) that do
+    /// not count. Null (and <c>[]</c>, which binds as null) keeps the default <c>Snapshot</c> and <c>Generated</c>;
+    /// <c>["none"]</c> excludes no class. <c>Production</c> or an unknown name stops startup.
+    /// </summary>
+    public List<string>? Classes { get; set; }
+
+    /// <summary>
+    /// Extra globs (repo-relative, <c>/</c> separators, case-sensitive, <c>*</c> and <c>**</c>) whose files do not count,
+    /// whatever their class. Null excludes none beyond <see cref="Classes"/>.
+    /// </summary>
+    public List<string>? Globs { get; set; }
 }
 
 /// <summary>GitHub #91: which open findings stop bot approval.</summary>

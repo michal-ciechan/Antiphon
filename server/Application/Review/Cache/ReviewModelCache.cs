@@ -59,7 +59,7 @@ public sealed class ReviewModelCache(
 
     private string Epoch => settings.Value.NormalizedEpoch;
 
-    internal async Task<string?> DecisionKeyAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+    internal async Task<ReviewModelCacheKeyed?> DecisionKeyAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
     {
         if (!decisions.Value.Providers.TryGetValue(options.ProviderId, out var provider))
             return null;
@@ -67,10 +67,10 @@ public sealed class ReviewModelCache(
         if (provider.Dialect.Equals(ReviewDecisionSettings.ClaudeCliDialect, StringComparison.OrdinalIgnoreCase)
             && (version = await VersionAsync(provider.CliProfile, ct)) is null)
             return null;
-        return ReviewModelCacheKey.Hash(ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request));
+        return Keyed(ReviewModelCacheKey.DecisionKind, ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request));
     }
 
-    internal async Task<string?> CompletionKeyAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
+    internal async Task<ReviewModelCacheKeyed?> CompletionKeyAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
     {
         if (!completions.Value.Providers.TryGetValue(options.ProviderId, out var provider))
             return null;
@@ -78,10 +78,10 @@ public sealed class ReviewModelCache(
         if (provider.Dialect.Equals(ReviewCompletionDialects.ClaudeCli, StringComparison.OrdinalIgnoreCase)
             && (version = await VersionAsync(provider.CliProfile, ct)) is null)
             return null;
-        return ReviewModelCacheKey.Hash(ReviewModelCacheKey.Completion(Epoch, options.ProviderId, provider, options.Model, version, request));
+        return Keyed(ReviewModelCacheKey.CompletionKind, ReviewModelCacheKey.Completion(Epoch, options.ProviderId, provider, options.Model, version, request));
     }
 
-    internal async Task<string?> ReviewerKeyAsync(ReviewAgentRequest request, CancellationToken ct)
+    internal async Task<ReviewModelCacheKeyed?> ReviewerKeyAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         var options = agents.Value;
         ReviewerAgent agent;
@@ -107,8 +107,12 @@ public sealed class ReviewModelCache(
             agent = new ReviewerAgent(null, HasCheckout: true);
         }
 
-        return ReviewModelCacheKey.Hash(ReviewModelCacheKey.Reviewer(Epoch, options, request, agent));
+        return Keyed(ReviewModelCacheKey.ReviewerKind, ReviewModelCacheKey.Reviewer(Epoch, options, request, agent));
     }
+
+    /// <summary>GitHub #136: the key of <paramref name="material"/> with its manifest.</summary>
+    private static ReviewModelCacheKeyed Keyed(string kind, System.Text.Json.Nodes.JsonObject material) =>
+        new(ReviewModelCacheKey.Hash(material), kind, ReviewModelCacheManifest.Build(material));
 
     private async Task<string?> VersionAsync(string? profile, CancellationToken ct)
     {
@@ -145,10 +149,15 @@ public sealed class ReviewModelCache(
         }
     }
 
-    /// <summary>An entry for a good answer, stamped with this epoch, schema and TTL.</summary>
+    /// <summary>
+    /// An entry for a good answer, stamped with this epoch, schema and TTL. GitHub #136: the key manifest and the origin
+    /// (the run and execution that made the answer) ride in the response JSON beside the answer.
+    /// </summary>
     internal ReviewModelCacheEntry Entry(string key, string kind, string response, string? provider, string? model, string? transport,
-        long inputTokens, long outputTokens, decimal costUsd, string? costBasis, string? cliName = null, string? cliVersion = null)
+        long inputTokens, long outputTokens, decimal costUsd, string? costBasis, string? cliName = null, string? cliVersion = null,
+        IReadOnlyList<ReviewModelCacheComponent>? manifest = null, ReviewModelCacheOrigin? origin = null)
     {
+        response = ReviewModelCacheRecord.Stamp(response, manifest, origin);
         var now = Now();
         var ttl = settings.Value.TtlDays;
         return new ReviewModelCacheEntry
@@ -287,29 +296,32 @@ internal sealed class CachingDecisionModel(IDecisionModel inner, ReviewModelCach
     {
         if (cache.Active() is not { } context)
             return await inner.DecideAsync(request, options, ct);
-        var key = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.DecisionKeyAsync(request, options, ct);
-        if (key is null)
+        var keyed = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.DecisionKeyAsync(request, options, ct);
+        if (keyed is null)
         {
             var direct = await inner.DecideAsync(request, options, ct);
             context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Bypassed, null, 0m));
             return direct;
         }
 
+        var key = keyed.Key;
         if (await cache.LookupAsync(context, key, ct) is { } entry && Read(entry) is { } cached)
         {
             context.NoteHit(key, null);
             context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Hit, key, entry.CostUsd));
+            context.RecordLookup(new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Hit, key, keyed.Manifest));
             return cached with { Usage = new DecisionUsage(0, 0), CostUsd = 0m };
         }
 
         var result = await inner.DecideAsync(request, options, ct);
         context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m));
+        context.RecordLookup(new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Miss, key, keyed.Manifest));
         // A refused answer is never stored: the next run asks again.
         if (result.Answers.Count > 0 && result.Answers.Values.All(a => !a.Refused))
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.DecisionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
-                result.Usage.OutputTokens, result.CostUsd, result.CostBasis), null);
+                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: context.Origin), null);
         }
 
         return result;
@@ -339,28 +351,31 @@ internal sealed class CachingCompletionModel(ICompletionModel inner, ReviewModel
     {
         if (cache.Active() is not { } context)
             return await inner.CompleteAsync(request, options, ct);
-        var key = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.CompletionKeyAsync(request, options, ct);
-        if (key is null)
+        var keyed = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.CompletionKeyAsync(request, options, ct);
+        if (keyed is null)
         {
             var direct = await inner.CompleteAsync(request, options, ct);
             context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Bypassed, null, 0m));
             return direct;
         }
 
+        var key = keyed.Key;
         if (await cache.LookupAsync(context, key, ct) is { } entry && Read(entry) is { } cached)
         {
             context.NoteHit(key, cached.Text);
             context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Hit, key, entry.CostUsd));
+            context.RecordLookup(new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Hit, key, keyed.Manifest));
             return cached with { Usage = new DecisionUsage(0, 0), CostUsd = 0m };
         }
 
         var result = await inner.CompleteAsync(request, options, ct);
         context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m));
+        context.RecordLookup(new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Miss, key, keyed.Manifest));
         if (!string.IsNullOrWhiteSpace(result.Text))
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.CompletionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
-                result.Usage.OutputTokens, result.CostUsd, result.CostBasis), result.Text);
+                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: context.Origin), result.Text);
         }
 
         return result;
@@ -392,33 +407,41 @@ internal sealed class CachingReviewAgentRunner(IReviewAgentRunner inner, ReviewM
     {
         if (cache.Active() is not { } context)
             return await inner.RunAsync(request, ct);
-        var key = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.ReviewerKeyAsync(request, ct);
-        if (key is not null && request.Handle is null && await cache.LookupAsync(context, key, ct) is { } entry && Read(entry) is { } text)
+        var keyed = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.ReviewerKeyAsync(request, ct);
+        var key = keyed?.Key;
+        if (keyed is not null && request.Handle is null && await cache.LookupAsync(context, keyed.Key, ct) is { } entry && Read(entry) is { } text)
         {
-            context.NoteHit(key, text);
+            context.NoteHit(keyed.Key, text);
             var transport = Enum.TryParse<ReviewTransport>(entry.Transport, ignoreCase: true, out var parsed) ? parsed : ReviewTransport.OneShot;
             return ReviewAgentResult.Completed(text, new ReviewAgentUsage(entry.Provider ?? "", entry.Model, transport, 0, 0, 0m,
                 entry.CostBasis ?? "actual", entry.CliName, entry.CliVersion)) with
             {
-                Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Hit, key, entry.CostUsd),
+                Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Hit, keyed.Key, entry.CostUsd),
+                CacheLookup = new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Hit, keyed.Key, keyed.Manifest),
             };
         }
 
         var result = await inner.RunAsync(request, ct);
         if (result.Status != ReviewAgentStatus.Completed)
             return result;
-        if (key is null)
+        if (keyed is null || key is null)
             return result with { Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Bypassed, null, 0m) };
 
         if (!string.IsNullOrWhiteSpace(result.Text))
         {
             var usage = result.Usage;
+            // The reviewer's own execution is the origin: the step's context belongs to the fan-out node.
+            var origin = new ReviewModelCacheOrigin(context.RunId, request.NodeExecutionId, null, request.GroupKey, request.Iteration);
             context.Queue(cache.Entry(key, ReviewModelCacheKey.ReviewerKind, JsonSerializer.Serialize(new Stored(result.Text), ReviewModelCache.Json),
                 usage?.Provider, usage?.Model, usage?.Transport.ToString(), usage?.InputTokens ?? 0, usage?.OutputTokens ?? 0, usage?.CostUsd ?? 0m,
-                usage?.CostBasis, usage?.CliName, usage?.CliVersion), result.Text);
+                usage?.CostBasis, usage?.CliName, usage?.CliVersion, keyed.Manifest, origin), result.Text);
         }
 
-        return result with { Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m) };
+        return result with
+        {
+            Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m),
+            CacheLookup = new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Miss, key, keyed.Manifest),
+        };
     }
 
     private static string? Read(ReviewModelCacheEntry entry)

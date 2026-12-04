@@ -2369,7 +2369,7 @@ public sealed partial class AgentSessionRuntime
     }
 
     public async Task SendInputAsync(
-        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true)
+        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null)
     {
         if (string.IsNullOrEmpty(input)) return;
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -2378,12 +2378,12 @@ public sealed partial class AgentSessionRuntime
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
         if (session.AgentKind != AgentKind.ClaudeCode)
         {
-            await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn);
+            await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn, taskLaunch);
             return;
         }
         var observation = await ObserveDialogAsync(sessionId, ct);
         var request = ProviderDialogObservationService.Request(observation, sessionId,
-            SessionGeneration.Normalize(session.StartedAt), input);
+            SessionGeneration.Normalize(session.StartedAt), input) with { TaskLaunch = taskLaunch };
         ProviderDialogObservationService.RequireWritten(await WriteConditionalAsync(sessionId, request, ct));
         var submitted = RecordTerminalInput(sessionId, input);
         if (submitted && trackManualTurn) TryStartManualTurnTracking(sessionId, observation!.OutputSequence);
@@ -2396,7 +2396,7 @@ public sealed partial class AgentSessionRuntime
 
     /// <summary>The explicit authenticated terminal-input route; never inferred from turn tracking.</summary>
     public async Task SendInteractiveInputAsync(
-        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true)
+        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null)
     {
         if (string.IsNullOrEmpty(input))
             return;
@@ -2413,7 +2413,10 @@ public sealed partial class AgentSessionRuntime
 
         var sequenceBeforeInput = await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
         var submittedCommand = RecordTerminalInput(sessionId, input);
-        await _runnerClient.SendInputAsync(sessionId, input, ct);
+        if (taskLaunch is null)
+            await _runnerClient.SendInputAsync(sessionId, input, ct);
+        else
+            await _runnerClient.SendTaskInputAsync(sessionId, new RunnerInputRequest(input, taskLaunch), ct);
         if (submittedCommand && trackManualTurn)
             TryStartManualTurnTracking(sessionId, sequenceBeforeInput);
     }

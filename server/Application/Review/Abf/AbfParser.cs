@@ -10,7 +10,7 @@ public static class AbfParser
     public static AbfDocument Parse(string? text, AbfParseOptions options)
     {
         var lines = AbfLines.Prepare(text, options.ReportEnvelope);
-        var found = AbfScanner.FindHeaderDocuments(lines);
+        var found = AbfScanner.FindHeaderDocuments(lines, options.AllowAnswerContinuation);
         var document = Select(lines, found, options);
         if (options.Mode == AbfMode.Strict)
             ApplyStrict(document);
@@ -40,13 +40,15 @@ public static class AbfParser
 
     /// <summary>Parses and validates a <c>decision-response/1.x</c> against its request (spec 7.3).</summary>
     public static AbfTyped<DecisionResponseDocument> ParseDecisionResponse(
-        string? text, DecisionRequestDocument? request, AbfMode mode = AbfMode.Tolerant)
+        string? text, DecisionRequestDocument? request, AbfMode mode = AbfMode.Tolerant,
+        bool allowAnswerContinuation = false)
     {
         var document = Parse(text, new AbfParseOptions
         {
             Mode = mode,
             Expect = new AbfTypeRef("decision-response", 1, 0),
             Request = request,
+            AllowAnswerContinuation = mode == AbfMode.Tolerant && allowAnswerContinuation,
         });
         return new(document, DecisionResponseDocument.From(document, request));
     }
@@ -79,7 +81,7 @@ public static class AbfParser
             return document;
         }
 
-        var headerless = AbfScanner.FindHeaderless(lines);
+        var headerless = AbfScanner.FindHeaderless(lines, options.AllowAnswerContinuation);
         return headerless is null ? Missing(expect, AbfCodes.MissingDocument) : Build(headerless, expect, options);
     }
 

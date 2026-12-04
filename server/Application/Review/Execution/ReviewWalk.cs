@@ -78,10 +78,19 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             ? parsed
             : null;
         return new NodeUsage(first?.Provider, first?.ResolvedModel, transport, calls.Sum(c => c.InputTokens), calls.Sum(c => c.OutputTokens),
-            cost, first?.CostBasis ?? "actual");
+            cost, first?.CostBasis ?? "actual")
+        {
+            Calls = calls,
+        };
     }
 
     public IReadOnlyList<DecisionAnswerTrace> AnswerTraces { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #128: every chain call behind this usage, in the order made. A Decision or Completion execution stores
+    /// them, bounded, as <c>decisionCalls</c> in its output (<see cref="NodeDecisionFields"/>).
+    /// </summary>
+    public IReadOnlyList<DecisionCall> Calls { get; init; } = [];
 
     public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
     {
@@ -101,6 +110,7 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             OutputTokens = a.OutputTokens + b.OutputTokens,
             CostUsd = a.CostUsd + b.CostUsd,
             AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
+            Calls = [.. a.Calls, .. b.Calls],
         },
     };
 }
@@ -130,6 +140,10 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private ReviewCheckSet? _checks;
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
+    internal const int MaxContextFiles = 64;
+    private const int MaxContextDocuments = 192;
+    private readonly Dictionary<string, ReviewContextDocument?> _contextDocuments = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<string>> _relatedDiscoveries = new(StringComparer.Ordinal);
     private IReadOnlyList<CodeHostReviewThread>? _reviewThreads;
     private IReadOnlyList<CodeHostCommit>? _templateCommits;
     private bool _templateCommitsRead;
@@ -189,6 +203,10 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
     /// <summary>Problems this node noted without failing (a refused commit status); the executor adds them to its summary.</summary>
     public List<string> Warnings { get; } = [];
+    internal bool PinTemplates { get; init; }
+    internal ReviewTemplateSnapshot? TemplateSnapshot { get; set; }
+    internal ReviewTemplateRender? TemplateRender { get; set; }
+    internal ReviewExtensionCallCache ExtensionCalls { get; init; } = new();
 
     /// <summary>
     /// Whether a failure of <paramref name="node"/> lets the run go on: <c>Review:Policy:OnFailure:&lt;node&gt;</c>
@@ -202,7 +220,14 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public string EntryNodeId => ReviewWorkflowRouting.Entry(Workflow)?.Id
         ?? throw new InvalidOperationException($"Workflow '{Workflow.Name}' has no entry node.");
 
-    public CodeHostBinding Binding => _binding ??= DryRunAware(Services.GetRequiredService<CodeHostRouter>().Resolve(Run.Subject));
+    public CodeHostBinding Binding => _binding ??= BindHost();
+
+    private CodeHostBinding BindHost()
+    {
+        var router = Services.GetRequiredService<CodeHostRouter>();
+        var binding = router.Resolve(Run.Subject);
+        return Run.DryRun ? DryRunAware(binding) : router.AuditWrites(binding, Run.Id, HeadSha);
+    }
 
     /// <summary>GitHub #88: a dry run's writes are recorded on the run, never sent.</summary>
     private CodeHostBinding DryRunAware(CodeHostBinding binding) =>
@@ -282,6 +307,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         _scope = null;
         _diffs.Clear();
         _reviewFiles.Clear();
+        _contextDocuments.Clear();
+        _relatedDiscoveries.Clear();
         _reviewThreads = null;
         _templateCommitsRead = false;
         _templateHeadPaths = null;
@@ -394,6 +421,51 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         return _templateCommits;
     }
 
+    private readonly Dictionary<(CodeHostTemplateEvidence Kind, string Sha), IReadOnlyList<string>?> _templateEvidence = [];
+    private IReadOnlyList<ShippedBump>? _templateBumps;
+    private IReadOnlyList<ShippedRange>? _templateBumpRanges;
+
+    internal async Task<IReadOnlyList<string>?> TemplateEvidenceAsync(CodeHostTemplateEvidence kind, string sha, CancellationToken ct)
+    {
+        var key = (kind, sha);
+        if (_templateEvidence.TryGetValue(key, out var value))
+            return value;
+
+        try
+        {
+            value = await Host.ReadTemplateEvidenceAsync(Binding.Target, kind, sha, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unsupported or CodeHostFailureKind.NotFound
+            or CodeHostFailureKind.Rejected or CodeHostFailureKind.InvalidRequest)
+        {
+            value = null;
+        }
+
+        if (_templateEvidence.Count < 64)
+            _templateEvidence.Add(key, value);
+        return value;
+    }
+
+    internal async Task<IReadOnlyList<ShippedBump>> TemplateBumpsAsync(CancellationToken ct)
+    {
+        if (_templateBumps is not null)
+            return _templateBumps;
+        var sources = Policy.ForRepo(Run.Subject.Repo).Policy.ShippedSources;
+        if (sources is not { Count: > 0 } || !Host.Capabilities.CanReadFiles)
+            return _templateBumps = [];
+        return _templateBumps = await ReviewShippedChanges.DetectAsync(Host, Binding.Target,
+            WholeRange, await WholeFilesAsync(ct), sources, ct);
+    }
+
+    internal async Task<IReadOnlyList<ShippedRange>> TemplateBumpRangesAsync(CancellationToken ct)
+    {
+        if (_templateBumpRanges is not null)
+            return _templateBumpRanges;
+        var bumps = await TemplateBumpsAsync(ct);
+        return _templateBumpRanges = bumps.Count == 0 ? [] : await ReviewShippedChanges.ResolveAsync(
+            Services.GetRequiredService<CodeHostRouter>(), Run.Subject.Host, bumps, ct);
+    }
+
     internal async Task<string?> TemplatePostingLoginAsync(CancellationToken ct)
     {
         if (!_templatePostingLoginRead)
@@ -412,18 +484,54 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             .Order(StringComparer.Ordinal).ToArray();
     }
 
-    internal async Task<IReadOnlyList<string>> RelatedPathsAsync(IEnumerable<string> checkIds, CancellationToken ct)
+    internal async Task<IReadOnlyList<ReviewVerifyUnits.Unit>> ContextUnitsAsync(string path, CancellationToken ct) =>
+        (await ContextDocumentAsync(path, ct))?.Units ?? [];
+
+    internal async Task<ReviewContextDocument?> ContextDocumentAsync(string path, CancellationToken ct)
+    {
+        if (_contextDocuments.TryGetValue(path, out var cached))
+            return cached;
+        if (_contextDocuments.Count >= MaxContextDocuments)
+            return null;
+
+        string? content;
+        try
+        {
+            content = await ReadReviewFileAsync(WholeRange.HeadSha, path, ct);
+        }
+        catch (CodeHostException)
+        {
+            content = null;
+        }
+        ReviewContextDocument? document = null;
+        if (content is { Length: <= 256_000 } && !string.IsNullOrWhiteSpace(content) && !content.Contains('\0'))
+        {
+            var text = content.ReplaceLineEndings("\n");
+            var maxChars = (Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Splitters.MaxUnitTokens ?? 1500) * 4;
+            var parsed = Services.GetServices<IReviewUnitSplitter>().FirstOrDefault(splitter => splitter.Supports(path))
+                ?.Parse(path, text, maxChars, ct) ?? new ReviewUnitParse([], [], []);
+            var units = ReviewVerifyUnits.Split(path, text, maxChars, parsed.Spans, ct).ToArray();
+            document = new(text, parsed, units, ReviewVerifyUnits.Words(text));
+        }
+        return _contextDocuments[path] = document;
+    }
+
+    internal async Task<IReadOnlyList<string>> RelatedPathsAsync(IEnumerable<string> checkIds, CancellationToken ct,
+        DeltaScope? scope = null, string? anchorPath = null)
     {
         var ids = checkIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var declarations = (await ChecksAsync(ct)).Checks.Where(check => ids.Contains(check.Id))
-            .SelectMany(check => check.RelatedFiles)
+        var checks = (await ChecksAsync(ct)).Checks.Where(check => ids.Contains(check.Id)).ToArray();
+        if (checks.Length == 0 && anchorPath is null)
+            return [];
+        var declarations = checks.SelectMany(check => check.RelatedFiles)
             .Where(path => path.Length <= 1024 && path.Split('/').All(segment => segment is not ("" or "." or ".."))
                 && !path.Contains('\\') && !path.Contains(':') && !path.Any(char.IsControl))
             .Distinct(StringComparer.Ordinal).ToArray();
-        var literals = declarations.Where(path => !path.Contains('*'));
+        var literals = declarations.Where(path => !path.Contains('*')).Take(ReviewRelatedFiles.MaxRelatedPaths).ToArray();
         var globs = declarations.Where(path => path.Contains('*')).ToArray();
-        if (globs.Length == 0)
-            return literals.ToArray();
+        if (literals.Length == ReviewRelatedFiles.MaxRelatedPaths || !Host.Capabilities.CanReadFiles
+            || (globs.Length == 0 && scope is null))
+            return literals;
 
         IReadOnlyList<string>? headPaths;
         try
@@ -438,8 +546,33 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var matcher = new Matcher(StringComparison.Ordinal);
         foreach (var glob in globs)
             matcher.AddInclude(glob);
-        return literals.Concat((headPaths ?? []).Where(path => matcher.Match(path).HasMatches).Take(100))
-            .Distinct(StringComparer.Ordinal).ToArray();
+        var declared = literals.Concat((headPaths ?? []).Where(path => matcher.Match(path).HasMatches))
+            .Distinct(StringComparer.Ordinal).Take(ReviewRelatedFiles.MaxRelatedPaths).ToArray();
+        if (scope is null || headPaths is null || declared.Length == ReviewRelatedFiles.MaxRelatedPaths)
+            return declared;
+
+        var changed = scope.Files.Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
+        var existing = scope.Files.Where(file => file.Status != CodeHostFileStatus.Deleted).ToArray();
+        var sections = ReviewDiffAnchors.Sections(await DiffAsync(scope.Range, ct));
+        var matched = existing.Where(file => checks.Any(check => ReviewSelectionSteps.MatchesContextPath(
+            check, file.Path, sections.GetValueOrDefault(file.Path)))).ToArray();
+        var hasPathTriggers = checks.Any(check => check.Triggers.Globs.Count + check.Triggers.Languages.Count
+            + check.Triggers.Symbols.Count > 0);
+        var seeds = (hasPathTriggers ? matched : existing)
+            .OrderByDescending(file => (long)file.Additions + file.Deletions).ThenBy(file => file.Path, StringComparer.Ordinal)
+            .Select(file => file.Path);
+        if (anchorPath is not null)
+            seeds = [anchorPath];
+        var orderedSeeds = seeds.Concat(declared).Where(ReviewRelatedFiles.IsSource)
+            .Distinct(StringComparer.Ordinal).Take(ReviewRelatedFiles.MaxSeeds).ToArray();
+        var key = ToJson(new { scope.Range, Seeds = orderedSeeds });
+        if (!_relatedDiscoveries.TryGetValue(key, out var discovered))
+        {
+            discovered = await ReviewRelatedFiles.DiscoverAsync(this, orderedSeeds, headPaths, changed, ct);
+            if (_relatedDiscoveries.Count < MaxContextFiles)
+                _relatedDiscoveries[key] = discovered;
+        }
+        return declared.Concat(discovered).Distinct(StringComparer.Ordinal).Take(ReviewRelatedFiles.MaxRelatedPaths).ToArray();
     }
 
     internal async Task<IReadOnlyList<CodeHostChangedFile>> WholeFilesAsync(CancellationToken ct) =>

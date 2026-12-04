@@ -511,6 +511,9 @@ namespace Antiphon.Nightly
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (host == null) throw new ArgumentNullException(nameof(host));
+            string buildMode;
+            try { buildMode = RcPrerequisiteBuild.BindMode(host.Variables(RcPrerequisiteBuild.Variable)); }
+            catch (NightlyRefusal ex) { return Refuse(host, ex.Message); }
             var seams = QualificationSupervision.Seams(host);
             var platform = QualificationSupervision.Platform(host);
             var identityPath = files.Path.Combine(options.TaskRoot, "supervisor-identity.json");
@@ -538,7 +541,8 @@ namespace Antiphon.Nightly
             try
             {
                 started = seams.Start(new QualificationStart(cli[0], arguments, files.Path.Combine(options.TaskRoot, "supervisor-stdout.log"),
-                    files.Path.Combine(options.TaskRoot, "supervisor-stderr.log")));
+                    files.Path.Combine(options.TaskRoot, "supervisor-stderr.log"),
+                    Environment: new Dictionary<string, string> { [RcPrerequisiteBuild.Variable] = buildMode }));
             }
             catch (Exception e)
             {
@@ -612,6 +616,9 @@ namespace Antiphon.Nightly
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (host == null) throw new ArgumentNullException(nameof(host));
+            string buildMode;
+            try { buildMode = RcPrerequisiteBuild.BindMode(host.Variables(RcPrerequisiteBuild.Variable)); }
+            catch (NightlyRefusal ex) { host.Error.WriteLine(ex.Message); return 2; }
             var seams = QualificationSupervision.Seams(host);
             var log = files.Path.Combine(options.TaskRoot, "supervisor.log");
             var heartbeat = files.Path.Combine(options.TaskRoot, "supervisor-heartbeat.json");
@@ -662,6 +669,7 @@ namespace Antiphon.Nightly
                     {
                         [RunIdVariable] = options.RunId,
                         [HangMinutesVariable] = options.HangMinutes.ToString(CultureInfo.InvariantCulture),
+                        [RcPrerequisiteBuild.Variable] = buildMode,
                     }));
                 var childStart = child.StartTimeUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
                 QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "launch-child.json"),

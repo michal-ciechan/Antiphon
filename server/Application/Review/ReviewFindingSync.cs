@@ -18,8 +18,7 @@ namespace Antiphon.Server.Application.Review;
 /// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged.
 /// </summary>
 public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IEventBus events, TimeProvider time,
-    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger,
-    IOptions<ReviewKafkaEventSettings>? eventSettings = null)
+    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger)
 {
     public const int MaxEventsPerPass = 50;
 
@@ -43,11 +42,10 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => pending.Contains(f.Id)).ToListAsync(ct);
         var runIds = findings.Select(f => f.RunId).Distinct().ToList();
-        var emitEvents = eventSettings?.Value.Enabled == true;
         var subjects = await db.ReviewRuns.Where(r => runIds.Contains(r.Id)).Select(r => new
             {
                 r.Id, r.Subject,
-                HeadSha = emitEvents ? r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() : null,
+                HeadSha = r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault(),
             }).ToDictionaryAsync(r => r.Id, ct);
         var handled = 0;
         var publicBaseUrl = settings.Value.PublicBaseUrl;
@@ -75,50 +73,38 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                     continue;
                 }
 
-                var operation = "review.codehost.thread_reply_posted";
+                // GitHub #135: a reply with no text is never posted.
+                var reply = ReplyText(evt, findingLink);
+                if (ReviewPostGuard.SkipEmpty(reply, logger, finding.RunId, $"reply on finding {finding.Key}"))
+                {
+                    evt.SyncState = ReviewSyncState.NotApplicable;
+                    continue;
+                }
+
+                var audited = router.AuditWrites(binding, run.Id, run.HeadSha,
+                    new(finding.Id, evt.Id, finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl));
                 try
                 {
-                    await binding.Host.ReplyToThreadAsync(binding.Target, finding.ExternalCommentId, ReplyText(evt, findingLink), ct);
-                    RecordWrite(operation, evt, run.HeadSha, null);
+                    await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
                     var resolves = Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
-                        operation = "review.codehost.thread_resolved";
-                        await binding.Host.ResolveThreadAsync(binding.Target, thread, ct);
-                        RecordWrite(operation, evt, run.HeadSha, null);
-                        if (eventSettings?.Value.Enabled == true)
-                            ReviewOutboxCapture.Enqueue(db, finding.RunId, "review.finding.thread_resolved",
-                                new { findingId = finding.Id, responseId = evt.Id, finding.Key, threadId = thread, finding.ExternalThreadUrl });
+                        await audited.Host.ResolveThreadAsync(audited.Target, thread, ct);
+                        finding.ObservedResolvedThreadId = thread;
                     }
                     evt.SyncState = ReviewSyncState.Synced;
                 }
                 catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unavailable or CodeHostFailureKind.RateLimited)
                 {
-                    RecordWrite(operation, evt, run.HeadSha, ex);
                     logger.LogWarning("Review finding {Key}: reply not synced yet ({Message}); retrying on the next pass", finding.Key, ex.Message);
                     break;
                 }
                 catch (CodeHostException ex)
                 {
-                    RecordWrite(operation, evt, run.HeadSha, ex);
                     logger.LogWarning("Review finding {Key}: reply rejected by the code host ({Message})", finding.Key, ex.Message);
                     evt.SyncState = ReviewSyncState.Failed;
                 }
-            }
-
-            void RecordWrite(string type, ReviewFindingEvent response, string? sha, CodeHostException? failure)
-            {
-                if (!emitEvents)
-                    return;
-
-                ReviewOutboxCapture.Enqueue(db, finding.RunId, type, new
-                {
-                    subject.Repo, pr = subject.PrNumber, sha, findingId = finding.Id, responseId = response.Id,
-                    finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl,
-                    result = failure is null ? "ok" : "refused",
-                    httpStatus = failure?.StatusCode, failureKind = failure?.Kind.ToString(),
-                });
             }
 
             finding.SyncState = finding.Events.Any(e => e.SyncState == ReviewSyncState.Pending) ? ReviewSyncState.Pending
@@ -137,7 +123,8 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
     /// <summary>The reply posted for a response: who did what, their text, then the finding's backlink when there is one.</summary>
     public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null)
     {
-        var who = evt.ActorDisplayName ?? evt.ActorLogin;
+        // GitHub #133: a response made through a BYOA key is attributed "via BYOA" on the code host.
+        var who = (evt.ActorDisplayName ?? evt.ActorLogin) + ReviewViewer.Via(evt.ViaByoaKeyId);
         var reason = evt.ReasonCategory is { } r ? $" ({r})" : "";
         var head = evt.Action switch
         {

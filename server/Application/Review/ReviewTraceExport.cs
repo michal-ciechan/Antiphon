@@ -6,8 +6,10 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -41,20 +43,39 @@ public sealed record ReviewTrace(Guid RunId, string TraceId, DateTime ExportedAt
 /// (<c>ExportTraceServiceRequest</c>) or JSONL. It reads only what the run already keeps (run, subject,
 /// iterations, node executions, gates) through the viewer's read scope, so it needs no new storage.
 /// </summary>
-public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time)
+/// <remarks>GitHub #131: provider aliases resolve against today's decision and completion provider settings.</remarks>
+public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time,
+    IOptions<ReviewDecisionSettings> decisions, IOptions<ReviewCompletionSettings> completions)
 {
     public const string Otlp = "otlp";
     public const string Jsonl = "jsonl";
 
-    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct)
+    /// <summary>GitHub #127: at most this many reviewer tasks' sessions are read for one export.</summary>
+    public const int MaxSessionTasks = 200;
+
+    /// <summary>GitHub #127: at most this many transcript rows are read per reviewer task session.</summary>
+    public const int MaxSessionRows = 20_000;
+
+    public Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct) =>
+        ExportAsync(runId, format, sessions: false, ct);
+
+    /// <param name="sessions">
+    /// GitHub #127: also map each delegated reviewer task's session transcript under its <c>invoke_agent</c> span. The
+    /// sessions are read through the same scope as the run, after the run itself, so a viewer who cannot read the run
+    /// reads none of them.
+    /// </param>
+    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, bool sessions, CancellationToken ct)
     {
         var chosen = string.IsNullOrWhiteSpace(format) ? Otlp : format.Trim().ToLowerInvariant();
         if (chosen is not (Otlp or Jsonl))
             throw new ValidationException("format", "format must be otlp or jsonl.");
 
-        var run = await store.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Detail, tracked: false, ct)
+        var scope = reads.ScopeFor(viewer);
+        var run = await store.FindRunAsync(scope, runId, ReviewRunGraph.Detail, tracked: false, ct)
             ?? throw reads.RunNotFound(runId);
-        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime);
+        var transcripts = sessions ? await store.ReviewerSessionsAsync(scope, runId, MaxSessionTasks, MaxSessionRows, ct) : null;
+        var providers = ReviewTraceProviderCatalog.From(decisions.Value, completions.Value);
+        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime, providers, transcripts);
         return chosen == Otlp
             ? new ReviewTraceDocument(ReviewTraceWriter.ToOtlpJson(trace), "application/json", $"review-run-{runId:N}.otlp.json")
             : new ReviewTraceDocument(ReviewTraceWriter.ToJsonLines(trace), "application/x-ndjson", $"review-run-{runId:N}.jsonl");
@@ -65,10 +86,10 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
 /// Maps a stored review run onto OpenTelemetry GenAI semantic conventions (development status) with the
 /// OpenInference equivalents beside them, so Langfuse, Phoenix and Opik each read the same spans. Hierarchy:
 /// run, iteration, node execution (a fan-out item under the fan-out that started it), and for a Prompt node
-/// one client span per completion-chain call. Token and cost attributes sit only on model-call spans
+/// one client span per completion-chain call, as for a Decision or Completion node that stored its chain calls (GitHub #128). Token and cost attributes sit only on model-call spans
 /// (leaves), so a backend that sums usage up the tree does not count it twice.
 /// </summary>
-public static class ReviewTraceMapper
+public static partial class ReviewTraceMapper
 {
     public const string Schema = "antiphon.review-trace.v1";
     public const int KindInternal = 1;
@@ -80,8 +101,15 @@ public static class ReviewTraceMapper
 
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
-    public static ReviewTrace Map(ReviewRun run, DateTime now)
+    /// <param name="providers">GitHub #131: resolves provider aliases to <c>gen_ai.provider.name</c>; null uses only the built-in names.</param>
+    /// <param name="sessions">
+    /// GitHub #127: reviewer task session transcripts to map under their executions' <c>invoke_agent</c> spans; null or
+    /// empty leaves the trace exactly as without them.
+    /// </param>
+    public static ReviewTrace Map(ReviewRun run, DateTime now, ReviewTraceProviderCatalog? providers = null,
+        IReadOnlyList<ReviewerSessionTranscript>? sessions = null)
     {
+        providers ??= ReviewTraceProviderCatalog.Empty;
         now = Utc(now);
         var spans = new List<ReviewTraceSpan>();
         var nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence).ToList();
@@ -91,7 +119,7 @@ public static class ReviewTraceMapper
         var runStart = Utc(run.StartedAt);
         var lastNodeEnd = nodes.Select(n => n.CompletedAt).Where(t => t is not null).Select(t => Utc(t!.Value)).DefaultIfEmpty(runStart).Max();
         var runEnd = finished ? Max(Max(Utc(run.UpdatedAt), lastNodeEnd), runStart) : Max(now, runStart);
-        var rootId = SpanId(run.Id, "run");
+        var rootId = ReviewTraceIds.Run(run.Id);
 
         // Iterations: each ends where its last node ends, else where the next one starts, else with the run.
         var iterationSpans = new Dictionary<int, (string Id, DateTime Start)>();
@@ -103,7 +131,7 @@ public static class ReviewTraceMapper
             var end = own.Count > 0
                 ? own.Select(n => NodeEnd(n, start, now)).Max()
                 : index + 1 < iterations.Count ? Utc(iterations[index + 1].StartedAt) : runEnd;
-            var id = SpanId(run.Id, $"iteration:{iteration.Iteration}");
+            var id = ReviewTraceIds.Iteration(run.Id, iteration.Iteration);
             iterationSpans[iteration.Iteration] = (id, start);
             spans.Add(new ReviewTraceSpan(id, rootId, $"iteration {iteration.Iteration} ({iteration.Trigger})", KindInternal, start,
                 Max(end, start), StatusUnset, null,
@@ -117,15 +145,26 @@ public static class ReviewTraceMapper
                 ], []));
         }
 
+        var transcripts = (sessions ?? []).GroupBy(s => s.ExecutionId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<ReviewerSessionTranscript>)g.ToList());
         foreach (var node in nodes)
         {
             var parent = ParentOf(run.Id, node, nodes, iterationSpans, rootId);
             var fallbackStart = iterationSpans.TryGetValue(node.Iteration, out var it) ? it.Start : runStart;
-            spans.AddRange(NodeSpans(run.Id, node, parent, fallbackStart, now));
+            var produced = NodeSpans(run.Id, node, parent, fallbackStart, now, providers).ToList();
+            // GitHub #127: a delegated reviewer's session transcript, under its invoke_agent span (the execution's first span).
+            if (node is { Kind: ReviewNodeKind.Agent, ItemKey: not null } && node.Transport != ReviewTransport.OneShot
+                && transcripts.TryGetValue(node.Id, out var reviewerSessions))
+            {
+                var (agentSpan, sessionSpans) = SessionSpans(run.Id, node, produced[0], reviewerSessions, now, providers);
+                produced[0] = agentSpan;
+                produced.AddRange(sessionSpans);
+            }
+            spans.AddRange(produced);
         }
 
         spans.Insert(0, RootSpan(run, rootId, runStart, runEnd, finished, nodes));
-        return new ReviewTrace(run.Id, run.Id.ToString("N"), now, spans);
+        return new ReviewTrace(run.Id, ReviewTraceIds.TraceId(run.Id), now, spans);
     }
 
     private static ReviewTraceSpan RootSpan(ReviewRun run, string rootId, DateTime start, DateTime end, bool finished,
@@ -198,19 +237,19 @@ public static class ReviewTraceMapper
         {
             var fanOut = nodes.LastOrDefault(n => n.Iteration == node.Iteration && n.Kind == ReviewNodeKind.FanOut && n.Sequence < node.Sequence);
             if (fanOut is not null)
-                return SpanId(runId, $"node:{fanOut.Id:D}");
+                return ReviewTraceIds.Node(runId, fanOut.Id);
         }
         return iterations.TryGetValue(node.Iteration, out var iteration) ? iteration.Id : rootId;
     }
 
-    private static IEnumerable<ReviewTraceSpan> NodeSpans(Guid runId, ReviewNodeExecution node, string parentId, DateTime fallbackStart, DateTime now)
+    private static IEnumerable<ReviewTraceSpan> NodeSpans(Guid runId, ReviewNodeExecution node, string parentId, DateTime fallbackStart, DateTime now,
+        ReviewTraceProviderCatalog providers)
     {
         var start = node.StartedAt is { } started ? Utc(started) : fallbackStart;
         var end = NodeEnd(node, start, now);
-        var id = SpanId(runId, $"node:{node.Id:D}");
+        var id = ReviewTraceIds.Node(runId, node.Id);
         var name = node.ItemKey is null ? node.NodeId : $"{node.NodeId} {node.ItemKey}";
-        var prompt = NodePromptFields.Read(node);
-        var calls = prompt?.Attempts ?? [];
+        var (calls, omitted) = StoredCalls(node);
         var modelLeaf = calls.Count == 0 && IsModelCall(node);
 
         var attributes = new List<KeyValuePair<string, object>>
@@ -250,7 +289,7 @@ public static class ReviewTraceMapper
         }
 
         if (modelLeaf || node.Kind == ReviewNodeKind.Agent)
-            attributes.AddRange(Usage(node.Provider, node.Model, node.InputTokens, node.OutputTokens, node.CostUsd, node.CostBasis));
+            attributes.AddRange(Usage(providers, node.Provider, node.Model, node.InputTokens, node.OutputTokens, node.CostUsd, node.CostBasis));
         attributes.AddRange(Optional("antiphon.transport", node.Transport?.ToString()));
         attributes.AddRange(Optional("antiphon.cli.name", node.CliName));
         attributes.AddRange(Optional("antiphon.cli.version", node.CliVersion));
@@ -283,27 +322,77 @@ public static class ReviewTraceMapper
         var (status, message) = Status(node);
         yield return new ReviewTraceSpan(id, parentId, name, KindInternal, start, end, status, message, attributes, events);
 
-        // A Prompt node keeps each chain call's metadata (GH-63); latency is real, start offsets are reconstructed.
+        // A Prompt node keeps each chain call's metadata (GH-63), and so do Decision and Completion nodes (GitHub #128); latency
+        // is real. A call that recorded its start inside the node's span starts there ("recorded"); otherwise start offsets
+        // are reconstructed back to back from the node's start ("derived").
         var cursor = start;
         for (var index = 0; index < calls.Count; index++)
         {
             var call = calls[index];
-            var callEnd = cursor.AddMilliseconds(Math.Max(0, call.LatencyMs));
+            var recorded = call.StartedAt is { } began && Utc(began) >= start && Utc(began) <= end;
+            var callStart = recorded ? Utc(call.StartedAt!.Value) : cursor;
+            var callEnd = callStart.AddMilliseconds(Math.Max(0, call.LatencyMs));
             var ok = call.Outcome == "ok";
-            yield return new ReviewTraceSpan(SpanId(runId, $"call:{node.Id:D}:{index}"), id, $"chat {call.Model ?? call.Provider}", KindClient,
-                cursor, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome,
+            List<KeyValuePair<string, object>> callAttributes =
+            [
+                new("gen_ai.operation.name", "chat"),
+                new("openinference.span.kind", "LLM"),
+                new("antiphon.call.index", (long)index),
+                new("antiphon.call.outcome", call.Outcome),
+                new("antiphon.call.latency_ms", call.LatencyMs),
+                new("antiphon.timing", recorded ? "recorded" : "derived"),
+                .. Optional("error.type", ok ? null : call.Outcome),
+            ];
+            if (call.Chain is not null)
+            {
+                callAttributes.Add(new("antiphon.call.chain", call.Chain));
+                callAttributes.Add(new("antiphon.call.entry", (long)call.Entry!.Value));
+                callAttributes.AddRange(Optional("antiphon.transport", call.Transport));
+                if (call.Questions is { Count: > 0 } questions)
+                    callAttributes.Add(new("antiphon.call.questions", questions.ToArray()));
+                callAttributes.Add(new("antiphon.call.question_count", (long)call.QuestionCount));
+            }
+            callAttributes.AddRange(Usage(providers, call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis));
+            yield return new ReviewTraceSpan(ReviewTraceIds.Call(runId, node.Id, index), id, $"chat {call.Model ?? call.Provider}", KindClient,
+                callStart, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome, callAttributes, []);
+            cursor = Max(cursor, callEnd);
+        }
+
+        // GitHub #128: calls past the stored cap are one span holding the rest of the node's usage, so totals still add up.
+        if (omitted > 0)
+        {
+            var input = Math.Max(0, node.InputTokens - calls.Sum(c => c.InputTokens));
+            var output = Math.Max(0, node.OutputTokens - calls.Sum(c => c.OutputTokens));
+            var cost = Math.Max(0m, node.CostUsd - calls.Sum(c => c.CostUsd));
+            yield return new ReviewTraceSpan(ReviewTraceIds.SpanId(runId, $"call:{node.Id:D}:omitted"), id, $"chat ({omitted} more calls)", KindClient,
+                cursor, Max(cursor, end), StatusUnset, null,
                 [
                     new("gen_ai.operation.name", "chat"),
                     new("openinference.span.kind", "LLM"),
-                    new("antiphon.call.index", (long)index),
-                    new("antiphon.call.outcome", call.Outcome),
-                    new("antiphon.call.latency_ms", call.LatencyMs),
+                    new("antiphon.calls.omitted", (long)omitted),
                     new("antiphon.timing", "derived"),
-                    .. Optional("error.type", ok ? null : call.Outcome),
-                    .. Usage(call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis),
+                    .. Usage(providers, null, null, input, output, cost, node.CostBasis),
                 ], []);
-            cursor = callEnd;
         }
+    }
+
+    /// <summary>
+    /// One stored chain call, from a Prompt node's attempts (GH-63) or a Decision or Completion node's <c>decisionCalls</c>
+    /// (GitHub #128); the chain, entry, questions and start time are known only for the latter.
+    /// </summary>
+    private sealed record TraceCall(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens, decimal CostUsd,
+        string CostBasis, long LatencyMs, string? Chain = null, int? Entry = null, string? Transport = null,
+        IReadOnlyList<string>? Questions = null, int QuestionCount = 0, DateTime? StartedAt = null);
+
+    private static (IReadOnlyList<TraceCall> Calls, int Omitted) StoredCalls(ReviewNodeExecution node)
+    {
+        if (NodePromptFields.Read(node)?.Attempts is { Count: > 0 } attempts)
+            return (attempts.Select(a => new TraceCall(a.Provider, a.Outcome, a.Model, a.InputTokens, a.OutputTokens, a.CostUsd, a.CostBasis,
+                a.LatencyMs)).ToList(), 0);
+
+        var (calls, omitted) = NodeDecisionFields.ReadCalls(node);
+        return (calls.Select(c => new TraceCall(c.Provider, c.Outcome, c.Model, c.InputTokens, c.OutputTokens, c.CostUsd, c.CostBasis,
+            c.LatencyMs, c.Chain ?? "", c.Entry, c.Transport, c.Questions, c.QuestionCount, c.StartedAt)).ToList(), calls.Count > 0 ? omitted : 0);
     }
 
     private static bool IsModelCall(ReviewNodeExecution node) =>
@@ -330,15 +419,18 @@ public static class ReviewTraceMapper
             yield return (attempt, ReviewPackTaskIdentity.ForAttempt(node.RunId, node.Iteration, group, node.Id, attempt));
     }
 
-    private static IEnumerable<KeyValuePair<string, object>> Usage(string? provider, string? model, long input, long output, decimal cost,
-        string? costBasis)
+    private static IEnumerable<KeyValuePair<string, object>> Usage(ReviewTraceProviderCatalog providers, string? provider, string? model,
+        long input, long output, decimal cost, string? costBasis)
     {
         if (provider is not null)
         {
-            // gen_ai.system is the pre-1.37 name; older backends still key on it.
-            yield return new("gen_ai.provider.name", provider);
-            yield return new("gen_ai.system", provider);
-            yield return new("llm.provider", provider);
+            // GitHub #131: the well-known GenAI value (anthropic, openai, x_ai, ...) where Antiphon knows the vendor, else the
+            // alias; the alias always rides along. gen_ai.system is the pre-1.37 name; older backends still key on it.
+            var name = providers.Resolve(provider);
+            yield return new("gen_ai.provider.name", name);
+            yield return new("gen_ai.system", name);
+            yield return new("llm.provider", ReviewTraceProviders.ToOpenInference(name));
+            yield return new("antiphon.provider.alias", provider);
         }
         if (model is not null)
         {
@@ -379,15 +471,6 @@ public static class ReviewTraceMapper
         return line.Length > SummaryLimit ? line[..SummaryLimit] : line.Length > 0 ? line : null;
     }
 
-    /// <summary>A stable, non-zero 8-byte span id from the run id and a key, as 16 lower-case hex characters.</summary>
-    internal static string SpanId(Guid runId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"antiphon:review-trace:v1:{runId:D}:{key}"));
-        if (hash.AsSpan(0, 8).IndexOfAnyExcept((byte)0) < 0)
-            hash[7] = 1;
-        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
-    }
-
     private static IEnumerable<KeyValuePair<string, object>> Optional(string key, string? value)
     {
         if (!string.IsNullOrEmpty(value))
@@ -404,6 +487,57 @@ public static class ReviewTraceMapper
         DateTimeKind.Local => value.ToUniversalTime(),
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
+}
+
+/// <summary>
+/// The deterministic trace and span ids of a review run trace (GitHub #112), shared by the export
+/// (<see cref="ReviewTraceMapper"/>) and the reviewer launch's <c>TRACEPARENT</c> (GitHub #129), so a CLI's own spans
+/// nest under the same <c>invoke_agent</c> span the export writes. The trace id is the run id as 32 lower-case hex
+/// characters; a span id is the first 8 bytes of <c>SHA-256("antiphon:review-trace:v1:{runId}:{key}")</c>.
+/// </summary>
+public static class ReviewTraceIds
+{
+    /// <summary>The run's trace id: the run id without hyphens, lower case.</summary>
+    public static string TraceId(Guid runId) => runId.ToString("N");
+
+    /// <summary>The root span (the run).</summary>
+    public static string Run(Guid runId) => SpanId(runId, "run");
+
+    public static string Iteration(Guid runId, int iteration) => SpanId(runId, $"iteration:{iteration}");
+
+    /// <summary>A node execution's span; for an Agent execution, the reviewer's <c>invoke_agent</c> span.</summary>
+    public static string Node(Guid runId, Guid executionId) => SpanId(runId, $"node:{executionId:D}");
+
+    /// <summary>A Prompt execution's completion-chain call.</summary>
+    public static string Call(Guid runId, Guid executionId, int index) => SpanId(runId, $"call:{executionId:D}:{index}");
+
+    /// <summary>
+    /// GitHub #127: a span mapped from a reviewer's session transcript, under the execution's <c>invoke_agent</c> span.
+    /// <paramref name="kind"/> is <c>chat</c> (keyed by the API call id) or <c>tool</c> (keyed by the tool use id).
+    /// </summary>
+    public static string Session(Guid runId, Guid executionId, string kind, string key) =>
+        SpanId(runId, $"session:{executionId:D}:{kind}:{key}");
+
+    /// <summary>GitHub #127: the <c>chat</c> span of one API call (<c>TranscriptEntry.ApiCallId</c>) in a reviewer's session.</summary>
+    public static string SessionChat(Guid runId, Guid executionId, string apiCallId) => Session(runId, executionId, "chat", apiCallId);
+
+    /// <summary>GitHub #127: the <c>execute_tool</c> span of one tool call (<c>TranscriptEntry.ToolUseId</c>) in a reviewer's session.</summary>
+    public static string SessionTool(Guid runId, Guid executionId, string toolUseId) => Session(runId, executionId, "tool", toolUseId);
+
+    /// <summary>
+    /// GitHub #129: the W3C trace context value for a reviewer started by the node execution <paramref name="executionId"/>,
+    /// <c>00-{trace id}-{invoke_agent span id}-01</c> (version 00, sampled).
+    /// </summary>
+    public static string TraceParent(Guid runId, Guid executionId) => $"00-{TraceId(runId)}-{Node(runId, executionId)}-01";
+
+    /// <summary>A stable, non-zero 8-byte span id from the run id and a key, as 16 lower-case hex characters.</summary>
+    public static string SpanId(Guid runId, string key)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"antiphon:review-trace:v1:{runId:D}:{key}"));
+        if (hash.AsSpan(0, 8).IndexOfAnyExcept((byte)0) < 0)
+            hash[7] = 1;
+        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
 }
 
 /// <summary>Writes a <see cref="ReviewTrace"/> as OTLP/JSON or as JSONL (one header line, then one line per span).</summary>

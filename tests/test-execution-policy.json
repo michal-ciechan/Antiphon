@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9ff7d1ee83dc5a8880c54a4e47fa2299bb09f871163cfb3795481eb6b5991f15",
+  "policyHash": "720040cb261a7397f697a7f7ac6808584689ce51dc09fc45702b396f11149df7",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1296,6 +1296,16 @@
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: Unix mode 000 has no Windows equivalent. The case remains required on Linux.",
+          "owner": "CARD-1483"
+        },
+        {
+          "suite": "antiphon",
+          "class": "LandGraphEvaluationTests",
+          "methods": [
+            "EvaluationBudgetRefusesSlowDotnet"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the slow evaluator uses an executable POSIX shell shim named dotnet. The case remains required on Linux.",
           "owner": "CARD-1483"
         },
         {

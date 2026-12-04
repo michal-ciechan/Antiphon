@@ -6,6 +6,18 @@ using Markdig.Syntax.Inlines;
 
 namespace Antiphon.Server.Application.Review.Workflows;
 
+/// <summary>
+/// GitHub #135: which body a summary template renders. <see cref="Publish"/> is the round's PR review summary; <see cref="Gate"/>
+/// is the round summary posted when a gate opens for a person (<c>gate.*</c> slots); <see cref="Approval"/> is the bot approval
+/// body (<c>approval.rationale</c>). Each kind has its own closed slot list and its own coverage slot.
+/// </summary>
+internal enum ReviewSummaryTemplateKind
+{
+    Publish,
+    Gate,
+    Approval,
+}
+
 internal sealed partial class ReviewSummaryTemplate
 {
     public const int MaxTemplateBytes = 8 * 1024;
@@ -26,7 +38,8 @@ internal sealed partial class ReviewSummaryTemplate
         _coverage = coverage;
     }
 
-    public static bool TryParse(object? value, ReviewPublishConfiguration? configuration, out ReviewSummaryTemplate? template)
+    public static bool TryParse(object? value, ReviewPublishConfiguration? configuration, out ReviewSummaryTemplate? template,
+        ReviewSummaryTemplateKind kind = ReviewSummaryTemplateKind.Publish)
     {
         template = null;
         if (value is not string raw)
@@ -45,11 +58,11 @@ internal sealed partial class ReviewSummaryTemplate
                 return false;
             position = slot.Index + slot.Length;
 
-            if (IsInline(name))
+            if (IsInline(name, kind))
                 continue;
-            if (!IsSection(name, configuration) || !StandsAlone(text, slot))
+            if (!IsSection(name, configuration, kind) || !StandsAlone(text, slot))
                 return false;
-            if (name is "defaultBody" or "findings")
+            if (IsCoverage(name, kind))
             {
                 if (coverage is not null)
                     return false;
@@ -119,14 +132,36 @@ internal sealed partial class ReviewSummaryTemplate
     /// Slots that may sit inside a line. GitHub #114 adds the server-rendered usage figures, durations and the run link; their
     /// values are numbers, escaped model names or the server-built link, never model-written text.
     /// </summary>
-    private static bool IsInline(string name) => name is "run.title" or "run.subject" or "round" or "iteration"
-        or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
-        or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink";
+    private static bool IsInline(string name, ReviewSummaryTemplateKind kind) => kind switch
+    {
+        // GitHub #135: the round's outcome, the gate's kind, team and link are server-written and escaped.
+        ReviewSummaryTemplateKind.Gate => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink"
+            or "round.outcome" or "gate.kind" or "gate.team" or "gate.link",
+        ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink",
+        _ => name is "run.title" or "run.subject" or "round" or "iteration"
+            or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
+            or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink",
+    };
 
-    private static bool IsSection(string name, ReviewPublishConfiguration? configuration) => name switch
+    /// <summary>The slots exactly one of which must stand alone in visible Markdown text: what the body is for.</summary>
+    private static bool IsCoverage(string name, ReviewSummaryTemplateKind kind) => kind switch
+    {
+        ReviewSummaryTemplateKind.Gate => name is "defaultBody" or "gate.reasons",
+        ReviewSummaryTemplateKind.Approval => name is "defaultBody",
+        _ => name is "defaultBody" or "findings",
+    };
+
+    private static bool IsSection(string name, ReviewPublishConfiguration? configuration, ReviewSummaryTemplateKind kind) => kind switch
+    {
+        ReviewSummaryTemplateKind.Gate => name is "defaultBody" or "gate.reasons",
+        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale",
+        _ => IsPublishSection(name, configuration),
+    };
+
+    private static bool IsPublishSection(string name, ReviewPublishConfiguration? configuration) => name switch
     {
         "defaultBody" or "findings" or "verification" or "belowBar" or "blastRadius" or "categories" => true,
-        // GitHub #114: multi-line usage breakdowns; decisions.escalations is reserved for GitHub #104 and renders Unavailable.
+        // GitHub #114 and #132: multi-line usage breakdowns, and the escalated decision answers (GitHub #104 traces).
         "cost.byStage" or "cost.byModel" or "decisions.escalations" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,

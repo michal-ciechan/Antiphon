@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
@@ -53,6 +54,96 @@ public sealed record TranscriptSidecar
     public string? How { get; init; }
 
     public DateTime UpdatedAtUtc { get; init; }
+    public long? ResumeStartOffset { get; init; }
+    public string? ResumePath { get; init; }
+    public bool TaskHandoff { get; init; }
+    public bool ChildExited { get; init; }
+    public bool TaskSettled { get; init; }
+
+    public IReadOnlyList<RunnerTaskConversation>? TaskConversations { get; init; }
+
+    internal TranscriptSidecar WithTaskLaunch(RunnerLaunchRequest request, DateTime generation)
+    {
+        if (request.TaskLaunch is not { Attempt: > 0 } task || task.TaskId == Guid.Empty)
+        {
+            return this;
+        }
+
+        var launch = new RunnerTaskConversation(task.TaskId, task.Attempt, generation, Format ?? TranscriptFormats.Claude);
+        var history = TaskConversations ?? [];
+        if (!history.Any(row => row.LaunchGeneration == generation))
+            history = [.. history, launch];
+        return (this with { TaskConversations = history }).WithNativeConversation(generation);
+    }
+
+    internal TranscriptSidecar WithNativeConversation(DateTime generation)
+    {
+        if (TaskSettled || TranscriptPath is not { } path || TaskConversations is not { Count: > 0 } history
+            || history[^1].LaunchGeneration != generation)
+        {
+            return this;
+        }
+
+        var launch = history[^1];
+        if (launch.TranscriptPath == path && launch.RangeId is not null)
+            return this;
+
+        string? nativeId;
+        if (launch.Format == TranscriptFormats.Codex)
+        {
+            var probe = new CodexRolloutProbe(path);
+            probe.Refresh(null, CodexRolloutProbe.LeadScanBytes);
+            nativeId = probe.RolloutSessionId;
+        }
+        else
+        {
+            nativeId = launch.Format == TranscriptFormats.Grok
+                ? Path.GetFileName(Path.GetDirectoryName(path))
+                : Path.GetFileNameWithoutExtension(path);
+        }
+
+        var start = ResumePath == path && ResumeStartOffset is { } offset ? offset
+            : TaskHandoff || ResumeLaunch || history.Any(row => row.TranscriptPath == path)
+                ? NativeTranscriptRanges.Length(path) : 0;
+        var bound = launch with
+        {
+            NativeConversationId = nativeId, TranscriptPath = path, RangeId = Guid.NewGuid(),
+            StartOffset = start, EndOffset = ChildExited ? NativeTranscriptRanges.Length(path) : null,
+        };
+        IReadOnlyList<RunnerTaskConversation> conversations = launch.TranscriptPath is null
+            ? [.. history.Take(history.Count - 1), bound]
+            : [.. SealOpenRange().TaskConversations!, bound];
+        return this with { TaskConversations = conversations };
+    }
+
+    internal TranscriptSidecar SealOpenRange()
+    {
+        if (TaskConversations is not { Count: > 0 } rows || rows[^1] is not { EndOffset: null, TranscriptPath: { } path } last)
+            return this;
+
+        return this with { TaskConversations = [.. rows.Take(rows.Count - 1),
+            last with { EndOffset = NativeTranscriptRanges.Length(path) ?? last.StartOffset ?? 0 }] };
+    }
+
+    internal TranscriptSidecar Handoff(RunnerTaskLaunch task, DateTime generation)
+    {
+        if (task.TaskId == Guid.Empty || task.Attempt < 1
+            || TaskConversations is { Count: > 0 } previous
+            && previous[^1] is var owner && owner.TaskId == task.TaskId
+            && owner.Attempt == task.Attempt && owner.LaunchGeneration == generation)
+            return this;
+
+        var closed = SealOpenRange();
+        var boundary = closed.TaskConversations is { Count: > 0 } rows
+            && rows[^1].TranscriptPath == TranscriptPath
+                ? rows[^1].EndOffset : NativeTranscriptRanges.Length(TranscriptPath);
+        var next = new RunnerTaskConversation(task.TaskId, task.Attempt, generation, Format ?? TranscriptFormats.Claude);
+        return (closed with
+        {
+            TaskConversations = [.. closed.TaskConversations ?? [], next],
+            TaskHandoff = true, TaskSettled = false, ResumePath = TranscriptPath, ResumeStartOffset = boundary,
+        }).WithNativeConversation(generation);
+    }
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
