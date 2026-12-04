@@ -149,6 +149,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeReceiveControl.cs" Link="TestHelpers/PhoneHomeReceiveControl.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeTestHost.cs" Link="TestHelpers/PhoneHomeTestHost.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryRows.cs" Link="TestHelpers/Ports/InMemoryRows.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs" Link="TestHelpers/Ports/InMemoryTransactions.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RecordingLogger.cs" Link="TestHelpers/RecordingLogger.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RecordingSessionStopper.cs" Link="TestHelpers/RecordingSessionStopper.cs" />

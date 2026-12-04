@@ -505,7 +505,10 @@ public sealed class MergeHighRadiusSubsetTests
         root.GetProperty("mode").GetString().ShouldBe("merge-subset");
         root.GetProperty("migrations").GetBoolean().ShouldBeFalse();
         Names(root, "kinds").ShouldBe(
-            ["linux-only-policy", "nightly-live-lane", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
+            [
+                "linux-only-policy", "nightly-live-lane", "solution-test-project-membership",
+                "test-fixture-cleanup", "test-lane-category", "timing-labels",
+            ],
             ignoreOrder: false);
         Names(root, "fixedClasses").ShouldBe(FixedClasses, ignoreOrder: false);
         Names(root, "fixedMethods").ShouldBe(FixedMethods, ignoreOrder: false);
@@ -516,6 +519,7 @@ public sealed class MergeHighRadiusSubsetTests
                 .Append("ReleaseGatePlatformTests")
                 .Append("TestFixtureCleanupGuardTests")
                 .Append("TestLaneCategoryGuardTests")
+                .Append("TestProjectSolutionMembershipTests")
                 .Order(StringComparer.Ordinal)
                 .ToArray(),
             ignoreOrder: false);

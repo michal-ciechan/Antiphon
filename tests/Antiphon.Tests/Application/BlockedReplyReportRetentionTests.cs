@@ -692,7 +692,7 @@ public sealed class BlockedReplyReportRetentionTests
             connectionString: world.Schema.ConnectionString);
         var clock = new FakeTimeProvider(new DateTimeOffset(note.CreatedAt.AddDays(3), TimeSpan.Zero));
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { QueuedMessageRetentionDays = 1 }),
             audit, clock, NullLogger<DataRetentionService>.Instance, new AuditService(db, audit));
         await retention.PruneQueuedMessagesAsync(CancellationToken.None);

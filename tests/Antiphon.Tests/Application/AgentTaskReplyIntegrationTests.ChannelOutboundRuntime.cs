@@ -163,7 +163,7 @@ public partial class AgentTaskReplyIntegrationTests
                 Options.Create(new DelegationSettings { AllowedRoots = [h!.TempRoot] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance);
-            var pump = new ChannelOutboundDeliveryPump(pumpDb,
+            var pump = ChannelOutboundPumpTestFactory.Create(pumpDb,
                 new OutboundConversionTaskRunner(new OutboundConversionTaskStore(pumpDb), new EfUnitOfWork(pumpDb), tasks), files, h.Messaging,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, settings,

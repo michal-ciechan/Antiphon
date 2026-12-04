@@ -165,7 +165,7 @@ try
             {
                 BootstrapServers = config.BootstrapServers!, OutboundTopic = config.Topic!,
             })) : null;
-        var pump = new ChannelOutboundDeliveryPump(db, runner!, files,
+        var pump = ChannelOutboundPumpTestFactory.Create(db, runner!, files,
             config.Mode == "prepare" && !config.AllowPublication
                 ? new RefusingProducer() : (IAntiphonMessagingProducer?)kafka
                     ?? new EvidenceProducer(config.EvidencePath),

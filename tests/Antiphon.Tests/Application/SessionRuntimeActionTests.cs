@@ -596,7 +596,7 @@ public class SessionRuntimeActionTests
             ChannelReplySettledAt = variant == "correlation-retention" ? old : null });
         await retentionDb.SaveChangesAsync();
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(retentionDb, Options.Create(new RetentionSettings()), audit,
+        var retention = new DataRetentionService(new DataRetentionStore(retentionDb, new EfUnitOfWork(retentionDb)), new EfUnitOfWork(retentionDb), Options.Create(new RetentionSettings()), audit,
             clock, NullLogger<DataRetentionService>.Instance, new AuditService(retentionDb, audit), f.Store);
         (await retention.PruneTranscriptsAsync(default)).ShouldBe(0);
         (await retention.PruneQueuedMessagesAsync(default)).ShouldBe(0);
@@ -611,7 +611,7 @@ public class SessionRuntimeActionTests
             var gate = new DeleteGate();
             await using var racingDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
                 .UseNpgsql(retentionDb.Database.GetConnectionString()).AddInterceptors(gate).Options);
-            var racing = new DataRetentionService(racingDb, Options.Create(new RetentionSettings()), audit,
+            var racing = new DataRetentionService(new DataRetentionStore(racingDb, new EfUnitOfWork(racingDb)), new EfUnitOfWork(racingDb), Options.Create(new RetentionSettings()), audit,
                 clock, NullLogger<DataRetentionService>.Instance, new AuditService(racingDb, audit), f.Store);
             var prune = racing.PruneTranscriptsAsync(default);
             Task? ingest = null;

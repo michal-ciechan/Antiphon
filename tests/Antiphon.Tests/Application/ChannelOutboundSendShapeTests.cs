@@ -219,7 +219,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                         Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                         new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                         NullLogger<AgentTaskService>.Instance);
-                    var pump = new ChannelOutboundDeliveryPump(db,
+                    var pump = ChannelOutboundPumpTestFactory.Create(db,
                         new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, h.Messaging,
                         Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                         NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);

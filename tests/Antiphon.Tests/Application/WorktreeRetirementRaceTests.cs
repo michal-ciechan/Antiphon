@@ -113,7 +113,9 @@ public sealed class WorktreeRetirementRaceTests
             var clock = new FakeTimeProvider(new DateTimeOffset(generation.AddMilliseconds(settings.StartingGraceMs + 1)));
             await using var scope = world.Provider.CreateAsyncScope();
             await using var db = world.CreateDb();
-            var reconciliation = new SessionReconciliationService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+            var reconciliation = new SessionReconciliationService(
+                new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+                HerdrLane.ForContext(db), new BridgeQueueHarness.EmptyRunnerClient(),
                 world.Provider.GetRequiredService<IEventBus>(), scope.ServiceProvider.GetRequiredService<IAlertService>(),
                 new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
                 new PtyHostCensusProbe(), new PtyHostCensusAlertState(),

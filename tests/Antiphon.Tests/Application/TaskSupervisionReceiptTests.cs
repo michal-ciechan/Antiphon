@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Data.Common;
 using System.Reflection;
 using System.Text.Json;
@@ -348,7 +349,7 @@ public sealed partial class TaskSupervisionReceiptTests
             watch.ReportWatchClosedAt.ShouldNotBeNull();
             watch.ReportWatchCloseReason.ShouldBe(watch.ReasonCode);
             watch.NextAttemptAt.ShouldBeGreaterThan(h.Clock.GetUtcNow().UtcDateTime.AddYears(1));
-            (await TaskSupervisionNoticeService.Unresolved(db).AnyAsync(n => n.Id == watch.Id)).ShouldBeFalse(
+            (await DataRetentionStore.UnresolvedSupervision(db).AnyAsync(n => n.Id == watch.Id)).ShouldBeFalse(
                 "a closed report watch must stop protecting retention");
             if (arm == "ended")
                 watch.ScanFrontier.ShouldBe(await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId)

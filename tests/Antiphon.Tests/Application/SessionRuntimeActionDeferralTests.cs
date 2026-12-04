@@ -336,7 +336,7 @@ public class SessionRuntimeActionDeferralTests
         await db.SessionQueuedMessages.ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, old)
             .SetProperty(m => m.Status, QueuedMessageStatus.Canceled).SetProperty(m => m.CanceledAt, old));
         var audit = Options.Create(new AuditSettings());
-        var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, h.Clock,
+        var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, h.Clock,
             NullLogger<DataRetentionService>.Instance, new AuditService(db, audit), h.Provider.GetRequiredService<SessionStateStore>());
         (await retention.PruneTranscriptsAsync(default)).ShouldBe(transcriptCount);
         (await retention.PruneQueuedMessagesAsync(default)).ShouldBe(1);

@@ -183,7 +183,8 @@ public sealed class AgentTuiProfileConcurrencyTests
             db,
             Options.Create(new AuditSettings { EnableFullContent = false, EnableIpLogging = true }));
         return new AgentTuiProfileService(
-            db,
+            new AgentTuiProfileStore(db),
+            new EfUnitOfWork(db),
             new HashingSecretProtector(),
             audit,
             new AgentTuiRunnerCatalog(),

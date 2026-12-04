@@ -1,8 +1,8 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 

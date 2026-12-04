@@ -1,15 +1,15 @@
-// CARD-1896 and CARD-1981: the owned container for review/master scratch clones, and its removal. It replaced
+// CARD-1896 and CARD-1981: legacy registration and removal for review containers. This replaced
 // scripts/new-review-scratch.ps1 and scripts/remove-review-scratch.ps1 (unit 25 of
 // docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md); the CLI runs them as `antiphon-scripts new-review-scratch`
 // and `antiphon-scripts remove-review-scratch` (scripts/antiphon on sh, scripts\antiphon.cmd on Windows).
 //
-//   new-review-scratch --task-id <guid> --owner-worktree <dir> [--temp-root <dir>]
+//   Legacy review scratch registration. Task checkpoints use the assigned worktree.
 //       Creates <temp-root>/antiphon-review-<first 8 hex of the task id> and writes its owner marker
 //       .antiphon-scratch-owner (the owner's full path with '/' separators, UTF-8, created new), then prints the
 //       container's path. The owner must exist and be a task-<8hex> (matching the task id) or ws-<name> directory directly
 //       under a directory named worktrees (the runner's worktree root). An existing container is refused: its ownership is
-//       never replaced. Clone into a child (for example master). This never registers an existing tree or grants deletion:
-//       the runner's temp sweep (RunnerTempSweep's review-clone family) rechecks ownership, age, processes and live git.
+//       never replaced. The runner's temp sweep (RunnerTempSweep's review-clone family) rechecks ownership, age,
+//       processes and live git before removal.
 //   remove-review-scratch --root <container> [--temp-root <dir>]
 //       Removes one container new-review-scratch created: its name, its parent (the temp root) and its owner marker are
 //       required. Every entry is walked without following links first: a symlink or other reparse point anywhere, or a
@@ -33,11 +33,11 @@ using System.Text.RegularExpressions;
 
 namespace Antiphon.Nightly
 {
-    /// <summary>The new-review-scratch command's options (new-review-scratch.ps1 -TaskId -OwnerWorktree -TempRoot).</summary>
+    /// <summary>Options for legacy review scratch registration.</summary>
     public sealed class NewReviewScratchOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "new-review-scratch --task-id <guid> --owner-worktree <dir> [--temp-root <dir>]";
+        public const string Usage = "new-review-scratch --task-id <guid> --owner-worktree <dir> [--temp-root <dir>] (legacy registration)";
 
         /// <summary>The task the container serves.</summary>
         public Guid TaskId { get; init; }

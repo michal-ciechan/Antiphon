@@ -93,6 +93,10 @@ time, not a guess (`feedback_estimate_as_verification_floor_plus_authoring`); th
 states that same sum as its ordinary Code floor. A Code dispatch also carries the pointer line
 `checkpoints: <plan artifact path>@<full plan commit sha> section "### Checkpoints"`.
 
+Run task checkpoints in the assigned worktree with committed HEAD as the expected
+SHA. Head mode binds receipts to HEAD and tracked files. Reserve strict proof
+for Merge and rc/nightly qualification. [Checkpoint runner tool](../../../docs/testing-and-build.md#checkpoint-runner-tool-card-0723)
+
 ```sh
 # Investigate — root cause only, no fix design
 scripts/antiphon delegate create --role Investigate --card CARD-nnnn --title "investigate <card>" --worktree --goal "<what to measure/reproduce>"
@@ -106,7 +110,7 @@ scripts/antiphon delegate create --role TestDesign --card CARD-nnnn --title "ver
 # Code — runs the plan's ### Checkpoints table as a closed list; --expect-about is the EstimatedMinutes sum + authoring
 scripts/antiphon delegate create --role Code --card CARD-nnnn --title "build <card>" --worktree --expect-about <cp-estimated-minutes-sum+authoring> --goal "execute <plan artifact path> and its verification section; checkpoints: <plan artifact path>@<full plan commit sha> section \"### Checkpoints\"; handoff from test-design/plan: '<verbatim>'"
 # The delegate runs the table once per committed slice group and waits (exit 75 means call wait again; do not end the turn while it is running):
-# dotnet run --project tools/Antiphon.Checkpoints -- run --plan <plan.md> --max-wait 570s
+# scripts/antiphon checkpoints run --plan <plan.md> --expected-source-sha "$(git rev-parse HEAD)" --max-wait 570s
 # dotnet run --project tools/Antiphon.Checkpoints -- wait --latest --max-wait 570s
 # Review re-runs the claimed ordinary checks as one checkpoint-tool run of that same table before land.
 

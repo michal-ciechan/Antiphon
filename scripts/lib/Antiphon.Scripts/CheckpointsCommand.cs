@@ -19,7 +19,7 @@ namespace Antiphon.Scripts
         internal const string Name = "checkpoints";
 
         internal const string Usage = CheckpointToolOptions.Usage
-            + "; run in your own worktree (optional --strict-source, --clean-outputs)";
+            + ". Run task checkpoints in the assigned worktree with HEAD and tracked-file proof.";
 
         internal static int Run(string[] args)
         {

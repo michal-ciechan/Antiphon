@@ -421,6 +421,8 @@ public class ScheduleSweepTests
             services.AddSingleton<ScheduleFireQueue>();
             services.AddSingleton<OrchestratorControlState>();
             services.AddSingleton<IScheduledCardActions>(new UnusedScheduledCardActions());
+            services.AddScoped<IScheduleStore, ScheduleStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<ScheduleService>();
             _provider = services.BuildServiceProvider();
             Schedules = NewSchedules();

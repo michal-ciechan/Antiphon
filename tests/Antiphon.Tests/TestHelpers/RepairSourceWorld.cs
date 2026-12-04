@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -200,6 +201,7 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
         services.AddSingleton(Options.Create(DeliverySettings()));
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
+        services.AddApiErrorRecoveryPersistence();
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddOptions<AgentRegistrySettings>().Configure(s =>
         {

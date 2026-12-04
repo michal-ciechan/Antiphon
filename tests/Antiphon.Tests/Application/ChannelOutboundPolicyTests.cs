@@ -215,7 +215,7 @@ public sealed class ChannelOutboundPolicyTests
                 }
                 await using (var pumpDb = new AppDbContext(options))
                 {
-                    var pump = new ChannelOutboundDeliveryPump(pumpDb, null!, files, producer,
+                    var pump = ChannelOutboundPumpTestFactory.Create(pumpDb, null!, files, producer,
                         Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                         NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
                     (await pump.TickAsync(CancellationToken.None)).ShouldBeGreaterThan(0);
@@ -250,7 +250,7 @@ public sealed class ChannelOutboundPolicyTests
             var raceId = await SeedDeliveryAsync("ready", validOutput: true);
             await using (var raceDb = new AppDbContext(options))
             {
-                var pump = new ChannelOutboundDeliveryPump(raceDb, null!, files, producer,
+                var pump = ChannelOutboundPumpTestFactory.Create(raceDb, null!, files, producer,
                     Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                     NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
                 pump.ProbeBarrierAsync = async (boundary, id, _) =>
@@ -490,7 +490,7 @@ public sealed class ChannelOutboundPolicyTests
             var passthrough = await db.ChannelOutboundDeliveries.SingleAsync(d => d.ChannelId == channelId);
             passthrough.State.ShouldBe(ChannelOutboundDeliveryState.Ready);
             passthrough.PublishedAt.ShouldBeNull();
-            var pump = new ChannelOutboundDeliveryPump(db, null!,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!,
                 new ChannelOutboundFileStore(Path.Combine(directory, "outbound")), producer,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);

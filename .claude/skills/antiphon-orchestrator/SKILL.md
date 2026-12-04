@@ -103,6 +103,10 @@ owner: Build slots in `docs/testing-and-build.md`). Paste this sentence:
 > their own cold outputs. A loop of builds re-leases PER BUILD, never one lease around a loop
 > (CARD-1627).
 
+Task checkpoints run in the assigned worktree. Pass committed HEAD as the expected
+SHA and use head-mode proof for HEAD and tracked files. Reserve strict proof for
+Merge and rc/nightly qualification. [Checkpoint runner tool](../../../docs/testing-and-build.md#checkpoint-runner-tool-card-0723)
+
 Use these counts when reporting historical guard batches:
 
 > GUARD-COUNT RULE: The six-class Antiphon.Tests subset is 53 results. Do not describe that subset as 78. 78 is the nine-class Antiphon.Tests union of that subset plus MechanicalPcContractTests, TaskPlatformGuidanceTests and C1729LayeringGuardTests. The six-class subset is TestClassificationPolicyTests, TestClassificationGuardTests, SlowTestRegistryMergeTests, SlowTestTripwireTests, NativeLinuxPolicyWitnessTests and TestLaneCategoryGuardTests (CARD-1827).

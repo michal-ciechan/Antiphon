@@ -430,6 +430,7 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     public bool ConditionalUnsupported { get; set; }
     public string? ConditionalOutcomeOverride { get; set; }
     public Action? BeforeConditionalInput { get; set; }
+    public Action<RunnerConditionalInputRequest>? ConditionalInputWritten { get; set; }
     public int SwallowEsc { get; set; }
     public int ManualTurnTracked { get; set; }
 
@@ -478,6 +479,7 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
 
         ConditionalInputs.Add(request.Input);
         await SendInputAsync(request.Input, ct);
+        ConditionalInputWritten?.Invoke(request);
         SnapshotSequence++;
         return new RunnerConditionalInputResult(
             Guid.Empty, ConditionalInputOutcomes.Written, AcceptedStartedAt, SnapshotSequence);

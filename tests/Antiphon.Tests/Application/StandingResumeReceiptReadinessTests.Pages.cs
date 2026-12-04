@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -165,7 +166,7 @@ public partial class StandingResumeReceiptReadinessTests
             await db.SessionQueuedMessages.Where(m => m.Id == noteId).ExecuteUpdateAsync(u =>
                 u.SetProperty(m => m.ChannelReplyDiscoveryClosedAt, discoveryClosedAt));
             var audit = Options.Create(new AuditSettings());
-            var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, time,
+            var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, time,
                 NullLogger<DataRetentionService>.Instance, new AuditService(db, audit),
                 h.Provider.GetRequiredService<SessionStateStore>());
             await retention.PruneQueuedMessagesAsync(default);

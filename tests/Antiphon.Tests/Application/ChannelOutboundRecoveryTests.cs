@@ -94,7 +94,7 @@ public sealed class ChannelOutboundRecoveryTests
                 Trigger = ChannelOutboundTrigger.EveryAgentReply,
             } },
         });
-        var pump = new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, producer,
+        var pump = ChannelOutboundPumpTestFactory.Create(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), store, producer,
             Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
             NullLogger<ChannelOutboundDeliveryPump>.Instance, outbound);
 
@@ -246,7 +246,7 @@ public sealed class ChannelOutboundRecoveryTests
                     State = ChannelOutboundDeliveryState.Ready, CreatedAt = now.AddMilliseconds(1),
                     DeadlineAt = now.AddMinutes(10) });
             await db.SaveChangesAsync();
-            var pump = new ChannelOutboundDeliveryPump(db, null!, store, producer,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!, store, producer,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance);
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(2);
@@ -1670,7 +1670,7 @@ public sealed class ChannelOutboundRecoveryTests
         await db.SaveChangesAsync();
         try
         {
-            var pump = new ChannelOutboundDeliveryPump(db, null!, files, producer,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!, files, producer,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance);
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(3);
@@ -1756,7 +1756,7 @@ public sealed class ChannelOutboundRecoveryTests
         await db.SaveChangesAsync();
         try
         {
-            var pump = new ChannelOutboundDeliveryPump(db, null!, files, producer,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!, files, producer,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance);
             (await pump.TickAsync(CancellationToken.None)).ShouldBe(1);

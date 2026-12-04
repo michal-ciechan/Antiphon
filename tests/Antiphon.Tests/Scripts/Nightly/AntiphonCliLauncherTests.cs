@@ -401,18 +401,27 @@ public sealed class AntiphonCliLauncherTests
     {
         using var fixture = RunCheckout();
         var entry = fixture.PathOf("scripts", "nightly-run.ps1");
+        var cleanEnvironment = new Dictionary<string, string> { ["ANTIPHON_RC_BUILD_MODE"] = "clean" };
 
-        var every = await NightlyRunHops.LauncherEcho(entry, EveryParameter.SelectMany(p => p.Value == null ? new[] { p.Name } : new[] { p.Name, p.Value }), fixture.Root);
+        var every = await NightlyRunHops.LauncherEcho(entry,
+            EveryParameter.SelectMany(p => p.Value == null ? new[] { p.Name } : new[] { p.Name, p.Value }),
+            fixture.Root, environment: cleanEnvironment);
         every.ExitCode.ShouldBe(0, every.Stderr);
         var received = every.Options.ShouldNotBeNull(every.Stdout + every.Stderr);
-        // The options the same flags parse to directly: the launcher's translation, value for value (the result file is its own).
+        // Compare the translated flags and the build mode supplied by the qualification launcher through the environment.
         var expected = NightlyRunOptions.Parse(EveryParameter.SelectMany(p => p.Value == null ? new[] { NightlyRunHops.Kebab(p.Name) } : new[] { NightlyRunHops.Kebab(p.Name), p.Value }).ToArray());
+        expected.RcBuildMode = "clean";
         received.ResultFile.ShouldNotBeNullOrWhiteSpace("the launcher always asks for the result record");
         received.ResultFile = "";
         JsonSerializer.Serialize(received).ShouldBe(JsonSerializer.Serialize(expected));
         expected.Suites.ShouldBe(["client", "scripts"]);
 
-        var defaults = await NightlyRunHops.LauncherEcho(entry, [], fixture.Root);
+        var selected = await NightlyRunHops.LauncherEcho(entry, ["-RcBuildMode", "selected"], fixture.Root, environment: cleanEnvironment);
+        selected.ExitCode.ShouldBe(0, selected.Stderr);
+        selected.Options.ShouldNotBeNull(selected.Stdout + selected.Stderr).RcBuildMode.ShouldBe("selected");
+
+        var defaults = await NightlyRunHops.LauncherEcho(entry, [], fixture.Root,
+            environment: new Dictionary<string, string> { ["ANTIPHON_RC_BUILD_MODE"] = "" });
         defaults.ExitCode.ShouldBe(0, defaults.Stderr);
         var bound = defaults.Options.ShouldNotBeNull(defaults.Stdout + defaults.Stderr);
         bound.CheckoutRoot.ShouldBe(@"C:\Antiphon\nightly\checkout");
@@ -420,6 +429,7 @@ public sealed class AntiphonCliLauncherTests
         (bound.Ref, bound.RemoteUrl, bound.Repository, bound.SelectionMode, bound.Trigger, bound.Profile, bound.Attempt)
             .ShouldBe(("master", "https://github.com/michal-ciechan/Antiphon", "michal-ciechan/Antiphon", "Full", "scheduled", "nightly", 1));
         (bound.NoSync, bound.NoReport, bound.WhatIf, bound.AcceptCrossCandidateSeed, bound.ContinueParentPid, bound.Suites).ShouldBe((false, false, false, false, 0, (string[]?)null));
+        bound.RcBuildMode.ShouldBeNull();
 
         // The parameter block, the 5.1 header and the help text stay as Windmill and the operators know them.
         var text = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "nightly-run.ps1"));

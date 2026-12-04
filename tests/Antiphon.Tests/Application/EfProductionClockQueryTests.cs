@@ -49,7 +49,7 @@ public sealed class EfProductionClockQueryTests(EfClockQueryStore store)
         var probe = new QueryProbe("UPDATE \"ChannelOutboundDeliveries\"");
         await using var db = await store.OpenAsync(probe);
         var clock = Clock();
-        var pump = new ChannelOutboundDeliveryPump(db, null!, null!, null!,
+        var pump = ChannelOutboundPumpTestFactory.Create(db, null!, null!, null!,
             Options.Create(new AntiphonMessagingOptions()), clock,
             NullLogger<ChannelOutboundDeliveryPump>.Instance);
         var id = Guid.NewGuid();

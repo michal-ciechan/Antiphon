@@ -17,7 +17,9 @@
     (CARD-0589: BUILD SLOT lines, FIFO wait, -maxcpucount from the grant, an unreachable runner falls back to an unleased
     run at -maxcpucount:4 after 60 s; -NoSlot is for an operator shell only), then the CHECKPOINT line, the FAILED and
     EXECUTED roster and a `CHECKPOINT <Name> EXIT CODE: <n>` trailer, and report.json/report.md in the results directory.
-    Run in your own worktree. -CleanSource is a deprecated no-op. -StrictSource checks the full source inventory.
+    Run in the assigned worktree with committed HEAD as -ExpectedSourceSha. The default binds the receipt to HEAD
+    and tracked files. Use -StrictSource for Merge or rc/nightly qualification.
+    -CleanSource is a deprecated no-op.
     -CleanOutputs removes the row's owned isolated build output after a green run.
 
     Exit codes: 0 green; 1 one or more failed tests; 2 invalid input, a dirty tracked tree, a detected tracked change, a

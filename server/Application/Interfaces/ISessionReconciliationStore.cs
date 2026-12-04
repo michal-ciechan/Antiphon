@@ -1,0 +1,43 @@
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Interfaces;
+
+public interface ISessionReconciliationStore
+{
+    Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct);
+
+    Task<bool> CompleteCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct);
+
+    Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct);
+
+    Task<List<AgentSession>> ListTerminalAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct);
+
+    Task ReloadAsync(AgentSession row, CancellationToken ct);
+
+    Task ReloadAsync(Agent row, CancellationToken ct);
+
+    bool HasChanges();
+
+    Task<List<AgentSession>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct);
+
+    Task<bool> BlocksLaunchResumeAsync(Guid sessionId, DateTime generation, CancellationToken ct);
+
+    void AddIncident(AgentIncident row);
+
+    Task<bool> HasChannelAsync(Guid agentId, CancellationToken ct);
+
+    Task<Dictionary<Guid, AgentSession>> FindSessionsAsync(List<Guid> ids, CancellationToken ct);
+
+    Task PersistEscalationIncidentAsync(AgentIncident incident, CancellationToken ct);
+
+    Task<Agent?> FindClaimantAsync(Guid sessionId, CancellationToken ct);
+
+    Task<List<Agent>> ListRunningAgentsAsync(CancellationToken ct);
+
+    Task<bool> HasLiveSessionAsync(Guid sessionId, SessionStatus[] liveStatuses, CancellationToken ct);
+
+    Task<List<Guid>> ListKnownIdsAsync(List<Guid> runningIds, CancellationToken ct);
+
+    Task<int> CountLiveAsync(SessionStatus[] liveStatuses, CancellationToken ct);
+}

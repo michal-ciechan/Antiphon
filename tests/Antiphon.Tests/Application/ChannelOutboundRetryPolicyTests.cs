@@ -589,8 +589,8 @@ public sealed class ChannelOutboundRetryPolicyTests
         public async Task TickAsync(Func<string, Guid, CancellationToken, Task>? barrier = null, IInterceptor? interceptor = null, CancellationToken ct = default)
         {
             await using var db = Db(interceptor);
-            var pump = new ChannelOutboundDeliveryPump(db, null!, Files, Producer, Options.Create(Messaging), Clock,
-                NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(Settings)) { ProbeBarrierAsync = barrier };
+            var pump = ChannelOutboundPumpTestFactory.Create(db, null!, Files, Producer, Options.Create(Messaging), Clock,
+                NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(Settings), barrier: barrier);
             await pump.TickAsync(ct);
         }
         public async Task SetAsync(Guid id, Action<ChannelOutboundDelivery> change)

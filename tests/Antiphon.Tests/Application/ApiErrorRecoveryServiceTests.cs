@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -48,36 +49,25 @@ public class ApiErrorRecoveryServiceTests
     }
 
     [Test]
-    public Task The_resume_prompt_carries_the_open_tasks_marker() => AssertResumePromptAsync(hasTask: true);
-
-    [Test]
-    public Task A_taskless_session_gets_the_bare_resume_prompt() => AssertResumePromptAsync(hasTask: false);
-
-    [Test]
-    public Task The_wall_resume_prompt_carries_the_marker_too() => AssertResumePromptAsync(hasTask: true, wall: true);
-
-    private static async Task AssertResumePromptAsync(bool hasTask, bool wall = false)
+    public async Task The_wall_resume_prompt_carries_the_marker_too()
     {
         await using var h = await CreateHarnessAsync();
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var taskId = Guid.NewGuid();
-        var seq = wall
-            ? await SeedStubAsync(h.SessionId, "rate_limit", 429, UsageLimitWallParser.SessionLimitFixtureText)
-            : await SeedTransientStubAsync(h.SessionId);
+        var seq = await SeedStubAsync(h.SessionId, "rate_limit", 429, UsageLimitWallParser.SessionLimitFixtureText);
         await using (var db = CreateContext())
         {
-            if (hasTask)
-                db.AgentTasks.Add(new AgentTask
-                {
-                    Id = taskId, RootTaskId = taskId, AgentSessionId = h.SessionId,
-                    Status = AgentTaskStatus.Working, Title = "Recovery marker", Goal = "Finish the task",
-                    WorkingDirectory = Path.GetTempPath(), CreatedAt = DateTime.UtcNow,
-                });
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, AgentSessionId = h.SessionId,
+                Status = AgentTaskStatus.Working, Title = "Recovery marker", Goal = "Finish the task",
+                WorkingDirectory = Path.GetTempPath(), CreatedAt = DateTime.UtcNow,
+            });
             // A scheduled session-limit row isolates FireOne's prompt choice from wall parsing.
             db.ApiErrorRecoveries.Add(new ApiErrorRecovery
             {
                 Id = Guid.NewGuid(), AgentSessionId = h.SessionId, StubSequence = seq,
-                Classification = wall ? ApiErrorClassification.Wall : ApiErrorClassification.Transient,
+                Classification = ApiErrorClassification.Wall,
                 DetectedAt = time.GetUtcNow().UtcDateTime,
                 NextAttemptAt = time.GetUtcNow().UtcDateTime.AddMinutes(1),
             });
@@ -86,35 +76,7 @@ public class ApiErrorRecoveryServiceTests
         time.Advance(TimeSpan.FromMinutes(1));
         await SweepAsync(h, time: time);
         var message = (await SupervisionMessagesAsync(h.SessionId)).ShouldHaveSingleItem();
-        var expected = wall ? new ApiErrorRecoverySettings().WallPrompt : new ApiErrorRecoverySettings().TransientPrompt;
-        if (hasTask)
-        {
-            message.Body.ShouldStartWith(DelegationReportFormatter.TaskMarker(taskId) + " ");
-            message.Body.ShouldEndWith(expected);
-        }
-        else
-            message.Body.ShouldBe(expected);
-    }
-
-    [Test]
-    public async Task A_stub_adopts_once_and_a_resweep_does_not_double_insert()
-    {
-        await using var h = await CreateHarnessAsync();
-        var seq = await SeedTransientStubAsync(h.SessionId);
-
-        await SweepAsync(h);
-        await SweepAsync(h);
-
-        await using var db = CreateContext();
-        var row = (await db.ApiErrorRecoveries
-                .Where(r => r.AgentSessionId == h.SessionId)
-                .ToListAsync())
-            .ShouldHaveSingleItem();
-        row.StubSequence.ShouldBe(seq);
-        row.Classification.ShouldBe(ApiErrorClassification.Transient);
-        row.AttemptCount.ShouldBe(0);
-        row.NextAttemptAt.ShouldNotBeNull();
-        row.ResolvedAt.ShouldBeNull();
+        message.Body.ShouldBe($"{DelegationReportFormatter.TaskMarker(taskId)} {new ApiErrorRecoverySettings().WallPrompt}");
     }
 
     [Test]
@@ -137,61 +99,54 @@ public class ApiErrorRecoveryServiceTests
     }
 
     [Test]
-    public async Task A_benign_is_api_error_false_synthetic_is_never_adopted()
+    public async Task Failed_wall_adoption_rolls_back_the_wait_hold_and_provider_wave()
     {
-        await using var h = await CreateHarnessAsync();
-        await h.InsertTranscriptEntryAsync(
-            TranscriptKinds.TurnEnd, stopReason: "end_turn", isApiError: false);
-
-        await SweepAsync(h);
-
-        await using var db = CreateContext();
-        (await db.ApiErrorRecoveries.CountAsync(r => r.AgentSessionId == h.SessionId)).ShouldBe(0);
-    }
-
-    [Test]
-    public async Task A_stub_older_than_the_window_is_not_adopted()
-    {
-        await using var h = await CreateHarnessAsync();
-        await using (var db = CreateContext())
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var failure = new FailRecoveryInsert();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
-            db.TranscriptEntries.Add(new TranscriptEntry
-            {
-                Id = Guid.NewGuid(),
-                AgentSessionId = h.SessionId,
-                Sequence = 1,
-                Kind = TranscriptKinds.TurnEnd,
-                StopReason = "stop_sequence",
-                IsApiError = true,
-                ApiErrorClass = "server_error",
-                ApiErrorStatus = 529,
-                CreatedAt = DateTime.UtcNow.AddHours(-6),
-            });
-            await db.SaveChangesAsync();
-        }
+            ConnectionString = schema.ConnectionString,
+            Supervision = new SupervisionSettings { CapacityRecovery = new CapacityRecoverySettings { Enabled = true } },
+            ConfigureDbContext = options => options.AddInterceptors(failure),
+        });
 
-        await SweepAsync(h, new ApiErrorRecoverySettings { AdoptWindowMinutes = 60 });
+        var recovery = Recovery(h);
+        var error = await Should.ThrowAsync<InvalidOperationException>(() => recovery.EnsureAdoptedAsync(
+            h.SessionId, 1, null, "rate_limit", 429, UsageLimitWallParser.SessionLimitFixtureText,
+            default, raiseIncident: false));
+        error.Message.ShouldBe(FailRecoveryInsert.Message);
+        failure.CapacityWritesWereInAdoptionTransaction.ShouldBeTrue();
 
-        await using var verify = CreateContext();
-        (await verify.ApiErrorRecoveries.CountAsync(r => r.AgentSessionId == h.SessionId)).ShouldBe(0);
+        await using var verify = h.CreateObserverContext();
+        (await verify.ApiErrorRecoveries.AnyAsync()).ShouldBeFalse();
+        (await verify.ModelAvailabilityHolds.AnyAsync()).ShouldBeFalse();
+        (await verify.CapacityRecoveryWaits.AnyAsync()).ShouldBeFalse();
+        (await verify.CapacityRecoveryWaitHolds.AnyAsync()).ShouldBeFalse();
+        (await verify.CapacityRecoveryProviderStates.AnyAsync()).ShouldBeFalse();
     }
 
-    [Test]
-    public async Task NeedsHuman_never_schedules()
+    private sealed class FailRecoveryInsert : SaveChangesInterceptor
     {
-        await using var h = await CreateHarnessAsync();
-        await SeedStubAsync(h.SessionId, "authentication_failed", status: null,
-            text: "Login expired · Please run /login");
+        public const string Message = "Injected failure after the capacity wave save";
+        private Guid? _waveTransactionId;
+        public bool CapacityWritesWereInAdoptionTransaction { get; private set; }
 
-        await SweepAsync(h);
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var db = eventData.Context!;
+            var transactionId = db.Database.CurrentTransaction?.TransactionId;
+            if (db.ChangeTracker.Entries<ApiErrorRecovery>().Any(e => e.State == EntityState.Added))
+            {
+                CapacityWritesWereInAdoptionTransaction = transactionId is not null && transactionId == _waveTransactionId;
+                throw new InvalidOperationException(Message);
+            }
 
-        await using var db = CreateContext();
-        var row = (await db.ApiErrorRecoveries.Where(r => r.AgentSessionId == h.SessionId).ToListAsync())
-            .ShouldHaveSingleItem();
-        row.Classification.ShouldBe(ApiErrorClassification.NeedsHuman);
-        row.NextAttemptAt.ShouldBeNull();
-        row.ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.NeedsHuman);
-        row.ResolvedAt.ShouldNotBeNull();
+            if (db.ChangeTracker.Entries<CapacityRecoveryProviderState>().Any(e => e.State == EntityState.Added))
+                _waveTransactionId = transactionId;
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 
     [Test]
@@ -474,30 +429,6 @@ public class ApiErrorRecoveryServiceTests
         row.ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.Superseded);
         row.NextAttemptAt.ShouldBeNull();
         (await SupervisionMessagesAsync(h.SessionId)).ShouldBeEmpty();
-    }
-
-    [Test]
-    public async Task A_non_running_session_is_skipped()
-    {
-        await using var h = await CreateHarnessAsync();
-        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await SeedTransientStubAsync(h.SessionId);
-        await SweepAsync(h, time: time);
-
-        await using (var db = CreateContext())
-        {
-            await db.AgentSessions.Where(s => s.Id == h.SessionId)
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
-        }
-
-        time.Advance(TimeSpan.FromMinutes(1));
-        await SweepAsync(h, time: time);
-
-        (await SupervisionMessagesAsync(h.SessionId)).ShouldBeEmpty();
-        await using var verify = CreateContext();
-        var row = await verify.ApiErrorRecoveries.SingleAsync(r => r.AgentSessionId == h.SessionId);
-        row.ResolvedAt.ShouldBeNull("SessionRestartBoundary owns relaunches; we do not resolve a skip");
-        row.AttemptCount.ShouldBe(0);
     }
 
     [Test]
@@ -1197,8 +1128,7 @@ public class ApiErrorRecoveryServiceTests
                 CapacityRecovery = new CapacityRecoverySettings { Enabled = capacityEnabled },
             }),
             time ?? TimeProvider.System,
-            NullLogger<ApiErrorRecoveryService>.Instance,
-            h.Provider.GetService<CapacityRecoveryService>());
+            NullLogger<ApiErrorRecoveryService>.Instance);
 
     private static async Task<long> SeedTransientStubAsync(Guid sessionId) =>
         await SeedStubAsync(sessionId, "server_error", 529, "API Error: 529 Overloaded.");

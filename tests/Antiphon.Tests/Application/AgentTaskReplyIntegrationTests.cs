@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
@@ -2508,7 +2509,7 @@ public partial class AgentTaskReplyIntegrationTests
         conversionTask.Status = AgentTaskStatus.Succeeded;
         conversionTask.CompletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
-        var pump = new ChannelOutboundDeliveryPump(db, runner, files, producer,
+        var pump = ChannelOutboundPumpTestFactory.Create(db, runner, files, producer,
             Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
             NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
         (await pump.TickAsync(CancellationToken.None)).ShouldBeGreaterThan(0);
@@ -2729,7 +2730,7 @@ public partial class AgentTaskReplyIntegrationTests
             conversion.Status = AgentTaskStatus.Succeeded;
             conversion.CompletedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
-            var pump = new ChannelOutboundDeliveryPump(db, runner, files, h.Messaging,
+            var pump = ChannelOutboundPumpTestFactory.Create(db, runner, files, h.Messaging,
                 Options.Create(new AntiphonMessagingOptions()), TimeProvider.System,
                 NullLogger<ChannelOutboundDeliveryPump>.Instance, settings);
             (await pump.TickAsync(CancellationToken.None)).ShouldBeGreaterThan(0);
@@ -6174,6 +6175,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             // Production (Program.cs) registers CapacityRecoveryService unconditionally.
             services.AddSingleton<CapacityRecoveryService>();

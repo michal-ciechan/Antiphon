@@ -1568,6 +1568,9 @@ public sealed class AgentTuiDiscoveryTests
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(FixedNow));
         services.AddSingleton<AgentTuiOperationCoordinator>();
         services.AddScoped<AuditService>();
+        services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
+        services.AddScoped<IAgentTuiProfileStore, AgentTuiProfileStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentTuiProfileService>();
         services.AddScoped<ICurrentUser>(_ => new TestCurrentUser());
         return services.BuildServiceProvider(validateScopes: true);

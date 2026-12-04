@@ -452,7 +452,7 @@ public sealed partial class ChannelOutboundDeadlineTests
                 NullLogger<AgentTaskService>.Instance, quotaGate: quota,
                 modelAvailability: model,
                 registrySettings: guarded ? Options.Create(registry) : null);
-            return new ChannelOutboundDeliveryPump(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks),
+            return ChannelOutboundPumpTestFactory.Create(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks),
                 _files, Producer, Options.Create(new Antiphon.Messaging.Client.AntiphonMessagingOptions()),
                 Clock, NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(profiles));
         }

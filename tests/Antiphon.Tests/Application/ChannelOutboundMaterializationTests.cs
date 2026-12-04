@@ -381,7 +381,7 @@ public sealed class ChannelOutboundMaterializationTests
             var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [root] }), new MockEventBus(), new RecordingSessionStopper(),
                 Clock, NullLogger<AgentTaskService>.Instance);
-            return new(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), Files, Producer, Options.Create(new AntiphonMessagingOptions()),
+            return ChannelOutboundPumpTestFactory.Create(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), Files, Producer, Options.Create(new AntiphonMessagingOptions()),
                 Clock, NullLogger<ChannelOutboundDeliveryPump>.Instance, Options.Create(Settings), reader == null ? Preparation : new(reader));
         }
         public async Task TickAsync(IChannelReplyAttachmentReader? reader = null)
