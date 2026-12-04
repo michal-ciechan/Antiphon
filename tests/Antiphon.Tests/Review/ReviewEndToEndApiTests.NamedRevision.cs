@@ -30,7 +30,10 @@ public partial class ReviewEndToEndApiTests
         using var second = await client.PostAsJsonAsync("/api/review-runs",
             new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, workflowRevisionId = revision });
         second.StatusCode.ShouldBe(HttpStatusCode.Created, await second.Content.ReadAsStringAsync());
-        (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("workflowRevisionId").GetString().ShouldBe(revision);
+        var secondRun = await second.Content.ReadFromJsonAsync<JsonElement>();
+        secondRun.GetProperty("workflowRevisionId").GetString().ShouldBe(revision);
         await WaitForAsync(client, firstRun.GetProperty("id").GetString()!, "Closed");
+        // Both runs settle here: a run left going would make model calls during the next test on the shared host.
+        await WaitForAsync(client, secondRun.GetProperty("id").GetString()!, "Closed");
     }
 }
