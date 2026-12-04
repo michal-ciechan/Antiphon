@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -141,6 +142,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddSingleton<GrokRulesRefreshService>();
                     services.AddScoped<RemoteWorkspaceService>();
                     services.AddSingleton<RemoteWorkspacePreparer>();
+                    services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.RemoveAll<IWorktreeManager>();
                     services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Git.WorktreeRoot });
                     services.AddSingleton<DelegationWorkspaceResolver>();

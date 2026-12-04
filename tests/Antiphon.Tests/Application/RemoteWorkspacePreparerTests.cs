@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -38,28 +39,8 @@ public sealed class RemoteWorkspacePreparerTests
         PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.WorkspaceMirror);
 
     [Test]
-    public async Task A_mirror_request_carries_the_desktop_origin_and_a_legacy_runner_failure_names_the_missing_feature()
-    {
-        await using var rig = await Rig.StartAsync();
-        rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
-        var taskId = await rig.SeedAsync();
-        await rig.TickAsync().WaitAsync(TickBound);
-        var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
-        var mirror = request.Payload?.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json);
-        mirror.ShouldNotBeNull();
-        mirror.Repository.ShouldBe("https://github.com/michal-ciechan/antiphon.git");
-        await rig.Peer.EmitAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Error, request.Epoch,
-            request.RequestId, request.Operation, ErrorCode: PhoneHomeProblemTypes.UnsupportedTarget,
-            ErrorDetail: "legacy primary checkout", StatusCode: 409));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
-        var task = await rig.ReadTaskAsync(taskId);
-        task.Status.ShouldBe(AgentTaskStatus.Queued);
-        task.RemotePrepFailures.ShouldBe(1);
-        task.DispatchNotBeforeAt.ShouldNotBeNull();
-        var warning = (await rig.EventsAsync(taskId, AgentTaskEventType.Warning)).Single().Detail;
-        warning.ShouldContain("workspaceRepositoryV1");
-        warning.ShouldContain("mirrors only its primary repository");
-    }
+    public Task A_mirror_request_carries_the_desktop_origin_and_a_legacy_runner_failure_names_the_missing_feature() =>
+        RemoteWorkspacePreparationUnitTests.A_mirror_request_carries_the_desktop_origin_and_a_legacy_runner_failure_names_the_missing_featureCase();
 
     [Test]
     public async Task Mirror_runs_outside_the_claim_and_the_task_stays_queued_with_an_in_flight_hold()
@@ -679,28 +660,8 @@ public sealed class RemoteWorkspacePreparerTests
     /// and the task tag, and does not set the desktop upstream.
     /// </summary>
     [Test]
-    public async Task C1076_prep_push_carries_the_task_tag_and_the_configured_budget()
-    {
-        await using var rig = await Rig.StartAsync(s => s.RemotePrepPushBudgetMinutes = 7);
-        rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
-        var taskId = await rig.SeedAsync();
-        var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
-
-        await rig.TickAsync().WaitAsync(TickBound);
-        var git = (PushOnlyGit)rig.Provider.GetRequiredService<ILandingGit>();
-        var seen = DateTime.UtcNow + TickBound;
-        while (git.Pushes.Count == 0 && DateTime.UtcNow < seen)
-            await Task.Delay(20);
-        var push = git.Pushes.ShouldHaveSingleItem();
-        push.Options.Budget.ShouldBe(TimeSpan.FromMinutes(7));
-        push.Options.Child.ShouldBe(new RepositoryChildTag(taskId, RepositoryChildPurposes.RemotePrepPush));
-        push.Arguments.ShouldBe(new[] { "push", "origin", RemoteWorkspaceService.OwnedBranch(taskId) });
-
-        var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
-        await rig.Peer.EmitAsync(MirrorResult(request, mirror));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
-        (await rig.ReadTaskAsync(taskId)).RemoteWorktreePath.ShouldBe(mirror);
-    }
+    public Task C1076_prep_push_carries_the_task_tag_and_the_configured_budget() =>
+        RemoteWorkspacePreparationUnitTests.C1076_prep_push_carries_the_task_tag_and_the_configured_budgetCase();
 
     /// <summary>
     /// CARD-1076 D-4. One push at a time per repository. Each waiter names the task holding the
@@ -1074,6 +1035,8 @@ public sealed class RemoteWorkspacePreparerTests
         services.AddSingleton<ISessionRunnerDirectory>(host.Directory);
         services.AddScoped<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();
     }

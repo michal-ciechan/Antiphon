@@ -898,6 +898,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<QueuedAdmissionAlertCursor>();
         // CARD-0633 D-4: runner-bound remote preparation runs here, off the serial dispatch tick.
         builder.Services.AddSingleton<RemoteWorkspacePreparer>();
+        builder.Services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         // CARD-0824 S1: the workspace slot release reconciler (inert unless Delegation:WorkspaceSlotsEnabled).
         builder.Services.AddScoped<WorkspaceSlotReleaseService>();
         builder.Services.AddHostedService<WorkspaceSlotReleaseHostedService>();
@@ -1040,6 +1041,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<StandingSpecialistHealthService>();
     builder.Services.AddScoped<ISpecialistExecutionEvidenceReader, SpecialistExecutionEvidenceReader>();
     builder.Services.AddScoped<SpecialistRequestService>();
+    builder.Services.AddScoped<ISpecialistRequestStore, SpecialistRequestPersistence>();
     builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SpecialistRequestHostedService>();
         // CARD-0090: complexity chains. Scoped like the pin/availability readers the walker consumes.
         builder.Services.AddScoped<ComplexityRoutingService>();

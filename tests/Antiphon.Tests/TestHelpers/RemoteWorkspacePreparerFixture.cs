@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -314,6 +315,8 @@ internal static class RemoteWorkspacePreparerFixture
             services.AddSingleton<ILandingGit, PushOnlyGit>();
             services.AddScoped<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentTaskDispatcher>();

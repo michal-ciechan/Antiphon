@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -59,6 +60,8 @@ public partial class CapacityAdmissionLifecycleTests
                     services.AddSingleton<ISessionRunnerDirectory, ReadyDirectory>();
                     services.AddSingleton<RemoteWorkspaceService>();
                     services.AddSingleton<RemoteWorkspacePreparer>();
+                    services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 }
             });
         // The fault starts only once the brief row is being ensured: everything before the commit

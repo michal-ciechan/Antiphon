@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -455,6 +456,7 @@ public sealed class DefaultRunnerPinTests
         services.AddSingleton<ISessionRunnerDirectory>(host.Directory);
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();

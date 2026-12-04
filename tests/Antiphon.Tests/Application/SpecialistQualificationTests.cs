@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
@@ -113,6 +114,10 @@ public class SpecialistQualificationTests
                 services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddScoped<SpecialistRequestService>();
+                services.AddScoped<ISpecialistRequestStore, SpecialistRequestPersistence>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                services.AddScoped<IRowLocks, EfRowLocks>();
+                services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
                 services.AddScoped<DelegationWorkspaceResolver>();
                 services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c415-qualification") });
                 services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());

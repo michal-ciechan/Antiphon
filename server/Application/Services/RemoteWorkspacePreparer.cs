@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -237,9 +235,10 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IRemoteWorkspacePreparationStore>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             var remote = scope.ServiceProvider.GetRequiredService<RemoteWorkspaceService>();
-            var task = await db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId, ct);
+            var task = await store.FindTaskAsync(taskId, ct);
             if (task is null)
                 return;
 
@@ -276,25 +275,25 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                     entry.Phase = RemotePrepPhase.Mirroring;
                     var originatingRunner = task.RunnerId;
                     var originatingAttempt = task.Attempt;
-                    expectation = await remote.BeginMirrorPreparationAsync(
-                        db, task, push.Sha, push.Repository!, ct);
-                    decision = await remote.ResolveSlotDecisionAsync(
-                        db, task, expectation, _clock.GetUtcNow().UtcDateTime, ct);
+                    expectation = await store.BeginMirrorPreparationAsync(
+                        task, push.Sha, push.Repository!, ct);
+                    decision = await store.ResolveSlotDecisionAsync(
+                        task, expectation, _clock.GetUtcNow().UtcDateTime, ct);
                     var mirrored = await remote.MirrorAsync(task, push.Sha, push.Repository!, expectation, decision, ct);
                     if (mirrored.Binding is { } returned)
                     {
                         var captured = mirrored.Expectation is not null
                             && RemoteWorkspaceService.ReturnedBindingMatches(
                                 mirrored.Expectation, mirrored.Path, returned)
-                            && await RemoteWorkspaceService.CaptureMirrorBindingAsync(
-                                db, returned, CancellationToken.None, mirrored.SlotId, mirrored.SlotGeneration);
+                            && await store.CaptureMirrorBindingAsync(
+                                returned, CancellationToken.None, mirrored.SlotId, mirrored.SlotGeneration);
                         if (!captured)
                         {
                             failure = "The runner returned a mirror binding that does not match the preparation; the task stays Queued.";
                         }
                         else
                         {
-                            await RemoteWorkspaceReadiness.PublishAsync(db, taskId, originatingAttempt, originatingRunner,
+                            await store.PublishReadyAsync(taskId, originatingAttempt, originatingRunner,
                                 scope.ServiceProvider.GetRequiredService<IEventBus>(), _logger, CancellationToken.None);
                             _logger.LogInformation(
                                 "Remote workspace binding for task {ShortId} was saved",
@@ -307,7 +306,7 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                         // Path-only success, including a legacy runner that ignored a binding extension.
                         // Runner and attempt both have to match: a drain or a new attempt must not
                         // take this path, and a cancel of the same attempt still records it.
-                        var recorded = await RemoteWorkspaceReadiness.RecordPathAsync(db, taskId, originatingAttempt,
+                        var recorded = await store.RecordPathAsync(taskId, originatingAttempt,
                             originatingRunner, mirrored.Path, CancellationToken.None, mirrored.SlotId, mirrored.SlotGeneration);
                         if (!recorded)
                         {
@@ -317,7 +316,7 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                             return;
                         }
 
-                        await RemoteWorkspaceReadiness.PublishAsync(db, taskId, originatingAttempt, originatingRunner,
+                        await store.PublishReadyAsync(taskId, originatingAttempt, originatingRunner,
                             scope.ServiceProvider.GetRequiredService<IEventBus>(), _logger, CancellationToken.None);
                         _logger.LogInformation(
                             "Remote workspace for task {ShortId} is ready at {Path}",
@@ -348,9 +347,9 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
             // A transport failure, a timeout or a malformed reply keeps the recorded decision. (A ConflictException thrown
             // before the send, such as delegate_branch_identity_mismatch, sent nothing, so clearing it is safe too.)
             if (decision is { Recorded: true } && expectation is not null && caught is ConflictException refused)
-                RemoteWorkspaceService.RecordSlotDecisionCleared(db, taskId, expectation, decision,
+                store.RecordSlotDecisionCleared(taskId, expectation, decision,
                     slotHold ? WorkspaceSlotCodes.Unavailable : refused.Code ?? "conflict", now);
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = taskId,
@@ -360,11 +359,8 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                     : failure,
                 At = now,
             });
-            await db.SaveChangesAsync(CancellationToken.None);
-            await db.AgentTasks.Where(t => t.Id == taskId)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(t => t.RemotePrepFailures, t => t.RemotePrepFailures + 1)
-                    .SetProperty(t => t.DispatchNotBeforeAt, notBefore), CancellationToken.None);
+            await unitOfWork.SaveAsync(CancellationToken.None);
+            await store.IncrementFailureAsync(taskId, notBefore, CancellationToken.None);
             _logger.LogWarning(
                 "Remote workspace preparation for task {ShortId} failed (attempt {Attempt}); retry not before {NotBefore:O}: {Detail}",
                 DelegationReportFormatter.Short(taskId), attempt, notBefore, failure);

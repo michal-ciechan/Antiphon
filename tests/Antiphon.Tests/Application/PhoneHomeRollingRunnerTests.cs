@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -675,6 +676,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
             services.AddSingleton<ITaskProgressGit>(progress);
             services.AddSingleton<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();

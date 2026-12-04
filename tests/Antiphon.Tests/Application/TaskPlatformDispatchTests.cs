@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Antiphon.Messaging;
@@ -726,6 +727,8 @@ public sealed class TaskPlatformDispatchTests
         services.AddSingleton<ILandingGit, NoGit>();
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();

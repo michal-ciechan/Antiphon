@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -175,6 +176,8 @@ public partial class AgentTaskPipelineStatusTests
         services.AddSingleton(Options.Create(new DelegationSettings()));
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)));
         services.AddScoped<RemoteWorkspaceService>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         await using var provider = services.BuildServiceProvider();
         await using var preparer = new RemoteWorkspacePreparer(
             provider.GetRequiredService<IServiceScopeFactory>(),
@@ -252,6 +255,8 @@ public partial class AgentTaskPipelineStatusTests
         services.AddSingleton(Options.Create(new DelegationSettings()));
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)));
         services.AddScoped<RemoteWorkspaceService>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         await using var provider = services.BuildServiceProvider();
         await using var preparer = new RemoteWorkspacePreparer(
             provider.GetRequiredService<IServiceScopeFactory>(),

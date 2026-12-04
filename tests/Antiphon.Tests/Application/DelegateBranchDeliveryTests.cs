@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
@@ -324,6 +325,8 @@ public sealed class DelegateBranchDeliveryTests
         services.AddSingleton(TimeProvider.System); services.AddSingleton(Options.Create(new DelegationSettings()));
         services.AddSingleton<ISessionRunnerDirectory>(wire.Host.Directory); services.AddSingleton<ILandingGit>(world.Git);
         services.AddScoped<RemoteWorkspaceService>(); services.AddSingleton<RemoteWorkspacePreparer>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         if (wire.BeforeMirrorCapture) services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString).AddInterceptors(new FailBindingSave()));
         await using var provider = services.BuildServiceProvider(); var preparer = provider.GetRequiredService<RemoteWorkspacePreparer>();
         preparer.TryBegin(taskId, wire.Host.AllowedRunnerId).ShouldBeTrue(); await preparer.WhenIdleAsync(ct);

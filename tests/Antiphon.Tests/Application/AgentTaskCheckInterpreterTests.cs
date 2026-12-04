@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -1252,6 +1253,8 @@ public class AgentTaskCheckInterpreterTests
                 services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddScoped<SpecialistRequestService>();
+                services.AddScoped<ISpecialistRequestStore, SpecialistRequestPersistence>();
+                services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
                 services.AddScoped<IRowLocks, EfRowLocks>();
                 services.AddScoped<IStandingSpecialistHealthStore, StandingSpecialistHealthStore>();
                 services.AddScoped<StandingSpecialistHealthService>();

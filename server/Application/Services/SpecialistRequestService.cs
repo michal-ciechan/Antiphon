@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -14,7 +12,8 @@ namespace Antiphon.Server.Application.Services;
 /// every attempt, winner and consequence is committed under the same logical owner lock used by
 /// routing edits. Process starts and qualification are deliberately outside the Check path.
 /// </summary>
-public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<DelegationSettings> settings,
+public sealed partial class SpecialistRequestService(ISpecialistRequestStore store, IUnitOfWork unitOfWork,
+    IRowLocks rowLocks, IAdvisoryLocks advisoryLocks, IOptions<DelegationSettings> settings,
     TimeProvider time, IModelAvailability availability, ISpecialistExecutionEvidenceReader evidenceReader,
     SubscriptionQuotaGate quota, AgentSessionRuntime runtime, IEventBus events, ILogger<SpecialistRequestService> logger,
     IHostApplicationLifetime? lifetime = null)
@@ -23,17 +22,16 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
         DelegateCheckProbe.CheckFacts? snapshot = null)
     {
         var began = time.GetUtcNow().UtcDateTime;
-        var owner = await db.Agents.AsNoTracking().Where(StandingSpecialistSeatPolicy.Owner).FirstOrDefaultAsync(ct);
+        var owner = await store.FindOwnerAsync(ct);
         if (owner is null) return new(SpecialistRunOutcome.ProvisionFailed, null, 0, 0, null, "No managed interpreter exists.");
         Guid requestId;
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false))
         {
-            await LockOwnerAsync(owner.Id, ct);
-            var request = await db.SpecialistRequests.AsNoTracking().SingleOrDefaultAsync(r => r.CheckedTaskId == checkedTask.Id
-                && r.CheckNumber == checkNumber && r.Purpose == SpecialistRequestPurpose.Check, ct);
+            await rowLocks.LockAsync<Agent>(owner.Id, ct);
+            var request = await store.FindCheckAsync(checkedTask.Id, checkNumber, ct);
             if (request is null)
             {
-                var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == owner.Id, ct);
+                var routing = await store.FindRoutingAsync(owner.Id, ct);
                 request = new SpecialistRequest
                 {
                     Id = Guid.NewGuid(), AgentId = owner.Id, CheckedTaskId = checkedTask.Id, CheckNumber = checkNumber,
@@ -44,9 +42,9 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
                     Facts = CheckInterpretation.BuildGoal(checkedTask, checkNumber, digest),
                     FactsSnapshotJson = snapshot is null ? null : JsonSerializer.Serialize(snapshot), CallerMessageId = Guid.NewGuid(),
                 };
-                db.SpecialistRequests.Add(request);
-                await db.SaveChangesAsync(ct);
-                db.Entry(request).State = EntityState.Detached;
+                store.Add(request);
+                await unitOfWork.SaveAsync(ct);
+                store.Detach(request);
             }
             requestId = request.Id;
             await transaction.CommitAsync(ct);
@@ -56,10 +54,10 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
             while (true)
             {
                 await AdvanceAsync(requestId, ct);
-                var request = await db.SpecialistRequests.AsNoTracking().SingleAsync(r => r.Id == requestId, ct);
+                var request = await store.FindRequestRequiredAsync(requestId, ct);
                 if (request.CompletedAt is not null)
                 {
-                    var attempts = await db.SpecialistAttempts.AsNoTracking().Where(a => a.RequestId == requestId).ToListAsync(ct);
+                    var attempts = await store.ListAttemptsAsync(requestId, ct);
                     var last = attempts.OrderBy(a => a.Ordinal).LastOrDefault();
                     return new(request.Status == SpecialistRequestStatus.Succeeded ? SpecialistRunOutcome.Succeeded
                         : request.Outcome == SpecialistAttemptOutcome.Busy ? SpecialistRunOutcome.Busy
@@ -86,9 +84,9 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
 
     public async Task AdvanceAsync(Guid requestId, CancellationToken ct)
     {
-        var request = await db.SpecialistRequests.AsNoTracking().SingleAsync(r => r.Id == requestId, ct);
+        var request = await store.FindRequestRequiredAsync(requestId, ct);
         if (request.CompletedAt is not null) return;
-        var pending = await db.SpecialistAttempts.AsNoTracking().SingleOrDefaultAsync(a => a.RequestId == requestId && a.CompletedAt == null, ct);
+        var pending = await store.FindPendingAttemptAsync(requestId, ct);
         if (pending is not null)
         {
             await ObserveAttemptAsync(request, pending, ct);
@@ -104,13 +102,13 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
             await CompleteWithoutAttemptAsync(request, SpecialistAttemptOutcome.ExpiredBeforeDispatch, "The Check deadline expired.", ct);
             return;
         }
-        var owner = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == request.AgentId, ct);
-        if (owner is null || await StandingSpecialistSeatPolicy.StartRefusalAsync(db, owner, settings.Value, true, ct) is not null)
+        var owner = await store.FindAgentAsync(request.AgentId, ct);
+        if (owner is null || await store.StartRefusalAsync(owner, settings.Value, ct) is not null)
         {
             await CompleteWithoutAttemptAsync(request, SpecialistAttemptOutcome.Disabled, "Check interpretation is disabled or requires human continuation.", ct);
             return;
         }
-        var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == owner.Id, ct);
+        var routing = await store.FindRoutingAsync(owner.Id, ct);
         if (routing?.ConcurrencyToken != request.ConfigurationRevision)
         {
             await CompleteWithoutAttemptAsync(request, SpecialistAttemptOutcome.Disabled, "Routing changed after this Check was captured.", ct);
@@ -118,14 +116,14 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
         }
         var pairs = routing is null ? new[] { new RoutingCandidate(owner.Kind, owner.ModelLevel) }
             : RoutingCandidate.Parse(routing.CandidatesJson).ToArray();
-        var candidates = await db.StandingSpecialistCandidateStates.AsNoTracking().Where(c => c.AgentId == owner.Id && c.Enabled).ToListAsync(ct);
-        var tried = await db.SpecialistAttempts.AsNoTracking().Where(a => a.RequestId == requestId).Select(a => a.CandidateId).ToListAsync(ct);
+        var candidates = await store.ListEnabledCandidatesAsync(owner.Id, ct);
+        var tried = await store.ListTriedCandidatesAsync(requestId, ct);
         if (tried.Count >= 2)
         {
             await CompleteWithoutAttemptAsync(request, SpecialistAttemptOutcome.TaskFailedUnknown, "Both submitted Check attempts failed.", ct);
             return;
         }
-        var health = await db.StandingSpecialistHealths.AsNoTracking().SingleOrDefaultAsync(h => h.AgentId == owner.Id, ct);
+        var health = await store.FindHealthAsync(owner.Id, ct);
         // A recovered primary does not thrash a working fallback before its residence is up.
         var preferActive = health?.ActiveSince is DateTime since && time.GetUtcNow().UtcDateTime - since < TimeSpan.FromMinutes(5);
         var ordered = candidates.Where(c => pairs.Contains(new(c.AgentKind, c.ModelLevel)) && !tried.Contains(c.Id))
@@ -134,12 +132,12 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
         foreach (var candidate in ordered)
         {
             if (candidate.Status != StandingSpecialistCandidateStatus.Qualified || candidate.QualifiedAt is null) continue;
-            var seat = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == candidate.PhysicalAgentId, ct);
+            var seat = await store.FindAgentAsync(candidate.PhysicalAgentId, ct);
             if (seat is null || !Guid.TryParse(seat.PersistentSessionId, out var sessionId)) continue;
-            var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await store.FindSessionAsync(sessionId, ct);
             if (session?.Status != SessionStatus.Running || candidate.SessionId != sessionId || candidate.SessionStartedAt != session.StartedAt) continue;
-            if (await StandingSpecialistSeatPolicy.StartRefusalAsync(db, seat, settings.Value, true, ct) is not null) continue;
-            if (await CheckCompactionAdmission.ClosesSeatAsync(db, seat.Id, ct)) continue;
+            if (await store.StartRefusalAsync(seat, settings.Value, ct) is not null) continue;
+            if (await store.ClosesSeatAsync(seat.Id, ct)) continue;
             SpecialistExecutionEvidence? evidence;
             try
             {
@@ -155,7 +153,7 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
                 continue;
             }
             if (!Qualified(candidate, evidence)) continue;
-            if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct)) { refusal = SpecialistAttemptOutcome.Busy; continue; }
+            if (await store.IsWorkingAsync(sessionId, ct)) { refusal = SpecialistAttemptOutcome.Busy; continue; }
             if (await ClaimAsync(request, candidate, seat, session, evidence!, ct)) return;
             refusal = SpecialistAttemptOutcome.Busy;
         }
@@ -178,21 +176,18 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
     private async Task<bool> ClaimAsync(SpecialistRequest expected, StandingSpecialistCandidateState selected,
         Agent seat, AgentSession session, SpecialistExecutionEvidence evidence, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('antiphon.capacity.counted-tasks'))", ct);
-        await LockOwnerAsync(expected.AgentId, ct);
-        var request = await db.SpecialistRequests.SingleAsync(r => r.Id == expected.Id, ct);
-        var candidate = await db.StandingSpecialistCandidateStates.AsNoTracking().SingleOrDefaultAsync(c => c.Id == selected.Id, ct);
-        var currentSeat = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == seat.Id, ct);
-        var currentSession = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == session.Id, ct);
-        var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == expected.AgentId, ct);
-        var attempts = await db.SpecialistAttempts.AsNoTracking().Where(a => a.RequestId == request.Id).ToListAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await advisoryLocks.AcquireAsync("antiphon.capacity.counted-tasks", ct);
+        await rowLocks.LockAsync<Agent>(expected.AgentId, ct);
+        var request = await store.FindRequestTrackedRequiredAsync(expected.Id, ct);
+        var candidate = await store.FindCandidateAsync(selected.Id, ct);
+        var currentSeat = await store.FindAgentAsync(seat.Id, ct);
+        var currentSession = await store.FindSessionAsync(session.Id, ct);
+        var routing = await store.FindRoutingAsync(expected.AgentId, ct);
+        var attempts = await store.ListAttemptsAsync(request.Id, ct);
         var now = time.GetUtcNow().UtcDateTime;
         var qualification = request.Purpose == SpecialistRequestPurpose.Qualification;
-        var physicalSeats = db.Agents.Where(a => a.StandingSpecialistOwnerId == expected.AgentId).Select(a => a.Id);
-        var backlog = await db.AgentTasks.Where(StandingSpecialistSeatPolicy.SeatWork).CountAsync(t => t.AgentId != null
-            && physicalSeats.Contains(t.AgentId.Value) && (t.Status == AgentTaskStatus.Queued
-                || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked), ct);
+        var backlog = await store.CountBacklogAsync(expected.AgentId, ct);
         if (request.CompletedAt is not null || now >= request.DeadlineAt || attempts.Count >= 2
             || backlog >= Math.Max(1, settings.Value.CheckInterpreterMaxBacklog)
             || attempts.Any(a => a.CompletedAt == null || (!qualification && a.CandidateId == selected.Id))
@@ -204,12 +199,11 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
             || routing?.ConcurrencyToken != request.ConfigurationRevision || routing is { Enabled: false }
             || currentSeat is null || currentSeat.PersistentSessionId != seat.PersistentSessionId || currentSeat.UpdatedAt != seat.UpdatedAt
             || currentSession?.StartedAt != session.StartedAt || currentSession.Status != SessionStatus.Running
-            || await StandingSpecialistSeatPolicy.StartRefusalAsync(db, currentSeat, settings.Value, true, ct) is not null
-            || await db.AgentTasks.AnyAsync(t => t.AgentId == seat.Id && (t.Status == AgentTaskStatus.Queued
-                || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked), ct)
-            || await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == session.Id && m.Status == QueuedMessageStatus.Pending, ct))
+            || await store.StartRefusalAsync(currentSeat, settings.Value, ct) is not null
+            || await store.HasActiveTaskAsync(seat.Id, ct)
+            || await store.HasPendingMessageAsync(session.Id, ct))
         {
-            db.Entry(request).State = EntityState.Detached;
+            store.Detach(request);
             return false;
         }
         var taskId = Guid.NewGuid();
@@ -235,27 +229,27 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
             SpecialistInputPolicyJson = new SpecialistInputPolicy(1, taskId, session.Id, session.StartedAt, seat.Kind,
                 DeliveryBackend.ModernConPty, evidence.MaxInputUtf8Bytes, evidence.CapabilityFingerprint).Serialize(),
         };
-        db.AgentTasks.Add(task);
-        db.SpecialistAttempts.Add(new SpecialistAttempt
+        store.Add(task);
+        store.Add(new SpecialistAttempt
         {
             Id = Guid.NewGuid(), RequestId = request.Id, CandidateId = selected.Id, PhysicalAgentId = seat.Id,
             TaskId = taskId, Ordinal = attempts.Count + 1, SessionId = session.Id, SessionStartedAt = session.StartedAt,
             Fingerprint = evidence.Fingerprint, CapabilityFingerprint = evidence.CapabilityFingerprint, StartedAt = now, DeadlineAt = deadline,
         });
-        db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.Created,
+        store.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.Created,
             ModelLevel = seat.ModelLevel, At = now, Detail = $"Check request {request.Id:D}, attempt {attempts.Count + 1}, {seat.Kind}/{seat.ModelLevel}/{selected.ModelAlias}." });
         request.Status = SpecialistRequestStatus.Running;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        db.Entry(request).State = EntityState.Detached;
+        store.Detach(request);
         return true;
     }
 
     private async Task ObserveAttemptAsync(SpecialistRequest request, SpecialistAttempt attempt, CancellationToken ct)
     {
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == attempt.TaskId, ct);
-        var seat = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attempt.PhysicalAgentId, ct);
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == attempt.SessionId, ct);
+        var task = await store.FindTaskAsync(attempt.TaskId, ct);
+        var seat = await store.FindAgentAsync(attempt.PhysicalAgentId, ct);
+        var session = await store.FindSessionAsync(attempt.SessionId, ct);
         SpecialistExecutionEvidence? current = null;
         var evidenceUnavailable = false;
         try
@@ -284,38 +278,35 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
                 // ownership and let the original deadline govern another observation.
                 return;
             }
-            var message = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.ExecutionTaskId == task.Id)
-                .OrderByDescending(m => m.Sequence).FirstOrDefaultAsync(ct);
-            var entries = await db.TranscriptEntries.AsNoTracking().Where(e => e.AgentSessionId == attempt.SessionId
-                && e.Sequence > (message == null ? long.MaxValue : message.LastDeliveryBaselineSequence ?? 0))
-                .OrderBy(e => e.Sequence).ToListAsync(ct);
+            var message = await store.FindLatestMessageAsync(task.Id, ct);
+            var entries = await store.ReadTranscriptAsync(attempt.SessionId, message == null ? long.MaxValue : message.LastDeliveryBaselineSequence ?? 0, ct);
             verdict = SpecialistAttemptEvidence.Evaluate(attempt, task, message, entries, time.GetUtcNow().UtcDateTime);
         }
         if (verdict is null) return;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOwnerAsync(request.AgentId, ct);
-        var liveRequest = await db.SpecialistRequests.SingleAsync(r => r.Id == request.Id, ct);
-        var liveAttempt = await db.SpecialistAttempts.SingleAsync(a => a.Id == attempt.Id, ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<Agent>(request.AgentId, ct);
+        var liveRequest = await store.FindRequestTrackedRequiredAsync(request.Id, ct);
+        var liveAttempt = await store.FindAttemptTrackedRequiredAsync(attempt.Id, ct);
         if (liveAttempt.CompletedAt is not null || liveRequest.CompletedAt is not null)
-        { db.Entry(liveRequest).State = EntityState.Detached; db.Entry(liveAttempt).State = EntityState.Detached; return; }
+        { store.Detach(liveRequest); store.Detach(liveAttempt); return; }
         var now = time.GetUtcNow().UtcDateTime;
         // External reads precede the owner transaction. Recheck the database incarnation
         // after acquiring it so a concurrent restart/edit cannot publish an old win.
-        var currentSeat = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attempt.PhysicalAgentId, ct);
-        var currentSession = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == attempt.SessionId, ct);
+        var currentSeat = await store.FindAgentAsync(attempt.PhysicalAgentId, ct);
+        var currentSession = await store.FindSessionAsync(attempt.SessionId, ct);
         sameGeneration &= currentSeat is not null && currentSession is not null
             && currentSeat.PersistentSessionId == seat?.PersistentSessionId && currentSeat.UpdatedAt == seat?.UpdatedAt
             && currentSession.StartedAt == session?.StartedAt && currentSession.Status == SessionStatus.Running
             && currentSession.EffectiveModelId == session?.EffectiveModelId
             && currentSession.TuiProfileRevisionId == session?.TuiProfileRevisionId
             && currentSession.CompactionRecoveryWatermark == session?.CompactionRecoveryWatermark;
-        var owner = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == request.AgentId, ct);
-        var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == request.AgentId, ct);
+        var owner = await store.FindAgentAsync(request.AgentId, ct);
+        var routing = await store.FindRoutingAsync(request.AgentId, ct);
         var publicationAllowed = owner is not null && routing?.ConcurrencyToken == request.ConfigurationRevision
-            && await StandingSpecialistSeatPolicy.StartRefusalAsync(db, owner, settings.Value, true, ct) is null;
+            && await store.StartRefusalAsync(owner, settings.Value, ct) is null;
         if (request.Purpose == SpecialistRequestPurpose.Check)
         {
-            var checkedTask = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.CheckedTaskId, ct);
+            var checkedTask = await store.FindTaskAsync(request.CheckedTaskId, ct);
             publicationAllowed &= checkedTask is not null && Math.Max(1, checkedTask.CheckCount) == request.CheckNumber
                 && !AgentTaskService.IsSettled(checkedTask.Status);
         }
@@ -328,7 +319,7 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
         liveAttempt.PromptSequence = verdict.PromptSequence;
         liveAttempt.ReportSequence = verdict.ReportSequence;
         liveAttempt.CostUsd = task?.CostUsd ?? 0;
-        var candidate = await db.StandingSpecialistCandidateStates.SingleOrDefaultAsync(c => c.Id == attempt.CandidateId, ct);
+        var candidate = await store.FindCandidateTrackedAsync(attempt.CandidateId, ct);
         var qualification = request.Purpose == SpecialistRequestPurpose.Qualification;
         if (qualification && verdict.Outcome == SpecialistAttemptOutcome.ValidReading)
         {
@@ -344,7 +335,7 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
         SpecialistQualificationEvidence? batchEvidence = null;
         if (qualification && attempt.Ordinal == 2 && verdict.Outcome == SpecialistAttemptOutcome.ValidReading && current is not null)
         {
-            var first = await db.SpecialistAttempts.AsNoTracking().SingleOrDefaultAsync(a => a.RequestId == request.Id && a.Ordinal == 1, ct);
+            var first = await store.FindFirstAttemptAsync(request.Id, ct);
             var fixtures = JsonSerializer.Deserialize<SpecialistQualificationFixture[]>(request.Facts)!;
             if (first?.Outcome == SpecialistAttemptOutcome.ValidReading && first.Fingerprint == current.Fingerprint)
             {
@@ -422,64 +413,47 @@ public sealed partial class SpecialistRequestService(AppDbContext db, IOptions<D
         liveAttempt.Reading = verdict.Reading;
         liveAttempt.Reason = verdict.Reason;
         await CancelUnsubmittedAsync(attempt.TaskId, now, ct);
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        db.Entry(liveRequest).State = EntityState.Detached;
-        db.Entry(liveAttempt).State = EntityState.Detached;
-        if (candidate is not null) db.Entry(candidate).State = EntityState.Detached;
+        store.Detach(liveRequest);
+        store.Detach(liveAttempt);
+        if (candidate is not null) store.Detach(candidate);
         await PublishChangedAsync(request.AgentId, ct);
     }
 
     private async Task CompleteWithoutAttemptAsync(SpecialistRequest request, SpecialistAttemptOutcome outcome, string reason, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOwnerAsync(request.AgentId, ct);
-        if (await db.SpecialistAttempts.AnyAsync(a => a.RequestId == request.Id && a.CompletedAt == null, ct)) return;
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<Agent>(request.AgentId, ct);
+        if (await store.HasPendingAttemptAsync(request.Id, ct)) return;
         var now = time.GetUtcNow().UtcDateTime;
-        await db.SpecialistRequests.Where(r => r.Id == request.Id && r.CompletedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, now >= request.DeadlineAt ? SpecialistRequestStatus.Expired : SpecialistRequestStatus.Failed)
-                .SetProperty(r => r.Outcome, outcome).SetProperty(r => r.Reason, reason).SetProperty(r => r.CompletedAt, now), ct);
+        await store.CompleteRequestAsync(request, outcome, reason, now, ct);
         if (request.Purpose == SpecialistRequestPurpose.Qualification)
-            await db.StandingSpecialistCandidateStates.Where(c => c.Id == request.QualificationCandidateId
-                && c.Status == StandingSpecialistCandidateStatus.Qualifying && c.ClaimedQualificationAuthorization == request.QualificationAuthorization)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, StandingSpecialistCandidateStatus.Unqualified)
-                    .SetProperty(c => c.Reason, "Qualification failed; awaiting authorized revalidate. " + reason), ct);
+            await store.ResetFailedQualificationAsync(request, reason, ct);
         await transaction.CommitAsync(ct);
     }
 
     public async Task CancelAsync(Guid requestId, SpecialistAttemptOutcome outcome, CancellationToken ct)
     {
-        var request = await db.SpecialistRequests.AsNoTracking().SingleAsync(r => r.Id == requestId, ct);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOwnerAsync(request.AgentId, ct);
+        var request = await store.FindRequestRequiredAsync(requestId, ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<Agent>(request.AgentId, ct);
         var now = time.GetUtcNow().UtcDateTime;
-        var canceled = await db.SpecialistRequests.Where(r => r.Id == requestId && r.CompletedAt == null).ExecuteUpdateAsync(s =>
-            s.SetProperty(r => r.Status, SpecialistRequestStatus.Canceled).SetProperty(r => r.Outcome, outcome).SetProperty(r => r.CompletedAt, now), ct);
+        var canceled = await store.CancelRequestAsync(requestId, outcome, now, ct);
         if (canceled == 0) { await transaction.CommitAsync(ct); return; }
-        var tasks = await db.SpecialistAttempts.Where(a => a.RequestId == requestId && a.CompletedAt == null).Select(a => a.TaskId).ToListAsync(ct);
+        var tasks = await store.ListPendingTaskIdsAsync(requestId, ct);
         foreach (var taskId in tasks) await CancelUnsubmittedAsync(taskId, now, ct);
-        await db.SpecialistAttempts.Where(a => a.RequestId == requestId && a.CompletedAt == null).ExecuteUpdateAsync(s =>
-            s.SetProperty(a => a.CompletedAt, now).SetProperty(a => a.Outcome, outcome)
-                .SetProperty(a => a.Reason, "The owning request stopped waiting; active task ownership is retained."), ct);
+        await store.CancelAttemptsAsync(requestId, outcome, now, ct);
         if (request.Purpose == SpecialistRequestPurpose.Qualification)
-            await db.StandingSpecialistCandidateStates.Where(c => c.Id == request.QualificationCandidateId
-                && c.Status == StandingSpecialistCandidateStatus.Qualifying && c.ClaimedQualificationAuthorization == request.QualificationAuthorization)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, StandingSpecialistCandidateStatus.Unqualified)
-                    .SetProperty(c => c.Reason, "Qualification stopped; awaiting authorized revalidate."), ct);
+            await store.ResetCanceledQualificationAsync(request, ct);
         await transaction.CommitAsync(ct);
     }
 
     private async Task CancelUnsubmittedAsync(Guid taskId, DateTime now, CancellationToken ct)
     {
-        await db.AgentTasks.Where(t => t.Id == taskId && t.Status == AgentTaskStatus.Queued).ExecuteUpdateAsync(s =>
-            s.SetProperty(t => t.Status, AgentTaskStatus.Canceled).SetProperty(t => t.CompletedAt, now)
-                .SetProperty(t => t.FailureReason, "The owning Check attempt stopped waiting.").SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()), ct);
-        await db.SessionQueuedMessages.Where(m => m.ExecutionTaskId == taskId && m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, QueuedMessageStatus.Canceled).SetProperty(m => m.CanceledAt, now), ct);
+        await store.CancelQueuedTaskAsync(taskId, now, ct);
+        await store.CancelUnsubmittedMessageAsync(taskId, now, ct);
     }
-
-    private Task<Agent?> LockOwnerAsync(Guid ownerId, CancellationToken ct) => db.Agents.FromSqlInterpolated(
-        $"SELECT * FROM \"Agents\" WHERE \"Id\" = {ownerId} FOR UPDATE").AsNoTracking().SingleOrDefaultAsync(ct);
 
     private async Task PublishChangedAsync(Guid ownerId, CancellationToken ct)
     {

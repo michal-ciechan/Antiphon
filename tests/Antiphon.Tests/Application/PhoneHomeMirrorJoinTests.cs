@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -677,6 +678,8 @@ public sealed class PhoneHomeMirrorJoinTests
             services.AddSingleton<ILandingGit>(new FixedGit(Sha, OriginUrl));
             services.AddSingleton<RemoteWorkspaceService>();
             services.AddSingleton<RemoteWorkspacePreparer>();
+            services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             return services.BuildServiceProvider();
         }
 

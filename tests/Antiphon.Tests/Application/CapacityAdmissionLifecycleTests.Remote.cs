@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Reflection;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -69,6 +70,8 @@ public partial class CapacityAdmissionLifecycleTests
                     services.AddSingleton<ISessionRunnerDirectory, ReadyDirectory>();
                     services.AddSingleton<RemoteWorkspaceService>();
                     services.AddSingleton<RemoteWorkspacePreparer>();
+                    services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+                    services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddSingleton(OptionsFor(workspace));
                 });
 

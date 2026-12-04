@@ -1,3 +1,4 @@
+using Antiphon.Server.Composition;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -593,6 +594,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddSingleton<ILandingGit>(git ?? new PushGit());
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
+        services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         services.AddScoped<AgentTaskService>();
         if (dispatcherClock is null)
