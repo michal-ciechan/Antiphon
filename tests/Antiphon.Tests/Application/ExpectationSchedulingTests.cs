@@ -60,7 +60,7 @@ public sealed class ExpectationSchedulingTests
             new RefusingSessionRunnerClient(), clock, NullLogger<SessionDeliveryProfile>.Instance);
         await using (var db = world.Db())
         {
-            var ledger = new ExpectationLedger(db, clock, new ExpectationTestWorld.QuietBus());
+            var ledger = ExpectationTestWorld.CreateLedger(db, clock, new ExpectationTestWorld.QuietBus());
             var scan = await ExpectationTestWorld.CreateService(db, ledger, clock,
                 deliveryProfile: profile).ScanAsync(world.Directive, ExpectationProbeInput.None,
                 CancellationToken.None);

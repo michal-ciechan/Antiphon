@@ -34,7 +34,7 @@ public sealed class ExpectationLedgerTests
         var sessionId = Guid.NewGuid();
         await using var db = new AppDbContext(options);
         var bus = new RecordingBus();
-        var ledger = new ExpectationLedger(db, Clock(), bus);
+        var ledger = ExpectationTestWorld.CreateLedger(db, Clock(), bus);
 
         await ledger.CommitNudgeAsync(Request(seed, sessionId, ExpectationEpisodeKind.DispatchFence), CancellationToken.None);
 
@@ -112,8 +112,8 @@ public sealed class ExpectationLedgerTests
             NextNudge);
 
         var ids = await Task.WhenAll(
-            new ExpectationLedger(left, Clock(), leftBus).OpenEpisodeAsync(open, CancellationToken.None),
-            new ExpectationLedger(right, Clock(), rightBus).OpenEpisodeAsync(open, CancellationToken.None));
+            ExpectationTestWorld.CreateLedger(left, Clock(), leftBus).OpenEpisodeAsync(open, CancellationToken.None),
+            ExpectationTestWorld.CreateLedger(right, Clock(), rightBus).OpenEpisodeAsync(open, CancellationToken.None));
 
         await using var fresh = new AppDbContext(options);
         var rows = await fresh.ExpectationEpisodes.Where(row => row.ResolvedAt == null).ToListAsync();
@@ -136,7 +136,7 @@ public sealed class ExpectationLedgerTests
         var missingCard = Guid.NewGuid();
         await using var db = new AppDbContext(options);
         var bus = new RecordingBus();
-        var ledger = new ExpectationLedger(db, Clock(), bus);
+        var ledger = ExpectationTestWorld.CreateLedger(db, Clock(), bus);
 
         await Should.ThrowAsync<Exception>(() => ledger.CommitNudgeAsync(
             Request(seed, Guid.NewGuid(), ExpectationEpisodeKind.DispatchFence) with { AuditCardId = missingCard },
@@ -149,45 +149,6 @@ public sealed class ExpectationLedgerTests
         (await fresh.ExpectationEpisodes.CountAsync()).ShouldBe(0);
         (await fresh.SessionQueuedMessages.CountAsync()).ShouldBe(0);
         bus.Events.ShouldBeEmpty();
-    }
-
-    [Test]
-    public async Task C650_Reload_keeps_clocks_and_attempt_identity()
-    {
-        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(isolated.ConnectionString);
-        var seed = await SeedAsync(options);
-        var sessionId = Guid.NewGuid();
-        await using (var db = new AppDbContext(options))
-        {
-            await new ExpectationLedger(db, Clock(), new RecordingBus())
-                .CommitNudgeAsync(Request(seed, sessionId, ExpectationEpisodeKind.SilentInFlight), CancellationToken.None);
-        }
-
-        await using var fresh = new AppDbContext(options);
-        var state = await fresh.ExpectationWatchStates.SingleAsync();
-        state.DirectiveId.ShouldBe(DirectiveId);
-        state.ConfigDigest.ShouldBe(Digest);
-        state.LastSuccessfulScanAt.ShouldNotBeNull();
-        state.LastSuccessfulScanAt!.Value.ShouldBe(Scan, TimeSpan.FromMilliseconds(1));
-        state.NextNudgeAt.ShouldNotBeNull();
-        state.NextNudgeAt!.Value.ShouldBe(NextNudge, TimeSpan.FromMilliseconds(1));
-
-        var nudge = await fresh.ExpectationNudges.SingleAsync();
-        nudge.Ordinal.ShouldBe(1);
-        nudge.Body.ShouldBe(Body);
-        nudge.BodyDigest.ShouldBe(Sha256(Body));
-        nudge.DestinationSessionId.ShouldBe(sessionId);
-        nudge.DestinationGeneration.ShouldNotBeNull();
-        nudge.DestinationGeneration!.Value.ShouldBe(Generation, TimeSpan.FromMilliseconds(1));
-        nudge.BaselineSequence.ShouldBe(42);
-        nudge.AttemptState.ShouldBe(ExpectationAttemptState.None);
-        var comment = await fresh.CardComments.SingleAsync(row => row.Id == nudge.AuditCommentId);
-        comment.Body.ShouldContain(nudge.Id.ToString("D"));
-        var episode = await fresh.ExpectationEpisodes.SingleAsync();
-        episode.FirstObservedAt.ShouldBe(Scan, TimeSpan.FromMilliseconds(1));
-        episode.LastObservedAt.ShouldBe(Scan, TimeSpan.FromMilliseconds(1));
-        (await fresh.SessionQueuedMessages.CountAsync()).ShouldBe(0);
     }
 
     private static ExpectationNudgeRequest Request(Seed seed, Guid sessionId, ExpectationEpisodeKind kind) =>

@@ -817,6 +817,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardWorkflowRunFactory>();
         builder.Services.AddScoped<AgentService>();
         builder.Services.AddScoped<IAgentPinnedInstructionReconciler, NoOpAgentPinnedInstructionReconciler>();
+        builder.Services.AddScoped<IAgentPinnedInstructionStore, AgentPinnedInstructionStore>();
         builder.Services.AddScoped<AgentPinnedInstructionService>();
         builder.Services.AddScoped<AgentControlService>();
         builder.Services.AddSingleton<CheckCompactionContinuationGate>();
@@ -1003,6 +1004,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IExpectationPromptSender, SessionQueueExpectationPromptSender>();
         builder.Services.AddSingleton<IExpectationCatchUp, ExpectationTranscriptCatchUp>();
         builder.Services.AddScoped<ExpectationObservationAdapter>();
+        builder.Services.AddScoped<IExpectationLedgerStore, ExpectationLedgerStore>();
         builder.Services.AddScoped<ExpectationLedger>();
         builder.Services.AddScoped<IExpectationWatchdogStore, ExpectationWatchdogStore>();
         builder.Services.AddScoped<ExpectationWatchdogService>(sp => ExpectationWatchdogFactory.Create(

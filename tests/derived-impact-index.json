@@ -2963,9 +2963,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 107,
+      "classes": 108,
       "reason": "cap",
-      "owed": 82,
+      "owed": 83,
       "first": [
         "RoutingPinServiceTests",
         "ScheduleCardActionTests",
@@ -2980,6 +2980,7 @@
         "AgentBundleAttachmentTests",
         "AgentControlServiceIntegrationTests",
         "AgentPinnedInstructionCompositionTests",
+        "AgentPinnedInstructionServiceTests",
         "AgentPresetsTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCardBindingTests",
@@ -8631,9 +8632,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 209,
+      "classes": 211,
       "reason": "cap",
-      "owed": 184,
+      "owed": 186,
       "first": [
         "PhoneHomeTaskRoutingTests",
         "AgentBundleAttachmentTests",
@@ -8651,6 +8652,7 @@
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
         "AgentPinnedInstructionServiceTests",
+        "AgentPinnedInstructionValidationTests",
         "AgentReplyStyleEndpointTests",
         "AgentReplyStyleTests",
         "AgentServiceIntegrationTests",
@@ -8770,6 +8772,7 @@
         "OutboundConversionTaskTests",
         "OutputDistillerProvisionerTests",
         "Phase9CompactionAndVerificationStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RecoveryAndSupervisionStoreTests",
@@ -10762,9 +10765,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 662,
+      "classes": 663,
       "reason": "cap",
-      "owed": 637,
+      "owed": 638,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -11177,6 +11180,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -11417,9 +11421,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 661,
+      "classes": 662,
       "reason": "cap",
-      "owed": 636,
+      "owed": 637,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -11831,6 +11835,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -12071,9 +12076,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 177,
+      "classes": 179,
       "reason": "cap",
-      "owed": 152,
+      "owed": 154,
       "first": [
         "C0824RefOnlyContinuationTests",
         "C1744G2HostLoadKeyTests",
@@ -12087,6 +12092,7 @@
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentAttachHerdrTests",
+        "AgentPinnedInstructionServiceTests",
         "AgentSupervisionTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCheckInterpreterTests",
@@ -12185,6 +12191,7 @@
         "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -12241,9 +12248,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 661,
+      "classes": 662,
       "reason": "cap",
-      "owed": 636,
+      "owed": 637,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -12655,6 +12662,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -12940,9 +12948,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 662,
+      "classes": 663,
       "reason": "cap",
-      "owed": 637,
+      "owed": 638,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -13355,6 +13363,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -17504,9 +17513,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/MockEventBus.cs",
-      "classes": 236,
+      "classes": 238,
       "reason": "cap",
-      "owed": 211,
+      "owed": 213,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandQueueAgingTests",
@@ -17524,6 +17533,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentNamePinTests",
+        "AgentPinnedInstructionValidationTests",
         "AgentRemoteControlGateTests",
         "AgentSessionBackendTests",
         "AgentSessionLaunchFailureTests",
@@ -17634,6 +17644,7 @@
         "DispatcherSweepLifetimeTests",
         "EfCompiledQueryCacheTests",
         "EfProductionClockQueryTests",
+        "ExpectationLedgerPolicyTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
         "GhostSeatReleaseTests",
@@ -17801,26 +17812,28 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 44,
+      "classes": 46,
       "reason": "cap",
-      "owed": 19,
+      "owed": 21,
       "first": [
+        "CardWorktreeCleanupServiceUnitTests",
         "CardWorktreeMirrorReceiptUnitTests",
         "ChannelOutboundFailurePolicyTests",
         "ExpectationNudgeDeliveryUnitTests",
         "ExpectationWatchdogSchedulingUnitTests",
         "HerdrSupervisionStateUnitTests",
         "HostBudgetServiceTests",
-        "LandNotificationDestinationUnitTests",
-        "LegacyCheckNotePublicationUnitTests"
+        "LandNotificationDestinationUnitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
         "AgentTuiSecretMigrationPolicyTests",
         "CardTaskFileServiceTests",
+        "CardWorktreeCleanupServiceUnitTests",
         "CardWorktreeMirrorReceiptUnitTests",
         "ChannelOutboundFailurePolicyTests",
         "ComplexityChainServiceTests",
+        "ExpectationLedgerPolicyTests",
         "ExpectationNudgeDeliveryUnitTests",
         "ExpectationResponseTests",
         "ExpectationWatchdogSchedulingUnitTests",
@@ -18054,9 +18067,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 564,
+      "classes": 565,
       "reason": "cap",
-      "owed": 539,
+      "owed": 540,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -18404,6 +18417,7 @@
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OutboundRecordingStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -21643,7 +21657,8 @@
     {
       "path": "server/Application/Dtos/AgentPinnedInstructionDtos.cs",
       "classes": [
-        "AgentPinnedInstructionServiceTests"
+        "AgentPinnedInstructionServiceTests",
+        "AgentPinnedInstructionValidationTests"
       ]
     },
     {
@@ -22857,7 +22872,7 @@
         "AgentLaunchEnvTests",
         "AgentNamePinTests",
         "AgentPinPathTests",
-        "AgentPinnedInstructionServiceTests",
+        "AgentPinnedInstructionValidationTests",
         "AgentServiceIntegrationTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskAgentKindTests",
@@ -24570,7 +24585,8 @@
       "path": "server/Application/Services/AgentPinnedInstructionService.cs",
       "classes": [
         "AgentPinnedInstructionCompositionTests",
-        "AgentPinnedInstructionServiceTests"
+        "AgentPinnedInstructionServiceTests",
+        "AgentPinnedInstructionValidationTests"
       ]
     },
     {
@@ -27294,8 +27310,8 @@
         "ExpectationDebtTests",
         "ExpectationEpisodeTests",
         "ExpectationEscalationTests",
+        "ExpectationLedgerPolicyTests",
         "ExpectationLedgerTests",
-        "ExpectationSchedulingTests",
         "ExpectationSnapshotTests",
         "ExpectationWatchdogJobTests",
         "ExpectationWatchdogScenarioTests",
@@ -28147,7 +28163,8 @@
       "path": "server/Application/Services/NoOpAgentPinnedInstructionReconciler.cs",
       "classes": [
         "AgentPinnedInstructionCompositionTests",
-        "AgentPinnedInstructionServiceTests"
+        "AgentPinnedInstructionServiceTests",
+        "AgentPinnedInstructionValidationTests"
       ]
     },
     {
@@ -28396,7 +28413,8 @@
       "path": "server/Application/Services/PinPrincipal.cs",
       "classes": [
         "AgentPinnedInstructionCompositionTests",
-        "AgentPinnedInstructionServiceTests"
+        "AgentPinnedInstructionServiceTests",
+        "AgentPinnedInstructionValidationTests"
       ]
     },
     {
@@ -31763,6 +31781,7 @@
       "path": "server/Domain/Entities/AgentPinnedInstructionState.cs",
       "classes": [
         "AgentPinnedInstructionCompositionTests",
+        "Phase9ExpectationAndPinStoreTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -32668,6 +32687,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationWatchdogJobTests",
         "ExpectationWatchdogScenarioTests",
+        "Phase9ExpectationAndPinStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "WholeMigrationHistoryTests"
@@ -34079,6 +34099,13 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/AgentPinnedInstructionStore.cs",
+      "classes": [
+        "AgentPinnedInstructionServiceTests",
+        "Phase9ExpectationAndPinStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/AgentTaskDecisionQuestionStore.cs",
       "classes": [
         "Phase9DispatchAndDecisionStoreTests"
@@ -34468,6 +34495,13 @@
       "path": "server/Infrastructure/Data/ExpectationConfigIdentity.cs",
       "classes": [
         "ExpectationEpisodeTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ExpectationLedgerStore.cs",
+      "classes": [
+        "ExpectationWatchdogJobTests",
+        "Phase9ExpectationAndPinStoreTests"
       ]
     },
     {
@@ -44434,6 +44468,7 @@
         "ExpectationDebtTests",
         "ExpectationEpisodeTests",
         "ExpectationEscalationTests",
+        "ExpectationLedgerTests",
         "ExpectationNoteDebtTests",
         "ExpectationObservationAdapterTests",
         "ExpectationSchedulingTests",
@@ -48620,6 +48655,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentPinnedInstructionStore.cs",
+      "classes": [
+        "AgentPinnedInstructionValidationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentTaskLandMonitorStore.cs",
       "classes": [
         "AgentTaskLandMonitoringTests"
@@ -48686,6 +48727,12 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDispatchConcurrencyShop.cs",
       "classes": [
         "DispatchConcurrencySettingsDecisionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryExpectationLedgerStore.cs",
+      "classes": [
+        "ExpectationLedgerPolicyTests"
       ]
     },
     {
@@ -48762,12 +48809,12 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
       "classes": [
+        "AgentPinnedInstructionValidationTests",
         "AlertPersistenceTests",
         "BlockedTaskParkingUnitTests",
         "CardCompletionAcceptanceUnitTests",
         "CardDiagnosisDecisionTests",
         "CardWorktreeCleanupExecutorUnitTests",
-        "CardWorktreeCleanupServiceUnitTests",
         "ChannelOutboundMetadataRepairUnitTests",
         "CompactionRecoveryUnitTests",
         "DispatchBaseWarningIntentUnitTests",

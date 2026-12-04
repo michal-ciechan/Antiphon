@@ -7,8 +7,6 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 internal static class ExpectationAuditWriter
 {
-    internal const int MaxCheckDetailChars = 4000;
-
     /// <summary>
     /// One comment on the nudge's audit card and one Check note on each task the nudge's own Check
     /// notes were written on. Added to <paramref name="db"/>; the caller saves.
@@ -42,9 +40,9 @@ internal static class ExpectationAuditWriter
             .Select(e => e.AgentTaskId)
             .Distinct()
             .ToListAsync(ct);
-        var detail = text.Length <= MaxCheckDetailChars
+        var detail = text.Length <= ExpectationNudge.MaxCheckDetailChars
             ? text
-            : text[..MaxCheckDetailChars];
+            : text[..ExpectationNudge.MaxCheckDetailChars];
         foreach (var task in tasks)
         {
             db.AgentTaskEvents.Add(new AgentTaskEvent

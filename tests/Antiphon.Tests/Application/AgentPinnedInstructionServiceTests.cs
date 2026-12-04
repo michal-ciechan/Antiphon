@@ -23,13 +23,13 @@ public sealed class AgentPinnedInstructionServiceTests
         (await world.Db.AgentPinnedInstructionStates.CountAsync()).ShouldBe(0);
         var agent = await world.SeedAgentAsync();
         var request = new CapturePinnedInstructionRequest(Guid.NewGuid(), 0, "survives lost wakeup", "kb", "restart");
-        var service = new AgentPinnedInstructionService(world.Db, world.Events, TimeProvider.System, new ThrowingReconciler());
+        var service = CreateService(world.Db, world.Events, TimeProvider.System, new ThrowingReconciler());
         await Should.ThrowAsync<InvalidOperationException>(() => service.CaptureAsync(agent.Id, request, world.Operator, CancellationToken.None));
         for (var replay = 0; replay < 2; replay++)
         {
             await using var fresh = world.FreshDb();
             var observer = new TransactionCheckingReconciler(() => world.FreshDb());
-            var resumed = new AgentPinnedInstructionService(fresh, world.Events, TimeProvider.System, observer);
+            var resumed = CreateService(fresh, world.Events, TimeProvider.System, observer);
             var result = await resumed.CaptureAsync(agent.Id, request, world.Operator, CancellationToken.None);
             result.Set.Revision.ShouldBe(1);
             result.Set.Pins.Single().Text.ShouldBe("survives lost wakeup");
@@ -41,7 +41,7 @@ public sealed class AgentPinnedInstructionServiceTests
         }
         await using var next = world.FreshDb();
         var checkedReconciler = new TransactionCheckingReconciler(() => world.FreshDb());
-        await new AgentPinnedInstructionService(next, world.Events, TimeProvider.System, checkedReconciler)
+        await CreateService(next, world.Events, TimeProvider.System, checkedReconciler)
             .CaptureAsync(agent.Id, new(Guid.NewGuid(), 1, "next"), world.Operator, CancellationToken.None);
         checkedReconciler.Calls.ShouldBe(1);
         (await next.AgentPinOperations.CountAsync(p => p.AgentId == agent.Id)).ShouldBe(2);
@@ -174,7 +174,7 @@ public sealed class AgentPinnedInstructionServiceTests
         var interceptor = new ThrowOnceSaveInterceptor(onSaving: true);
         await using var db = world.FreshDb(interceptor);
         var reconciler = new NoOpAgentPinnedInstructionReconciler();
-        var service = new AgentPinnedInstructionService(db, world.Events, TimeProvider.System, reconciler);
+        var service = CreateService(db, world.Events, TimeProvider.System, reconciler);
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
             service.CaptureAsync(
@@ -196,7 +196,7 @@ public sealed class AgentPinnedInstructionServiceTests
         await using var world = await World.CreateAsync();
         var agent = await world.SeedAgentAsync();
         var throwing = new ThrowingReconciler();
-        var service = new AgentPinnedInstructionService(world.Db, world.Events, TimeProvider.System, throwing);
+        var service = CreateService(world.Db, world.Events, TimeProvider.System, throwing);
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
             service.CaptureAsync(
@@ -375,8 +375,8 @@ public sealed class AgentPinnedInstructionServiceTests
 
         await using var db1 = world.FreshDb();
         await using var db2 = world.FreshDb();
-        var left = new AgentPinnedInstructionService(db1, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
-        var right = new AgentPinnedInstructionService(db2, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
+        var left = CreateService(db1, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
+        var right = CreateService(db2, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
         var t1 = left.CaptureAsync(agent.Id, new CapturePinnedInstructionRequest(Guid.NewGuid(), 19, "race-a"), world.Operator, CancellationToken.None);
         var t2 = right.CaptureAsync(agent.Id, new CapturePinnedInstructionRequest(Guid.NewGuid(), 19, "race-b"), world.Operator, CancellationToken.None);
         var results = await Task.WhenAll(Wrap(t1), Wrap(t2));
@@ -388,7 +388,7 @@ public sealed class AgentPinnedInstructionServiceTests
 
         var state = await verify.AgentPinnedInstructionStates.SingleAsync(s => s.AgentId == agent.Id);
         await using var retryDb = world.FreshDb();
-        var retryService = new AgentPinnedInstructionService(
+        var retryService = CreateService(
             retryDb, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
         var retry = await Should.ThrowAsync<ValidationException>(() =>
             retryService.CaptureAsync(
@@ -414,8 +414,8 @@ public sealed class AgentPinnedInstructionServiceTests
 
         await using var db1 = world.FreshDb();
         await using var db2 = world.FreshDb();
-        var left = new AgentPinnedInstructionService(db1, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
-        var right = new AgentPinnedInstructionService(db2, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
+        var left = CreateService(db1, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
+        var right = CreateService(db2, new MockEventBus(), TimeProvider.System, new NoOpAgentPinnedInstructionReconciler());
         var replace = left.CaptureAsync(
             agent.Id,
             new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, "replaced", ReplacesPinId: pinId),
@@ -509,87 +509,6 @@ public sealed class AgentPinnedInstructionServiceTests
     }
 
     [Test]
-    [Arguments(null)]
-    [Arguments("")]
-    [Arguments("x")]
-    public async Task V02_empty_and_short_text(string? text)
-    {
-        await using var world = await World.CreateAsync();
-        var agent = await world.SeedAgentAsync();
-        if (string.IsNullOrEmpty(text))
-        {
-            await Should.ThrowAsync<ValidationException>(() =>
-                world.Service.CaptureAsync(
-                    agent.Id,
-                    new CapturePinnedInstructionRequest(Guid.NewGuid(), 0, text!),
-                    world.Operator,
-                    CancellationToken.None));
-            (await world.Db.AgentPinnedInstructions.CountAsync(p => p.AgentId == agent.Id)).ShouldBe(0);
-            return;
-        }
-
-        var captured = await world.Service.CaptureAsync(
-            agent.Id,
-            new CapturePinnedInstructionRequest(Guid.NewGuid(), 0, text),
-            world.Operator,
-            CancellationToken.None);
-        captured.Set.Pins[0].Text.ShouldBe("x");
-    }
-
-    [Test]
-    public async Task V02_length_and_control_and_provenance_boundaries()
-    {
-        await using var world = await World.CreateAsync();
-        var agent = await world.SeedAgentAsync();
-        var ok = new string('a', 500);
-        (await world.Service.CaptureAsync(
-            agent.Id,
-            new CapturePinnedInstructionRequest(Guid.NewGuid(), 0, ok),
-            world.Operator,
-            CancellationToken.None)).Set.Pins[0].Text.Length.ShouldBe(500);
-
-        await Should.ThrowAsync<ValidationException>(() =>
-            world.Service.CaptureAsync(
-                agent.Id,
-                new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, new string('a', 501)),
-                world.Operator,
-                CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(() =>
-            world.Service.CaptureAsync(
-                agent.Id,
-                new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, "ok\0"),
-                world.Operator,
-                CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(() =>
-            world.Service.CaptureAsync(
-                agent.Id,
-                new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, "ok\x1b"),
-                world.Operator,
-                CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(() =>
-            world.Service.CaptureAsync(
-                agent.Id,
-                new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, "ok", new string('n', 65), "k"),
-                world.Operator,
-                CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(() =>
-            world.Service.CaptureAsync(
-                agent.Id,
-                new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, "ok", "n", new string('k', 201)),
-                world.Operator,
-                CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(() =>
-            world.Service.CaptureAsync(
-                agent.Id,
-                new CapturePinnedInstructionRequest(Guid.NewGuid(), 1, "ok", SourceRef: new string('r', 201)),
-                world.Operator,
-                CancellationToken.None));
-
-        (await world.Db.AgentPinnedInstructions.CountAsync(p => p.AgentId == agent.Id)).ShouldBe(1);
-        (await world.Db.AgentPinnedInstructionStates.SingleAsync(s => s.AgentId == agent.Id)).Revision.ShouldBe(1);
-    }
-
-    [Test]
     public async Task V02_two_agents_may_share_a_source_key()
     {
         await using var world = await World.CreateAsync();
@@ -608,6 +527,10 @@ public sealed class AgentPinnedInstructionServiceTests
         other.Set.Pins[0].Text.ShouldBe("B");
         (await world.Db.AgentPinnedInstructions.CountAsync(p => p.SourceKey == "shared")).ShouldBe(2);
     }
+
+    private static AgentPinnedInstructionService CreateService(AppDbContext db, MockEventBus events,
+        TimeProvider time, IAgentPinnedInstructionReconciler reconciler) =>
+        new(new AgentPinnedInstructionStore(db), new EfUnitOfWork(db), new EfRowLocks(db), events, time, reconciler);
 
     private static async Task<(bool Ok, Exception? Error)> Wrap(Task<PinnedInstructionMutationResult> task)
     {
@@ -676,7 +599,7 @@ public sealed class AgentPinnedInstructionServiceTests
             var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
             var events = new MockEventBus();
             var reconciler = new NoOpAgentPinnedInstructionReconciler();
-            var service = new AgentPinnedInstructionService(db, events, TimeProvider.System, reconciler);
+            var service = CreateService(db, events, TimeProvider.System, reconciler);
             return new World(schema, db, events, reconciler, service);
         }
 
