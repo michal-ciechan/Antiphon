@@ -73,6 +73,8 @@ public static partial class ReviewCheckParser
                 errors.Add($"{source}: 'triggers' must be a mapping of globs, languages, tags and symbols.");
         }
 
+        var model = Child(front, "model") is { } modelNode ? ParseModel(modelNode, source, errors) : null;
+
         var sections = new List<ReviewCheckSection>();
         string? audience = null;
         string? name = null;
@@ -131,11 +133,71 @@ public static partial class ReviewCheckParser
             sections,
             PromptHash(sections),
             source,
-            string.Equals(Scalar(front, "group")?.Trim(), "own", StringComparison.OrdinalIgnoreCase));
+            string.Equals(Scalar(front, "group")?.Trim(), "own", StringComparison.OrdinalIgnoreCase))
+        {
+            Model = model,
+        };
         return new ReviewCheckParseResult(check, errors, warnings);
 
         ReviewCheckParseResult Fail(string error) => new(null, [error], warnings);
     }
+
+    /// <summary>
+    /// GitHub #143: <c>model: { tier: cheap }</c>, <c>model: { chain: completions-cheap }</c> or <c>model: { profile: codex }</c>.
+    /// Exactly one of the three keys, a non-empty name of letters, digits, <c>-</c>, <c>_</c> or <c>.</c>, and a profile that is
+    /// built in. Whether a tier or chain exists is checked against the instance settings when the checks are grouped.
+    /// </summary>
+    private static ReviewModelChoice? ParseModel(YamlNode node, string source, List<string> errors)
+    {
+        const string shape = "'model' must be a mapping with exactly one of tier, chain or profile, for example model: { tier: cheap }";
+        if (node is not YamlMappingNode mapping)
+        {
+            errors.Add($"{source}: {shape}.");
+            return null;
+        }
+
+        var keys = mapping.Children.Keys.Select(k => (k as YamlScalarNode)?.Value ?? "").ToList();
+        var unknown = keys.Where(k => !ReviewModelChoice.Kinds.Contains(k)).ToList();
+        if (unknown.Count > 0)
+        {
+            errors.Add($"{source}: 'model' has unknown key(s) {string.Join(", ", unknown.Select(k => $"'{k}'"))}; {shape}.");
+            return null;
+        }
+
+        if (keys.Count != 1)
+        {
+            errors.Add(keys.Count == 0 ? $"{source}: {shape}." : $"{source}: 'model' names {string.Join(" and ", keys)}; {shape}.");
+            return null;
+        }
+
+        var kind = keys[0];
+        var name = (Scalar(mapping, kind) ?? "").Trim();
+        if (!ModelName().IsMatch(name))
+        {
+            errors.Add($"{source}: 'model: {{ {kind}: ... }}' must name a {kind} (letters, digits, '-', '_' or '.'), not '{name}'.");
+            return null;
+        }
+
+        if (kind == ReviewModelChoice.ProfileKind)
+        {
+            if (Interfaces.ReviewCliProfiles.Find(name) is not { } profile)
+            {
+                errors.Add($"{source}: 'model: {{ profile: {name} }}' is not a built-in CLI profile; use one of {Interfaces.ReviewCliProfiles.KnownNames}.");
+                return null;
+            }
+
+            name = profile.Name;
+        }
+        else if (kind == ReviewModelChoice.TierKind)
+        {
+            name = name.ToLowerInvariant();
+        }
+
+        return new ReviewModelChoice(kind, name);
+    }
+
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex ModelName();
 
     /// <summary>SHA-256 over the <c>@model</c> sections in order (name and body), lower-case hex.</summary>
     public static string PromptHash(IEnumerable<ReviewCheckSection> sections)

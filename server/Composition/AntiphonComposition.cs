@@ -205,6 +205,11 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
         builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
+        // GitHub #143: per-folder and per-category reviewer models; a row naming no model, two, an unknown tier or an unsafe profile stops startup.
+        builder.Services.AddOptions<ReviewReviewerSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewReviewerSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewReviewerSettings>, ReviewReviewerSettingsValidator>();
         // GitHub #118: an unknown Review:ModelCache:Mode stops startup with its key.
         builder.Services.AddOptions<ReviewModelCacheSettings>()
             .Bind(builder.Configuration.GetSection(ReviewModelCacheSettings.SectionName))

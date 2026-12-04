@@ -163,13 +163,26 @@ public static class ReviewSelectionSteps
     public static async Task<NodeResult> GroupChecksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var selected = await SelectedChecksAsync(walk, ct);
-        var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks);
+        // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
+        var routes = ReviewModelRouting.ResolveAll(selected, walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value);
+        if (routes.Count > 0)
+        {
+            var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
+            var chains = walk.Services.GetService<CompletionChain>();
+            var problems = ReviewModelRouting.Problems(routes, selected, agents, chains is null ? null : new Func<string, bool>(chains.IsConfigured));
+            if (problems.Count > 0)
+                return NodeResult.Fail("Reviewer model configuration error: " + string.Join("; ", problems));
+        }
+
+        var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks,
+            routes);
         var packSettings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs ?? new();
         if (packSettings.Mode == ReviewPackContextMode.UnitsPerCheck)
             groups = ReviewGrouping.PerCheck(groups, selected);
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"
-            : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")})"));
+            : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")}"
+                + (g.Route is { IsSeverity: false } route ? $", {route.Describe()}" : "") + ")"));
         return NodeResult.Ok(null, summary, new GroupOutput(groups)
         {
             PackMode = packSettings.Mode,
@@ -561,8 +574,8 @@ public static class ReviewSelectionSteps
 
     private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks)
     {
-        var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(group.Tier)
-            .AppendLine(" tier)");
+        var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(Header(group))
+            .AppendLine(")");
         foreach (var id in group.CheckIds)
         {
             if (!checks.TryGetValue(id, out var check))
@@ -579,6 +592,23 @@ public static class ReviewSelectionSteps
             .AppendLine(string.Join(", ", group.CheckIds))
             .AppendLine("Each finding anchors on one verbatim line of code at the reviewed head. Do not re-report the outstanding findings.");
         return text.ToString();
+    }
+
+    /// <summary>
+    /// GitHub #143: what the reviewer-group header line says about the model. A group on the severity rule keeps the text it
+    /// always had (<c>deep tier</c>), so its pack and pack hash are unchanged; a chosen model names itself and its source:
+    /// <c>cheap tier, from check</c>, <c>chain completions-cheap, from folder</c>, <c>profile codex, deep tier, from category</c>.
+    /// </summary>
+    internal static string Header(ReviewGroup group)
+    {
+        if (group.Route is not { IsSeverity: false } route)
+            return $"{group.Tier} tier";
+        return route.Kind switch
+        {
+            ReviewModelChoice.TierKind => $"{route.Name} tier, from {route.Source}",
+            ReviewModelChoice.ProfileKind => $"profile {route.Name}, {group.Tier} tier, from {route.Source}",
+            _ => $"{route.Kind} {route.Name}, from {route.Source}",
+        };
     }
 
     private static string Sha(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();

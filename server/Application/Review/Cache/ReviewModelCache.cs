@@ -90,7 +90,8 @@ public sealed class ReviewModelCache(
             ReviewCliProfile profile;
             try
             {
-                profile = ReviewCliProfiles.RequireReadOnly(options.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo).Profile);
+                profile = ReviewCliProfiles.RequireReadOnly(
+                    options.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo, request.ModelProfile).Profile);
             }
             catch (CliProfileRefusedException)
             {
@@ -99,7 +100,7 @@ public sealed class ReviewModelCache(
 
             if (await VersionAsync(profile.Name, ct) is not { } version)
                 return null;
-            agent = new ReviewerAgent(new ReviewerCliAgent(profile.Name, version, options.Cli.ModelFor(profile, request.Tier)),
+            agent = new ReviewerAgent(new ReviewerCliAgent(profile.Name, version, options.CliModelFor(profile, request.Tier).Value),
                 CliReviewAgentRunner.RepoPath(request, options) is not null);
         }
         else

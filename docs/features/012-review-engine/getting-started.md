@@ -245,10 +245,18 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Transport` (`delegation`) | `cli` or `delegation`. Any other value stops the server at startup. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
-| `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Tiers` (`cheap`, `standard`, `deep`) | GitHub #143: the named reviewer tiers, least capable first. A tier with no model or level row falls back to the next tier up the list that has one ([Choosing the reviewer model per check](#choosing-the-reviewer-model-per-check-github-143)). |
 | `Cli:Profile` (`claude-code`), `Cli:GroupProfiles:<group>`, `Repos:<n>:CliProfile`, `Cli:Profiles:<name>:Command`, `Cli:Profiles:<name>:Models:<tier>`, `Cli:Profiles:<name>:DefaultModel` | GitHub #120: which agent CLI the `cli` transport runs (section 5.1, [CLI profiles](#cli-profiles)). An unknown profile, or one that cannot stay read-only, stops the server at startup. |
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
+
+**`Review:Reviewers`** (GitHub #143: per-folder and per-category reviewer models, section 5.1)
+
+| Key | Meaning |
+|---|---|
+| `Paths:<check-folder-glob>:Tier`, `:Chain`, `:Profile` | The model for checks whose folder matches the glob. Exactly one per row. |
+| `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
@@ -433,7 +441,8 @@ picks checks.
 - **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only (or another
   agent CLI, see [CLI profiles](#cli-profiles)). A group
   with a check of major severity or worse uses `Cli:Models:deep` (`opus`); the rest use
-  `Cli:Models:standard` (`sonnet`). At most `Cli:MaxParallel` reviewers run at once. Running reviews
+  `Cli:Models:standard` (`sonnet`), unless its checks chose another model
+  ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once. Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
 - **`delegation`** runs each reviewer as a read-only Antiphon agent task on a session runner, with
   Claude Code, Codex or Grok. It needs two things:
@@ -485,6 +494,8 @@ it, and the engine parses it whatever CLI produced it.
 
 1. **The run**: `cliProfile` on `POST /api/review-runs`, or `cliProfile` on a regression-eval case.
    Two cases on the same PR can then compare harnesses.
+   Then the profile the group's checks chose with `model: { profile: ... }` or a `Review:Reviewers`
+   row (GitHub #143, source `Model`).
 2. **The reviewer group**: `Cli:GroupProfiles:<group key>`, for example `security: codex`. A
    numbered split such as `security-2` uses the `security` row when it has no row of its own.
 3. **The repo**: `Repos:<n>:CliProfile`.
@@ -512,6 +523,82 @@ CLI's own default. A decision or completion provider of dialect `claude-cli` pic
 executable reported (`cliVersion`). The version is read once per executable with `--version`,
 after its first answer. The node panel shows both under the model, and the run detail's
 `nodes[]` returns them.
+
+#### Choosing the reviewer model per check (GitHub #143)
+
+By default a reviewer group's model follows severity: a group with a check of major severity or
+worse gets the `deep` tier, the rest `standard`. A check, a check folder or a category can choose
+another model instead, so a narrow style or convention check can run on a cheaper model without
+lowering its severity (which also decides whether its findings block approval).
+
+**In the check's front matter**, exactly one of:
+
+```yaml
+model: { tier: cheap }                # a named tier (Review:Agents:Tiers)
+model: { chain: completions-cheap }   # a completion chain (Review:Completions:Chains)
+model: { profile: codex }             # a CLI reviewer profile (claude-code or codex)
+```
+
+A `model` value that is not a mapping, names two choices, has another key, has an empty or
+malformed name, or names an unknown CLI profile is a parse error: the file is skipped and listed with
+the other skipped check files.
+
+**In instance settings**, to route a whole set of checks without editing every file:
+
+| Key | Matches | Example |
+|---|---|---|
+| `Review:Reviewers:Paths:<folder-glob>:Tier` (or `:Chain`, `:Profile`) | The check file's folder, relative to its checks root (`.antiphon/review/checks`, the instance folder, a source's `path`, or the seeds). `*` stays within one folder name, `**` crosses folders, `?` is one character, and a trailing `/**` also matches the folder itself. Case-sensitive. | `Review:Reviewers:Paths:imported/style/**:Tier = cheap` |
+| `Review:Reviewers:Categories:<category>:Tier` (or `:Chain`, `:Profile`) | The check's category (case-insensitive). | `Review:Reviewers:Categories:style:Tier = cheap` |
+
+Each row sets exactly one of `Tier`, `Chain` or `Profile`. A row with none or two, a tier not in
+`Review:Agents:Tiers`, or a CLI profile that is unknown or cannot stay read-only stops the server at
+startup, naming the key.
+
+**Precedence**, most specific first: the check's front matter, then the most specific matching path
+glob (the one with the most literal characters), then the category row, then the severity rule.
+
+**Tiers.** `Review:Agents:Tiers` lists the tier names, least capable first; absent it is `cheap`,
+`standard`, `deep`. A front-matter or settings tier must be one of them. Each tier maps to a model
+like `deep` and `standard` always did:
+
+- `cli` transport: `Review:Agents:Cli:Models:<tier>` for `claude-code` (defaults: `cheap` = `haiku`,
+  `standard` = `sonnet`, `deep` = `opus`), or `Review:Agents:Cli:Profiles:<profile>:Models:<tier>`.
+- `delegation` transport: `Review:Agents:Levels:<tier>` (defaults: `cheap` = `Low`, `standard` =
+  `Medium`, `deep` = `High`).
+
+When a profile or the delegation levels have no row for a tier, the nearest more capable tier that
+has one is used (`cheap` falls back to `standard`, then `deep`), and the fallback is recorded on the
+reviewer (`cheap -> standard`). With no row at or above the tier, the default model or level applies
+as before.
+
+**Chains and profiles.**
+- A **chain** group is answered by that completion chain instead of an agent: one completion over
+  the reviewer brief, with the pack inline and no checkout. The answer must be a `review-findings/1`
+  document for the group's checks, or the chain tries its next entry. A chain that is not configured
+  fails the group-checks step (or the reviewer, if the chain registry is not available) with the chain's name.
+- A **profile** group runs on that CLI profile on the `cli` transport. It ranks after the run's own
+  `cliProfile` and before `Cli:GroupProfiles`, the repo row and the instance profile. On the
+  `delegation` transport it picks the agent kind (`claude-code` is Claude Code, `codex` Codex). The
+  tier still comes from the severity rule.
+
+**Grouping.** Checks with different resolved models never share a reviewer group. Each chosen model
+is grouped apart, and its group keys carry the model after `@`: `style@cheap`,
+`naming@chain-completions-cheap`, `security@profile-codex`. Groups on the severity rule keep their
+usual keys, header and pack. `Cli:GroupProfiles` rows apply to a split group through its base key
+(`security@cheap` uses the `security` row).
+
+**Visible in the run.**
+- The group-checks summary lists each chosen model with its source, for example
+  `style@cheap (2, tier cheap from check+folder)`.
+- The reviewer pack's group header names it, for example
+  `# Reviewer group: style@cheap (cheap tier, from check)`. A severity group keeps `(deep tier)`.
+- Each reviewer execution stores `model` in its output: kind, name, source, tier, the CLI model or
+  delegation kind and level, and any fallback. A chosen model or a fallback is added to its summary,
+  for example `; model: tier cheap from check (claude-code haiku)`.
+- With `Review:Policy:ShowCost` set to `footer`, the cost line adds
+  `reviewers: style@cheap claude-haiku (tier cheap from check), correctness claude-sonnet (tier standard from severity)`
+  once any group's model was chosen or fell back. A run that uses only the severity rule keeps the
+  cost line it always had.
 
 ### 5.2 Decisions and completions
 
@@ -1480,6 +1567,7 @@ status: active               # candidate | shadow | active | retired; only activ
 requiresHuman: false         # true: a PR this check applies to needs a person to approve
 flags: [security]            # a flag in BypassCategories: own reviewer, posted every round
 triggers: { tags: [external-contract, auth, security], globs: ["**/*.cs", "**/*.ts"] }
+model: { tier: deep }        # optional (GitHub #143): tier, chain or profile; see "Choosing the reviewer model"
 ---
 # @model: Selector
 Does this change handle input from users, requests or files, or touch credentials?
@@ -1503,6 +1591,8 @@ How the fields are used:
 - **The other `@model` sections** go to the reviewer.
 - **The first `@humans` section** is shown next to the check's findings.
 - **`category`** comes from the check's folder unless the front matter sets one.
+- **`model`** (optional) chooses the reviewer model for this check: exactly one of `tier`, `chain`
+  or `profile`. See [Choosing the reviewer model per check](#choosing-the-reviewer-model-per-check-github-143).
 
 **Prompts.** The prompts around the checks are part of the server's code, not files you can edit
 today:

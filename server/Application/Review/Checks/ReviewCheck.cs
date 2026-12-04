@@ -42,6 +42,12 @@ public sealed record ReviewCheck(
     /// </summary>
     public string? DerivedFrom { get; init; }
 
+    /// <summary>
+    /// GitHub #143: the reviewer model the check's front matter asks for (<c>model: { tier | chain | profile }</c>); null when it
+    /// names none, so the folder, category or severity rule decides (<c>ReviewModelRouting</c>).
+    /// </summary>
+    public ReviewModelChoice? Model { get; init; }
+
     /// <summary>Where the check came from (GitHub #73): <c>seed</c>, <c>instance</c> or <c>repo</c>, from <see cref="Source"/>.</summary>
     public string Layer => Source.StartsWith("seed:", StringComparison.Ordinal) ? "seed"
         : Source.StartsWith("instance:", StringComparison.Ordinal) ? "instance"
@@ -63,6 +69,27 @@ public sealed record ReviewCheck(
     public string? HumansWhy => Sections.FirstOrDefault(s => s.Audience == HumansAudience)?.Body;
 
     public bool IsActive => string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// GitHub #143: one reviewer model choice: a named tier (<c>cheap</c>, <c>standard</c>, <c>deep</c>, or any tier listed in
+/// <c>Review:Agents:Tiers</c>), a completion chain (<c>Review:Completions:Chains</c>), or a CLI reviewer profile
+/// (<c>claude-code</c>, <c>codex</c>). <see cref="Kind"/> is one of <see cref="TierKind"/>, <see cref="ChainKind"/> or
+/// <see cref="ProfileKind"/>.
+/// </summary>
+public sealed record ReviewModelChoice(string Kind, string Name)
+{
+    public const string TierKind = "tier";
+    public const string ChainKind = "chain";
+    public const string ProfileKind = "profile";
+
+    public static readonly IReadOnlyList<string> Kinds = [TierKind, ChainKind, ProfileKind];
+
+    public static ReviewModelChoice Tier(string name) => new(TierKind, name);
+    public static ReviewModelChoice Chain(string name) => new(ChainKind, name);
+    public static ReviewModelChoice Profile(string name) => new(ProfileKind, name);
+
+    public override string ToString() => $"{Kind} {Name}";
 }
 
 /// <summary>A parsed check file, or why it is not one.</summary>
