@@ -323,11 +323,11 @@
       "reason": "cap",
       "owed": 154,
       "first": [
+        "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests",
-        "CheckpointCleanSourceTests",
         "CheckpointConfinementLedgerTests",
         "CheckpointLargeStampTests",
         "CheckpointSelectedOutputTests"
@@ -392,7 +392,6 @@
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedPathTests",
         "ChannelOutboundUnifiedTransportTests",
-        "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointConfinementLedgerTests",
         "CheckpointLargeStampTests",
@@ -452,6 +451,7 @@
         "ProjectReadinessTests",
         "ProjectSetupValidationTests",
         "PublishedCardCompletionTests",
+        "QualificationCheckoutSourceTests",
         "RcFailedFirstExecutionTests",
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
@@ -18863,6 +18863,7 @@
         "CardFilePrivacySyncAcceptanceTests",
         "CardFilePrivacySyncTests",
         "CardTaskFileServiceTests",
+        "CheckpointCleanSourceTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointOutputConfinementTests",
         "CheckpointSourceStateTests",
@@ -18875,7 +18876,6 @@
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "ProjectSetupServiceTests",
-        "QualificationCheckoutSourceTests",
         "ReleaseImpactEvaluationTests",
         "WorktreeDefaultCallerTests"
       ]
