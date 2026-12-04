@@ -37,6 +37,7 @@ retain strict proof.
 
 - V-6 runs the new guard against the pre-fix instruction tree, then runs its
   owning class and the touched documentation contracts on committed S2.
+  The generated delegate bundle must fit the existing launch argument budget.
 - V-7 runs the named checkpoint-selection, test-lane, fixture-cleanup and
   live-lane catalog contracts once on S2.
 - V-8 runs the receipt classes selected by `checkpoint-tool` and the two
@@ -47,9 +48,11 @@ retain strict proof.
   checks the live-lane registry and Git evidence, and records fresh test counts
   and build provenance from S2.
 
-S2 selects only the named classes. Its provisional estimate is 20 minutes
-across the guard's red build and three final project builds. S2 adds no native
-production branch or positive-control pack.
+S2 selects only the named classes. Its provisional estimate was 20 minutes
+across the guard's red build and three final project builds. The first complete
+S2 run took 26 minutes 31 seconds and caught an oversized bundle. Keep the
+same row budgets for the repaired bundle. S2 adds no native production branch
+or positive-control pack.
 
 ### Checkpoints
 
@@ -59,6 +62,6 @@ production branch or positive-control pack.
 | CP-2 | S1 | tests/Antiphon.Tests.Invariants -> bin-c2274-v2-inv/ | contracts | `/*/*/(CheckpointToolProjectContractTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-3, V-4 | all listed, 0 failed | 2 | 3 | true |
 | CP-3 | S1 | tests/Antiphon.Tests -> bin-c2274-v2-server/ | guards | `/*/*/(HostCleanupCheckpointReceiptTests*)\|(NightlyPrerequisiteTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(ProcessSpawnLimitTests*)\|(TestLaneCategoryGuardTests*)\|(MergeHighRadiusSubsetTests*)/*` | V-3, V-4, V-5 | all listed, 0 failed | 8 | 10 | true |
 | CP-4 | S2-red | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-red/ | guidance red | `/*/*/AgentContextContractTests/task_checkpoint_guides_use_the_assigned_worktree` | V-6 | guard fails on pre-fix guidance | 1 | 3 | true |
-| CP-5 | S2 | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-final-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(StableBuildOutputDocumentationTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-6, V-7 | all listed, 0 failed | 3 | 3 | true |
-| CP-6 | S2 | tests/Antiphon.Tests -> bin-c2274-s2-final-server/ | instruction, launcher and lane contracts | `/*/*/(CheckpointLauncherTests*)\|(CheckpointManifestDocumentationTests*)\|(HostCleanupCheckpointReceiptTests*)\|(InstructionBundleTests*)\|(InstructionFileStampInvariantTests*)\|(TaskPlatformGuidanceTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(TestLaneCategoryGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-6, V-7, V-8 | all listed, 0 failed | 12 | 9 | true |
-| CP-7 | S2 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-s2-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-8 | all listed, 0 failed | 2 | 5 | true |
+| CP-5 | S2 | tests/Antiphon.Tests.Invariants -> bin-c2274-s2-bound-inv/ | guidance and fixture contracts | `/*/*/(AgentContextContractTests*)\|(StableBuildOutputDocumentationTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-6, V-7 | all listed, 0 failed | 3 | 3 | true |
+| CP-6 | S2 | tests/Antiphon.Tests -> bin-c2274-s2-bound-server/ | instruction, launcher and lane contracts | `/*/*/(CheckpointLauncherTests*)\|(CheckpointManifestDocumentationTests*)\|(HostCleanupCheckpointReceiptTests*)\|(InstructionBundleTests*)\|(InstructionFileStampInvariantTests*)\|(TaskPlatformGuidanceTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(TestLaneCategoryGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-6, V-7, V-8 | all listed, 0 failed | 12 | 9 | true |
+| CP-7 | S2 | tests/Antiphon.Tests.Checkpoints -> bin-c2274-s2-bound-receipts/ | checkpoint receipt contracts | `/*/*/(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-8 | all listed, 0 failed | 2 | 5 | true |

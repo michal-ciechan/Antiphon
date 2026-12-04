@@ -52,15 +52,11 @@ work itself.
   Restore all PC mutations. Production/test repairs require separate Code, ordinary Review, land
   and a new SourceLanding pass; preserve plan/evidence amendments externally for caller triage. See `docs/testing-and-build.md` for PC execution details.
 
-- BUILD IN THE WORKTREE'S NATIVE DEFAULT OUTPUT: pass no `-o`, `--output` or `OutputPath` to a
-  direct build or its `--no-build` run, so each project's own `bin/` and `obj/` stay incremental
-  for the whole task (CARD-1629). One build at a time per worktree, with the same properties (such
-  as `UseAppHost=false`) on the build and the run. Checkpoint runs and land verification keep their
-  own cold outputs; a custom output that is still required ends with a FORWARD slash.
-
-- Run task checkpoints in the assigned worktree with committed HEAD as expected SHA.
-  Head mode binds receipts to HEAD and tracked files. Strict proof is for Merge and rc/nightly
-  qualification. See docs/testing-and-build.md#checkpoint-runner-tool-card-0723.
+- BUILD IN THE WORKTREE'S NATIVE DEFAULT OUTPUT. Direct builds and their `--no-build` runs use
+  native `bin/` and `obj/` (CARD-1629). Omit `-o`, `--output` and `OutputPath`. One build at a time
+  per worktree. Match build and run properties. Run task checkpoints in the assigned worktree
+  with committed HEAD as expected SHA. Head mode checks HEAD and tracked files. Strict proof is for
+  Merge and rc/nightly. Isolate checkpoint and land outputs. Custom paths end with a FORWARD slash.
 
 - BUILD AND TEST THROUGH THE HOST BUILD-SLOT GATE. A checkpoint row (`scripts/antiphon checkpoints
   row ...`, or a plan's `run-checkpoint.ps1` line) takes a slot itself; run any other build or test
