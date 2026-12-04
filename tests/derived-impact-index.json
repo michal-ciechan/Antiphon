@@ -731,20 +731,21 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 213,
+      "classes": 214,
       "reason": "cap",
-      "owed": 188,
+      "owed": 189,
       "first": [
+        "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
-        "AgentTaskDispatchFailureTests",
-        "AgentTaskInputSpillTests"
+        "AgentTaskDispatchFailureTests"
       ],
       "owedClasses": [
+        "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -947,20 +948,21 @@
     },
     {
       "path": "README.md",
-      "classes": 143,
+      "classes": 144,
       "reason": "cap",
-      "owed": 118,
+      "owed": 119,
       "first": [
+        "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AppHostWorktreeGuardTests",
         "ChannelE2ETests",
         "InterimVerificationPolicyTests",
         "PostLandEarlyWarningTests",
-        "ReviewVerifyUnitsTests",
-        "RunnerWorkspaceBindingTests"
+        "ReviewVerifyUnitsTests"
       ],
       "owedClasses": [
+        "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchFailureTests",
@@ -1831,20 +1833,21 @@
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 202,
+      "classes": 203,
       "reason": "cap",
-      "owed": 177,
+      "owed": 178,
       "first": [
+        "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
-        "AgentTaskDeliveryWatchdogTests",
-        "AgentTaskDispatchBaseGuardTests"
+        "AgentTaskDeliveryWatchdogTests"
       ],
       "owedClasses": [
+        "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
@@ -4639,9 +4642,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 136,
+      "classes": 137,
       "reason": "cap",
-      "owed": 111,
+      "owed": 112,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4654,6 +4657,7 @@
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
+        "AgentContextContractTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -4895,9 +4899,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.cs",
-      "classes": 69,
+      "classes": 70,
       "reason": "cap",
-      "owed": 44,
+      "owed": 45,
       "first": [
         "GrokDelegateEndToEndTests",
         "OutputDistillationProducerTests",
@@ -4909,6 +4913,7 @@
         "AgentTaskCommitEndpointTests"
       ],
       "owedClasses": [
+        "AgentContextContractTests",
         "AgentTaskCatchUpSettlementTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCommitEndpointTests",
@@ -5612,9 +5617,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 177,
+      "classes": 178,
       "reason": "cap",
-      "owed": 152,
+      "owed": 153,
       "first": [
         "AgentTaskSettlementRaceTests",
         "ClosingReportNudgeLifecycleTests",
@@ -5627,6 +5632,7 @@
       ],
       "owedClasses": [
         "AbsentLaunchPolicyTests",
+        "AgentContextContractTests",
         "AgentReportStoreTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchFailureTests",
@@ -6020,9 +6026,9 @@
     },
     {
       "path": "server/Application/Services/InstructionBundles.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "ChannelContractsTests",
         "D2AdvisoryDocumentationTests",
@@ -6035,6 +6041,7 @@
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AgentContextContractTests",
         "AgentReplyStyleEndpointTests",
         "ChannelContractsTests",
         "CodexDelegateDispatchTests",
@@ -16693,20 +16700,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
+        "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLocalMergeSafetyTests",
         "AgentTaskProjectScopeTests",
-        "AgentTaskScopeOverlapCreateTests",
-        "AgentTaskWorktreeBaseCreateTests"
+        "AgentTaskScopeOverlapCreateTests"
       ],
       "owedClasses": [
+        "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
@@ -18811,6 +18819,12 @@
       ]
     },
     {
+      "path": ".claude/skills/antiphon-cli-upgrade/SKILL.md",
+      "classes": [
+        "AgentContextContractTests"
+      ]
+    },
+    {
       "path": ".claude/skills/antiphon-delegate/SKILL.md",
       "classes": [
         "AgentAttachHerdrTests",
@@ -19023,12 +19037,12 @@
         "AdvisoryChangePolicyTests",
         "AgentAttachHerdrTests",
         "AgentBundleAttachmentTests",
+        "AgentContextContractTests",
         "AgentControlServiceIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
-        "AgentSystemPromptLaunchTests",
         "CardThreadEndpointTests",
         "ChannelContractsTests",
         "ClaudeHookAdditionalContextCanaryTests",
@@ -19115,6 +19129,7 @@
     {
       "path": "TESTING.md",
       "classes": [
+        "AgentContextContractTests",
         "PerTaskFinalUnitLaneWitnessTests",
         "StableBuildOutputDocumentationTests"
       ]
@@ -19606,6 +19621,7 @@
     {
       "path": "docs/bootstrap.md",
       "classes": [
+        "AgentContextContractTests",
         "DockerStackDocumentationTests",
         "GrokRunnerImageContractTests",
         "StandingPipelinePolicyDocumentationTests",
@@ -19619,8 +19635,15 @@
       ]
     },
     {
+      "path": "docs/cli-upgrade.md",
+      "classes": [
+        "AgentContextContractTests"
+      ]
+    },
+    {
       "path": "docs/docker-stack.md",
       "classes": [
+        "AgentContextContractTests",
         "C1818GcOwnerRobustnessTests",
         "ClaudeTokenRefreshOptInTests",
         "CodexRootExecContractInvariantTests",
@@ -19722,9 +19745,9 @@
       "classes": [
         "AgentAttachHerdrTests",
         "AgentBundleAttachmentTests",
+        "AgentContextContractTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
-        "AgentSessionServiceIntegrationTests",
         "BlockedTaskParkProjectionTests",
         "BootStallDocumentationTests",
         "CheckpointManifestDocumentationTests",
@@ -19756,6 +19779,7 @@
     {
       "path": "docs/release-gates.md",
       "classes": [
+        "AgentContextContractTests",
         "PerTaskFinalUnitLaneWitnessTests",
         "ReleaseBranchModelDocumentationTests"
       ]
@@ -19927,6 +19951,7 @@
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
         "AdvisoryChangePolicyTests",
+        "AgentContextContractTests",
         "CheckpointManifestDocumentationTests",
         "DockerStackDocumentationTests",
         "ExpectedDurationSyncTests",
@@ -19943,6 +19968,12 @@
         "Server2PostgresComposeInvariantTests",
         "Server2StagingServerContractTests",
         "StableBuildOutputDocumentationTests"
+      ]
+    },
+    {
+      "path": "docs/toonsharp-latest-spec-antiphon-assessment.md",
+      "classes": [
+        "AgentContextContractTests"
       ]
     },
     {
@@ -20302,6 +20333,12 @@
       ]
     },
     {
+      "path": "scripts/lib/Antiphon.Nightly/CheckpointTool.cs",
+      "classes": [
+        "AgentContextContractTests"
+      ]
+    },
+    {
       "path": "scripts/lib/Antiphon.Nightly/ClassCostRefresh.cs",
       "classes": [
         "ClassCostMeasurementTests"
@@ -20579,6 +20616,7 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/ReviewScratch.cs",
       "classes": [
+        "AgentContextContractTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
@@ -20944,6 +20982,12 @@
         "PlanCatalogServiceTests",
         "StandingSpecialistRoutingUnitTests",
         "ZombieCensusServiceTests"
+      ]
+    },
+    {
+      "path": "scripts/run-checkpoint.ps1",
+      "classes": [
+        "AgentContextContractTests"
       ]
     },
     {
@@ -21399,6 +21443,7 @@
     {
       "path": "server/Application/Core/PipelineDefinitions.cs",
       "classes": [
+        "AgentContextContractTests",
         "AgentServiceIntegrationTests",
         "CardWorkflowRunFactoryTests",
         "DatabaseSeederTests",
@@ -27339,6 +27384,7 @@
     {
       "path": "server/Application/Services/DispatchBriefEvidence.cs",
       "classes": [
+        "AgentContextContractTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -31665,6 +31711,7 @@
     {
       "path": "server/Bundles/delegate-basics.md",
       "classes": [
+        "AgentContextContractTests",
         "BlockedTaskParkProjectionTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationReportFormatterTests",
@@ -31688,6 +31735,7 @@
       "path": "server/Bundles/stage-code.md",
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
+        "AgentContextContractTests",
         "CheckpointManifestDocumentationTests",
         "ImpactedClassesSelectorTests",
         "PerTaskFinalUnitLaneWitnessTests",
@@ -42946,6 +42994,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Invariants/MergeArtifactGuardTests.cs",
+      "classes": [
+        "AgentContextContractTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Invariants/codex-boundary-allowlist.txt",
       "classes": [
         "CodexBoundaryGuardTests"
@@ -44943,6 +44997,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandingProtocolGuardTests.cs",
       "classes": [
+        "AgentContextContractTests",
         "MergeArtifactGuardTests"
       ]
     },
@@ -48180,6 +48235,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
       "classes": [
+        "AgentContextContractTests",
         "AgentReportStoreTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -48202,7 +48258,6 @@
         "AgentTaskLandPreparationIdentityTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
-        "AgentTaskLandRemoteSourceRetentionATests",
         "CapacityAdmissionLifecycleTests",
         "NightlyCoreGoldenTests"
       ]
@@ -50587,6 +50642,12 @@
       ]
     },
     {
+      "path": "tools/Antiphon.Checkpoints/BuildConfinement.cs",
+      "classes": [
+        "AgentContextContractTests"
+      ]
+    },
+    {
       "path": "tools/Antiphon.Checkpoints/Execution/RowCommand.cs",
       "classes": [
         "CheckpointToolCommandTests"
@@ -50595,6 +50656,7 @@
     {
       "path": "tools/Antiphon.Checkpoints/Program.cs",
       "classes": [
+        "AgentContextContractTests",
         "CheckpointToolCommandTests"
       ]
     },
