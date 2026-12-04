@@ -17272,9 +17272,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/MockEventBus.cs",
-      "classes": 233,
+      "classes": 234,
       "reason": "cap",
-      "owed": 208,
+      "owed": 209,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandQueueAgingTests",
@@ -17484,6 +17484,7 @@
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
         "SubscriptionQuotaGateDispatchTests",
+        "TaskDeadlinePolicyTests",
         "TaskLaunchTokenBoundaryTests",
         "TaskPlatformDispatchTests",
         "TaskProgressStallSweepTests",
@@ -25715,7 +25716,14 @@
         "BootStallPolicyTests",
         "BootStallWorkingTickCharacterizationTests",
         "DelegationDispatchRecoveryBoundaryTests",
-        "GrokDelegateEndToEndTests"
+        "GrokDelegateEndToEndTests",
+        "TaskDeadlinePolicyTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/BootStallWarningWriter.cs",
+      "classes": [
+        "TaskDeadlinePolicyTests"
       ]
     },
     {
@@ -32858,6 +32866,7 @@
         "C590BridgeCaptureTests",
         "PhoneHomeRunnerStartTests",
         "StandingBootWatchPolicyTests",
+        "TaskDeadlinePolicyTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -46328,7 +46337,8 @@
       "classes": [
         "BootStallDetectionTests",
         "BootStallWorkingTickCharacterizationTests",
-        "DelegationDispatchRecoveryBoundaryTests"
+        "DelegationDispatchRecoveryBoundaryTests",
+        "TaskDeadlinePolicyTests"
       ]
     },
     {
