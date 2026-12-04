@@ -153,6 +153,41 @@ public sealed class SourceRevisionStampContractTests
         launcherSource.ShouldNotContain("SourceRevisionId", customMessage: launcher);
 
         using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        var nightlyBuild = CaptureCleanNightlyBuild(nightly);
+        nightlyBuild.Arguments[1].ShouldBe("Antiphon.sln");
+        AssertUnstampedNightlyBuild(nightlyBuild);
+
+        var landBuild = await CaptureLandBuild(nightly);
+        landBuild.ShouldNotContain(arg => arg.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase));
+        AssertUnstampedBuild(landBuild, "land verification");
+
+        AssertUnstampedBuild(LandAuditTool.BuildArguments("probe.csproj", "out", "artifacts"), "land graph audit");
+        var properties = BuildStep.PropertyArguments([], OperatingSystem.IsWindows());
+        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", "out", properties, maxCpuCount: 1), "checkpoint");
+    }
+
+    [Test]
+    public void Selected_nightly_build_is_unstamped()
+    {
+        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        var build = CaptureCleanNightlyBuild(nightly);
+        build.Arguments[1].ShouldBe(Path.Combine(nightly.Logs, "rc-preparation.slnf"));
+        File.Exists(build.Arguments[1]).ShouldBeTrue();
+        build.Arguments.ShouldContain("-nodeReuse:false");
+        AssertUnstampedNightlyBuild(build);
+    }
+
+    [Test]
+    public async Task Cpu_capped_land_build_is_unstamped()
+    {
+        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        var build = await CaptureLandBuild(nightly);
+        build.ShouldContain("-maxcpucount:2");
+        AssertUnstampedBuild(build, "CPU-capped land verification");
+    }
+
+    private static NightlyLaunch CaptureCleanNightlyBuild(NightlyTestsWorld nightly)
+    {
         // Stop at the recorded build so the fixture needs no compiled suite hosts.
         nightly.Behaviour = launch => NightlyTestsWorld.Result(IsDotnetBuild(launch) ? 1 : 0);
         nightly.Run(options =>
@@ -160,11 +195,18 @@ public sealed class SourceRevisionStampContractTests
             options.RcBuildMode = "clean";
             options.Suites = ["antiphon"];
         });
-        var nightlyBuild = nightly.Launcher.Launches.Where(IsDotnetBuild)
+        return nightly.Launcher.Launches.Where(IsDotnetBuild)
             .ShouldHaveSingleItem(nightly.Fixture.Error.ToString());
+    }
+
+    private static void AssertUnstampedNightlyBuild(NightlyLaunch nightlyBuild)
+    {
         AssertUnstampedBuild(nightlyBuild.Arguments, "nightly prerequisite");
         nightlyBuild.Environment?.Keys.ShouldNotContain(name => name.Equals("SourceRevisionId", StringComparison.OrdinalIgnoreCase));
+    }
 
+    private static async Task<string[]> CaptureLandBuild(NightlyTestsWorld nightly)
+    {
         var landLaunches = new List<(string FileName, string[] Arguments)>();
         var verification = await AgentTaskLandService.VerifyWithObserverAsync(nightly.Clone, filter: null,
             observer: null, ct: CancellationToken.None,
@@ -177,11 +219,7 @@ public sealed class SourceRevisionStampContractTests
         verification.Ok.ShouldBeTrue(verification.Tail);
         var landBuild = landLaunches.ShouldHaveSingleItem();
         landBuild.FileName.ShouldBe("dotnet");
-        AssertUnstampedBuild(landBuild.Arguments, "land verification");
-
-        AssertUnstampedBuild(LandAuditTool.BuildArguments("probe.csproj", "out", "artifacts"), "land graph audit");
-        var properties = BuildStep.PropertyArguments([], OperatingSystem.IsWindows());
-        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", "out", properties, maxCpuCount: 1), "checkpoint");
+        return landBuild.Arguments;
     }
 
     private static bool IsDotnetBuild(NightlyLaunch launch) =>
