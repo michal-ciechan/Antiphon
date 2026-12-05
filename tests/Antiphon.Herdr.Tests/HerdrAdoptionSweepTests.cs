@@ -126,6 +126,74 @@ public class HerdrAdoptionSweepTests
     }
 
     [Test]
+    [Arguments(UnlistedChildState.AliveAfterFailedStop)]
+    [Arguments(UnlistedChildState.DeadAfterFailedStop)]
+    [Arguments(UnlistedChildState.Stopped)]
+    [Arguments(UnlistedChildState.EmptyPane)]
+    public async Task Unlisted_child_is_retired_only_when_exit_is_confirmed_or_no_child_was_recorded(
+        UnlistedChildState childState)
+    {
+        await using var fake = new FakeHerdrServer();
+        var settings = BuildSettings();
+        using var child = childState == UnlistedChildState.Stopped ? StartDummy() : null;
+        try
+        {
+            // An absent OS PID makes the best-effort stop fail. The injected probe supplies
+            // the liveness evidence before and after that stop without touching a foreign PID.
+            int? childPid = childState == UnlistedChildState.EmptyPane ? null : child?.Id ?? int.MaxValue;
+            var sidecar = WriteSidecar(settings, "w1:p1", "w1", "w1:t1", childPid);
+            var activePath = HerdrPaneSidecar.PathFor(settings.SessionLogPath, sidecar.SessionId);
+            var lastPath = HerdrLastPane.PathFor(settings.SessionLogPath, sidecar.SessionId);
+            SeedPane(fake, sidecar, listedPid: null);
+            fake.Start();
+            await fake.WaitUntilListeningAsync();
+
+            var probe = new StubProbe(alive: true,
+                aliveAfterFirstCheck: childState == UnlistedChildState.DeadAfterFailedStop ? false : null);
+            var retained = childState == UnlistedChildState.AliveAfterFailedStop;
+            await using (var first = BuildRuntime(settings, fake, platformIsWindows: true))
+            {
+                await first.AdoptOrphanedHostsAsync(probe, CancellationToken.None);
+                var session = first.Get(sidecar.SessionId);
+                session.Status.ShouldBe(retained ? "Pending" : "Exited");
+                File.Exists(activePath).ShouldBe(retained);
+                if (retained)
+                    File.Exists(lastPath).ShouldBeFalse();
+                else
+                {
+                    session.ExitReason.ShouldBe(HerdrExitReasons.RestartPresumedDead);
+                    HerdrLastPane.TryLoad(lastPath)!.ExitReason.ShouldBe(HerdrExitReasons.RestartPresumedDead);
+                }
+            }
+
+            if (child is not null)
+                child.HasExited.ShouldBeTrue();
+            if (retained)
+                fake.SetPaneProcessInfo(sidecar.PaneId, shellPid: 1, (childPid!.Value, "claude.exe"));
+
+            await using var second = BuildRuntime(settings, fake, platformIsWindows: true);
+            await second.AdoptOrphanedHostsAsync(probe, CancellationToken.None);
+            if (retained)
+            {
+                var session = second.Get(sidecar.SessionId);
+                session.Status.ShouldBe("Running");
+                session.Adopted.ShouldBeTrue();
+                File.Exists(activePath).ShouldBeTrue();
+            }
+            else
+                second.List().ShouldBeEmpty();
+        }
+        finally
+        {
+            if (child is not null)
+                KillBestEffort(child);
+            DeleteLogRoot(settings.SessionLogPath);
+        }
+    }
+
+    public enum UnlistedChildState { AliveAfterFailedStop, DeadAfterFailedStop, Stopped, EmptyPane }
+
+    [Test]
     public async Task R3_os_alive_orphan_in_empty_pane_is_killed_then_RestartPresumedDead()
     {
         // Defensive: P7 never produced an OS-alive orphan. Pin the kill-by-pid arm anyway.
@@ -844,12 +912,16 @@ public class HerdrAdoptionSweepTests
     private static SessionRunnerRuntime BuildRuntime(
         SessionRunnerSettings settings,
         FakeHerdrServer fake,
-        IProcessLivenessProbe? probe = null) =>
+        IProcessLivenessProbe? probe = null,
+        bool? platformIsWindows = null) =>
         new(
             Options.Create(settings),
             NullLogger<SessionRunnerRuntime>.Instance,
             new HerdrClient(new HerdrSettings { Enabled = true, Session = fake.Session, SocketPath = fake.EndpointPath }),
-            probe ?? new PowershellProcessProbe());
+            probe ?? new PowershellProcessProbe())
+        {
+            BackendPlatformIsWindows = platformIsWindows ?? OperatingSystem.IsWindows(),
+        };
 
     private static SessionRunnerSettings BuildSettings() => new()
     {
@@ -1012,9 +1084,18 @@ public class HerdrAdoptionSweepTests
     private sealed class StubProbe(
         bool alive,
         string processName = "powershell",
-        DateTime? startTimeUtc = null) : IProcessLivenessProbe
+        DateTime? startTimeUtc = null,
+        bool? aliveAfterFirstCheck = null) : IProcessLivenessProbe
     {
-        public bool IsAlive(int pid, DateTime startedAt) => alive;
+        private bool _firstCheck = true;
+
+        public bool IsAlive(int pid, DateTime startedAt)
+        {
+            var result = _firstCheck ? alive : aliveAfterFirstCheck ?? alive;
+            _firstCheck = false;
+            return result;
+        }
+
         public string? TryGetProcessName(int pid) => processName;
         public DateTime? TryGetStartTimeUtc(int pid) => startTimeUtc ?? DateTime.UtcNow.AddMinutes(-1);
     }

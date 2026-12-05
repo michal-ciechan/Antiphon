@@ -23,6 +23,9 @@ public sealed partial class SessionRunnerRuntime : IHerdrRunnerHost<SessionRunne
 
     RunnerStartupDiagnostics IHerdrRunnerHost<RunnerSession>.Startup => Startup;
 
+    bool IHerdrRunnerHost<RunnerSession>.RetainsUnconfirmedOrphanStops =>
+        OperatingSystem.IsLinux() && !BackendPlatformIsWindows;
+
     IRunnerWorkspaceOwnership? IHerdrRunnerHost<RunnerSession>.WorkspaceUseGate => WorkspaceUseGate;
 
     Func<Task>? IHerdrRunnerHost<RunnerSession>.BeforePendingHerdrPublicationAsync => BeforePendingHerdrPublicationAsync;

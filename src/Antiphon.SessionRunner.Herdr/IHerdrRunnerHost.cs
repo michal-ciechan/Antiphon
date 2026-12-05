@@ -58,6 +58,8 @@ internal interface IHerdrRunnerHost<TSession> : IHerdrRunnerHost
     /// <summary>Startup milestones.</summary>
     RunnerStartupDiagnostics Startup { get; }
 
+    bool RetainsUnconfirmedOrphanStops { get; }
+
     /// <summary>The workspace use gate, when installed.</summary>
     IRunnerWorkspaceOwnership? WorkspaceUseGate { get; }
 

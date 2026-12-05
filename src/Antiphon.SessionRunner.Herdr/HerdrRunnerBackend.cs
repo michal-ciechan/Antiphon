@@ -468,7 +468,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
             {
                 // R4/R5: unknown pane. OS-alive → orphan kill (R5); then RestartPresumedDead.
                 var killed = TryKillOrphanedChild(sidecar, probe);
-                return OperatingSystem.IsLinux() && !killed && IsOsAlive(sidecar, probe)
+                return _runtime.RetainsUnconfirmedOrphanStops && !killed && IsOsAlive(sidecar, probe)
                     && !string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase)
                     ? HerdrBarVerdict.Unreachable : HerdrBarVerdict.RestartPresumedDead;
             }
@@ -480,7 +480,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
             {
                 // R2/R3: restored-but-empty (P7) or orphan. OS-alive → kill by pid (R3).
                 var killed = TryKillOrphanedChild(sidecar, probe);
-                return OperatingSystem.IsLinux() && !killed && IsOsAlive(sidecar, probe)
+                return _runtime.RetainsUnconfirmedOrphanStops && !killed && IsOsAlive(sidecar, probe)
                     && !string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase)
                     ? HerdrBarVerdict.Unreachable : HerdrBarVerdict.RestartPresumedDead;
             }
@@ -500,7 +500,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
                 "Herdr adoption bar failed for session {SessionId}; treating as RestartPresumedDead",
                 sidecar.SessionId);
             var killed = TryKillOrphanedChild(sidecar, probe);
-            return OperatingSystem.IsLinux() && !killed && IsOsAlive(sidecar, probe)
+            return _runtime.RetainsUnconfirmedOrphanStops && !killed && IsOsAlive(sidecar, probe)
                 && !string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase)
                 ? HerdrBarVerdict.Unreachable : HerdrBarVerdict.RestartPresumedDead;
         }
