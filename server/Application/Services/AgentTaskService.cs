@@ -1856,7 +1856,7 @@ public sealed class AgentTaskService
             var pack = reviewerBinding!;
             try
             {
-                await ReviewWalk.LockIterationWriteAsync(_db, pack.RunId, ct, nowait: true);
+                await ReviewWalk.LockIterationWriteImmediatelyAsync(_db, pack.RunId, ct);
             }
             catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
             {
