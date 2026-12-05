@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
@@ -723,10 +724,78 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     [Test]
+    public async Task Failed_park_recovers_the_committed_reviewer()
+    {
+        const string id = "A-8f";
+        await using var world = await factory.RaceAsync(id, kafka: true);
+        await using var held = await world.HoldWorkspaceAsync();
+        var parkLock = world.Cuts.Arm("old", "park-lock");
+        var parkCommit = world.Cuts.Arm("old", "park-commit");
+        var fallback = world.Cuts.Arm("old", "recovery-lock");
+        var pass = world.Pass("old");
+        await world.ReachAsync(parkLock, pass);
+        var before = await world.ReadAsync();
+        before.AssertRunning(id);
+
+        await held.RollbackAsync(world.Token);
+        var taskId = await world.CreateAsync("late", world.Cuts.Request("old"));
+        taskId.ShouldBe(before.TaskId!.Value, id);
+        var admitted = await world.ReadAsync();
+        admitted.TaskStatus.ShouldBe(AgentTaskStatus.Queued, id);
+        (await world.LaunchReservationsAsync(taskId)).ShouldBe(1, id);
+        parkLock.Release();
+        await world.ReachAsync(parkCommit, pass);
+        parkCommit.Release(new InvalidOperationException("abort the park after the late task commits"));
+        await world.ReachAsync(fallback, pass);
+        (await world.ReadAsync()).AssertSame(admitted, id + " rollback precedes the real failure fallback");
+        fallback.Release();
+        await pass;
+
+        var recovered = await world.ReadAsync();
+        recovered.AssertParked(before, taskId.ToString("D"), id + " the owned fallback preserves the committed task");
+        recovered.TaskStatus.ShouldBe(AgentTaskStatus.Queued, id);
+        recovered.Reservations.ShouldBe(admitted.Reservations, id);
+        (await world.LaunchReservationsAsync(taskId)).ShouldBe(1, id);
+        recovered.Events.ShouldBe(before.Events, id);
+        await world.ResumeAsync(recovered, alreadyCreated: true);
+    }
+
+    [Test]
+    public async Task Late_create_releases_the_shared_gate_when_the_review_row_is_held()
+    {
+        const string id = "A-7n";
+        await using var world = await factory.RaceAsync(id);
+        var runner = world.Cuts.Arm("old", "runner");
+        var pass = world.Pass("old");
+        await world.ReachAsync(runner, pass);
+        var before = await world.ReadAsync();
+        before.AssertRunning(id);
+
+        await using var holder = await world.HoldRunLockAsync();
+        var rowLock = world.Cuts.Arm("late", "run-lock");
+        var create = world.CreateAsync("late", world.Cuts.Request("old"));
+        var creatorPid = await world.ReachAsync(rowLock, create);
+        creatorPid.ShouldNotBe(holder.Connection!.ProcessID, id);
+        (await world.CanTakeCreateGateAsync()).ShouldBeFalse(id + " the creator already holds the shared gate");
+        rowLock.Release();
+        await world.ObserveWaitOrCompletionAsync(creatorPid, holder.Connection.ProcessID, create);
+        (await world.CanTakeCreateGateAsync()).ShouldBeTrue(id + " an independent creator can take the gate while the review row stays locked");
+        await Should.ThrowAsync<WorkspaceAdmissionBusyException>(async () => { await create; });
+        world.Cuts.JournalCalls("late").ShouldBe(0, id);
+        (await world.ReadAsync()).AssertSame(before, id);
+
+        await holder.RollbackAsync(world.Token);
+        runner.Release();
+        await pass;
+        (await world.ReadAsync()).AssertParked(before, before.TaskId!.Value.ToString("D"), id + " the same attempt can create after release");
+    }
+
+    [Test]
     [Arguments("A-8a", "off")]
     [Arguments("A-8b", "kafka-on")]
     [Arguments("A-8c", "kafka-abort")]
     [Arguments("A-8d", "kafka-stale")]
+    [Arguments("A-8e", "kafka-interrupted-resume")]
     public async Task Park_visibility_and_notification_follow_commit(string id, string mode)
     {
         await using var world = await factory.RaceAsync(id, kafka: mode != "off");
@@ -780,9 +849,28 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             var detail = await world.DetailAsync();
             AssertParkedReviewer(detail, "Pending", "reviewer creation waiting for workspace admission");
             Node(detail, "reviewer").GetProperty("id").GetGuid().ShouldBe(parked.Child!.Id, id);
-            if (mode == "kafka-on")
+            if (mode is "kafka-on" or "kafka-interrupted-resume")
             {
                 await held.RollbackAsync(world.Token);
+                if (mode == "kafka-interrupted-resume")
+                {
+                    using var stop = CancellationTokenSource.CreateLinkedTokenSource(world.Token);
+                    var runner = world.Cuts.Arm("interrupted", "runner");
+                    var fallback = world.Cuts.Arm("interrupted", "recovery-lock");
+                    var interrupted = world.Pass("interrupted", stop.Token);
+                    await world.ReachAsync(runner, interrupted);
+                    var starting = await world.ReadAsync();
+                    starting.AssertRunning(id);
+                    starting.Child!.Id.ShouldBe(parked.Child.Id, id);
+                    starting.Child.Json.ShouldBe(parked.Child.Json, id);
+                    starting.Events.ShouldBe(before.Events, id);
+                    await stop.CancelAsync();
+                    await world.ReachAsync(fallback, interrupted);
+                    fallback.Release(new InvalidOperationException("model an abruptly stopped executor"));
+                    await Should.ThrowAsync<OperationCanceledException>(async () => { await interrupted; });
+                    (await world.ReadAsync()).AssertSame(starting, id);
+                    world.ExpireLease();
+                }
                 await world.ResumeAsync(parked);
                 var resumed = await world.ReadAsync();
                 resumed.Events.Except(before.Events).ShouldBeEmpty(id + " poll resume must not enqueue");
@@ -1174,6 +1262,17 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         public async Task<NpgsqlTransaction> HoldWorkspaceAsync() =>
             await WorkspaceAdmissionWaitProbe.HoldAsync(await OpenAsync());
 
+        public async Task<NpgsqlTransaction> HoldRunLockAsync()
+        {
+            var connection = await OpenAsync();
+            var transaction = await connection.BeginTransactionAsync(Token);
+            await using var command = new NpgsqlCommand(
+                "SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = @id FOR NO KEY UPDATE", connection, transaction);
+            command.Parameters.AddWithValue("id", Id);
+            (await command.ExecuteScalarAsync(Token)).ShouldBe(1, _case);
+            return transaction;
+        }
+
         public async Task<bool> CanTakeCreateGateAsync()
         {
             await using var connection = await OpenAsync();
@@ -1182,13 +1281,18 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         public async Task ConfirmBlockedAsync(int waiter, int holder, Task actor)
         {
+            await ObserveWaitOrCompletionAsync(waiter, holder, actor);
+            actor.IsCompleted.ShouldBeFalse(_case + " actor must wait on the real PostgreSQL lock");
+        }
+
+        public async Task ObserveWaitOrCompletionAsync(int waiter, int holder, Task actor)
+        {
             await using var connection = await OpenAsync();
             await using var command = new NpgsqlCommand("SELECT @holder = ANY(pg_blocking_pids(@waiter))", connection);
             command.Parameters.AddWithValue("holder", holder);
             command.Parameters.AddWithValue("waiter", waiter);
             while (!actor.IsCompleted && !Equals(await command.ExecuteScalarAsync(Token), true))
                 Token.ThrowIfCancellationRequested();
-            actor.IsCompleted.ShouldBeFalse(_case + " actor must wait on the real PostgreSQL lock");
         }
 
         public Task<string> VersionAsync(Guid iterationId) => InDbAsync(db => db.Database.SqlQuery<string>(
@@ -1343,6 +1447,10 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             (await InDbAsync(db => db.AgentTasks.AnyAsync(row => row.Id == taskId, Token))).ShouldBeFalse(_case);
             (await InDbAsync(db => db.WorkspaceUseReservations.AnyAsync(row => row.TaskId == taskId, Token))).ShouldBeFalse(_case);
         }
+
+        public Task<int> LaunchReservationsAsync(Guid taskId) =>
+            InDbAsync(db => db.WorkspaceUseReservations.CountAsync(row => row.TaskId == taskId
+                && row.Kind == WorkspaceReservationKind.Launch && row.Active, Token));
 
         private async Task<bool> CanTakeRunLockAsync()
         {

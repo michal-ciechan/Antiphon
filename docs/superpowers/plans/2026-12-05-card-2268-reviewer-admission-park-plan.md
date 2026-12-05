@@ -296,12 +296,13 @@ The guards ran once at `62219a751b1be17325120fbf2569764b25ea0a55`, using the lea
 
 ### Checkpoints
 
-This is the closed list. Both class operands already exist, and CP-2 is gated on completion of U1–U3. CP-1 is the pinned historical red row and CP-2 is the green Code row. CP-2 selects both classes, with 15 currently discoverable cases plus 34 planned argument cases/methods. Require the specific case roster in the TRX in addition to the floor. Review can rerun at most the primary direct class. Use current effective placement for the portable lane.
+This is the closed list. CP-1 is the pinned historical red row. CP-3 pins the round-two witnesses before their fixes. CP-2 selects both integration classes and includes the three new cases. Require the specific case roster in the TRX in addition to the floor. Review can rerun at most the primary direct class. Use current effective placement for the portable lane.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | U3 red witness | `tests/Antiphon.Tests -> bin-c2268-review-red/` | portable server Review integration | `/*/Antiphon.Tests.Review/ReviewDelegationRunnerApiTests/Real_gateway_parks_when_workspace_admission_is_busy` | V-1/R-1, A-1 | 1 executed, 1 named assertion red, 0 skipped | 1 | 15 |
-| CP-2 | U1–U3 | `tests/Antiphon.Tests -> bin-c2268-review-green/` | portable server Review integration | `/*/Antiphon.Tests.Review/(ReviewDelegationRunnerApiTests*)\|(ReviewPackDispatchApiTests*)/*` | V-1–V-4/R-1–R-7, A-1–A-8 and direct delivery | 49 executed and passed, 0 failed/skipped, every case represented | 49 | 30 |
+| CP-2 | U1–U3 and round-two fixes | `tests/Antiphon.Tests -> bin-c2268-review-green-r2/` | portable server Review integration | `/*/Antiphon.Tests.Review/(ReviewDelegationRunnerApiTests*)\|(ReviewPackDispatchApiTests*)/*` | V-1–V-4/R-1–R-7, A-1–A-8 and direct delivery | 52 executed and passed, 0 failed/skipped, every case represented | 52 | 30 |
+| CP-3 | Round-two red witnesses | `tests/Antiphon.Tests -> bin-c2268-review-red-r2/` | portable server Review integration | `/*/Antiphon.Tests.Review/ReviewDelegationRunnerApiTests/(Failed_park_recovers_the_committed_reviewer)\|(Late_create_releases_the_shared_gate_when_the_review_row_is_held)\|(Park_visibility_and_notification_follow_commit)` | A-8f, A-7n, A-8e and Kafka companion cases | 7 executed, 3 named assertions red and 4 passes, 0 skipped | 7 | 20 |
 
 Run the selected row with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2268-reviewer-admission-park-plan.md --rows <CP-id> --expected-source-sha <full-committed-sha> --row-timeout <15m-or-30m>` and await the final receipt. CP-1 is bound to the red witness source. CP-2 uses the committed Code fix. Use a distinct TRX for each row. The row timeout override sets the listed 2× budget instead of the launcher's default 3× multiplier. Keep the tool's derived total allowance `max(30, 2 × (15 + 30) + 10) = 100 min` for the whole manifest. Record the unedited `CHECKPOINT` line and actual source SHA for each tool-run row.
 
