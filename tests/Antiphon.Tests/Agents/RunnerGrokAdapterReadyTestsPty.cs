@@ -261,12 +261,10 @@ public class RunnerGrokAdapterReadyTestsPty
         return new { path, sha256 = Convert.ToHexStringLower(SHA256.HashData(stream)), version.FileVersion, version.ProductVersion };
     }
 
-    private static async Task<string> ReadHostLogAsync(DirectSessionRunnerClient client, Guid sessionId, CancellationToken ct)
+    private static Task<string> ReadHostLogAsync(DirectSessionRunnerClient client, Guid sessionId, CancellationToken ct)
     {
         var path = Path.Combine(Path.GetDirectoryName(client.PtyHostManifestDir)!, "logs", sessionId.ToString("N") + ".log");
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        return await reader.ReadToEndAsync(ct);
+        return LiveFixtureText.ReadAsync(path, cancellationToken: ct);
     }
 
     private static async Task<SessionRunnerTranscriptDto> WaitForPromptAsync(ISessionRunnerClient client, Guid sessionId, CancellationToken ct)
@@ -340,7 +338,7 @@ public class RunnerGrokAdapterReadyTestsPty
                     ["ANTIPHON_FAKE_LF_ENTER"] = OperatingSystem.IsWindows() ? "0" : "1",
                 }, cwd, 120, 30, SessionId: sessionId), deadline.Token);
                 (await adapter.WaitForReadyAsync(deadline.Token)).ShouldBeTrue();
-                witness = OwnedPtyWitness.Capture(client.PtyHostManifestDir, sessionId);
+                witness = await OwnedPtyWitness.CaptureAsync(client.PtyHostManifestDir, sessionId, deadline.Token);
                 var snapshot = await client.GetSnapshotAsync(sessionId, deadline.Token);
                 snapshot.RenderedScreen.Split('\n')[25][4].ShouldBe(linuxMarker ? '\u276f' : '>');
                 GrokStartupScreen.Classify(snapshot.RenderedScreen).Reason.ShouldBe(GrokStartupReason.Ready);

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Antiphon.Agents.Pty;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -625,7 +626,7 @@ public class FakeClaudeContractTests
         lines.Length.ShouldBeGreaterThanOrEqualTo(
             expected,
             $"transcript at {path} was still {expected - lines.Length} record(s) short at the 10s "
-            + $"deadline. Timing sidecar (process-start → per-record stamps):\n{ReadTimingSidecar(path)}");
+            + $"deadline. Timing sidecar (process-start → per-record stamps):\n{await ReadTimingSidecarAsync(path)}");
         return lines;
     }
 
@@ -638,13 +639,13 @@ public class FakeClaudeContractTests
         return (await reader.ReadToEndAsync()).Split('\n');
     }
 
-    private static string ReadTimingSidecar(string path)
+    private static async Task<string> ReadTimingSidecarAsync(string path)
     {
         try
         {
             var sidecar = path + ".timing";
             return File.Exists(sidecar)
-                ? string.Join("\n", File.ReadAllLines(sidecar))
+                ? (await LiveFixtureText.ReadAsync(sidecar)).ReplaceLineEndings("\n").TrimEnd('\n')
                 : "(no sidecar written — the fake never reached its first append)";
         }
         catch (Exception ex)

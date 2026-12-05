@@ -26,6 +26,14 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         for (var i = 0; i < 2048; i++)
             File.WriteAllText(Path.Combine(cache, $"cache-{i}.txt"), "warm build output");
         File.WriteAllText(Path.Combine(repo, "local.txt"), "untracked input");
+        var outside = Path.Combine(TempDir(), "cache");
+        File.WriteAllText(outside, "external bytes");
+        var alias = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", "bin-earlier")).FullName, "payload");
+        CreateHardLink(outside, alias);
+        var originalOutside = NativeHardLink.Observe(outside);
+        var originalAlias = NativeHardLink.Observe(alias);
+        originalAlias.ShouldBe(originalOutside);
+        originalOutside.Links.ShouldBe(2u);
         var stamped = new List<string>();
         var driver = new ProcessDriver
         {
@@ -45,6 +53,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Report.Source.Start.DirtyFiles.ShouldBe(0);
         ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
         Directory.GetFiles(cache).Length.ShouldBe(2048);
+        File.ReadAllText(alias).ShouldBe("external bytes");
+        File.ReadAllText(outside).ShouldBe("external bytes");
+        NativeHardLink.Observe(alias).ShouldBe(originalAlias, "the earlier output alias must retain its identity and link count");
+        NativeHardLink.Observe(outside).ShouldBe(originalOutside, "the external file must retain its identity and link count");
     }
 
     [Test]
@@ -221,7 +233,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         settlement.Kind.ShouldBe("unreadable", settlement.Detail);
         settlement.Paths.ShouldBe([relative]);
         settlement.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=hard-linked-source");
-        settlement.Detail.ShouldContain("--strict-source detached");
+        settlement.Detail.ShouldContain("remedy: use the assigned worktree and default HEAD and tracked-file checks for task checkpoints.");
+        settlement.Detail.ShouldContain("Resolve the listed paths if Merge or rc needs strict source proof.");
         File.ReadAllText(outside).ShouldBe("external bytes");
     }
 

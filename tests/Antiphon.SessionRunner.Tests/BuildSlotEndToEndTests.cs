@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -56,8 +57,7 @@ public sealed class BuildSlotEndToEndTests
         using var dir = new TempDir();
         var marks = Path.Combine(dir.Path, "marks.txt");
         await using var wrapper = Wrapper.Start(host, dir, "max-hold-real", marks, holdSeconds: 120);
-        await WaitUntilAsync(() => File.Exists(marks) && File.ReadAllText(marks).Contains("max-hold-real start"),
-            "the real wrapper command is running", wrapper);
+        await WaitForMarkAsync(marks, "max-hold-real start", wrapper);
         var lease = host.Broker.List().Leases.Single();
         lease.Pid.ShouldBe(wrapper.Pid);
         lease.HolderAlive.ShouldBeTrue();
@@ -107,9 +107,10 @@ public sealed class BuildSlotEndToEndTests
         a.Output.ShouldContain("BUILD SLOT released");
         b.Output.ShouldContain("BUILD SLOT waiting label=b position=1 occupied=1/1");
         b.Output.ShouldContain("BUILD SLOT granted");
-        var m = Marks(marks);
+        var text = await LiveFixtureText.ReadAsync(marks);
+        var m = Marks(text);
         m.Keys.ShouldBe(["a start", "a end", "b start", "b end"], ignoreOrder: true);
-        m["a end"].ShouldBeLessThanOrEqualTo(m["b start"], "the two holds must not overlap:\n" + File.ReadAllText(marks));
+        m["a end"].ShouldBeLessThanOrEqualTo(m["b start"], "the two holds must not overlap:\n" + text);
         host.Broker.List().Occupied.ShouldBe(0);
     }
 
@@ -121,7 +122,7 @@ public sealed class BuildSlotEndToEndTests
         var marks = Path.Combine(dir.Path, "marks.txt");
 
         await using var a = Wrapper.Start(host, dir, "a", marks, holdSeconds: 120);
-        await WaitUntilAsync(() => File.Exists(marks) && File.ReadAllText(marks).Contains("a start"), "a is running under its lease", a);
+        await WaitForMarkAsync(marks, "a start", a);
         await using var b = Wrapper.Start(host, dir, "b", marks, holdSeconds: 1);
         await WaitUntilAsync(() => host.Broker.List().Waiters.Any(w => w.Label == "b"), "b is queued behind a", b);
 
@@ -130,7 +131,7 @@ public sealed class BuildSlotEndToEndTests
         (await b.ExitAsync()).ShouldBe(0, b.Output);
         b.Output.ShouldContain("BUILD SLOT waiting");
         b.Output.ShouldContain("BUILD SLOT granted");
-        var m = Marks(marks);
+        var m = Marks(await LiveFixtureText.ReadAsync(marks));
         m.ShouldContainKey("b end");
         m.ShouldNotContainKey("a end");
         host.Broker.List().Leases.ShouldNotContain(l => l.Label == "a");
@@ -145,10 +146,31 @@ public sealed class BuildSlotEndToEndTests
         ["SessionRunner:BuildSlots:SweepIntervalMs"] = "1000",
     });
 
-    private static Dictionary<string, long> Marks(string path) =>
-        File.ReadAllLines(path)
-            .Select(l => l.Split(' '))
-            .ToDictionary(p => p[0] + " " + p[1], p => long.Parse(p[2]));
+    private static Dictionary<string, long> Marks(string text)
+    {
+        var marks = new Dictionary<string, long>();
+        using var reader = new StringReader(text);
+        while (reader.ReadLine() is { } line)
+        {
+            var parts = line.Split(' ');
+            marks.Add(parts[0] + " " + parts[1], long.Parse(parts[2]));
+        }
+        return marks;
+    }
+
+    private static async Task WaitForMarkAsync(string path, string mark, Wrapper owner)
+    {
+        try
+        {
+            await LiveFixtureText.WaitForTextAsync(path,
+                text => text.EndsWith('\n') && text.Contains(mark + " ", StringComparison.Ordinal),
+                Deadline, TimeSpan.FromMilliseconds(100));
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Timed out waiting for '{mark}' in {path}\n{owner.Output}", error);
+        }
+    }
 
     private static async Task WaitUntilAsync(Func<bool> condition, string what, Wrapper owner)
     {

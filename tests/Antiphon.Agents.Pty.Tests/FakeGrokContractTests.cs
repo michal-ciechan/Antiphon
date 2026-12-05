@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -802,14 +803,15 @@ public class FakeGrokContractTests
         }
 
         var missing = string.Join(", ", needles.Where(n => !text.Contains(n)));
+        var timing = await ReadTimingSidecarAsync(path);
         text.Length.ShouldBeGreaterThan(
             0,
             $"updates.jsonl at {path} was still missing [{missing}] at the 10s deadline. "
-            + $"Timing sidecar (process-start → per-record stamps):\n{ReadTimingSidecar(path)}");
+            + $"Timing sidecar (process-start → per-record stamps):\n{timing}");
         foreach (var needle in needles)
             text.ShouldContain(needle, customMessage:
                 $"updates.jsonl at {path} was still missing [{needle}] at the 10s deadline. "
-                + $"Timing sidecar:\n{ReadTimingSidecar(path)}\nContents:\n{text}");
+                + $"Timing sidecar:\n{timing}\nContents:\n{text}");
         return text;
     }
 
@@ -821,13 +823,13 @@ public class FakeGrokContractTests
         return await reader.ReadToEndAsync();
     }
 
-    private static string ReadTimingSidecar(string path)
+    private static async Task<string> ReadTimingSidecarAsync(string path)
     {
         try
         {
             var sidecar = path + ".timing";
             return File.Exists(sidecar)
-                ? string.Join("\n", File.ReadAllLines(sidecar))
+                ? (await LiveFixtureText.ReadAsync(sidecar)).ReplaceLineEndings("\n").TrimEnd('\n')
                 : "(no sidecar written — the fake never reached its first append)";
         }
         catch (Exception ex)

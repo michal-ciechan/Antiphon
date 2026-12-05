@@ -600,7 +600,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         string[] args =
         [
             "row", "--name", "replay", "--project", SealFixture.Project, "--output-path", "bin-proof/",
-            "--filter", "/*/*/Sample/alpha", "--no-build", "--expected-source-sha", fixture.Source.Commit!,
+            "--filter", "/*/*/Sample/alpha", "--no-build", "--strict-source", "--expected-source-sha", fixture.Source.Commit!,
         ];
         var runtime = new CheckpointApp.Runtime
         {
@@ -626,7 +626,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
             exit.ShouldBe(ExitCodes.Green, output.ToString());
             replay.Builds.ShouldBeEmpty();
             SealFixture.Properties(replay.Rows.ShouldHaveSingleItem()).ShouldBe(properties);
-            output.ToString().ShouldContain("buildSource=verified");
+            output.ToString().ShouldContain("buildSource=verified sourceMode=strict");
             replay.Rows.Clear();
             output.GetStringBuilder().Clear();
         }
@@ -636,7 +636,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
     [Test]
     public async Task ordinary_warm_replay_requires_a_verified_binding_and_gate()
     {
-        var fixture = NewSealFixture();
+        var fixture = NewSealFixture(SourceEvidence.HeadMode);
         fixture.Seed();
         var producer = new SealDriver(fixture);
         using (var cache = fixture.Open())
@@ -684,7 +684,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         var admitted = await Antiphon.Checkpoints.Program.RunAsync(explicitLayout, runtime);
         admitted.ShouldBe(ExitCodes.Green, output.ToString());
         SealFixture.Properties(replay.Rows.ShouldHaveSingleItem()).ShouldBe(properties);
-        output.ToString().ShouldContain("buildSource=verified");
+        output.ToString().ShouldContain("buildSource=verified sourceMode=head");
     }
 
     [Test]
@@ -889,7 +889,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
     private static string Describe(SchedulerResult result) =>
         string.Join(Environment.NewLine, result.Rows.Select(row => row.State + " " + row.Line + " " + row.Output));
 
-    private SealFixture NewSealFixture()
+    private SealFixture NewSealFixture(string sourceMode = SourceEvidence.StrictMode)
     {
         // The scope's ownership marker belongs to its parent, outside the fixture Git root.
         var root = Path.Combine(TempDir(), "repo");
@@ -906,13 +906,15 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         var author = new LibGit2Sharp.Signature("Checkpoint Test", "checkpoint@example.invalid", DateTimeOffset.UtcNow);
         repo.Commit("seed", author, author, new LibGit2Sharp.CommitOptions());
         File.WriteAllText(Path.Combine(root, "ledger-input.txt"), "original input");
-        var source = new SourceSnapshot().Capture(root);
+        var source = sourceMode == SourceEvidence.HeadMode
+            ? SourceSnapshot.CaptureHead(root)
+            : new SourceSnapshot().Capture(root);
         source.CaptureStatus.ShouldBe("known", source.ErrorCode);
         source.DirtyFiles.ShouldBe(0);
-        return new SealFixture(root, source);
+        return new SealFixture(root, source, sourceMode);
     }
 
-    private sealed class SealFixture(string root, SourceObservation source)
+    private sealed class SealFixture(string root, SourceObservation source, string sourceMode)
     {
         internal const string Project = "App/App.csproj";
         private const string OutputProperty = "--property:OutputPath=";
@@ -977,6 +979,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
             }
             var state = new RunState { RunId = id, StartedAt = DateTimeOffset.UtcNow };
             state.Source.Start = source;
+            state.Source.SourceMode = sourceMode;
             return new RunScheduler(driver, new RuntimePlatform(), clock ?? TimeProvider.System).RunAsync(new SchedulerRequest
             {
                 Manifest = manifest, Rows = manifest.Checkpoints, State = state,
