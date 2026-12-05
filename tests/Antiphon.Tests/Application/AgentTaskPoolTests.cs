@@ -151,6 +151,19 @@ public class AgentTaskPoolTests
             assigned.AgentSessionId.ShouldBe(sessionId);
             if (!standing)
                 assigned.TokenHash.ShouldBe(hash);
+            if (worker == "warm" && transport == "answered")
+            {
+                var marker = DelegationReportFormatter.TaskMarker(next.Id);
+                var brief = (await verify.SessionQueuedMessages
+                    .Where(row => row.ExecutionTaskId == next.Id && row.Body.Contains(marker))
+                    .ToListAsync()).ShouldHaveSingleItem();
+                var prompts = await verify.TranscriptEntries
+                    .Where(row => row.AgentSessionId == sessionId && row.Kind == TranscriptKinds.UserPrompt
+                        && row.Text != null && row.Text.Contains(marker))
+                    .Select(row => row.Text!).ToListAsync();
+                var prompt = prompts.ShouldHaveSingleItem("the warm recipient must receive exactly one B brief");
+                PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt).ShouldBeTrue();
+            }
         }
         environment.GetValueOrDefault("ANTIPHON_TASK_ID").ShouldBe(standing ? null : prior.Id.ToString("D"));
 
@@ -207,7 +220,7 @@ public class AgentTaskPoolTests
                 OwnerClock = () => time,
                 OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
                 Delay = (span, ct) => { ct.ThrowIfCancellationRequested(); time += span; return Task.CompletedTask; },
-                SourceCapture = _ => Antiphon.Tests.Checkpoints.CheckpointFixtures.CleanSource(),
+                SourceCapture = _ => CleanCheckpointSource(),
                 SourceBranch = "warm-handoff",
                 ToolDirectory = tool,
                 Launch = _ => { launches++; return Environment.ProcessId; },
@@ -238,6 +251,166 @@ public class AgentTaskPoolTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => send(request, cancellationToken);
+    }
+
+    [Test]
+    public async Task requeue_revokes_a_running_checkpoint_and_releases_its_slot()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var (_, stopper, provider) = CreateHarness(connectionString: schema.ConnectionString);
+        await using var owned = provider;
+        stopper.StopsSessionsIn = null;
+        var (agentId, sessionId) = await SeedWarmAgentAsync(workspace.Path, AgentModelLevel.Medium, 0,
+            connectionString: schema.ConnectionString);
+        var task = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium, pinnedAgentId: agentId,
+            connectionString: schema.ConnectionString);
+        var (token, hash) = AgentTaskService.NewToken();
+        await using (var db = CreateContext(schema.ConnectionString))
+        {
+            var row = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
+            row.AgentSessionId = sessionId;
+            row.Status = AgentTaskStatus.Working;
+            row.Attempt = 1;
+            row.TokenHash = hash;
+            await db.SaveChangesAsync();
+        }
+
+        var endpointDenied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new CheckpointOwnerHttpHandler(async (request, ct) =>
+        {
+            request.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
+            await using var scope = provider.CreateAsyncScope();
+            try
+            {
+                var assignment = await scope.ServiceProvider.GetRequiredService<AgentTaskService>()
+                    .ReadCurrentAssignmentAsync(request.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single(), ct);
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(assignment, JsonSerializerOptions.Web)),
+                };
+            }
+            catch (ForbiddenException)
+            {
+                endpointDenied.TrySetResult();
+                return new(HttpStatusCode.Forbidden);
+            }
+        });
+        var manifest = new CheckpointTool.CheckpointManifest
+        {
+            Checkpoints = [new() { Id = "CP-1", After = ["proof"], Command = "true", EstimatedMinutes = 1 }],
+        };
+        string? EnvironmentValue(string name) => name switch
+        {
+            "ANTIPHON_TASK_TOKEN" => token,
+            "ANTIPHON_TASK_ID" => task.Id.ToString("D"),
+            "ANTIPHON_SESSION_ID" => sessionId.ToString("D"),
+            "ANTIPHON_API" => "http://assignment.test",
+            _ => null,
+        };
+        var run = CheckpointTool.CheckpointApp.CreateRun(manifest, new CheckpointTool.RunRequest
+        {
+            OwnerTaskId = task.Id.ToString("D"),
+            OwnerSessionId = sessionId.ToString("D"),
+            OwnerAttempt = 1,
+        }, workspace.Path, new() { SourceCapture = _ => CleanCheckpointSource() });
+        var slots = new CheckpointProofSlots();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var poll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryDelay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delays = 0;
+        var driver = new CheckpointProofDriver(async ct =>
+        {
+            entered.TrySetResult();
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                canceled.TrySetResult();
+                throw;
+            }
+            return new CheckpointTool.DriverResult(0, "", "");
+        });
+        using var abort = new CancellationTokenSource();
+        var execute = CheckpointTool.CheckpointApp.ExecuteAsync(run, abort.Token, new()
+        {
+            EnvironmentLookup = EnvironmentValue,
+            OwnerHandler = handler,
+            SourceCapture = _ => CleanCheckpointSource(),
+            Driver = driver,
+            Slots = slots,
+            Delay = (_, ct) =>
+            {
+                if (Interlocked.Increment(ref delays) == 1)
+                    return poll.Task.WaitAsync(ct);
+                retryDelay.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            },
+        });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            slots.LiveCount.ShouldBe(1);
+            await using (var scope = provider.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(task.Id, CancellationToken.None);
+            await using (var db = CreateContext(schema.ConnectionString))
+            {
+                var row = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
+                row.Attempt.ShouldBe(2);
+                row.TokenHash.ShouldBe(AgentTaskService.HashToken(AgentTaskService.RawTokens[task.Id]));
+                (row.TokenHash == hash).ShouldBeFalse("retry must rotate the credential");
+            }
+
+            poll.TrySetResult();
+            await endpointDenied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            (await Task.WhenAny(canceled.Task, retryDelay.Task).WaitAsync(TimeSpan.FromSeconds(5)))
+                .ShouldBe(canceled.Task, "the revoked credential must cancel the active driver immediately");
+            (await execute.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(11);
+            slots.LiveCount.ShouldBe(0);
+            var state = new CheckpointTool.RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
+            state.Reason.ShouldBe("owner-replaced");
+            state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(11);
+            File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("reason=owner-replaced");
+        }
+        finally
+        {
+            AgentTaskService.RawTokens.TryRemove(task.Id, out _);
+            await abort.CancelAsync();
+            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    private static CheckpointTool.SourceObservation CleanCheckpointSource() =>
+        new(new string('a', 40), 0, new string('1', 64), DateTimeOffset.UtcNow, "known");
+
+    private sealed class CheckpointProofDriver(Func<CancellationToken, Task<CheckpointTool.DriverResult>> run)
+        : CheckpointTool.IDriver
+    {
+        public Task<CheckpointTool.DriverResult> RunAsync(CheckpointTool.DriverRequest request, CancellationToken ct) => run(ct);
+        public void Kill(bool entireProcessTree) { }
+    }
+
+    private sealed class CheckpointProofSlots : CheckpointTool.IBuildSlotClient
+    {
+        private int _liveCount;
+        public int LiveCount => Volatile.Read(ref _liveCount);
+
+        public Task<CheckpointTool.SlotSession> ProbeAsync(CancellationToken ct) => Task.FromResult(new CheckpointTool.SlotSession("enabled", 4));
+
+        public Task<CheckpointTool.SlotLease> AcquireAsync(CheckpointTool.SlotSession session, string label, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _liveCount);
+            return Task.FromResult(new CheckpointTool.SlotLease
+            {
+                State = "granted",
+                MaxCpuCount = 4,
+                ReleaseAsync = _ =>
+                {
+                    Interlocked.Decrement(ref _liveCount);
+                    return Task.CompletedTask;
+                },
+            });
+        }
     }
 
     [Test]

@@ -219,7 +219,12 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
                 Launch = _ => { launches++; return Environment.ProcessId; },
             });
 
-        started.ExitCode.ShouldBe(failure is null ? ExitCodes.Green : ExitCodes.OwnerEnded, output.ToString());
+        started.ExitCode.ShouldBe(failure switch
+        {
+            null => ExitCodes.Green,
+            "owner-ended" => ExitCodes.OwnerEnded,
+            _ => 10,
+        }, output.ToString());
         if (failure is null)
         {
             var pinned = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
@@ -241,6 +246,33 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         handler.AssignmentCalls.ShouldBe(attempts);
         handler.OtherTaskCalls.ShouldBe(0);
         handler.Calls.ShouldBe(0, "one assignment read supplies both identity and state");
+    }
+
+    [Test]
+    public async Task executor_reports_unverified_admission_without_running_a_row()
+    {
+        var handler = new OwnerHandler { Assignment = _ => new(HttpStatusCode.Forbidden) };
+        var clock = new FastUncertaintyClock();
+        var driver = new FakeDriver();
+        var run = NewBoundRun(attempt: 1);
+        var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, new CheckpointApp.Runtime
+        {
+            EnvironmentLookup = OwnerEnvironment(),
+            OwnerHandler = handler,
+            Driver = driver,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            Delay = clock.Delay,
+            OwnerClock = clock.Now,
+            OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
+        });
+
+        driver.Count(_ => true).ShouldBe(0);
+        var state = new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
+        state.Reason.ShouldBe("owner-unverified");
+        exit.ShouldBe(10, "an executor that could not verify its credential must report unverified admission");
+        state.ExitCode.ShouldBe(10);
+        state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(10);
+        File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=10");
     }
 
     [Test]
