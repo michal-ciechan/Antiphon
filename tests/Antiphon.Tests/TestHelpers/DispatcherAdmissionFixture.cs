@@ -21,6 +21,8 @@ namespace Antiphon.Tests.TestHelpers;
 
 internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
 {
+    private const int PollIntervalSeconds = 5;
+
     public IsolatedTestSchema Schema { get; private set; } = null!;
     public PhoneHomeTestHost Host { get; private set; } = null!;
     private IAsyncDisposable _peer = null!;
@@ -72,7 +74,7 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
         services.AddSingleton(Options.Create(new DelegationSettings
         {
-            Enabled = true, PollIntervalSeconds = 5, MaxConcurrentTasks = 512, AllowedRoots = ["/", "C:\\"],
+            Enabled = true, PollIntervalSeconds = PollIntervalSeconds, MaxConcurrentTasks = 512, AllowedRoots = ["/", "C:\\"],
         }));
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
         services.AddOptions<AgentRegistrySettings>().Configure(s =>
@@ -170,19 +172,25 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         Cols = 120, Rows = 30, CreatedAt = now, StartedAt = now, LastSeenAt = now,
     };
 
-    public async Task StartHeldAsync()
+    public async Task StartHeldWithSweepAsync()
     {
+        // Seed the sentinel before the first maintenance poll. Both loops can then
+        // start on the same tick, without a clock advance racing maintenance rearm.
+        await SeedWatchdogSentinelAsync();
         await Service.StartAsync(default);
-        await WaitUntilAsync(() => Task.FromResult(Clock.HasPoll), "initial poll armed");
-        var initialPolls = Clock.Polls;
-        Clock.Advance(TimeSpan.FromSeconds(5));
+        var interval = TimeSpan.FromSeconds(PollIntervalSeconds);
+        await WaitUntilAsync(() => Task.FromResult(Clock.TimersDueIn(interval) == 2),
+            "initial admission and maintenance polls armed");
+        Clock.Advance(interval);
+        await SweepEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
         await WaitUntilAsync(async () => (await HeldAsync())?.Contains("capacity", StringComparison.OrdinalIgnoreCase) == true,
             "candidate held on runner capacity");
-        await WaitUntilAsync(() => Task.FromResult(Clock.Polls >= initialPolls && Logger.Active == 0), "loop timers rearmed");
+        await WaitUntilAsync(() => Task.FromResult(Clock.HasTimer(interval) && Logger.Active == 0), "admission poll rearmed");
         Waiters.IsEmpty.ShouldBeTrue("capacity holds do not register lease waiters");
     }
 
-    public async Task ArmSweepAsync()
+    private async Task SeedWatchdogSentinelAsync()
     {
         await using var db = Read();
         var now = Clock.GetUtcNow().UtcDateTime;
@@ -203,8 +211,6 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
             Origin = QueuedMessageOrigin.Delegation, Sequence = 1, CreatedAt = now.AddHours(-1),
         });
         await db.SaveChangesAsync();
-        Clock.Advance(TimeSpan.FromSeconds(5));
-        await SweepEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     public async Task FreeSeatAsync()
@@ -308,8 +314,15 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
     {
         private readonly FakeTimeProvider _inner = new(DateTimeOffset.UtcNow);
         private readonly ConcurrentQueue<ArmedTimer> _timers = new();
-        public int Polls => _timers.Count(t => !t.Disposed && t.Due > GetUtcNow() && t.Due <= GetUtcNow().AddSeconds(5));
-        public bool HasPoll => Polls > 0;
+        public bool HasPoll
+        {
+            get
+            {
+                var now = GetUtcNow();
+                var nextPoll = now.AddSeconds(PollIntervalSeconds);
+                return _timers.Any(t => !t.Disposed && t.Due > now && t.Due <= nextPoll);
+            }
+        }
         public int TimersDueIn(TimeSpan delay) => _timers.Count(t => !t.Disposed && t.Due == GetUtcNow() + delay);
         public bool HasTimer(TimeSpan delay) => TimersDueIn(delay) > 0;
         public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
