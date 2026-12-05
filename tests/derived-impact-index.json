@@ -19090,20 +19090,21 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 54,
+      "classes": 55,
       "reason": "cap",
-      "owed": 29,
+      "owed": 30,
       "first": [
+        "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
-        "DevAspireTests",
-        "DindRunnerContractTests"
+        "DevAspireTests"
       ],
       "owedClasses": [
+        "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
@@ -51272,11 +51273,11 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C1818GcOwnerRobustnessTests",
-        "C487ReadOnlyCleanupWitnessTests",
         "CheckpointCleanSourceTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
         "GitWorkspaceRepositoryProbeTests",
+        "LandDeliveryFixtureProbeTests",
         "LandGraphAuditCleanupTests",
         "LandNonCodeSkipTests",
         "LibGit2WorktreeAddVsGitTests",
