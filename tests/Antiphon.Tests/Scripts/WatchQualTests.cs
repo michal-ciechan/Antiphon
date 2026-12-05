@@ -223,11 +223,79 @@ public sealed class WatchQualTests
         world.Follow(timing, "--once").Lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
     }
 
+    private static string AllSkipTrx(string identity, string reason) => $$"""
+        <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+          <Results><UnitTestResult testId="uid-1" testName="{{identity}}" outcome="NotExecuted">
+            <Output><DebugTrace>Skipped: {{reason}}</DebugTrace></Output>
+          </UnitTestResult></Results>
+          <TestDefinitions><UnitTest id="uid-1"><TestMethod className="Ns.SampleClass" name="SampleMethod" /></UnitTest></TestDefinitions>
+          <ResultSummary outcome="Failed"><Counters total="1" executed="0" passed="0" failed="0" notExecuted="1" /></ResultSummary>
+        </TestRun>
+        """;
+
+    private static Func<string, WatchQualOptions> PrepareChunkFollow(NightlyChunkWorld world, string suite)
+    {
+        var run = NightlyChunkWorld.InvocationId;
+        var heartbeat = world.Fixture.PathOf("heartbeat.json");
+        Directory.CreateDirectory(world.TimingRoot);
+        File.WriteAllText(world.LogPath("dispatch-schedule.json"), $$"""
+            {"format":"antiphon-nightly-dispatch-v1","runId":"{{run}}","attempt":"1","entries":[{"suite":"{{suite}}","chunk":"all"}]}
+            """);
+        File.WriteAllText(world.Fixture.PathOf("timing-root", "active-chunk.json"), $$"""
+            {"state":"Idle","generation":1,"runId":"{{run}}","attempt":"1"}
+            """);
+        File.WriteAllText(heartbeat, $$"""{"utc":"2026-11-10T12:00:00Z","runId":"{{run}}"}""");
+        return state => WatchQualOptions.Parse([
+            "--follow", "--once", "--until", "any-failure", "--log-dir", world.LogRoot,
+            "--timing-root", world.TimingRoot, "--heartbeat", heartbeat, "--state-file", state]);
+    }
+
+    private static (int Exit, string[] Lines) WatchChunkFollow(WatchQualOptions options)
+    {
+        var writer = new FlushedLines(null);
+        var host = QualificationEtaTests.Host(writer, new StringWriter(), new FakeTimeProvider(Start));
+        return (WatchQual.Run(options, host, new FileSystem()), Lines(writer));
+    }
+
     [Test]
     [NotInParallel("QualificationTimingTests")]
-    [Arguments(true)]
-    [Arguments(false)]
-    public void FollowUsesTheNativeVerdictForZeroExecutedPlatformSkips(bool approved)
+    [Arguments(0)]
+    [Arguments(1)]
+    public void FollowReportsClientExitWithJson(int clientExit)
+    {
+        using var world = new NightlyChunkWorld(launch =>
+        {
+            var jsonPath = launch.Arguments.Last();
+            File.WriteAllText(jsonPath, JsonSerializer.Serialize(new
+            {
+                numPassedTests = clientExit == 0 ? 1 : 0, numFailedTests = clientExit == 0 ? 0 : 1,
+            }));
+            return new NightlyLaunchResult { ExitCode = clientExit, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
+        }, "watch-qual-client");
+        var state = world.Fixture.PathOf("follow.json");
+        var options = PrepareChunkFollow(world, "client")(state);
+        var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite("client", native: false), NightlyChunkWorld.Chunk());
+        outcome.OverallFailed.ShouldBe(clientExit != 0);
+        outcome.Row!["result"].ShouldBe(clientExit == 0 ? "pass" : "FAIL");
+        File.Exists(world.LogPath("client-all.json")).ShouldBeTrue();
+
+        var (exit, lines) = WatchChunkFollow(options);
+
+        exit.ShouldBe(clientExit == 0 ? 0 : 1, string.Join("\n", lines));
+        if (clientExit != 0) lines.ShouldContain("FAIL chunk=client-all reason=client-failed");
+        else lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
+        using var saved = JsonDocument.Parse(File.ReadAllText(state));
+        saved.RootElement.GetProperty("chunks").GetProperty("client-all").GetProperty("status").GetString()
+            .ShouldBe(clientExit == 0 ? "completed" : "failed");
+    }
+
+    [Test]
+    [NotInParallel("QualificationTimingTests")]
+    [Arguments(0, true, true)]
+    [Arguments(2, true, false)]
+    [Arguments(8, true, true)]
+    [Arguments(8, false, false)]
+    public void FollowUsesTheNativeVerdictForZeroExecutedPlatformSkips(int nativeExit, bool rostered, bool approved)
     {
         const string reason = "requires a different platform";
         const string identity = "Ns.SampleClass.SampleMethod";
@@ -235,57 +303,33 @@ public sealed class WatchQualTests
         // TUnit reports Skipped in execution diagnostics and NotExecuted in the TRX.
         var fake = FakeTestHost.NativePass(
             [new NightlyTrxRow("uid-1", "Ns.SampleClass", "SampleMethod", "Skipped")], NightlyChunkWorld.Nodes);
-        static (int Exit, string[] Lines) Watch(WatchQualOptions options)
-        {
-            var writer = new FlushedLines(null);
-            var host = QualificationEtaTests.Host(writer, new StringWriter(), new FakeTimeProvider(Start));
-            return (WatchQual.Run(options, host, new FileSystem()), Lines(writer));
-        }
-
-        WatchQualOptions? options = null;
+        WatchQualOptions options = null!;
         (int Exit, string[] Lines) beforeVerdict = (2, []);
         using var world = new NightlyChunkWorld(launch =>
         {
             fake(launch);
-            File.WriteAllText(Path.Combine(Path.GetDirectoryName(launch.LogPath)!, chunk + ".trx"), $$"""
-                <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
-                  <Results><UnitTestResult testId="uid-1" testName="{{identity}}" outcome="NotExecuted">
-                    <Output><DebugTrace>Skipped: {{reason}}</DebugTrace></Output>
-                  </UnitTestResult></Results>
-                  <TestDefinitions><UnitTest id="uid-1"><TestMethod className="Ns.SampleClass" name="SampleMethod" /></UnitTest></TestDefinitions>
-                  <ResultSummary outcome="Failed"><Counters total="1" executed="0" passed="0" failed="0" notExecuted="1" /></ResultSummary>
-                </TestRun>
-                """);
-            beforeVerdict = Watch(options!);
-            return new NightlyLaunchResult { ExitCode = 8, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(launch.LogPath)!, chunk + ".trx"), AllSkipTrx(identity, reason));
+            beforeVerdict = WatchChunkFollow(options);
+            return new NightlyLaunchResult { ExitCode = nativeExit, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
         }, "watch-qual-skip");
-        var run = NightlyChunkWorld.InvocationId;
-        var state = world.Fixture.PathOf("follow.json");
-        var heartbeat = world.Fixture.PathOf("heartbeat.json");
-        Directory.CreateDirectory(world.TimingRoot);
-        File.WriteAllText(world.LogPath("dispatch-schedule.json"), $$"""
-            {"format":"antiphon-nightly-dispatch-v1","runId":"{{run}}","attempt":"1","entries":[{"suite":"antiphon","chunk":"all"}]}
-            """);
-        File.WriteAllText(world.Fixture.PathOf("timing-root", "active-chunk.json"), $$"""
-            {"state":"Idle","generation":1,"runId":"{{run}}","attempt":"1"}
-            """);
-        File.WriteAllText(heartbeat, $$"""{"utc":"2026-11-10T12:00:00Z","runId":"{{run}}"}""");
-        WatchQualOptions Options(string statePath) => WatchQualOptions.Parse([
-            "--follow", "--once", "--until", "any-failure", "--log-dir", world.LogRoot,
-            "--timing-root", world.TimingRoot, "--heartbeat", heartbeat, "--state-file", statePath]);
-        options = Options(state);
+        var followOptions = PrepareChunkFollow(world, "antiphon");
+        options = followOptions(world.Fixture.PathOf("follow.json"));
         var context = world.Context();
-        context.ExpectedSkipRoster = approved ? new[] { ExpectedPlatformSkipRosterTests.Entry("windows", identity, reason) } : Array.Empty<object>();
+        context.ExpectedSkipRoster = rostered ? new[] { ExpectedPlatformSkipRosterTests.Entry("windows", identity, reason) } : Array.Empty<object>();
         var outcome = NightlyChunkRunner.Run(context, world.Suite(), NightlyChunkWorld.Chunk());
         outcome.OverallFailed.ShouldBe(!approved, string.Join(", ", outcome.Reasons));
         outcome.Row!["result"].ShouldBe(approved ? "pass" : "FAIL");
 
         // Re-arm after the producer has published its verdict with a fresh state path.
         var afterState = world.Fixture.PathOf("after.json");
-        var (exit, lines) = Watch(Options(afterState));
-        exit.ShouldBe(approved ? 0 : 1, string.Join("\n", lines));
-        if (approved) lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
+        var (exit, lines) = WatchChunkFollow(followOptions(afterState));
+        if (approved)
+        {
+            lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
+            lines.ShouldContain("HEARTBEAT done=1 outstanding=0 running=none etaLowerBoundSeconds=0 unpriced=0");
+        }
         else lines.ShouldContain($"FAIL chunk={chunk} reason=trx-summary-failed");
+        exit.ShouldBe(approved ? 0 : 1, string.Join("\n", lines));
         using var saved = JsonDocument.Parse(File.ReadAllText(afterState));
         saved.RootElement.GetProperty("chunks").GetProperty(chunk).GetProperty("status").GetString()
             .ShouldBe(approved ? "completed" : "failed");
@@ -297,19 +341,37 @@ public sealed class WatchQualTests
         var sidecar = JsonNode.Parse(File.ReadAllText(sidecarPath))!.AsObject();
         sidecar["allSkipVerdict"]!["attempt"] = "foreign";
         File.WriteAllText(sidecarPath, sidecar.ToJsonString());
-        var foreign = Watch(Options(world.Fixture.PathOf("foreign.json")));
+        var foreign = WatchChunkFollow(followOptions(world.Fixture.PathOf("foreign.json")));
         foreign.Exit.ShouldBe(0);
         foreign.Lines.ShouldContain("HEARTBEAT done=0 outstanding=1 running=none etaLowerBoundSeconds=0 unpriced=1");
+    }
 
-        sidecar.Remove("allSkipVerdict");
-        File.WriteAllText(sidecarPath, sidecar.ToJsonString());
-        File.WriteAllText(world.LogPath("summary.json"), $$"""
-            {"runId":"{{run}}","completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true,
-             "suites":[{"id":"antiphon","chunk":"all","result":"pass","exitCode":8,"timedOut":false,"processExitTolerated":true}]}
+    [Test]
+    [Arguments(""" ,"attempt":"1" """, "", true)]
+    [Arguments(""" ,"selection":{"attempt":1} """, "", true)]
+    [Arguments("", """ ,"runId":"fixture","attempt":"1" """, true)]
+    [Arguments("", "", false)]
+    [Arguments(""" ,"selection":{"attempt":2} """, "", false)]
+    [Arguments(""" ,"selection":{"attempt":1} """, """ ,"runId":"fixture","attempt":"2" """, false)]
+    [Arguments(""" ,"selection":{"attempt":1} """, """ ,"runId":"foreign","attempt":"1" """, false)]
+    public void FollowRequiresAttemptEvidenceForLegacySkipApproval(string summaryFields, string rowFields, bool approved)
+    {
+        var world = new World();
+        var timing = world.PrepareFollow("one");
+        world.WriteTrx("server-one.trx", AllSkipTrx("Ns.SampleClass.SampleMethod", "requires a different platform"));
+        world.Files.File.WriteAllText(world.Files.Path.Combine(world.Logs, "summary.json"), $$"""
+            {"runId":"fixture","completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true{{summaryFields}},
+             "suites":[{"id":"server","chunk":"one","result":"pass","exitCode":8,"timedOut":false,"processExitTolerated":true{{rowFields}}}]}
             """);
-        var legacy = Watch(Options(world.Fixture.PathOf("legacy.json")));
-        legacy.Exit.ShouldBe(0, string.Join("\n", legacy.Lines));
-        legacy.Lines.ShouldBe(["COMPLETED exit=0 testsPassed=true coverageComplete=true trx=1 scheduled=1"]);
+
+        var (exit, lines) = world.Follow(timing, "--once", "--until", "any-failure");
+
+        exit.ShouldBe(approved ? 0 : 1, string.Join("\n", lines));
+        if (approved) lines.ShouldBe(["COMPLETED exit=0 testsPassed=true coverageComplete=true trx=1 scheduled=1"]);
+        else lines.ShouldContain("FAIL chunk=server-one reason=trx-summary-failed");
+        using var saved = JsonDocument.Parse(world.Files.File.ReadAllText(world.State));
+        saved.RootElement.GetProperty("chunks").GetProperty("server-one").GetProperty("status").GetString()
+            .ShouldBe(approved ? "completed" : "failed");
     }
 
     [Test]
