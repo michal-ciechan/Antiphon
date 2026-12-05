@@ -49566,7 +49566,9 @@
         "CheckpointLaunchCleanupTests",
         "CheckpointToolCopyCleanupTests",
         "LoadTimeoutBoundWitnessTests",
+        "MultiRunnerRecoveryTests",
         "PhoneHomeBackpressureTests",
+        "PhoneHomeDeferredKillTests",
         "PhoneHomeRestartResumeTests",
         "SessionRuntimeActionTests",
         "WorktreeRetirementRaceTests"
