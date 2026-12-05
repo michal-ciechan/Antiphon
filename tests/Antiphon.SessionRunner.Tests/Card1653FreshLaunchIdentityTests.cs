@@ -1,6 +1,7 @@
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -73,7 +74,7 @@ public class Card1653FreshLaunchIdentityTests
             }
 
             File.Exists(pidFile).ShouldBeTrue("the fake host source ran");
-            var hostPid = int.Parse(File.ReadAllText(pidFile).Trim());
+            var hostPid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim());
             var probe = new SystemProcessLivenessProbe();
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (probe.IsAlive(hostPid, DateTime.UtcNow) && DateTime.UtcNow < deadline)
@@ -82,7 +83,8 @@ public class Card1653FreshLaunchIdentityTests
         }
         finally
         {
-            if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
+            if (File.Exists(pidFile)
+                && int.TryParse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim(), out var pid))
                 try { using var host = System.Diagnostics.Process.GetProcessById(pid); host.Kill(); } catch { }
             await runtime.DisposeAsync();
         }

@@ -40,7 +40,7 @@ public class FakeGrokContractTests
             var held = await WaitForUpdatesAsync(native, "user_message_chunk", "distinctive held prompt");
             held.ShouldNotContain("turn_completed");
             File.Exists(gate + ".held").ShouldBeTrue();
-            (await File.ReadAllTextAsync(native)).ShouldNotContain("turn_completed");
+            (await LiveFixtureText.ReadWithRetryAsync(native)).ShouldNotContain("turn_completed");
             await File.WriteAllTextAsync(gate + ".release", "release");
             var completed = await WaitForUpdatesAsync(native, "turn_completed", "end_turn");
             completed.Split("user_message_chunk").Length.ShouldBe(2);

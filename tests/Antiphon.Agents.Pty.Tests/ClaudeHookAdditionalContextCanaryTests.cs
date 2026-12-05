@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -94,7 +95,7 @@ public class ClaudeHookAdditionalContextCanaryTests
         Console.WriteLine($"TURN1 RESULT:\n{turn1Text}");
 
         var hookRecords = ReadHookLog(sandbox.LogPath);
-        Console.WriteLine($"HOOK LOG ({hookRecords.Count} record(s)):\n{File.ReadAllText(sandbox.LogPath)}");
+        Console.WriteLine($"HOOK LOG ({hookRecords.Count} record(s)):\n{await LiveFixtureText.ReadWithRetryAsync(sandbox.LogPath)}");
         hookRecords.Count.ShouldBeGreaterThan(0,
             "the Read must have fired PreToolUse (empty hook log = call blocked or hook not invoked)");
 
@@ -256,7 +257,7 @@ public class ClaudeHookAdditionalContextCanaryTests
         Console.WriteLine($"SUBAGENT EXIT: {run.ExitCode}");
         Console.WriteLine($"SUBAGENT STDERR:\n{TrimForLog(run.Stderr)}");
         Console.WriteLine($"SUBAGENT STDOUT:\n{TrimForLog(run.Stdout)}");
-        Console.WriteLine($"HOOK LOG:\n{(File.Exists(sandbox.LogPath) ? File.ReadAllText(sandbox.LogPath) : "<missing>")}");
+        Console.WriteLine($"HOOK LOG:\n{(File.Exists(sandbox.LogPath) ? await LiveFixtureText.ReadWithRetryAsync(sandbox.LogPath) : "<missing>")}");
 
         if (run.ExitCode != 0)
             throw new SkipTestException("subagent prompt did not complete; not an S0 failure. stderr:\n" + run.Stderr);
@@ -329,7 +330,7 @@ public class ClaudeHookAdditionalContextCanaryTests
         var records = new List<HookLogRecord>();
         if (!File.Exists(path))
             return records;
-        foreach (var line in File.ReadAllLines(path))
+        foreach (var line in LiveFixtureText.ReadCompleteLinesWithRetryAsync(path).GetAwaiter().GetResult())
         {
             if (string.IsNullOrWhiteSpace(line))
                 continue;

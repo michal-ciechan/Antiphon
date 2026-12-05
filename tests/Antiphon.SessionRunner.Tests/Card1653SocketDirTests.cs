@@ -364,7 +364,7 @@ public class Card1653SocketDirTests
                 .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
 
             File.Exists(pidFile).ShouldBeTrue("the fake host source ran");
-            var hostPid = int.Parse(File.ReadAllText(pidFile).Trim());
+            var hostPid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim());
             var probe = new SystemProcessLivenessProbe();
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (probe.IsAlive(hostPid, DateTime.UtcNow) && DateTime.UtcNow < deadline)
@@ -656,7 +656,8 @@ public class Card1653SocketDirTests
 
     private static void KillPidFile(string pidFile)
     {
-        if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
+        if (File.Exists(pidFile)
+            && int.TryParse(LiveFixtureText.ReadWithRetryAsync(pidFile).GetAwaiter().GetResult().Trim(), out var pid))
             KillBestEffort(pid);
     }
 

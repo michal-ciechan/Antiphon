@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -156,17 +157,9 @@ public class C1793SessionPwshCacheTests
 
     private static string OutFile() => Path.Combine(Path.GetTempPath(), $"c1793-cache-{Guid.NewGuid():N}.txt");
 
-    private static async Task<string> ReadWhenWrittenAsync(string path)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (File.Exists(path))
-                return await File.ReadAllTextAsync(path);
-            await Task.Delay(100);
-        }
-        throw new TimeoutException($"the child never wrote {path} within 30s");
-    }
+    private static Task<string> ReadWhenWrittenAsync(string path) =>
+        LiveFixtureText.WaitForTextAsync(path, static text => text.Contains('|'),
+            TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(100));
 
     private static async Task WaitGoneAsync(string directory)
     {

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Antiphon.Tests.TestHelpers;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
 
@@ -155,7 +156,7 @@ public class PtyPasteMarkerExperiments
                     NodeStdinProbe.NodeExe, ["-e", script],
                     AppContext.BaseDirectory, null, 120, 30, dll);
                 var ok = await host.WaitForAsync("CONPTY-OK", TimeSpan.FromSeconds(10));
-                var said = File.Exists(f) ? File.ReadAllText(f) : "<no file>";
+                var said = File.Exists(f) ? await LiveFixtureText.ReadWithRetryAsync(f) : "<no file>";
                 Line($"{name}	sawOutputOnPty={ok}	child:{said}	{ConPtyHost.Diagnostics}");
             }
         Flush("E0-host-selftest");

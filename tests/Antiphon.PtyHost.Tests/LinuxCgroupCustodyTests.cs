@@ -221,7 +221,7 @@ public class LinuxCgroupCustodyTests
 
         using var payloadTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await payloadStarted.Task.WaitAsync(payloadTimeout.Token);
-        var parts = (await File.ReadAllTextAsync(marker, payloadTimeout.Token)).Trim().Split(' ');
+        var parts = (await LiveFixtureText.ReadWithRetryAsync(marker, cancellationToken: payloadTimeout.Token)).Trim().Split(' ');
         (int.Parse(parts[0]), int.Parse(parts[1]), Guid.Parse(parts[2]), ulong.Parse(parts[3]))
             .ShouldBe(proof, "the original generation survives exec");
         (await launch).ChildPid.ShouldBe(proof.Pid);

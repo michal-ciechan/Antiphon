@@ -347,7 +347,8 @@ internal sealed class OwnedPtyWitness : IAsyncDisposable
 
     public void AssertExited()
     {
-        if (_logPath is not null && File.Exists(_logPath)) Console.WriteLine("C1020 host-log-ending\n" + File.ReadAllText(_logPath));
+        if (_logPath is not null && File.Exists(_logPath))
+            Console.WriteLine("C1020 host-log-ending\n" + LiveFixtureText.ReadWithRetryAsync(_logPath).GetAwaiter().GetResult());
         foreach (var entry in Entries)
         {
             var exited = Exited(entry.Process);
