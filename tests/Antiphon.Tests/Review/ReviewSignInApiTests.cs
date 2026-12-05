@@ -1036,8 +1036,10 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         {
             Id = Guid.NewGuid(), Name = original.Name, Hash = hash, GraphJson = original.GraphJson, CreatedAt = original.CreatedAt,
         };
-        var alternate = Revision(new string('a', 64));
-        var allowedOnly = Revision(new string('b', 64));
+        // Revision hashes are unique, and every caller adds two more: a fresh 64-hex hash per revision.
+        static string FreshHash() => Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        var alternate = Revision(FreshHash());
+        var allowedOnly = Revision(FreshHash());
         db.ReviewWorkflowRevisions.AddRange(alternate, allowedOnly);
         other.WorkflowRevisionId = alternate.Id;
         allowed.WorkflowRevisionId = allowedOnly.Id;
