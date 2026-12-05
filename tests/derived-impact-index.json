@@ -3745,20 +3745,21 @@
     },
     {
       "path": "server/Application/Services/AgentSessionService.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
+        "AgentTaskPoolTests",
         "BoardE2ETests",
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootStallDetectionTests",
         "CapacityAdmissionLifecycleTests",
         "CardCorrectionIntegrationTests",
-        "CardReviewServiceIntegrationTests",
-        "CardVerificationPolicyTests"
+        "CardReviewServiceIntegrationTests"
       ],
       "owedClasses": [
+        "AgentTaskPoolTests",
         "BoardE2ETests",
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
@@ -5031,9 +5032,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 216,
+      "classes": 217,
       "reason": "cap",
-      "owed": 191,
+      "owed": 192,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -5050,6 +5051,7 @@
         "AgentPinnedInstructionEndpointTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAnswerTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
@@ -8530,10 +8532,22 @@
       ]
     },
     {
-      "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 50,
+      "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
+      "classes": 26,
       "reason": "cap",
-      "owed": 25,
+      "owed": 1,
+      "first": [
+        "ReviewWorkflowScopedSaveApiTests"
+      ],
+      "owedClasses": [
+        "ReviewWorkflowScopedSaveApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewDecisionSettings.cs",
+      "classes": 51,
+      "reason": "cap",
+      "owed": 26,
       "first": [
         "ReviewTraceSessionSpansTests",
         "ReviewVerifyUnitsTests",
@@ -8545,6 +8559,7 @@
         "ReviewRunIntakeApiTests"
       ],
       "owedClasses": [
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
         "C2272HistoricalLocalEvalTests",
@@ -9004,9 +9019,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 304,
+      "classes": 305,
       "reason": "cap",
-      "owed": 279,
+      "owed": 280,
       "first": [
         "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -9029,6 +9044,7 @@
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentSessionRuntimeBoundedReadTests",
         "AgentSupervisionTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
         "AgentTaskCardBindingTests",
@@ -9301,9 +9317,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 476,
+      "classes": 477,
       "reason": "cap",
-      "owed": 451,
+      "owed": 452,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AttentionServiceTests",
@@ -9326,6 +9342,7 @@
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAnswerTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCancelReasonTests",
         "AgentTaskCardBindingTests",
@@ -11008,9 +11025,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 697,
+      "classes": 698,
       "reason": "cap",
-      "owed": 672,
+      "owed": 673,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -11049,6 +11066,7 @@
         "AgentSystemPromptLaunchTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAnswerTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
@@ -11698,9 +11716,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 696,
+      "classes": 697,
       "reason": "cap",
-      "owed": 671,
+      "owed": 672,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -11739,6 +11757,7 @@
         "AgentSystemPromptLaunchTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAnswerTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
@@ -12681,9 +12700,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 696,
+      "classes": 697,
       "reason": "cap",
-      "owed": 671,
+      "owed": 672,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -12722,6 +12741,7 @@
         "AgentSystemPromptLaunchTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAnswerTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
@@ -13415,9 +13435,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 697,
+      "classes": 698,
       "reason": "cap",
-      "owed": 672,
+      "owed": 673,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -13456,6 +13476,7 @@
         "AgentSystemPromptLaunchTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAnswerTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
@@ -14715,9 +14736,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PromptSubmissionMatch.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
@@ -14734,6 +14755,7 @@
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandQueuedReceiptTests",
+        "AgentTaskPoolTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "BlockedTaskParkReleaseTests",
         "C0824RefOnlyReceiptTests",
@@ -14773,9 +14795,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 107,
+      "classes": 108,
       "reason": "cap",
-      "owed": 82,
+      "owed": 83,
       "first": [
         "CheckNoteDeliveryHandoffTests",
         "CompactionContinuationWireTests",
@@ -14795,6 +14817,7 @@
         "AgentTaskInputFallbackTests",
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskPoolTests",
         "BlockedParkWireTests",
         "CapacityObsoleteQueueTests",
         "Card1619ExitPersistenceTests",
@@ -16375,20 +16398,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "CheckpointTerminalReceiptTests",
         "BuildSlotClientTests",
         "TimingJournalTests",
+        "AgentTaskPoolTests",
         "CheckpointRecoveryWindowsTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
-        "RunCheckpointSourceScriptTests",
-        "CheckpointLaunchCleanupTests"
+        "RunCheckpointSourceScriptTests"
       ],
       "owedClasses": [
+        "AgentTaskPoolTests",
         "BuildSlotClientTests",
         "CheckpointAppTests",
         "CheckpointBoundedReaderTests",
@@ -16783,9 +16807,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -16798,6 +16822,7 @@
       ],
       "owedClasses": [
         "AgentReplyStyleEndpointTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskRoleBindingTests",
         "ByoaGuideTests",
         "ByoaKeyApiTests",
@@ -21618,7 +21643,9 @@
       "path": "server/Api/Endpoints/AgentTaskEndpoints.cs",
       "classes": [
         "AgentPinnedInstructionEndpointTests",
+        "AgentTaskAssignmentEndpointTests",
         "AgentTaskCallerResolutionTests",
+        "AgentTaskPoolTests",
         "CallerWakeTests",
         "EffectiveSettingsPipelineTests",
         "KeepSixReminderTests",
@@ -23403,6 +23430,7 @@
       "classes": [
         "AgentPinnedInstructionEndpointTests",
         "AgentTaskInputFallbackTests",
+        "AgentTaskPoolTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTaskWorktreeBaseCreateTests",
         "C0824RefOnlyConsumerTests",
@@ -31997,6 +32025,7 @@
     {
       "path": "server/Application/Settings/ReviewAuthSettings.cs",
       "classes": [
+        "AgentTaskAssignmentEndpointTests",
         "DataProtectionKeyRingStatusTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
@@ -32016,6 +32045,7 @@
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
       "classes": [
+        "AgentTaskAssignmentEndpointTests",
         "C2272HistoricalLocalEvalTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
@@ -32039,8 +32069,7 @@
         "ReviewTraceSessionSpansTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
-        "ReviewWorkflowSaveGuardApiTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewWorkflowSaveGuardApiTests"
       ]
     },
     {
@@ -34748,6 +34777,7 @@
     {
       "path": "server/Infrastructure/Agents/SessionReconciliationHostedService.cs",
       "classes": [
+        "AgentTaskAssignmentEndpointTests",
         "ReviewPackDispatchApiTests"
       ]
     },
@@ -37249,6 +37279,7 @@
     {
       "path": "server/Infrastructure/Orchestration/AgentTaskDispatcherHostedService.cs",
       "classes": [
+        "AgentTaskAssignmentEndpointTests",
         "ReviewPackDispatchApiTests"
       ]
     },
@@ -37616,6 +37647,7 @@
     {
       "path": "server/Infrastructure/Supervision/SessionHealthHostedService.cs",
       "classes": [
+        "AgentTaskAssignmentEndpointTests",
         "HostedPumpCancellationGuardTests",
         "ReviewPackDispatchApiTests"
       ]
@@ -44939,6 +44971,12 @@
       "path": "tests/Antiphon.Tests/Application/AgentSystemPromptLaunchTests.cs",
       "classes": [
         "StandingResumeReceiptReadinessTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskAssignmentEndpointTests.cs",
+      "classes": [
+        "AgentTaskPoolTests"
       ]
     },
     {
