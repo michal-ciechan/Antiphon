@@ -4,6 +4,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecutionArtifactPart, ExecutionArtifactsDto, NodeExecutionDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { oneShotReviewerSpans, otlpDocument } from '../../../trace-viewer/traceFixtures'
 import { fakeReviewApi, forceReviewApiMode } from '../../reviewApi'
 import { NodeSidePanel } from './NodeSidePanel'
 
@@ -126,6 +127,36 @@ describe('Execution raw input and output (GH-61)', () => {
     } finally {
       index.mockRestore()
       events.mockRestore()
+    }
+  })
+
+  it('shows a one-shot execution transcript as a span tree, not JSON lines, and fetches content only on request (GitHub #147)', async () => {
+    const trace = vi.spyOn(fakeReviewApi, 'getExecutionTrace').mockImplementation(async (_runId, executionId, { content }) =>
+      otlpDocument(oneShotReviewerSpans(content, executionId)))
+    const index = vi.spyOn(fakeReviewApi, 'listExecutionTranscripts')
+    try {
+      renderPanel(reviewer, execution(reviewer, { itemKey: 'security', transport: 'OneShot' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+
+      expect(screen.getByRole('tab', { name: 'Transcript' })).toHaveAttribute('aria-selected', 'true')
+      const tree = await screen.findByRole('tree', { name: 'Trace spans' })
+      expect(within(tree).getByRole('treeitem', { name: 'invoke_agent security' })).toBeInTheDocument()
+      expect(within(tree).getByRole('treeitem', { name: 'invoke_agent Explore' })).toHaveAttribute('aria-level', '4')
+      expect(within(within(tree).getByRole('treeitem', { name: 'execute_tool Bash' })).getByTestId('span-failed')).toBeInTheDocument()
+      expect(screen.getByTestId('trace-exit-code')).toHaveTextContent('exit 0')
+      expect(screen.queryByRole('button', { name: 'Show transcript timeline' })).not.toBeInTheDocument()
+      expect(index).not.toHaveBeenCalled()
+      expect(trace).toHaveBeenCalledTimes(1)
+      expect(trace).toHaveBeenLastCalledWith('run-1', 'review-execution', { content: false })
+
+      await userEvent.click(within(tree).getByRole('treeitem', { name: 'invoke_agent claude-cli' }))
+      expect(screen.getByTestId('no-content')).toHaveTextContent('Content is off')
+      await userEvent.click(screen.getByRole('switch', { name: /Show content/ }))
+      expect(trace).toHaveBeenLastCalledWith('run-1', 'review-execution', { content: true })
+      expect(await within(screen.getByTestId('trace-details')).findByText('Review the security of this change.')).toBeInTheDocument()
+    } finally {
+      trace.mockRestore()
+      index.mockRestore()
     }
   })
 
