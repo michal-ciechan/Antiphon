@@ -11,7 +11,7 @@ Repairs the blockers from Final Review `19cbe0be` at `ad2f5bf07a7ea4bbfd3d60f718
 | V-13 | A second critical crossing creates a separate alert while the first is awaiting acknowledgement. Each retry uses its own crossing ID. |
 | R-9 | Run the complete touched classes. Preserve both floor-setting parameter cases and the registered production Linux disk probe on an existing temp filesystem. |
 
-All selections are bounded by class or exact method. The runner build and loopback rows are budgeted at four minutes. The server build dominates at roughly five minutes, with shared isolated PostgreSQL, loopback runner and real message queue setup. The server row is budgeted at nine minutes before slot wait. The real-volume endpoint test drives the production Linux registration here. Windows retains its existing volume stat path and is covered by native rc qualification.
+All selections are bounded by class or exact method. The runner build and loopback rows are budgeted at four minutes. The server build dominates at five to eight minutes in the pre-fix measurements, with shared isolated PostgreSQL, loopback runner and real message queue setup. The server row is budgeted at nine minutes before slot wait. The real-volume endpoint test drives the production Linux registration here. Windows retains its existing volume stat path and is covered by native rc qualification.
 
 ### Checkpoints
 
@@ -24,7 +24,7 @@ All selections are bounded by class or exact method. The runner build and loopba
 | CP-5 | Witnesses | `CP-2` | schedule-red | `/*/*/ScheduleCardActionTests/a_one_shot_delegate_retries_the_same_fire_after_disk_recovery` | V-12 | assertion refusal | 1 | 2 | true |
 | CP-6 | Witnesses | `CP-2` | delegate-cli-red | `/*/*/DelegateScriptRunnerSwitchTests/A_disk_floor_conflict_has_a_distinct_deferral_exit` | V-12 | assertion exit mismatch | 1 | 2 | true |
 | CP-7 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-runner/` | runner | `/*/*/BuildSlotEndpointTests/*` | V-2, V-5, V-9, R-9 | all cases pass | 11 | 4 | true |
-| CP-8 | Repair | `tests/Antiphon.Tests -> bin-c2269-r2-server/` | server | `/*/*/(LandVerificationBuildSlotTests*)\|(PhoneHomeTaskDispatchProjectionTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)\|(DelegateScriptRunnerSwitchTests*)/*` | V-1, V-3, V-4, V-9, V-10, V-11, V-12, V-13, R-9 | all selected classes pass | 30 | 9 | true |
+| CP-8 | Repair | `tests/Antiphon.Tests -> bin-c2269-r2-server/` | server | `/*/*/(LandVerificationBuildSlotTests*)\|(PhoneHomeTaskDispatchProjectionTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)\|(DelegateScriptRunnerSwitchTests*)\|(PhoneHomeTaskCreateTests*)\|(HostStatsCacheTests*)\|(SchedulePolicyTests*)/*` | V-1, V-3, V-4, V-9, V-10, V-11, V-12, V-13, R-9 | all selected classes pass | 30 | 9 | true |
 | CP-9 | WitnessFixture | `tests/Antiphon.Tests -> bin-c2269-r2-standing-red/` | standing-red | `/*/*/PhoneHomeTaskDispatchProjectionTests/Low_desktop_disk_allows_standing_delivery_once_through_a_queue_restart` | V-10 | assertion hold | 1 | 6 | true |
 
 CP-9 reruns CP-3 with the missing dispatcher fixture registration supplied. CP-3's

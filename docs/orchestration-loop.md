@@ -1660,9 +1660,11 @@ Keep the two values aligned when adjusting both gates.
 
 A new delegate request targeting a runner below the floor returns HTTP 409 with
 code `disk_floor_below` and the runner, available GiB and floor in the detail.
-Treat this as a dispatch deferral. Already queued work stays queued and starts on
-the same eligible runner after recovery. Fresh telemetry can clear a hold for
-the affected path. Missing telemetry supplies no new hold. The Warning threshold
+Treat this as a dispatch deferral. The delegate CLI exits 10 for this create response.
+An eligible live recipient can reuse its session. Fresh launches stay queued on the same
+runner until recovery. A scheduled delegate retries the same occurrence after a one-minute
+backoff. A failed or stale disk reading releases its admission hold, with an outage Warning.
+The Warning threshold
 uses `WorkspaceDiskAlarm:UsedPercent` (85 used by default). Critical fires at 92%
 used. The existing retention settings continue to own removal and its emergency budget.
 

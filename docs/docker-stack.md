@@ -1277,15 +1277,27 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   until the run has `finishedAt`. CARD-1804: the run exists when the 202 is answered. CARD-1812: the run row is saved
   without the request abort token. If the client is already gone before the 202, the run is finished with a Deferred
   `tick_cancelled` row and the tick does not start.
-- **Disk admission and alerts (CARD-2269).** The dispatcher uses the runner's work and temp filesystem
-  readings and holds new work below 30 GiB free by default. Create answers HTTP 409 with
-  `disk_floor_below: runner=<id> free=<GiB> floor=<GiB>`. Queued tasks keep their runner and get the same
-  Held detail before workspace preparation. A partial or stale sample cannot clear a known low reading.
-  Older runners use the configured workspace, root and temp readings when present. The host poller sends
-  Warning at 15% free and Critical at 8% free through the existing alert sinks. Each monitored path
-  rearms after recovering above the corresponding threshold. `WorkspaceDiskLow` also displays the
-  configured absolute Warning and Error thresholds. The retention emergency budget still uses
-  `WorkspaceDiskAlarm:MinFreeGiB` (40 GiB in the checked-in profile).
+- **Disk admission and alerts (CARD-2269).** Each runner reports free space on the filesystems behind
+  its own work root and process temp directory. On server2, the primary and temporary runner each
+  measure their `/work` and `/tmp` mounts on that host. The shared server2 build-slot broker measures
+  its overlay root on the filesystem backing those Docker volumes. On the desktop, the runner
+  measures the local work and temp drives. With both on `C:\`, less than 30 GiB free on `C:\` holds
+  new desktop tasks, including new desktop qualification launches.
+  Create answers HTTP 409 with `disk_floor_below: runner=<id> free=<GiB> floor=<GiB>`. Queued launches
+  keep their runner and wait before workspace preparation. An eligible live session can still receive
+  a brief. Scheduled delegates retry the same fire after a one-minute backoff. The delegate CLI
+  prints the problem body and exits 10 for this deferral.
+  Set `WorkspaceDiskAlarm:HoldFreeGiB=0` to disable the server dispatch threshold for all runners.
+  Each runner or shared broker has its own `SessionRunner:BuildSlots:MinFreeGiB`.
+  An explicit telemetry failure or an expired volume reading fails open for admission. A partial
+  sample preserves a recently observed volume reading until the `HostStats:StaleAfterMs` bound
+  (15 seconds by default). A telemetry outage logs and raises one Warning until readings recover.
+  Older runners use configured workspace, root and temp readings when present.
+  The host poller sends Warning at 15% free and Critical at 8% free through the existing alert sinks.
+  Each path rearms after recovering above the threshold, and a second crossing gets its own incident
+  while the first is pending. `WorkspaceDiskLow` also displays the configured absolute Warning and
+  Error thresholds. The retention emergency budget uses `WorkspaceDiskAlarm:MinFreeGiB`
+  (40 GiB in the checked-in profile).
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
   `PhoneHome:RetentionRecentUseMinutes` (10), and any tree one of its live sessions runs in
   (`recently_mirrored`, `workspace_in_use`). That covers a task re-dispatched between the server's reread
