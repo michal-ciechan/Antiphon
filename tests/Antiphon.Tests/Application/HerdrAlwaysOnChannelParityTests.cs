@@ -161,9 +161,10 @@ public partial class HerdrAlwaysOnChannelParityTests
                 harness.Runner.ShouldNotBeNull();
                 firstPane = fake.RequireAgentPaneId();
                 panesBeforeDeath = CountAgentPanes(fake);
+                var trace = new HerdrRestartTrace(harness.Runner, fake, Path.Combine(tempRoot, "session-logs"), firstSessionId);
 
-                await harness.Runner.SimulateRunnerRestartAsync();
-                var adopted = await harness.Runner.GetAsync(firstSessionId, CancellationToken.None);
+                await trace.RestartAsync("restart with live pane");
+                var adopted = await trace.GetAsync();
                 adopted.Status.ShouldBe("Running", "R1: pane still lists the child");
                 adopted.Adopted.ShouldBeTrue();
                 adopted.Backend.ShouldBe(SessionBackends.Herdr);
@@ -171,8 +172,8 @@ public partial class HerdrAlwaysOnChannelParityTests
                 // P7 / R2: herdr "restart" restores the pane with a bare shell — child not listed.
                 fake.SetPaneProcessInfo(firstPane, shellPid: 1);
                 fake.ClearDetectedAgent(firstPane);
-                await harness.Runner.SimulateRunnerRestartAsync();
-                var afterEmpty = await harness.Runner.GetAsync(firstSessionId, CancellationToken.None);
+                await trace.RestartAsync("restart with empty pane");
+                var afterEmpty = await trace.GetAsync();
                 afterEmpty.Status.ShouldBe("Exited", "emptied pane must not stay Running");
                 afterEmpty.ExitReason.ShouldBe(AgentExitReason.HerdrRestartPresumedDead);
                 File.Exists(HerdrPaneSidecar.PathFor(
@@ -410,11 +411,12 @@ public partial class HerdrAlwaysOnChannelParityTests
             AssertNamedOrch(fake, specialistCount, logs, firstSessionId);
 
             var firstPane = fake.RequireAgentPaneId();
-            await harness.Runner!.SimulateRunnerRestartAsync();
+            var trace = new HerdrRestartTrace(harness.Runner!, fake, logs, firstSessionId);
+            await trace.RestartAsync("restart with live pane");
             fake.SetPaneProcessInfo(firstPane, shellPid: 1);
             fake.ClearDetectedAgent(firstPane);
-            await harness.Runner.SimulateRunnerRestartAsync();
-            var afterEmpty = await harness.Runner.GetAsync(firstSessionId, CancellationToken.None);
+            await trace.RestartAsync("restart with first empty pane");
+            var afterEmpty = await trace.GetAsync();
             afterEmpty.Status.ShouldBe("Exited");
             await SessionExitObservation.ObserveMatchingAsync(
                 harness.Runtime, firstSessionId, afterEmpty.ExitCode, afterEmpty.ExitReason, CreateContext);
@@ -430,8 +432,8 @@ public partial class HerdrAlwaysOnChannelParityTests
             var resumedPane = fake.RequireAgentPaneId();
             fake.SetPaneProcessInfo(resumedPane, shellPid: 1);
             fake.ClearDetectedAgent(resumedPane);
-            await harness.Runner.SimulateRunnerRestartAsync();
-            var afterSecond = await harness.Runner.GetAsync(resumedId, CancellationToken.None);
+            await trace.RestartAsync("restart with resumed empty pane");
+            var afterSecond = await trace.GetAsync();
             await SessionExitObservation.ObserveMatchingAsync(
                 harness.Runtime, resumedId, afterSecond.ExitCode, afterSecond.ExitReason, CreateContext);
 
@@ -602,15 +604,16 @@ public partial class HerdrAlwaysOnChannelParityTests
                 return;
             }
 
-            await harness.Runner.SimulateRunnerRestartAsync();
-            var adopted = await harness.Runner.GetAsync(firstSessionId, CancellationToken.None);
+            var trace = new HerdrRestartTrace(harness.Runner, fake, Path.Combine(tempRoot, "session-logs"), firstSessionId);
+            await trace.RestartAsync("restart with live pane");
+            var adopted = await trace.GetAsync();
             adopted.Status.ShouldBe("Running", "R1: pane still lists the child");
             adopted.Adopted.ShouldBeTrue();
             adopted.Backend.ShouldBe(SessionBackends.Herdr);
 
             fake.SetPaneProcessInfo(firstPane, shellPid: 1);
-            await harness.Runner.SimulateRunnerRestartAsync();
-            var afterEmpty = await harness.Runner.GetAsync(firstSessionId, CancellationToken.None);
+            await trace.RestartAsync("restart with empty pane");
+            var afterEmpty = await trace.GetAsync();
             afterEmpty.Status.ShouldBe("Exited", "emptied pane must not stay Running");
             afterEmpty.ExitReason.ShouldBe(AgentExitReason.HerdrRestartPresumedDead);
             File.Exists(HerdrPaneSidecar.PathFor(

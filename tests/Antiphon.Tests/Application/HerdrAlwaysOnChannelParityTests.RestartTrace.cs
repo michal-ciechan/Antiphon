@@ -47,7 +47,7 @@ public partial class HerdrAlwaysOnChannelParityTests
                 SocketPath = fake.EndpointPath,
             }));
             await using var runner = new DirectSessionRunnerClient(logs, herdrClient: client);
-            var trace = new HerdrRestartTrace(runner, sessionId);
+            var trace = new HerdrRestartTrace(runner, fake, logs, sessionId);
 
             await trace.RestartAsync("first restart");
             (await runner.ListAsync(CancellationToken.None)).ShouldHaveSingleItem().Status.ShouldBe("Exited");
@@ -58,7 +58,9 @@ public partial class HerdrAlwaysOnChannelParityTests
             var error = await Should.ThrowAsync<KeyNotFoundException>(() => trace.GetAsync());
             error.Message.ShouldContain($"first restart after: runner=[{sessionId:D}:Exited:HerdrRestartPresumedDead");
             error.Message.ShouldContain("second restart after: runner=[] sidecar=missing");
+            error.Message.ShouldContain("last-pane=HerdrRestartPresumedDead");
             error.Message.ShouldContain("PredictionMarkets/Orch/Standing (w1:p1)");
+            error.InnerException.ShouldBeOfType<KeyNotFoundException>();
         }
         finally
         {
@@ -66,10 +68,56 @@ public partial class HerdrAlwaysOnChannelParityTests
         }
     }
 
-    private sealed class HerdrRestartTrace(DirectSessionRunnerClient runner, Guid sessionId)
+    private sealed class HerdrRestartTrace(
+        DirectSessionRunnerClient runner, FakeHerdrServer fake, string logs, Guid sessionId)
     {
-        public Task RestartAsync(string phase) => runner.SimulateRunnerRestartAsync();
+        private readonly List<string> _transitions = [];
 
-        public Task<SessionRunnerSessionDto> GetAsync() => runner.GetAsync(sessionId, CancellationToken.None);
+        public async Task RestartAsync(string phase)
+        {
+            await CaptureAsync($"{phase} before");
+            var requestCount = fake.Requests.Count;
+            await runner.SimulateRunnerRestartAsync();
+            await CaptureAsync($"{phase} after");
+            var methods = fake.Requests.Skip(requestCount).Select(r => r.GetProperty("method").GetString());
+            _transitions.Add($"{phase} RPCs=[{string.Join(", ", methods)}]");
+        }
+
+        public async Task<SessionRunnerSessionDto> GetAsync()
+        {
+            try
+            {
+                return await runner.GetAsync(sessionId, CancellationToken.None);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                await CaptureAsync("lookup failed");
+                var panes = fake.Workspaces.SelectMany(w => w.Tabs.SelectMany(t => t.Panes.Select(p =>
+                    $"{w.Label}/{t.Label}/{p.Label ?? p.Title ?? "unlabelled"} ({p.PaneId})")));
+                var connectionFaults = fake.ConnectionFaults.TakeLast(4).Select(DescribeFault);
+                throw new KeyNotFoundException(
+                    $"{ex.Message}{Environment.NewLine}{string.Join(Environment.NewLine, _transitions)}{Environment.NewLine}"
+                    + $"panes=[{string.Join(", ", panes)}] listener-fault={DescribeFault(fake.ListenerFault)} "
+                    + $"connection-faults=[{string.Join(", ", connectionFaults)}]", ex);
+            }
+        }
+
+        private async Task CaptureAsync(string phase)
+        {
+            var sessions = await runner.ListAsync(CancellationToken.None);
+            var entries = sessions.Select(s => $"{s.SessionId:D}:{s.Status}:{s.ExitReason}(generation={s.AcceptedStartedAt:O})");
+            var path = HerdrPaneSidecar.PathFor(logs, sessionId);
+            var sidecar = HerdrPaneSidecar.TryLoad(path);
+            var active = sidecar is null
+                ? File.Exists(path) ? "unreadable" : "missing"
+                : $"{sidecar.WorkspaceLabel}/{sidecar.TabLabel}/{sidecar.PaneId}(child={sidecar.ChildPid}, generation={sidecar.AcceptedStartedAt:O})";
+            var lastPane = HerdrLastPane.TryLoad(logs, sessionId);
+            _transitions.Add($"{phase}: runner=[{string.Join(", ", entries)}] sidecar={active} "
+                + $"last-pane={lastPane?.ExitReason ?? "missing"} ({lastPane?.PaneId}, generation={lastPane?.AcceptedStartedAt:O})");
+        }
+
+        private static string DescribeFault(Exception? fault) => fault is null
+            ? "none"
+            : $"{fault.GetType().Name}(0x{fault.HResult:X8})";
     }
 }
