@@ -211,9 +211,29 @@ public sealed class AgentTaskService
             throw new ForbiddenException("A delegation token is required.");
 
         var hash = HashToken(token);
-        return await _db.AgentTasks.AsNoTracking()
-            .Where(task => task.AgentSessionId == sessionId && task.TokenHash == hash)
-            .Select(task => (Guid?)task.Id).SingleOrDefaultAsync(ct)
+        var assignments = _db.AgentTasks.AsNoTracking().Where(task => task.AgentSessionId == sessionId);
+        var taskId = await assignments.Where(task => task.TokenHash == hash)
+            .Select(task => (Guid?)task.Id).SingleOrDefaultAsync(ct);
+        if (taskId.HasValue)
+            return taskId.Value;
+
+        // Standing sessions keep a session token across deliveries. Resolve the live assignment
+        // for that credential, preferring an executing task over a previously blocked one.
+        var sessionKey = sessionId.ToString("D");
+        taskId = await (
+            from task in assignments
+            join session in _db.AgentSessions.AsNoTracking() on task.AgentSessionId equals (Guid?)session.Id
+            join agent in _db.Agents.AsNoTracking() on task.AgentId equals (Guid?)agent.Id
+            where session.DelegationTokenHash == hash
+                && (session.Status == SessionStatus.Running || session.Status == SessionStatus.Starting)
+                && !agent.IsPoolDelegate
+                && (session.StandingAgentId == agent.Id
+                    || (session.StandingAgentId == null && agent.PersistentSessionId == sessionKey))
+                && (task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working
+                    || task.Status == AgentTaskStatus.Blocked)
+            orderby task.Status == AgentTaskStatus.Blocked, (task.DispatchedAt ?? task.CreatedAt) descending
+            select (Guid?)task.Id).FirstOrDefaultAsync(ct);
+        return taskId
             ?? throw new ForbiddenException("The delegation token has no task assignment for this session.");
     }
 
