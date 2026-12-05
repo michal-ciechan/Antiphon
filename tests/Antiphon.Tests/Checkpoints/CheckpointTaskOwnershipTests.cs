@@ -3,6 +3,7 @@ using Antiphon.Checkpoints;
 using Antiphon.HostCleanup.Checkpoints;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Shouldly;
 using TUnit.Core;
 
@@ -247,11 +248,21 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     }
 
     [Test]
-    [Arguments(HttpStatusCode.Forbidden)]
-    [Arguments(HttpStatusCode.Unauthorized)]
-    public async Task executor_reports_unverified_admission_without_running_a_row(HttpStatusCode denial)
+    [Arguments("unassigned")]
+    [Arguments("not-applicable")]
+    [Arguments("forbidden")]
+    [Arguments("unauthorized")]
+    public async Task executor_reports_unverified_admission_without_running_a_row(string response)
     {
-        var handler = new OwnerHandler { Assignment = _ => new(denial) };
+        var handler = new OwnerHandler
+        {
+            Assignment = _ => response switch
+            {
+                "forbidden" => new(HttpStatusCode.Forbidden),
+                "unauthorized" => new(HttpStatusCode.Unauthorized),
+                _ => OwnerHandler.AssignmentResponse(response),
+            },
+        };
         var clock = new FastUncertaintyClock();
         var driver = new FakeDriver();
         var run = NewBoundRun(attempt: 1);
@@ -273,23 +284,21 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
         state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
         handler.AssignmentCalls.ShouldBe(1);
-        File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=10");
+        var receipt = ReadExecutorReport(run);
+        receipt.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
+        receipt.Reason.ShouldBe("owner-unverified");
     }
 
     [Test]
     [Arguments("successor")]
     [Arguments("new-attempt")]
-    [Arguments("unassigned")]
     public async Task executor_stops_when_its_pinned_assignment_is_replaced(string transition)
     {
         var handler = new OwnerHandler
         {
-            Assignment = _ => transition switch
-            {
-                "successor" => OwnerHandler.AssignmentResponse(ownerId: OtherTaskId),
-                "new-attempt" => OwnerHandler.AssignmentResponse(attempt: 2),
-                _ => OwnerHandler.AssignmentResponse("unassigned"),
-            },
+            Assignment = _ => transition == "successor"
+                ? OwnerHandler.AssignmentResponse(ownerId: OtherTaskId)
+                : OwnerHandler.AssignmentResponse(attempt: 2),
         };
         var driver = new FakeDriver();
         var run = NewBoundRun(attempt: 1);
@@ -301,6 +310,73 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         driver.Count(_ => true).ShouldBe(0);
         new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull().Reason.ShouldBe("owner-replaced");
     }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task report_merge_preserves_revocation_after_the_last_green_row(bool includeGreenRun)
+    {
+        var repo = TempDir();
+        var manifest = CommandManifest();
+        var request = new RunRequest
+        {
+            Slots = "off", KeepOutputs = true, OwnerTaskId = TaskId.ToString(),
+            OwnerSessionId = SessionId.ToString(), OwnerAttempt = 1,
+        };
+        var run = CreateFixtureRun(manifest, request, repo);
+        var statePath = Path.Combine(run, "state.json");
+        var stateStore = new RunStateStore();
+        var driver = new FakeDriver();
+        var revoked = false;
+        var handler = new OwnerHandler
+        {
+            Assignment = _ =>
+            {
+                if (!revoked)
+                    return OwnerHandler.AssignmentResponse();
+                var finishing = stateStore.TryRead(statePath).ShouldNotBeNull();
+                finishing.Phase.ShouldBe("finishing");
+                finishing.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
+                return OwnerHandler.AssignmentResponse("unassigned");
+            },
+        };
+        driver.When(_ => true, (_, _) =>
+        {
+            revoked = true;
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver)))
+            .ShouldBe(ExitCodes.OwnerReplaced);
+        driver.Count(_ => true).ShouldBe(1);
+        var revokedReceipt = ReadExecutorReport(run);
+        revokedReceipt.ExitCode.ShouldBe(ExitCodes.OwnerReplaced);
+        revokedReceipt.Reason.ShouldBe("owner-replaced");
+        revokedReceipt.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
+
+        if (includeGreenRun)
+        {
+            var greenRun = CreateFixtureRun(manifest, request, repo);
+            (await CheckpointApp.ExecuteAsync(greenRun, CancellationToken.None, Runtime(new OwnerHandler())))
+                .ShouldBe(ExitCodes.Green);
+        }
+
+        using var output = new StringWriter();
+        var reportExit = await Antiphon.Checkpoints.Program.RunAsync(
+            ["report", "--merge", "--json", "--repo-root", repo, "--results-root", Path.GetDirectoryName(run)!],
+            new CheckpointApp.Runtime { Output = output });
+        reportExit.ShouldBe(ExitCodes.Green, output.ToString());
+        var merged = JsonSerializer.Deserialize<ReportModel>(output.ToString(), ReportWriter.Json).ShouldNotBeNull();
+        merged.Attempts.Count.ShouldBe(includeGreenRun ? 2 : 1);
+        merged.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
+        merged.ExitCode.ShouldBe(ExitCodes.OwnerReplaced);
+        merged.Reason.ShouldBe("owner-replaced");
+        merged.Verdict.ShouldBe("RED");
+    }
+
+    private static ReportModel ReadExecutorReport(string run) =>
+        JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)
+            .ShouldNotBeNull();
 
     [Test]
     public async Task executor_rechecks_owner_after_start_admission()

@@ -34,6 +34,10 @@ historical selections from the full baseline `62fa24cd8898b04ed0d1c05c9e1895a82d
 | CP-25.r2 | ReceiptRepair | `tests/Antiphon.Tests -> bin-c2291-r2-final-server/` | server-guards | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(HostCleanupCheckpointReceiptTests*)\|(ProcessSpawnLimitTests*)/*` | R-1, R-2 | all six classes pass | 6 | 3 | true |
 | CP-30 | ReceiptRepair | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-r2-final-tool/` | slot-and-interrupt-receipts | `/*/*/(CheckpointSlotExecutorTests*)\|(C1307CliCancellationTests*)/*` | V-3, V-4, R-1 | slot admission and terminal interrupt classes pass | 2 | 3 | true |
 | CP-24.r3 | SlotFixtureRepair | `tests/Antiphon.Tests -> bin-c2291-r2-slot-fixture/` | assignment-and-pool | `/*/*/(AgentTaskAssignmentEndpointTests*)\|(AgentTaskPoolTests*)/*` | V-1, V-4–V-6, R-3 | routed assignment and warm recipient pass | 2 | 9 | true |
+| CP-31 | ExitStatusWitnesses | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-exit-red/` | exit-status-red | `/*/*/CheckpointTaskOwnershipTests/(executor_reports_unverified_admission_without_running_a_row*)\|(report_merge_preserves_revocation_after_the_last_green_row*)` | V-3, V-4, R-1 | admission and merge assertions fail on the predecessor | 6 | 5 | true |
+| CP-32 | ExitStatusRepair | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-exit-green/` | exit-status-and-receipts | `/*/*/(ReportMergerTests)\|(CheckpointTaskOwnershipTests)\|(BuildSlotClientTests)\|(CheckpointReceiptSafetyTests)\|(CheckpointTerminalReceiptTests)\|(CheckpointSlotExecutorTests)\|(C1307CliCancellationTests)\|(CheckpointAdmissionBudgetTests)\|(RunSchedulerTests)/*` | V-2–V-6, R-1 | ownership and report contracts pass | 9 | 5 | true |
+| CP-33 | ExitStatusRepair | `tests/Antiphon.Tests -> bin-c2291-exit-server/` | exit-status-server-guards | `/*/*/(TestLaneCategoryGuardTests)\|(PlanCheckpointClassSelectionGuardTests)\|(HostCleanupCheckpointReceiptTests)\|(ProcessSpawnLimitTests)/*` | R-1, R-2 | all selected classes pass | 4 | 9 | true |
+| CP-34 | ExitStatusRepair | `tests/Antiphon.Tests.Invariants -> bin-c2291-exit-invariants/` | exit-status-fixture-guard | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | fixture cleanup guard passes | 1 | 3 | true |
 
 The scoped rows share one build per project per commit. The pool witness uses an
 isolated PostgreSQL schema, the production dispatcher and queue, and the existing
@@ -41,3 +45,11 @@ fake adapter that writes the submitted UserPrompt into the transcript. The
 revocation witness holds a driver and a slot until the observer sees the requeued
 credential refused by the assignment service. The test synchronizes at observable
 boundaries. Neither witness changes an OS-specific path.
+
+Round 3 uses CP-31 through CP-34. Earlier rows retain their prior committed
+groups and Review evidence. The invariant is that the executor's receipt
+distinguishes admission refusal from revocation, and merge preserves terminal
+ownership even when every selected row passed. The selections are bounded to
+named classes and methods. The provisional green budget is 17 minutes including
+one build per project and excluding slot wait. The added witnesses use
+fixture-owned directories and in-process drivers.
