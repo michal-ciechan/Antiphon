@@ -20,10 +20,9 @@ internal static class SessionQueueTranscriptPump
                 if (hold is not null) await hold;
                 if (File.Exists(path))
                 {
-                    var text = await File.ReadAllTextAsync(path, CancellationToken.None);
-                    var lines = text.Split('\n');
-                    var complete = lines.Length - 1;
-                    for (var i = consumed; i < complete; i++)
+                    var lines = await LiveFixtureText.ReadCompleteLinesWithRetryAsync(
+                        path, Timeout.InfiniteTimeSpan, ct);
+                    for (var i = consumed; i < lines.Length; i++)
                     {
                         var parts = Antiphon.SessionRunner.TranscriptNormalizer.Normalize(lines[i]);
                         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
@@ -58,6 +57,7 @@ internal static class SessionQueueTranscriptPump
                     }
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (IOException) { }
             catch (DbUpdateException) { }
             try { await Task.Delay(100, ct); }
@@ -83,11 +83,12 @@ internal static class SessionQueueTranscriptPump
             .Select(t => (long?)t.Sequence).MaxAsync() ?? 0;
     }
 
-    public static List<string> FileUserPrompts(string transcriptPath)
+    public static List<string> FileUserPrompts(string transcriptPath, CancellationToken ct = default)
     {
         if (!File.Exists(transcriptPath)) return [];
         var prompts = new List<string>();
-        foreach (var line in LiveFixtureText.ReadLinesWithRetryAsync(transcriptPath).GetAwaiter().GetResult())
+        foreach (var line in LiveFixtureText.ReadCompleteLinesWithRetryAsync(
+                     transcriptPath, cancellationToken: ct).GetAwaiter().GetResult())
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             foreach (var part in Antiphon.SessionRunner.TranscriptNormalizer.Normalize(line))

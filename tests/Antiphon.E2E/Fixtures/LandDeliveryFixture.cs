@@ -252,7 +252,7 @@ public sealed partial class LandDeliveryFixture : IAsyncDisposable
     internal async Task<string[]> ReadNativeLinesAsync()
     {
         var paths = Directory.EnumerateFiles(Path.Combine(Root, "native"), "updates.jsonl", SearchOption.AllDirectories);
-        var files = await Task.WhenAll(paths.Select(path => LiveFixtureText.ReadLinesWithRetryAsync(path)));
+        var files = await Task.WhenAll(paths.Select(path => LiveFixtureText.ReadCompleteLinesWithRetryAsync(path)));
         return files.SelectMany(lines => lines).ToArray();
     }
 
@@ -288,7 +288,7 @@ public sealed partial class LandDeliveryFixture : IAsyncDisposable
         _childOut = _child.StandardOutput.ReadToEndAsync(); _childError = _child.StandardError.ReadToEndAsync();
         await UntilAsync(() => Task.FromResult(File.Exists(ready) || _child.HasExited), "owned child startup", 120);
         _child.HasExited.ShouldBeFalse(_child.HasExited ? await _childError : "");
-        using var identity = JsonDocument.Parse(await File.ReadAllTextAsync(ready));
+        using var identity = JsonDocument.Parse(await LiveFixtureText.ReadWithRetryAsync(ready));
         identity.RootElement.GetProperty("pid").GetInt32().ShouldBe(_child.Id);
         identity.RootElement.GetProperty("mvid").GetGuid().ShouldBe(typeof(Program).Assembly.ManifestModule.ModuleVersionId);
         _address = identity.RootElement.GetProperty("address").GetString()!;

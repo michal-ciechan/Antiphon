@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Antiphon.Agents.Pty;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -136,26 +137,8 @@ public class RunnerChildClaudeTokenInheritanceTests
         }
     }
 
-    private static async Task<string> ReadWhenWrittenAsync(string path, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    var text = await File.ReadAllTextAsync(path);
-                    if (text.Contains("cfg=[", StringComparison.Ordinal))
-                        return text;
-                }
-            }
-            catch (IOException)
-            {
-                // Still being written.
-            }
-            await Task.Delay(100);
-        }
-        throw new TimeoutException($"the child never wrote {path} within {timeout.TotalSeconds:0}s");
-    }
+    private static Task<string> ReadWhenWrittenAsync(string path, TimeSpan timeout) =>
+        LiveFixtureText.WaitForTextAsync(path,
+            static text => text.TrimEnd().EndsWith(']') && text.Contains("cfg=[", StringComparison.Ordinal),
+            timeout, TimeSpan.FromMilliseconds(100));
 }

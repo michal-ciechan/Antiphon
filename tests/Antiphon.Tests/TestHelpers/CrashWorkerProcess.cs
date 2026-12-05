@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
 /// Launches one owned crash worker with <c>dotnet</c> and the test assembly's own deps file.
-/// Connection text stays in the child environment. Ready observation is an immediate read after
-/// subscribe, then file and exit events, with no sleep poll.
+/// Connection text stays in the child environment. Ready observation reads after subscribe and
+/// after file and exit events. A contended open retries within the observer's cancellation budget.
 /// </summary>
 internal static class CrashWorkerProcess
 {
@@ -123,58 +124,51 @@ internal static class CrashWorkerProcess
         Process process, string readyPath, string requestedCut, CancellationToken cancellationToken,
         Task? cycleEnded = null)
     {
-        var decision = new TaskCompletionSource<ReadyView>(TaskCreationOptions.RunContinuationsAsynchronously);
-        string? captured = null;
-
-        void Evaluate()
+        // Coalesce file and exit events. Only this task reads the marker or decides the outcome.
+        var changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
         {
-            if (decision.Task.IsCompleted) return;
-            var exited = SafeExited(process);
-            int? exitCode = exited ? SafeExitCode(process) : null;
-            var cycle = cycleEnded?.IsCompleted == true;
-            var view = Decide(exited, exitCode, captured, requestedCut, process.Id, cycle);
-            if (view.Outcome is "accepted" or "early-exit")
-                decision.TrySetResult(view);
-            else if (cycle && view.Outcome == "not-ready")
-                decision.TrySetResult(view);
-        }
-
-        void ReadNow()
-        {
-            captured = TryReadFile(readyPath);
-            Evaluate();
-        }
-
+            FullMode = BoundedChannelFullMode.DropWrite,
+            SingleReader = true,
+        });
         var directory = Path.GetDirectoryName(Path.GetFullPath(readyPath))
             ?? throw new InvalidOperationException("ready path has no directory");
         using var watcher = new FileSystemWatcher(directory, Path.GetFileName(readyPath))
         {
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            EnableRaisingEvents = true,
         };
-        FileSystemEventHandler onFile = (_, _) => ReadNow();
+        FileSystemEventHandler onFile = (_, _) => changes.Writer.TryWrite(true);
+        EventHandler onExit = (_, _) => changes.Writer.TryWrite(true);
         watcher.Created += onFile;
         watcher.Changed += onFile;
-        process.EnableRaisingEvents = true;
-        process.Exited += (_, _) => ReadNow();
-        ReadNow();
-
-        if (decision.Task.IsCompleted)
-            return await decision.Task;
-
-        if (cycleEnded is { IsCompleted: true })
+        watcher.Renamed += (_, _) => changes.Writer.TryWrite(true);
+        watcher.EnableRaisingEvents = true;
+        process.Exited += onExit;
+        try
         {
-            Evaluate();
-            return await decision.Task;
+            process.EnableRaisingEvents = true;
+            while (true)
+            {
+                var captured = await ReadReadyFileAsync(readyPath, cancellationToken);
+                var exited = SafeExited(process);
+                var cycle = cycleEnded?.IsCompleted == true;
+                var view = Decide(exited, exited ? SafeExitCode(process) : null,
+                    captured, requestedCut, process.Id, cycle);
+                if (view.Outcome != "pending")
+                    return view;
+
+                var changed = changes.Reader.WaitToReadAsync(cancellationToken).AsTask();
+                if (cycleEnded is null || await Task.WhenAny(changed, cycleEnded) == changed)
+                {
+                    await changed;
+                    changes.Reader.TryRead(out _);
+                }
+            }
         }
-
-        if (cycleEnded is null)
-            return await decision.Task.WaitAsync(cancellationToken);
-
-        var finished = await Task.WhenAny(decision.Task, cycleEnded).WaitAsync(cancellationToken);
-        if (finished != decision.Task)
-            Evaluate();
-        return await decision.Task.WaitAsync(cancellationToken);
+        finally
+        {
+            process.Exited -= onExit;
+            changes.Writer.TryComplete();
+        }
     }
 
     internal static async Task JoinOwnedAsync(IReadOnlyList<Process> owned, Process? witness)
@@ -221,12 +215,12 @@ internal static class CrashWorkerProcess
         }
     }
 
-    private static string? TryReadFile(string path)
+    private static async Task<string?> ReadReadyFileAsync(string path, CancellationToken cancellationToken)
     {
-        if (!File.Exists(path)) return null;
-        try { return LiveFixtureText.ReadWithRetryAsync(path, TimeSpan.FromMilliseconds(100)).GetAwaiter().GetResult(); }
-        catch (IOException) { return null; }
-        catch (TimeoutException) { return null; }
+        // Rechecks without a caller token keep the short observation bound.
+        var timeout = cancellationToken.CanBeCanceled ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(100);
+        try { return await LiveFixtureText.ReadWithRetryAsync(path, timeout, cancellationToken); }
+        catch (FileNotFoundException) { return null; }
     }
 
     private static bool SafeExited(Process process)

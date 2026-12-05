@@ -25,6 +25,22 @@ internal static class LiveFixtureText
         CancellationToken cancellationToken = default) =>
         SplitLines(await ReadWithRetryAsync(path, timeout, cancellationToken).ConfigureAwait(false));
 
+    internal static async Task<string[]> ReadCompleteLinesWithRetryAsync(string path, TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default) =>
+        CompleteLines(await ReadWithRetryAsync(path, timeout, cancellationToken).ConfigureAwait(false));
+
+    private static string[] CompleteLines(string text)
+    {
+        // A later snapshot may see the writer finish the last record.
+        var end = text.LastIndexOf('\n');
+        if (end < 0) return [];
+        var lines = text[..end].Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+            if (lines[i].EndsWith('\r'))
+                lines[i] = lines[i][..^1];
+        return lines;
+    }
+
     internal static string[] SplitLines(string text)
     {
         using var reader = new StringReader(text);
@@ -60,7 +76,7 @@ internal static class LiveFixtureText
     {
         var clock = Stopwatch.StartNew();
         IOException? lastReadError = null;
-        while (clock.Elapsed < timeout)
+        while (timeout == Timeout.InfiniteTimeSpan || clock.Elapsed < timeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
             T? value = null;
@@ -80,7 +96,7 @@ internal static class LiveFixtureText
             if (checkPending is not null)
                 await checkPending().ConfigureAwait(false);
 
-            var remaining = timeout - clock.Elapsed;
+            var remaining = timeout == Timeout.InfiniteTimeSpan ? pollInterval : timeout - clock.Elapsed;
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining < pollInterval ? remaining : pollInterval, cancellationToken).ConfigureAwait(false);
         }

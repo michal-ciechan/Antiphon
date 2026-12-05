@@ -409,7 +409,8 @@ public sealed class LinuxRunnerCustodyLifecycleTests
                     {
                         var log = Path.Combine(settings.PtyHostLogDir, request.SessionId.ToString("N") + ".log");
                         if (File.Exists(log))
-                            foreach (var line in File.ReadLines(log).Where(line => line.Contains("[INF] Linux placement outcome=")))
+                            foreach (var line in (await LiveFixtureText.ReadLinesWithRetryAsync(log))
+                                         .Where(line => line.Contains("[INF] Linux placement outcome=")))
                                 Console.WriteLine(line);
                     }
                 }

@@ -7,6 +7,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.Agents;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -79,7 +80,7 @@ public partial class HerdrAlwaysOnChannelParityTests
                     await File.WriteAllTextAsync(Path.Combine(project, $"{a:D}.jsonl"), "{}\n");
                 }
             }
-            else NativeHistory(directory, kind).ShouldContain(marker);
+            else (await NativeHistoryAsync(directory, kind, deadline.Token)).ShouldContain(marker);
             await StopNativeAsync(h, agent.Id);
             var second = await StartNativeAsync(h, agent.Id, new(Fresh: true));
             var b = Guid.Parse(second.PersistentSessionId!); b.ShouldNotBe(a);
@@ -132,8 +133,10 @@ public partial class HerdrAlwaysOnChannelParityTests
             }
             else
             {
-                NativeHistory(directory, kind).ShouldContain(marker);
-                NativePrompts(directory, kind).Count(x => x.Contains(nonce, StringComparison.Ordinal)).ShouldBe(1);
+                (await NativeHistoryAsync(directory, kind, deadline.Token)).ShouldContain(marker);
+                var parts = await NativePartsAsync(directory, kind, deadline.Token);
+                parts.Count(p => p.Kind == TranscriptKinds.UserPrompt
+                    && p.Text?.Contains(nonce, StringComparison.Ordinal) == true).ShouldBe(1);
                 (await h.Runner.ListAsync(default)).Count(s => s.ExitCode is null && s.Status != "Exited").ShouldBe(1);
             }
             if (inputRefused)
@@ -296,21 +299,28 @@ public partial class HerdrAlwaysOnChannelParityTests
     private static string NativeDirectory(string home, string cwd, Guid id, AgentKind kind) => kind == AgentKind.Grok
         ? Path.Combine(home, "sessions", Uri.EscapeDataString(Path.GetFullPath(cwd)), id.ToString("D")) : Path.Combine(home, id.ToString("D"));
 
-    private static string NativeHistory(string directory, AgentKind kind) => File.ReadAllText(Path.Combine(directory,
-        kind == AgentKind.Grok ? "chat_history.jsonl" : "conversation.jsonl"));
+    private static async Task<string> NativeHistoryAsync(string directory, AgentKind kind, CancellationToken ct)
+    {
+        var path = Path.Combine(directory, kind == AgentKind.Grok ? "chat_history.jsonl" : "conversation.jsonl");
+        return string.Join('\n', await LiveFixtureText.ReadCompleteLinesWithRetryAsync(
+            path, Timeout.InfiniteTimeSpan, ct));
+    }
 
-    private static IReadOnlyList<TranscriptPart> NativeParts(string directory, AgentKind kind)
+    private static async Task<IReadOnlyList<TranscriptPart>> NativePartsAsync(
+        string directory, AgentKind kind, CancellationToken ct)
     {
         var path = Path.Combine(directory, kind == AgentKind.Grok ? "updates.jsonl" : "conversation.jsonl");
-        if (!File.Exists(path)) return [];
-        var grok = new GrokTranscriptNormalizer(); var parts = new List<TranscriptPart>();
-        foreach (var line in File.ReadAllLines(path)) parts.AddRange(kind == AgentKind.Grok ? grok.Normalize(line) : TranscriptNormalizer.Normalize(line));
+        string[] lines;
+        try { lines = await LiveFixtureText.ReadCompleteLinesWithRetryAsync(path, Timeout.InfiniteTimeSpan, ct); }
+        catch (FileNotFoundException) { return []; }
+        catch (DirectoryNotFoundException) { return []; }
+        var grok = new GrokTranscriptNormalizer();
+        var parts = new List<TranscriptPart>();
+        foreach (var line in lines)
+            parts.AddRange(kind == AgentKind.Grok ? grok.Normalize(line) : TranscriptNormalizer.Normalize(line));
         if (kind == AgentKind.Grok) parts.AddRange(grok.FlushPending());
         return parts;
     }
-
-    private static IEnumerable<string> NativePrompts(string directory, AgentKind kind) =>
-        NativeParts(directory, kind).Where(p => p.Kind == TranscriptKinds.UserPrompt).Select(p => p.Text ?? "");
 
     private static async Task ConfirmNativePromptAsync(FakeHerdrServer? fake, string directory, Guid id, string body, AgentKind kind, CancellationToken ct)
     {
@@ -326,8 +336,7 @@ public partial class HerdrAlwaysOnChannelParityTests
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            IReadOnlyList<TranscriptPart> parts;
-            try { parts = NativeParts(directory, kind); } catch (IOException) { await Task.Delay(50, ct); continue; }
+            var parts = await NativePartsAsync(directory, kind, ct);
             var prompt = parts.FirstOrDefault(p => p.Kind == TranscriptKinds.UserPrompt && p.Text?.Contains(body, StringComparison.Ordinal) == true);
             var answer = parts.LastOrDefault(p => p.Kind == TranscriptKinds.AssistantText && p.Text?.Contains(body, StringComparison.Ordinal) == true);
             if (prompt.Text is not null && answer.Text is not null)

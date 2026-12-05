@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
+using Antiphon.Tests.Application;
 using Shouldly;
 using TUnit.Core;
 
@@ -8,6 +10,43 @@ namespace Antiphon.Tests.TestHelpers;
 [Category("Unit")]
 public sealed class LiveFixtureTextTests
 {
+    [Test]
+    public async Task Ready_observer_propagates_permanent_read_errors(CancellationToken cancellationToken)
+    {
+        using var process = Process.GetCurrentProcess();
+        var root = Directory.CreateTempSubdirectory("ready-observer-");
+        try
+        {
+            var path = Directory.CreateDirectory(Path.Combine(root.FullName, "not-a-file")).FullName;
+            await Should.ThrowAsync<UnauthorizedAccessException>(() =>
+                CrashWorkerProcess.ObserveAsync(process, path, "ready", cancellationToken, Task.CompletedTask));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task Grok_boundary_snapshot_retries_partial_tail_and_surfaces_malformed_complete_row(
+        CancellationToken cancellationToken)
+    {
+        var root = Directory.CreateTempSubdirectory("grok-boundary-");
+        try
+        {
+            var path = Path.Combine(root.FullName, "updates.jsonl");
+            await File.WriteAllTextAsync(path, """{"params":{"update":{"sessionUpdate":"auto_compact_completed"},"_meta":{"eventId":"real-boundary","agentTimestampMs":123}""", cancellationToken);
+            (await GrokRulesCompactionAcceptanceTests.NativeBoundariesAsync(root.FullName, cancellationToken))
+                .ShouldBeEmpty();
+
+            await File.AppendAllTextAsync(path, "}}\n", cancellationToken);
+            var boundaries = await GrokRulesCompactionAcceptanceTests.NativeBoundariesAsync(root.FullName, cancellationToken);
+            boundaries.ShouldHaveSingleItem().Id.ShouldBe("real-boundary");
+
+            await File.AppendAllTextAsync(path, "{bad}\n", cancellationToken);
+            await Should.ThrowAsync<JsonException>(() =>
+                GrokRulesCompactionAcceptanceTests.NativeBoundariesAsync(root.FullName, cancellationToken));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [Test]
     public async Task Ready_observer_retries_contention_after_the_last_file_event(CancellationToken cancellationToken)
     {
