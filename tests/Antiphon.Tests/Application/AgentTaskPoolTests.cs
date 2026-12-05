@@ -122,7 +122,7 @@ public class AgentTaskPoolTests
         var proveDelivery = worker == "warm" && transport is ("answered" or "enqueue-fault");
         var prior = await SeedSettledTaskOnAsync(agentId, sessionId, workspace.Path, hash, connection);
         await using var verify = CreateContext(connection);
-        var generation = (await verify.AgentSessions.AsNoTracking().SingleAsync(row => row.Id == sessionId)).StartedAt!.Value;
+        var generation = (await verify.AgentSessions.AsNoTracking().SingleAsync(row => row.Id == sessionId)).StartedAt;
         IAgentProtocolAdapter? recipient = null;
         await using var queue = proveDelivery ? await BridgeQueueHarness.CreateAsync(new()
         {

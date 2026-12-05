@@ -29,6 +29,10 @@ historical selections from the full baseline `62fa24cd8898b04ed0d1c05c9e1895a82d
 | CP-27 | Repair | `tests/Antiphon.Agents.Pty.Tests -> bin-c2291-r2-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Pty process-spawn roster passes | 1 | 3 | true |
 | CP-28 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2291-r2-runner/` | runner-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | SessionRunner process-spawn roster passes | 1 | 3 | true |
 | CP-29 | Repair | `tests/Antiphon.Server.Core.Tests -> bin-c2291-r2-byoa/` | assignment-scope | `/*/*/ByoaScopeTests/Resolve_keeps_keys_secrets_and_settings_out_of_reach_whatever_the_scopes*` | R-3 | BYOA route refusal passes | 1 | 3 | true |
+| CP-23.r2 | ReceiptRepair | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-r2-final-tool/` | ownership | `/*/*/(CheckpointTaskOwnershipTests*)\|(BuildSlotClientTests*)\|(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)\|(CheckpointAdmissionBudgetTests*)\|(RunSchedulerTests*)/*` | V-2–V-6, R-1 | all selected classes pass | 6 | 5 | true |
+| CP-24.r2 | ReceiptRepair | `tests/Antiphon.Tests -> bin-c2291-r2-final-server/` | assignment-and-pool | `/*/*/(AgentTaskAssignmentEndpointTests*)\|(AgentTaskPoolTests*)/*` | V-1, V-4–V-6, R-3 | routed assignment and warm recipient pass | 2 | 9 | true |
+| CP-25.r2 | ReceiptRepair | `CP-24.r2` | server-guards | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(HostCleanupCheckpointReceiptTests*)\|(ProcessSpawnLimitTests*)/*` | R-1, R-2 | all six classes pass | 6 | 3 | true |
+| CP-30 | ReceiptRepair | `CP-23.r2` | slot-and-interrupt-receipts | `/*/*/(CheckpointSlotExecutorTests*)\|(C1307CliCancellationTests*)/*` | V-3, V-4, R-1 | slot admission and terminal interrupt classes pass | 2 | 3 | true |
 
 The scoped rows share one build per project per commit. The pool witness uses an
 isolated PostgreSQL schema, the production dispatcher and queue, and the existing

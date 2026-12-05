@@ -271,7 +271,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             File.ReadAllBytes(Path.Combine(run, "report.json")).ShouldBe(report);
         }
 
-        var endedRun = NewRun();
+        var endedRun = NewRun(OwnerHandler.TaskId, OwnerHandler.SessionId);
         var ownerDriver = new FakeDriver();
         (await CheckpointApp.ExecuteAsync(endedRun, CancellationToken.None, new CheckpointApp.Runtime
         {
@@ -290,13 +290,19 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         ownerDriver.Calls.ShouldBeEmpty();
     }
 
-    private string NewRun()
+    private string NewRun(string? ownerTaskId = null, string? ownerSessionId = null)
     {
         var manifest = new CheckpointManifest
         {
             Checkpoints = [new CheckpointSpec { Id = "CP-1", After = ["S3"], Command = "true", EstimatedMinutes = 1 }],
         };
-        return CheckpointApp.CreateRun(manifest, new RunRequest { Slots = "off", KeepOutputs = true }, TempDir(),
+        return CheckpointApp.CreateRun(manifest, new RunRequest
+        {
+            Slots = "off",
+            KeepOutputs = true,
+            OwnerTaskId = ownerTaskId,
+            OwnerSessionId = ownerSessionId,
+        }, TempDir(),
             new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource() });
     }
 

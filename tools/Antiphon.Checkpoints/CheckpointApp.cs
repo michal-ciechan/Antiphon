@@ -460,10 +460,11 @@ public static class CheckpointApp
         var cleanupStartedAt = buildObservation is null ? (DateTimeOffset?)null : finalizationTime.GetUtcNow();
         try
         {
-            if (owner.Bound && !await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false))
-                throw new OperationCanceledException(owner.Reason);
             if (!request.KeepOutputs)
             {
+                if (owner.Ended.IsCancellationRequested
+                    || owner.Bound && !await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false))
+                    throw new OperationCanceledException(owner.Reason);
                 var clean = outputCleanup.CleanOwnedOutputs(repo, manifest.Builds.Select(build => build.Id).ToList(), model.ExitCode,
                     request.CleanOnRed, dryRun: false, beforeDelete: owner.Bound ? () => owner.Ended.ThrowIfCancellationRequested() : null,
                     createdPaths: state.CreatedOutputPaths);
