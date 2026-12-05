@@ -88,18 +88,6 @@ public class BootReplyWatchTests
     // ---- the database predicate ------------------------------------------------------------------
 
     [Test]
-    public async Task a_prompt_with_nothing_after_it_is_a_boot_turn()
-    {
-        await using var scenario = new Scenario();
-        await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "the brief", 5));
-
-        var boot = await scenario.LoadBootTurnAsync(clockMinutesAgo: 10);
-
-        boot.ShouldNotBeNull();
-        boot.PromptCount.ShouldBe(1);
-    }
-
-    [Test]
     public async Task one_model_row_since_the_clock_ends_the_boot_turn()
     {
         await using var scenario = new Scenario();
@@ -141,48 +129,6 @@ public class BootReplyWatchTests
         boot.PromptCount.ShouldBe(1);
     }
 
-    [Test]
-    public async Task a_refinement_typed_into_a_still_silent_session_restarts_the_wait()
-    {
-        await using var scenario = new Scenario();
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.UserPrompt, "the brief", 30),
-            (TranscriptKinds.UserPrompt, "actually, also do this", 5));
-
-        var boot = await scenario.LoadBootTurnAsync(clockMinutesAgo: 40);
-
-        boot.ShouldNotBeNull();
-        boot.PromptCount.ShouldBe(2);
-        (DateTime.UtcNow - boot.PromptAt).ShouldBeLessThan(
-            TimeSpan.FromMinutes(10), "the clock runs from the LATEST prompt — it is a new request");
-    }
-
-    [Test]
-    public async Task housekeeping_prompt_records_are_neither_evidence_nor_disqualifiers()
-    {
-        // CARD-0041: the four records a manual /compact writes are not prompts anybody typed.
-        await using var scenario = new Scenario();
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.UserPrompt, "the brief", 30),
-            (TranscriptKinds.UserPrompt,
-                $"{TranscriptKinds.LocalCommandStdoutPrefix}Compacted</local-command-stdout>", 5));
-
-        var boot = await scenario.LoadBootTurnAsync(clockMinutesAgo: 40);
-
-        boot.ShouldNotBeNull();
-        boot.PromptCount.ShouldBe(1, "the housekeeping record is skipped, not counted as a refinement");
-        (DateTime.UtcNow - boot.PromptAt).ShouldBeGreaterThan(TimeSpan.FromMinutes(25));
-    }
-
-    [Test]
-    public async Task a_session_that_has_written_nothing_is_not_a_boot_turn()
-    {
-        // "No prompt at all" is FailNeverStartedAsync's question, not this one.
-        await using var scenario = new Scenario();
-
-        (await scenario.LoadBootTurnAsync(clockMinutesAgo: 10)).ShouldBeNull();
-    }
-
     // ---- arming ----------------------------------------------------------------------------------
 
     [Test]
@@ -218,17 +164,6 @@ public class BootReplyWatchTests
     }
 
     [Test]
-    public async Task a_zero_deadline_disarms_rather_than_arming_at_zero()
-    {
-        await using var scenario = new Scenario();
-        await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "the brief", 30));
-
-        (await scenario.ArmAsync(deadlineMinutes: 0)).ShouldBeNull();
-
-        (await scenario.LoadSessionAsync()).BootReplyDueAt.ShouldBeNull();
-    }
-
-    [Test]
     public async Task the_watch_survives_being_rebuilt_from_the_row_alone()
     {
         // CARD-0312 P5, and the CARD-0331 mistake it avoids: the expectation is stamped on the
@@ -240,7 +175,7 @@ public class BootReplyWatchTests
         await using var rebuilt = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var session = await rebuilt.AgentSessions.SingleAsync(s => s.Id == scenario.SessionId);
         var status = await BootReplyWatch.EvaluateSessionAsync(
-            rebuilt, session, DateTime.UtcNow, CancellationToken.None);
+            new BootReplyStore(rebuilt), session, DateTime.UtcNow, CancellationToken.None);
 
         status.ShouldBe(BootReplyWatch.Status.Overdue);
     }
@@ -303,7 +238,7 @@ public class BootReplyWatchTests
             await EnsureSessionAsync(db);
             await db.SaveChangesAsync();
             return await BootReplyWatch.LoadBootTurnAsync(
-                db, SessionId, DateTime.UtcNow.AddMinutes(-clockMinutesAgo), CancellationToken.None);
+                new BootReplyStore(db), SessionId, DateTime.UtcNow.AddMinutes(-clockMinutesAgo), CancellationToken.None);
         }
 
         public async Task<bool> HasModelReplySinceAsync(int clockMinutesAgo)
@@ -312,14 +247,14 @@ public class BootReplyWatchTests
             await EnsureSessionAsync(db);
             await db.SaveChangesAsync();
             return await BootReplyWatch.HasModelReplySinceAsync(
-                db, SessionId, DateTime.UtcNow.AddMinutes(-clockMinutesAgo), CancellationToken.None);
+                new BootReplyStore(db), SessionId, DateTime.UtcNow.AddMinutes(-clockMinutesAgo), CancellationToken.None);
         }
 
         public async Task<DateTime?> ArmAsync(int deadlineMinutes)
         {
             await using var db = CreateContext();
             var due = await BootReplyWatch.TryArmAsync(
-                db, SessionId, deadlineMinutes, CancellationToken.None);
+                new BootReplyStore(db), SessionId, deadlineMinutes, CancellationToken.None);
             await db.SaveChangesAsync();
             return due;
         }

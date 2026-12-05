@@ -26,6 +26,28 @@ public sealed class ReportMergerTests
         merged.MaxConcurrentRows.ShouldBe(3);
     }
 
+    [Test]
+    [Arguments(ExitCodes.OwnerUnverified, "owner-unverified", ExitCodes.Invalid)]
+    [Arguments(ExitCodes.OwnerEnded, "owner-ended", ExitCodes.OwnerUnverified)]
+    [Arguments(ExitCodes.OwnerReplaced, "owner-replaced", ExitCodes.OwnerEnded)]
+    public void merge_reports_the_highest_priority_owner_exit_and_its_reason(int exit, string reason, int competingExit)
+    {
+        var ended = DateTimeOffset.Parse("2026-09-25T19:00:00Z");
+        var owner = Run("owner", ended, 0, "green");
+        owner.ExitCode = exit;
+        owner.Reason = reason;
+        var later = Run("later", ended.AddMinutes(5), competingExit, "red");
+        later.ExitCode = competingExit;
+        later.Reason = "competing-outcome";
+
+        var merged = ReportMerger.Merge([owner, later]);
+
+        merged.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(competingExit);
+        merged.ExitCode.ShouldBe(exit);
+        merged.Reason.ShouldBe(reason);
+        merged.Verdict.ShouldBe("RED");
+    }
+
     private static ReportModel Run(string id, DateTimeOffset ended, int exit, string state)
     {
         var observed = new SourceObservation(new string('a', 40), 0, new string('1', 64), ended,

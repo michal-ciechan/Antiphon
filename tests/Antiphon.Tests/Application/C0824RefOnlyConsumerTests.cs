@@ -159,7 +159,7 @@ public sealed class C0824RefOnlyConsumerTests
             WorktreeBaseSha = f.Git.Baseline, WorktreeBaseRef = "refs/heads/master",
             WorktreeBaseSource = WorktreeBaseSource.Explicit };
         f.Db.AgentTasks.Add(collision); await f.Db.SaveChangesAsync();
-        (await Should.ThrowAsync<ConflictException>(() => new TaskWorkspaceContextResolver(f.Db)
+        (await Should.ThrowAsync<ConflictException>(() => new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(f.Db), new EfUnitOfWork(f.Db), new EfRowLocks(f.Db))
             .RecordPlannedAsync(collision, f.Binding.CommonDirectory, f.Git.Root, default)))
             .Code.ShouldBe("ref_only_legacy_ref_owner_conflict", "same-ref-fenced");
         (await f.Db.TaskRefWorkspaceBindings.CountAsync(b => b.FullRef == f.Git.FullRef))

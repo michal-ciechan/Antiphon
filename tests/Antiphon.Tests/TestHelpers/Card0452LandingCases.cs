@@ -74,7 +74,7 @@ internal static class Card0452LandingCases
         var scopes = h.Services.GetRequiredService<IServiceScopeFactory>();
         var reservations = new WorkspaceReservationJournal(scopes, h.Clock);
         var retirement = new TaskWorktreeRetirementService(new TaskWorktreeRetirementStore(db),
-            new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(db), h.Clock,
+            new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), h.Clock,
             Options.Create(settings), Options.Create(gitSettings),
             NullLogger<TaskWorktreeRetirementService>.Instance,
             h.Services.GetRequiredService<ILandingGit>(),

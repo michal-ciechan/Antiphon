@@ -1,6 +1,4 @@
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -13,17 +11,18 @@ namespace Antiphon.Server.Application.Services;
 internal static class SessionStateDeletion
 {
     public static async Task RunAsync(
-        AppDbContext db,
+        ISessionStateDeletionStore store,
+        IUnitOfWork work,
         SessionStateStore? states,
         IReadOnlyList<Guid> boardIds,
         Func<CancellationToken, Task> deleteWithinTransaction,
         CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
+        if (work.InTransaction || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("Cascade deletion must own its commit boundary.");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var mutation = await FenceAsync(db, states, boardIds, ct);
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        var mutation = await FenceAsync(store, states, boardIds, ct);
         try
         {
             try
@@ -47,16 +46,16 @@ internal static class SessionStateDeletion
     }
 
     private static async Task<SessionStateStore.SessionStateMutation> FenceAsync(
-        AppDbContext db, SessionStateStore? states, IReadOnlyList<Guid> boardIds, CancellationToken ct)
+        ISessionStateDeletionStore store, SessionStateStore? states, IReadOnlyList<Guid> boardIds, CancellationToken ct)
     {
         if (states is null)
             return SessionStateStore.InactiveMutation();
 
         for (var attempt = 0; attempt < 8; attempt++)
         {
-            var ids = await SessionIdsAsync(db, boardIds, ct);
+            var ids = await store.SessionIdsAsync(boardIds, ct);
             var mutation = await states.BeginMutationAsync(ids, ct);
-            var again = await SessionIdsAsync(db, boardIds, ct);
+            var again = await store.SessionIdsAsync(boardIds, ct);
             if (Same(ids, again))
                 return mutation;
             await mutation.DisposeAsync();
@@ -65,23 +64,10 @@ internal static class SessionStateDeletion
         throw new InvalidOperationException("Session membership did not settle during cascade deletion.");
     }
 
-    private static async Task<Guid[]> SessionIdsAsync(
-        AppDbContext db, IReadOnlyList<Guid> boardIds, CancellationToken ct)
-    {
-        if (boardIds.Count == 0)
-            return [];
-
-        return await (
-            from session in db.AgentSessions
-            join card in db.Cards on session.CardId equals card.Id
-            where boardIds.Contains(card.BoardId)
-            select session.Id).ToArrayAsync(ct);
-    }
-
     private static bool Same(Guid[] left, Guid[] right) =>
         left.Length == right.Length && new HashSet<Guid>(left).SetEquals(right);
 
-    private static async Task<bool> RolledBackAsync(IDbContextTransaction transaction)
+    private static async Task<bool> RolledBackAsync(ITransactionScope transaction)
     {
         try
         {

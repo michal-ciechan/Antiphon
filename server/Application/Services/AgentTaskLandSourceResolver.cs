@@ -48,7 +48,7 @@ public sealed class AgentTaskLandSourceResolver(
         if (task.RepoPath is null || task.WorktreePath is null || task.WorktreeBranch is null)
             return await RefuseAsync(task, request, baseline, "source_coordinates_missing", null, null, null, ct);
         TaskWorkspaceContext context;
-        try { context = await new TaskWorkspaceContextResolver(db).ResolveAsync(task, ct); }
+        try { context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(task, ct); }
         catch (Antiphon.Server.Application.Exceptions.ConflictException ex)
         { return await RefuseAsync(task, request, baseline, ex.Code!, null, null, null, ct); }
         var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath, task.WorktreePath,

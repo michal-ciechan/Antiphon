@@ -45,6 +45,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
     private readonly ILeaseHolderSource? _holders;
     private readonly string? _sensitiveToken;
     private readonly TimeProvider _timeProvider;
+    private readonly (string? TaskId, string? SessionId)? _owner;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _held = new(StringComparer.Ordinal);
 
     public BuildSlotClient(HttpMessageHandler handler, string endpoint, TimeSpan? grace = null,
@@ -52,7 +53,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
         Func<TimeSpan, CancellationToken, Task>? delay = null, Action<string>? log = null,
         int? pid = null, string? processStartUtc = null, ILeaseHolderSource? holders = null,
         string? sensitiveToken = null, Func<TimeSpan, CancellationToken, Task>? renewalDelay = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, (string? TaskId, string? SessionId)? owner = null)
     {
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
         _endpoint = endpoint.TrimEnd('/');
@@ -68,6 +69,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
         _processStartUtc = processStartUtc;
         _holders = holders;
         _sensitiveToken = sensitiveToken;
+        _owner = owner;
     }
 
     public static string DefaultEndpoint(bool isWindows)
@@ -193,6 +195,8 @@ public sealed class BuildSlotClient : IBuildSlotClient
             if (pid <= 0 || string.IsNullOrWhiteSpace(processStart))
                 return RefusedLease(new SlotDiagnostic("acquire", null, "holder_identity_unavailable", null, null, Seconds(started)), Seconds(started), label);
             var replacements = 0;
+            var (taskId, sessionId) = _owner ?? (Environment.GetEnvironmentVariable("ANTIPHON_TASK_ID"),
+                Environment.GetEnvironmentVariable("ANTIPHON_SESSION_ID"));
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -203,8 +207,8 @@ public sealed class BuildSlotClient : IBuildSlotClient
                         pid,
                         processStartUtc = processStart,
                         label,
-                        sessionId = Environment.GetEnvironmentVariable("ANTIPHON_SESSION_ID"),
-                        taskId = Environment.GetEnvironmentVariable("ANTIPHON_TASK_ID"),
+                        sessionId,
+                        taskId,
                     }, Json), Encoding.UTF8, "application/json");
                     using var response = await _http.PostAsync(_endpoint, content, cancellationToken).ConfigureAwait(false);
                     var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);

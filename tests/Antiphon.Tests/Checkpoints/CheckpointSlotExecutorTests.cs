@@ -355,7 +355,10 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         var driver = new FakeDriver();
         var run = NewRun(CommandManifest());
         var runtime = Runtime(recorder, driver, missingToken: true);
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime)).ShouldBe(7);
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime)).ShouldBe(ExitCodes.OwnerUnverified);
+        var state = new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
+        state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
+        state.Reason.ShouldBe("owner-unverified");
         File.Exists(Path.Combine(run, "host.txt")).ShouldBeFalse();
         File.ReadAllText(Path.Combine(run, "git.txt"))
             .ShouldContain("source=" + new string('a', 40), Case.Sensitive,

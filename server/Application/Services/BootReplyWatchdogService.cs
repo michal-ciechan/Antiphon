@@ -109,7 +109,7 @@ public sealed class BootReplyWatchdogService
         {
             try
             {
-                answered = await BootReplyWatch.HasModelReplySinceBatchAsync(db, unarmed, ct);
+                answered = await BootReplyWatch.HasModelReplySinceBatchAsync(new BootReplyStore(db), unarmed, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -158,9 +158,9 @@ public sealed class BootReplyWatchdogService
         if (session.BootPromptSequence is null || session.BootReplyDueAt is null)
         {
             if (answered?.Contains(session.Id) ?? await BootReplyWatch.HasModelReplySinceAsync(
-                    db, session.Id, BootReplyWatch.LaunchClock(session), ct))
+                    new BootReplyStore(db), session.Id, BootReplyWatch.LaunchClock(session), ct))
                 return false;
-            if (await BootReplyWatch.TryArmAsync(db, session.Id, deadlineMinutes, ct, replyChecked: true) is null)
+            if (await BootReplyWatch.TryArmAsync(new BootReplyStore(db), session.Id, deadlineMinutes, ct, replyChecked: true) is null)
                 return false;
             await db.SaveChangesAsync(ct);
         }
@@ -168,7 +168,7 @@ public sealed class BootReplyWatchdogService
         var (status, rows) = await EvaluateWatchAsync(db, session, now, ct);
         if (status == BootReplyWatch.Status.Answered)
         {
-            await BootReplyWatch.DisarmAsync(db, session.Id, ct);
+            await BootReplyWatch.DisarmAsync(new BootReplyStore(db), session.Id, ct);
             await db.SaveChangesAsync(ct);
             return false;
         }
@@ -203,7 +203,7 @@ public sealed class BootReplyWatchdogService
             {
                 if (status == BootReplyWatch.Status.Answered)
                 {
-                    await BootReplyWatch.DisarmAsync(db, session.Id, ct);
+                    await BootReplyWatch.DisarmAsync(new BootReplyStore(db), session.Id, ct);
                     await db.SaveChangesAsync(ct);
                 }
 
@@ -265,7 +265,7 @@ public sealed class BootReplyWatchdogService
                 // The armed watch no longer names the latest real prompt on this launch (a refinement,
                 // a resume, or a reply below the watched sequence): re-derive it from the same predicate
                 // so the next tick judges the current episode. Watch columns only; nothing else moves.
-                await BootReplyWatch.TryArmAsync(db, session.Id, deadlineMinutes, ct);
+                await BootReplyWatch.TryArmAsync(new BootReplyStore(db), session.Id, deadlineMinutes, ct);
                 await db.SaveChangesAsync(ct);
             }
 
@@ -282,7 +282,7 @@ public sealed class BootReplyWatchdogService
                     (DbContextOptions<AppDbContext>)db.GetService<IDbContextOptions>()),
                 async (writerDb, lockedSession, launchClock, token) =>
                 {
-                    var turn = await BootReplyWatch.LoadBootTurnAsync(writerDb, lockedSession, launchClock, token);
+                    var turn = await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(writerDb), lockedSession, launchClock, token);
                     return turn is null ? null : (turn.PromptSequence, turn.PromptAt);
                 }),
             _events,

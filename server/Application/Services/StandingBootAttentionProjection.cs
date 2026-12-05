@@ -150,10 +150,10 @@ internal static class StandingBootAttentionProjection
 
             // The boot predicate over the loaded row, revalidated now: any qualifying model reply on this
             // launch resolves the episode, whoever produced it (HasModelReplySinceAsync decides what qualifies).
-            if (await BootReplyWatch.HasModelReplySinceAsync(db, session.Id, clock, ct))
+            if (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), session.Id, clock, ct))
                 continue;
 
-            var turn = await BootReplyWatch.LoadPromptTurnAsync(db, session.Id, clock, ct);
+            var turn = await BootReplyWatch.LoadPromptTurnAsync(new BootReplyStore(db), session.Id, clock, ct);
             var decision = StandingBootWatchPolicy.Decide(observation with
             {
                 ReplyObserved = false,
@@ -262,9 +262,9 @@ internal static class StandingBootAttentionProjection
             if (session.StartedAt == default)
                 continue;
             var clock = BootReplyWatch.LaunchClock(session);
-            if (await BootReplyWatch.HasModelReplySinceAsync(db, session.Id, clock, ct))
+            if (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), session.Id, clock, ct))
                 continue;
-            var turn = await BootReplyWatch.LoadPromptTurnAsync(db, session.Id, clock, ct);
+            var turn = await BootReplyWatch.LoadPromptTurnAsync(new BootReplyStore(db), session.Id, clock, ct);
             if (turn is null)
                 continue;
 

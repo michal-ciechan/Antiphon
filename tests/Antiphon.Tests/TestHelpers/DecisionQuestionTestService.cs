@@ -9,5 +9,5 @@ internal static class DecisionQuestionTestService
     public static AgentTaskDecisionQuestionService Create(AppDbContext db, IEventBus? bus = null,
         ISessionRunnerDirectory? runners = null) =>
         new(new AgentTaskDecisionQuestionStore(db), new EfUnitOfWork(db),
-            new TaskWorkspaceContextResolver(db), bus, runners: runners);
+            new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), bus, runners: runners);
 }

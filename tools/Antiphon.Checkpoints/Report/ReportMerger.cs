@@ -40,6 +40,10 @@ public static class ReportMerger
             }
         }
 
+        // A final owner check can close a run even when every row finished green.
+        var ownerOutcomes = ordered.Where(run => ExitCodes.IsOwnerOutcome(run.ExitCode)).ToList();
+        var exit = ExitCodes.FromRowStates(byId.Values.Select(item => item.Row.ExitCode)
+            .Concat(ownerOutcomes.Select(run => run.ExitCode)));
         var merged = new ReportModel
         {
             SchemaVersion = byId.Values.Any(item => item.Row.Repeat is not null) ? 3 : 2,
@@ -58,7 +62,8 @@ public static class ReportMerger
             WallSeconds = (latest.EndedAt - ordered[0].StartedAt).TotalSeconds,
             MaxConcurrentRows = ordered.Max(run => run.MaxConcurrentRows),
             MaxConcurrentBuilds = ordered.Max(run => run.MaxConcurrentBuilds),
-            ExitCode = ExitCodes.FromRowStates(byId.Values.Select(item => item.Row.ExitCode)),
+            ExitCode = exit,
+            Reason = ownerOutcomes.FindLast(run => run.ExitCode == exit)?.Reason,
             Unlisted = latest.Unlisted,
             Evidence = latest.Evidence,
             Builds = latest.Builds,

@@ -1,4 +1,5 @@
 using Antiphon.Server.Infrastructure.Data;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -22,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
@@ -574,12 +576,22 @@ public sealed class C0824WorkspaceSlotServerTests
     [Test]
     [Arguments("direct")]
     [Arguments("reply-lost")]
+    [Arguments("holder-scan-incomplete")]
     [ParallelLimiter<Antiphon.Tests.TestHelpers.ProcessSpawnLimit>]
     public async Task C0824_ReleaseRoundTripRealRunner(string mode)
     {
         // V-43 (D-B). Reconciler -> socket -> real runner: the slot is Free and detached; the row keeps the slot
         // history and clears the path only after a success reply. A lost reply is resent as an idempotent success.
-        await using var world = await C0824SlotTransportWorld.StartAsync();
+        var incompleteScan = mode == "holder-scan-incomplete";
+        var scanComplete = true;
+        var slotClock = incompleteScan ? new FakeTimeProvider(DateTimeOffset.UtcNow) : null;
+        var releaseLog = new RecordingLogger<WorkspaceSlotReleaseService>();
+        // The scratch slot has no holders. Keep the transport and Git checks independent of the host-wide census.
+        // The incomplete-scan row controls that input explicitly, and the Linux quarantine row uses the native probe.
+        await using var world = await C0824SlotTransportWorld.StartAsync(
+            configure: services => services.AddSingleton<ILogger<WorkspaceSlotReleaseService>>(releaseLog),
+            slotProcesses: new WindowsWorkspaceSlotProcessProbe(_ => new HolderScan(Volatile.Read(ref scanComplete), [])),
+            slotClock: slotClock);
         var taskId = await world.SeedAsync();
         await world.Rig.TickAsync().WaitAsync(Bound);
         await world.Rig.Preparer.WhenIdleAsync().WaitAsync(Bound);
@@ -587,37 +599,108 @@ public sealed class C0824WorkspaceSlotServerTests
         await using (var db = world.Rig.NewDb())
             await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
                 .SetProperty(t => t.Status, AgentTaskStatus.Succeeded).SetProperty(t => t.CompletedAt, DateTime.UtcNow));
+
+        var phases = new ConcurrentQueue<(DateTimeOffset At, string Phase)>();
+        var replies = new ConcurrentQueue<(DateTimeOffset At, PhoneHomeFrame Frame)>();
+        world.Pool.PhaseCut = phase => phases.Enqueue((DateTimeOffset.UtcNow, phase));
+        var loseReply = mode == "reply-lost";
+        world.Intercept = frame =>
+        {
+            if (frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease)
+                return null;
+            var reply = world.Deliver(frame);
+            replies.Enqueue((DateTimeOffset.UtcNow, reply));
+            if (!loseReply)
+                return reply;
+            loseReply = false;
+            return new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                JsonSerializer.SerializeToElement(new { }, PhoneHomeFraming.Json));
+        };
         if (mode == "reply-lost")
         {
-            var lost = true;
-            world.Intercept = frame =>
-            {
-                if (frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease || !lost)
-                    return null;
-                lost = false;
-                world.Deliver(frame);
-                return new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
-                    JsonSerializer.SerializeToElement(new { }, PhoneHomeFraming.Json));
-            };
-            (await ReconcileAsync(world)).ShouldBe(0);
+            await AssertReconciledAsync(0);
             (await world.Rig.ReadTaskAsync(taskId)).RemoteWorktreePath.ShouldBe(leased.Path, "the path is kept until a reply succeeds");
             world.Pool.Ledger().Slot(leased.Id)!.State.ShouldBe(WorkspaceSlotStates.Free, "the runner did release");
         }
+        if (incompleteScan)
+        {
+            Volatile.Write(ref scanComplete, false);
+            await AssertReconciledAsync(0);
+            ReleaseReply(replies.Single().Frame).ShouldNotBeNull().Outcome.ShouldBe("deferred");
+            var pending = await world.Rig.ReadTaskAsync(taskId);
+            pending.RemoteWorktreePath.ShouldBe(leased.Path);
+            pending.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+            var deferred = world.Pool.Ledger().Slot(leased.Id)!;
+            deferred.State.ShouldBe(WorkspaceSlotStates.Leased);
+            deferred.ReleaseRequested.ShouldBeTrue();
+            deferred.LingerAttempts.ShouldBe(1);
+            deferred.Detail.ShouldBe("scan incomplete");
+            var retryDelay = TimeSpan.FromMinutes(1);
+            deferred.NextLingerAt.ShouldBe(slotClock!.GetUtcNow() + retryDelay);
+            Volatile.Write(ref scanComplete, true);
+            slotClock.Advance(retryDelay);
+        }
 
         var idle = world.Pool.Ledger().Slot(leased.Id)!.IdleSince;
-        (await ReconcileAsync(world)).ShouldBe(1);
+        await AssertReconciledAsync(1);
         var free = world.Pool.Ledger().Slot(leased.Id)!;
         free.State.ShouldBe(WorkspaceSlotStates.Free);
         free.LastTaskId.ShouldBe(taskId);
+        free.Path.ShouldBe(leased.Path, "the clean slot was reset in place");
         if (mode == "reply-lost")
+        {
             free.IdleSince.ShouldBe(idle, "the resend did not reset the slot a second time");
+            replies.Select(item => ReleaseReply(item.Frame)?.Outcome).ShouldBe(["released", "already_free"]);
+        }
         C0824SlotTransportWorld.RevParseHead(free.Path).ShouldBe(world.Base);
+        Should.Throw<InvalidOperationException>(() => C0824SlotTransportWorld.SymbolicRefHead(free.Path), "HEAD is detached");
         var task = await world.Rig.ReadTaskAsync(taskId);
         task.RemoteWorktreePath.ShouldBeNull();
         task.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull();
         task.RemoteWorkspaceSlotId.ShouldBe(leased.Id);
         task.RemoteWorkspaceSlotGeneration.ShouldBe(leased.LeaseGeneration);
+
+        async Task AssertReconciledAsync(int expected)
+        {
+            var count = await ReconcileAsync(world);
+            string? diagnostic = null;
+            if (count != expected)
+            {
+                try
+                {
+                    var attempted = world.Rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease);
+                    var runnerReplies = replies.TakeLast(2).Select(item =>
+                    {
+                        var response = ReleaseReply(item.Frame);
+                        return $"{item.At:O} {item.Frame.Kind} {response?.Outcome ?? item.Frame.ErrorCode} "
+                            + BriefReleaseDetail(response?.Detail ?? item.Frame.ErrorDetail);
+                    });
+                    string? warning;
+                    lock (releaseLog.Entries)
+                        warning = releaseLog.Entries.LastOrDefault(entry => entry.Level == LogLevel.Warning)?.Message;
+                    var slot = world.Pool.Ledger().Slot(leased.Id);
+                    diagnostic = $"Release requests={attempted}, runner replies=[{string.Join(", ", runnerReplies)}], "
+                        + $"phases=[{string.Join(", ", phases.TakeLast(8).Select(item => $"{item.At:O} {item.Phase}"))}], "
+                        + $"ledger state={slot?.State} generation={slot?.LeaseGeneration} leasedAt={slot?.LeasedAt:O} "
+                        + $"releaseRequested={slot?.ReleaseRequested} lingerAttempts={slot?.LingerAttempts} "
+                        + $"nextLinger={slot?.NextLingerAt:O} idleSince={slot?.IdleSince:O} detail={BriefReleaseDetail(slot?.Detail)}, "
+                        + $"server warning={BriefReleaseDetail(warning)}.";
+                }
+                catch (Exception ex)
+                {
+                    diagnostic = $"Release diagnostic unavailable ({ex.GetType().Name}).";
+                }
+            }
+            count.ShouldBe(expected, diagnostic);
+        }
     }
+
+    private static PhoneHomeWorkspaceSlotReleaseResponse? ReleaseReply(PhoneHomeFrame frame) =>
+        frame.Kind == PhoneHomeFrameKind.Result
+            ? frame.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseResponse>(PhoneHomeFraming.Json) : null;
+
+    private static string BriefReleaseDetail(string? detail) => detail is null
+        ? "none" : new string(detail.Take(240).Select(character => char.IsControl(character) ? ' ' : character).ToArray());
 
     [Test]
     [NativeLinuxOnly("CARD-2061: observes a real /proc working-directory holder")]
@@ -635,14 +718,16 @@ public sealed class C0824WorkspaceSlotServerTests
 
         var journal = new RunnerWorkspaceRemovalJournal(Path.Combine(world.Root, "removal-journal"),
             world.Rig.Host.StoreId.ToString("D"));
-        void InstallUseGate()
+        void EnableQuarantineRecovery()
         {
+            world.RunnerSettings.WorkspaceSlots.ScheduledExecute = true;
+            world.RunnerSettings.WorkspaceSlots.ColdResetSchedule = "Off";
             var gate = new RunnerWorkspaceUseGate(journal);
             gate.CompleteCensus();
             world.Workspace.WorkspaceUseGate = gate;
         }
 
-        InstallUseGate();
+        EnableQuarantineRecovery();
         world.RunnerSettings.WorkspaceSlots.LingerRetries = 0;
         PhoneHomeFrame? release = null;
         world.Intercept = frame =>
@@ -655,7 +740,7 @@ public sealed class C0824WorkspaceSlotServerTests
         async Task RestartAndReplayAsync()
         {
             world.StartRunner();
-            InstallUseGate();
+            EnableQuarantineRecovery();
             var reply = await world.Runner.DispatchAsync(release.ShouldNotBeNull() with { RequestId = Guid.NewGuid() }, ct);
             reply.Kind.ShouldBe(PhoneHomeFrameKind.Result);
             reply.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotReleaseResponse>(PhoneHomeFraming.Json)!

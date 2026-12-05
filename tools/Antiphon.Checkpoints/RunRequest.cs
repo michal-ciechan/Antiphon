@@ -23,4 +23,7 @@ public sealed class RunRequest
     public SourceEvidence Source { get; set; } = new();
     public string? OwnerTaskId { get; set; }
     public string? OwnerSessionId { get; set; }
+    public int? OwnerAttempt { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OwnerAssignmentNotApplicable { get; set; }
 }

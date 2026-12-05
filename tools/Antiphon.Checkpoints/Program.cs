@@ -73,6 +73,7 @@ public static class Program
             Console.WriteLine("Run task checkpoints in the assigned worktree with committed HEAD as --expected-source-sha. Head mode binds receipts to HEAD and tracked files.");
             Console.WriteLine("Merge and rc/nightly qualification may use --strict-source. Standalone release rows may use --strict-source detached.");
             Console.WriteLine("Use --clean-outputs to reclaim outputs owned by this invocation.");
+            Console.WriteLine($"Owner exits: {ExitCodes.OwnerEnded} owner-ended, {ExitCodes.OwnerUnverified} owner-unverified, {ExitCodes.OwnerReplaced} owner-replaced.");
             return ExitCodes.Green;
         }
 

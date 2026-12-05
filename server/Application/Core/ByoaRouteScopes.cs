@@ -40,6 +40,7 @@ public static class ByoaRouteScopes
         new("*", "/api/settings/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/agent-tui/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/operator/**", null, Denied: true, Note: OutOfReach),
+        new("GET", "/api/agent-tasks/current-assignment", null, Denied: true, Note: "Current assignment requires a task or session delegation token."),
         new("*", "/hubs/**", null, Denied: true, Note: "Live hubs take a browser session, not a BYOA key."),
 
         // Any valid key: the server version and the BYOA guides, scopes, auth mode and the key's own description.

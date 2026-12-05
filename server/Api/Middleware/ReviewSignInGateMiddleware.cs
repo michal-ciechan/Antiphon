@@ -10,7 +10,7 @@ namespace Antiphon.Server.Api.Middleware;
 /// <summary>
 /// With sign-in on (<c>Review:Auth:Mode</c> GitHub), every <c>/api</c> and <c>/hubs</c> request needs a
 /// session, apart from the sign-in routes, <c>/api/version</c>, the BYOA guide index and guides (GitHub #113), and the
-/// context pack handler's own task credential. A valid BYOA key counts as a session. A repository cookie admits only explicitly scoped routes. Instance-wide
+/// credential-scoped context pack and assignment handlers. A valid BYOA key counts as a session. A repository cookie admits only explicitly scoped routes. Instance-wide
 /// cookies also admit the fleet API. Unsigned requests answer 401 with
 /// <c>error: sign_in_required</c>, which the UI turns into a sign-in redirect. The UI's own files stay
 /// public: they carry no data. <c>/health</c> and <c>/hangfire</c> (operator credential) are outside
@@ -37,7 +37,7 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
                     && context.GetEndpoint()?.Metadata.GetMetadata<RepositoryReviewEndpoint>() is null)
                     throw new MaskedNotFoundException("Resource", context.Request.Path);
             }
-            else if (!HasReviewerTaskCredential(context))
+            else if (!HasDelegationCredential(context))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 await context.Response.WriteAsJsonAsync(new
@@ -53,10 +53,14 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
         await next(context);
     }
 
-    private static bool HasReviewerTaskCredential(HttpContext context) =>
-        context.GetEndpoint()?.Metadata.GetMetadata<ReviewerTaskPackEndpoint>() is not null
-        && context.Request.Headers[AgentTaskEndpoints.TokenHeader].FirstOrDefault() is { Length: 64 } token
-        && token.All(char.IsAsciiHexDigit);
+    private static bool HasDelegationCredential(HttpContext context)
+    {
+        var metadata = context.GetEndpoint()?.Metadata;
+        return (metadata?.GetMetadata<ReviewerTaskPackEndpoint>() is not null
+                || metadata?.GetMetadata<CurrentTaskAssignmentEndpoint>() is not null)
+            && context.Request.Headers[AgentTaskEndpoints.TokenHeader].FirstOrDefault() is { Length: 64 } token
+            && token.All(char.IsAsciiHexDigit);
+    }
 
     public static bool NeedsSignIn(PathString path) =>
         (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs")) && !OpenPaths.Any(p => path.StartsWithSegments(p))
@@ -65,3 +69,6 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
 
 /// <summary>A route that enforces repository grants or returns no repository data.</summary>
 internal sealed class RepositoryReviewEndpoint;
+
+/// <summary>The handler authorizes the token and returns only its own task assignment.</summary>
+internal sealed class CurrentTaskAssignmentEndpoint;

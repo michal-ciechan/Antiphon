@@ -22,7 +22,7 @@ public sealed class SchedulerRequest
     internal RunBudgetClock? ActiveBudget { get; set; }
     public Action? Publish { get; init; }
     public Func<CancellationToken, Task>? BeforeLaunch { get; init; }
-    public Func<string>? CancellationReason { get; init; }
+    public Func<string?>? CancellationReason { get; init; }
     public Func<string?>? AdmissionBlock { get; init; }
     public bool OwnerBound { get; init; }
     public SourceRunGuard? SourceGuard { get; init; }
@@ -106,12 +106,13 @@ public sealed class RunScheduler
         while (pending.Count > 0 || running.Count > 0)
         {
             var externallyCanceled = cancellationToken.IsCancellationRequested;
-            var ownerEnded = externallyCanceled && request.OwnerBound;
+            var ownerCancellation = externallyCanceled ? OwnerCancellationReason(request) : null;
             var totalTimedOut = total.IsCancellationRequested && !externallyCanceled;
             if (totalTimedOut || externallyCanceled)
             {
-                var state = ownerEnded ? request.CancellationReason?.Invoke() ?? "owner-ended" : "skipped";
-                var code = ownerEnded ? ExitCodes.OwnerEnded : ExitCodes.Timeout;
+                var state = ownerCancellation ?? "skipped";
+                var code = ownerCancellation is not null ? ExitCodes.ForOwnerReason(ownerCancellation)
+                    : externallyCanceled ? ExitCodes.Canceled : ExitCodes.Timeout;
                 foreach (var row in pending.ToList())
                 {
                     pending.Remove(row);
@@ -121,7 +122,7 @@ public sealed class RunScheduler
 
                 SkipPendingBuilds(request, buildStates);
 
-                if (totalTimedOut || externallyCanceled && !ownerEnded)
+                if (totalTimedOut || externallyCanceled && ownerCancellation is null)
                     _driver.Kill(entireProcessTree: true);
                 Publish(request);
                 break;
@@ -133,7 +134,7 @@ public sealed class RunScheduler
             if (admissionBlock is not null)
             {
                 var admissionCode = admissionBlock.StartsWith("source_", StringComparison.Ordinal)
-                    ? ExitCodes.Invalid : ExitCodes.OwnerEnded;
+                    ? ExitCodes.Invalid : ExitCodes.ForOwnerReason(admissionBlock);
                 foreach (var row in pending.ToList())
                 {
                     pending.Remove(row);
@@ -267,8 +268,8 @@ public sealed class RunScheduler
             try
             {
                 result = await task.ConfigureAwait(false);
-                if (cancellationToken.IsCancellationRequested && request.OwnerBound)
-                    CloseResult(result, request.CancellationReason?.Invoke() ?? "owner-ended", ExitCodes.OwnerEnded);
+                if (cancellationToken.IsCancellationRequested && OwnerCancellationReason(request) is string reason)
+                    CloseResult(result, reason, ExitCodes.ForOwnerReason(reason));
             }
             catch (OperationCanceledException)
             {
@@ -295,8 +296,8 @@ public sealed class RunScheduler
             try
             {
                 result = await task.ConfigureAwait(false);
-                if (cancellationToken.IsCancellationRequested && request.OwnerBound)
-                    CloseResult(result, request.CancellationReason?.Invoke() ?? "owner-ended", ExitCodes.OwnerEnded);
+                if (cancellationToken.IsCancellationRequested && OwnerCancellationReason(request) is string reason)
+                    CloseResult(result, reason, ExitCodes.ForOwnerReason(reason));
             }
             catch (OperationCanceledException)
             {
@@ -324,14 +325,16 @@ public sealed class RunScheduler
         }
 
         var codes = finished.Select(row => row.ExitCode).ToArray();
+        var ownerExit = codes.FirstOrDefault(ExitCodes.IsOwnerOutcome);
+        var terminalOwnerReason = cancellationToken.IsCancellationRequested ? OwnerCancellationReason(request) : null;
         var exit = cancellationToken.IsCancellationRequested
-            ? request.OwnerBound ? ExitCodes.OwnerEnded : ExitCodes.Canceled
-            : codes.Contains(ExitCodes.OwnerEnded) ? ExitCodes.OwnerEnded
+            ? terminalOwnerReason is not null ? ExitCodes.ForOwnerReason(terminalOwnerReason) : ExitCodes.Canceled
+            : ownerExit != 0 ? ownerExit
             : budget.Reason is not null && !codes.Contains(ExitCodes.Invalid) && !codes.Contains(ExitCodes.RestoreFailed) ? ExitCodes.Timeout
             : ExitCodes.FromRowStates(codes);
         request.State.Budget = budget.Snapshot(TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes));
         request.State.Reason = cancellationToken.IsCancellationRequested
-            ? request.OwnerBound ? request.CancellationReason?.Invoke() ?? "owner-ended" : "caller-requested"
+            ? terminalOwnerReason ?? "caller-requested"
             : budget.Reason ?? finished.FirstOrDefault(row => row.TerminalReason is not null)?.TerminalReason;
         request.State.ExitCode = exit;
         Publish(request);
@@ -860,14 +863,18 @@ public sealed class RunScheduler
         result.ExitCode = exit;
     }
 
+    private static string? OwnerCancellationReason(SchedulerRequest request) =>
+        !request.OwnerBound ? null
+        : request.CancellationReason is { } readReason ? readReason() : "owner-ended";
+
     private static RowRunResult ClosedRow(SchedulerRequest request, CheckpointSpec spec, CancellationToken cancellationToken,
         RowProgress progress, RunBudgetClock budget)
     {
         var block = request.AdmissionBlock?.Invoke();
-        var ownerEnded = cancellationToken.IsCancellationRequested && request.OwnerBound;
-        var reason = block ?? (ownerEnded ? request.CancellationReason?.Invoke() ?? "owner-ended"
-            : cancellationToken.IsCancellationRequested ? "caller-requested" : budget.Reason ?? "timeout");
-        var exit = ownerEnded || block is not null ? ExitCodes.OwnerEnded
+        var ownerCancellation = cancellationToken.IsCancellationRequested ? OwnerCancellationReason(request) : null;
+        var reason = ownerCancellation ?? block
+            ?? (cancellationToken.IsCancellationRequested ? "caller-requested" : budget.Reason ?? "timeout");
+        var exit = ownerCancellation is not null || block is not null ? ExitCodes.ForOwnerReason(reason)
             : cancellationToken.IsCancellationRequested ? ExitCodes.Canceled : ExitCodes.Timeout;
         var trxPath = Path.Combine(request.RunDirectory, "rows", spec.Id, "run.trx");
         string? keptPath = null;

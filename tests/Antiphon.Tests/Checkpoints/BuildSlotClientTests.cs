@@ -91,6 +91,35 @@ public sealed class BuildSlotClientTests
     }
 
     [Test]
+    public async Task lease_posts_the_pinned_manifest_owner()
+    {
+        var taskId = Guid.NewGuid().ToString("D");
+        var sessionId = Guid.NewGuid().ToString("D");
+        using var handler = new OwnerCaptureHandler();
+        var client = new BuildSlotClient(handler, "http://slots.test/build-slots",
+            processStartUtc: "2026-09-30T00:00:00.0000000Z", owner: (taskId, sessionId));
+        await using var lease = await client.AcquireAsync(new SlotSession("enabled", 4), "CP-1", CancellationToken.None);
+        lease.State.ShouldBe("granted");
+        handler.Owner.ShouldBe((taskId, sessionId));
+    }
+
+    private sealed class OwnerCaptureHandler : HttpMessageHandler
+    {
+        public (string? TaskId, string? SessionId) Owner { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Delete)
+                return new(HttpStatusCode.NoContent);
+            request.Method.ShouldBe(HttpMethod.Post);
+            request.Headers.Contains("X-Antiphon-Task-Token").ShouldBeFalse();
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            Owner = (body.RootElement.GetProperty("taskId").GetString(), body.RootElement.GetProperty("sessionId").GetString());
+            return new(HttpStatusCode.OK) { Content = new StringContent("""{"leaseId":"L-owner","maxCpuCount":4}""") };
+        }
+    }
+
+    [Test]
     public async Task pid_liveness_grant_with_null_renewal_is_granted_without_renewing()
     {
         // The Windows desktop runner's pid-liveness broker serialises renewEverySeconds as null.

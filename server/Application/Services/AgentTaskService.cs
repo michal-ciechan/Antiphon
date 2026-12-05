@@ -208,16 +208,13 @@ public sealed class AgentTaskService
     /// </summary>
     public async Task<Caller> AuthenticateAsync(string? token, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(token))
-            throw new ForbiddenException("A delegation token is required (ANTIPHON_TASK_TOKEN).");
-
-        var hash = HashToken(token);
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+        var hash = RequireDelegationTokenHash(token);
+        var task = await TasksByDelegationHash(hash).FirstOrDefaultAsync(ct);
         if (task is not null)
         {
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
-                var context = await new TaskWorkspaceContextResolver(_db).RequireRemoteExecutionAsync(task, ct);
+                var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).RequireRemoteExecutionAsync(task, ct);
                 var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
                 if (_landingGit is null || !RefOnlyCommittedSource.BaselineMatches(task, context, baseline))
                     throw new ConflictException("The recorded source cannot be proven.", "ref_only_source_unavailable");
@@ -250,8 +247,7 @@ public sealed class AgentTaskService
         // its own behalf. No parent task — Caller.MayDelegate is true via Task is null — and the
         // session id makes ReplyTo=Session routing work, so reports return to the calling session
         // instead of landing silently on the board.
-        var session = await _db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.DelegationTokenHash == hash, ct);
+        var session = await SessionsByDelegationHash(hash).AsNoTracking().FirstOrDefaultAsync(ct);
         if (session is not null)
         {
             return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd));
@@ -284,6 +280,47 @@ public sealed class AgentTaskService
             capability.ProjectId,
             capability.BoardId,
             extra);
+    }
+
+    private static string RequireDelegationTokenHash(string? token) =>
+        string.IsNullOrWhiteSpace(token)
+            ? throw new ForbiddenException("A delegation token is required (ANTIPHON_TASK_TOKEN).")
+            : HashToken(token);
+
+    private IQueryable<AgentTask> TasksByDelegationHash(string hash) =>
+        _db.AgentTasks.Where(task => task.TokenHash == hash);
+
+    private IQueryable<AgentSession> SessionsByDelegationHash(string hash) =>
+        _db.AgentSessions.Where(session => session.DelegationTokenHash == hash);
+
+    internal sealed record TaskAssignment(Guid? TaskId, int? Attempt, string State);
+
+    internal async Task<TaskAssignment> ReadCurrentAssignmentAsync(string? token, CancellationToken ct)
+    {
+        var hash = RequireDelegationTokenHash(token);
+        var task = await TasksByDelegationHash(hash).AsNoTracking()
+            .Select(row => new
+            {
+                row.Id,
+                row.Attempt,
+                row.Status,
+                Session = _db.AgentSessions.Where(session => session.Id == row.AgentSessionId)
+                    .Select(session => (SessionStatus?)session.Status).FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (task is not null)
+        {
+            if (IsSettled(task.Status) || task.Session is SessionStatus.Stopped or SessionStatus.Stopping or SessionStatus.Failed)
+                return new(null, null, "ended");
+            return task.Session is (SessionStatus.Created or SessionStatus.Starting or SessionStatus.Running)
+                && task.Status is (AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
+                ? new(task.Id, task.Attempt, task.Status.ToString())
+                : new(null, null, "unassigned");
+        }
+
+        if (await SessionsByDelegationHash(hash).AnyAsync(ct))
+            return new(null, null, "not-applicable");
+        throw new ForbiddenException("Delegation token is not recognised.");
     }
 
     /// <summary>
@@ -364,7 +401,7 @@ public sealed class AgentTaskService
         {
             if (!caller.MayDelegate)
                 throw new ForbiddenException("A worker cannot create delegates.");
-            refOnlyParent = await new TaskWorkspaceContextResolver(_db).RequireRemoteExecutionAsync(recordedParent, ct);
+            refOnlyParent = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).RequireRemoteExecutionAsync(recordedParent, ct);
             if (caller.WorkspaceContext != refOnlyParent || !GitObjectId.IsFull(caller.FrozenSourceSha))
                 throw new ConflictException("The caller's recorded source changed.", "ref_only_source_unavailable");
             if (request.Workspace is WorkspaceMode.Shared or WorkspaceMode.ReadOnly

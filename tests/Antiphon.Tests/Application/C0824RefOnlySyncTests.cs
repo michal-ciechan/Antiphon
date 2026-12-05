@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -320,7 +321,7 @@ public sealed class C0824RefOnlySyncTests
         var registry = await g.RequiredAsync(g.Repository, "worktree", "list", "--porcelain");
         var sync = new RemoteWorkspaceService(wire.Wire.Directory, g.Git, NullLogger<RemoteWorkspaceService>.Instance,
             progress, wire.Card.Host.Services.GetRequiredService<IRepositoryMutationLease>(),
-            workspaceContexts: new TaskWorkspaceContextResolver(db));
+            workspaceContexts: new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)));
         await g.RequiredAsync(wire.Mirror, "config", "user.email", "ref-only@example.invalid");
         await g.RequiredAsync(wire.Mirror, "config", "user.name", "RefOnly publication witness");
         foreach (var missing in new[] { false, true })
