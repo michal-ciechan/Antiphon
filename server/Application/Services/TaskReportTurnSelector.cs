@@ -61,7 +61,7 @@ internal static class TaskReportTurnSelector
             .Select(s => (AgentKind?)s.AgentKind)
             .FirstOrDefaultAsync(ct) ?? AgentKind.Raw;
 
-        var span = await TranscriptPromptSpan.LoadAsync(db, sessionId, task.DispatchedAt, ct);
+        var span = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, task.DispatchedAt, ct);
         var raw = span.RawPrompts;
         // A backed rules header is housekeeping for every provider. The completion
         // envelope stays Grok-only inside the allowlist.

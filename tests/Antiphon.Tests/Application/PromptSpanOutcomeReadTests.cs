@@ -40,7 +40,7 @@ public class PromptSpanOutcomeReadTests
         await using (var open = CreateContext())
         {
             await using var tx = await open.Database.BeginTransactionAsync();
-            var bypass = await TranscriptPromptSpan.LoadAsync(open, sessionId, dispatchedAt, cache, CancellationToken.None);
+            var bypass = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(open), new EfUnitOfWork(open), sessionId, dispatchedAt, cache, CancellationToken.None);
             bypass.RawPrompts.Count.ShouldBe(2);
         }
         (cache.ReadOutcomes().Bypass - bypassBefore.Bypass).ShouldBe(1);
@@ -70,7 +70,7 @@ public class PromptSpanOutcomeReadTests
         Guid sessionId, DateTime dispatchedAt, TranscriptPromptSpan.PromptCache cache)
     {
         await using var db = CreateContext();
-        return await TranscriptPromptSpan.LoadAsync(db, sessionId, dispatchedAt, cache, CancellationToken.None);
+        return await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, dispatchedAt, cache, CancellationToken.None);
     }
 
     private static async Task<(Guid SessionId, DateTime DispatchedAt)> SeedSessionAsync()

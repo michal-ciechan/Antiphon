@@ -3698,7 +3698,7 @@ public partial class AgentTaskReplyIntegrationTests
             sessionId, TranscriptKinds.QueuedUserPrompt, "a queued completion note", at);
 
         await using var db = CreateContext();
-        var span = await TranscriptPromptSpan.LoadAsync(db, sessionId, dispatched, CancellationToken.None);
+        var span = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, dispatched, CancellationToken.None);
         span.Notifications.ShouldHaveSingleItem().Text.ShouldContain("<task-notification>");
         span.TurnPrompts.Count.ShouldBe(2);
         span.TurnPrompts.ShouldNotContain(p => p.Text != null && p.Text.Contains("<task-notification>"));

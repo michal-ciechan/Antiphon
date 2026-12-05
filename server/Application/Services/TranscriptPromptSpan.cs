@@ -1,11 +1,8 @@
 using System.Collections.Immutable;
 using System.Data;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using NpgsqlTypes;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -82,18 +79,15 @@ internal static class TranscriptPromptSpan
         IReadOnlyList<PromptRow> RawPrompts);
 
     internal static Task<Result> LoadAsync(
-        AppDbContext db, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
-        LoadAsync(db, sessionId, dispatchedAt, PromptCache.Shared, ct);
+        ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
+        LoadAsync(store, work, sessionId, dispatchedAt, PromptCache.Shared, ct);
 
     internal static async Task<Result> LoadAsync(
-        AppDbContext db, Guid sessionId, DateTime? dispatchedAt, PromptCache cache, CancellationToken ct)
+        ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, DateTime? dispatchedAt, PromptCache cache, CancellationToken ct)
     {
-        var sessionKind = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (AgentKind?)s.AgentKind)
-            .FirstOrDefaultAsync(ct) ?? AgentKind.Raw;
+        var sessionKind = await store.FindSessionKindAsync(sessionId, ct) ?? AgentKind.Raw;
 
-        var rows = await LoadPromptRowsAsync(db, sessionId, cache, ct);
+        var rows = await LoadPromptRowsAsync(store, work, sessionId, cache, ct);
 
         var inWindow = rows
             .Where(r => dispatchedAt == null || r.Timestamp == null || r.Timestamp > dispatchedAt)
@@ -106,12 +100,7 @@ internal static class TranscriptPromptSpan
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
 
-        var rulesIds = (await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.System
-                && m.RulesRefreshKey != null)
-            .Select(m => m.Id)
-            .ToListAsync(ct)).ToHashSet();
+        var rulesIds = (await store.ListRulesIdsAsync(sessionId, ct)).ToHashSet();
 
         return new Result(
             inWindow.Where(r => !IsHousekeepingPrompt(r.Text, invoked)
@@ -132,37 +121,36 @@ internal static class TranscriptPromptSpan
     // UserPrompt/QueuedUserPrompt Kind swap does not move the stamp. No production writer does
     // that (docs/session-runtime-invariants.md, Prompt-span cache).
     private static async Task<IReadOnlyList<PromptRow>> LoadPromptRowsAsync(
-        AppDbContext db, Guid sessionId, PromptCache cache, CancellationToken ct)
+        ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, PromptCache cache, CancellationToken ct)
     {
         // An ambient transaction: no nested transaction, and no entry published from its snapshot.
-        if (db.Database.CurrentTransaction is not null
-            || db.Database.GetConnectionString() is not { } connection)
+        if (work.InTransaction || store.CacheIdentity is not { } identity)
         {
             cache.NoteBypass();
-            return (await ReadRowsAsync(db, sessionId, after: null, ReadTag, ct)).Rows;
+            return (await ReadRowsAsync(store, sessionId, after: null, ct)).Rows;
         }
 
-        var key = new PromptCache.Key(connection, sessionId);
+        var key = new PromptCache.Key(identity, sessionId);
         var cached = cache.Lookup(key);
         if (cached is null)
         {
             // Cold: one statement is one snapshot, and the stamp is derived from its rows.
             cache.NoteCold();
-            var cold = await ReadRowsAsync(db, sessionId, after: null, ReadTag, ct);
+            var cold = await ReadRowsAsync(store, sessionId, after: null, ct);
             cache.Store(key, cold);
             return cold.Rows;
         }
 
-        if ((await ReadStampAsync(db, sessionId, ct)).Stamp == cached.Stamp)
+        if ((await store.ReadStampAsync(sessionId, anchor: null, ct)).Stamp == cached.Stamp)
         {
             cache.NoteHit();
             return cached.Rows;
         }
 
         TailRead fresh;
-        await using (var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
+        await using (var tx = await work.BeginAsync(ct, IsolationLevel.RepeatableRead, joinExisting: false))
         {
-            fresh = await ReadTailOrAllAsync(db, sessionId, cached, ct);
+            fresh = await ReadTailOrAllAsync(store, sessionId, cached, ct);
             await tx.CommitAsync(ct);
         }
 
@@ -180,17 +168,17 @@ internal static class TranscriptPromptSpan
     /// prompt rows at or below the cached anchor; otherwise the full projection, same snapshot.
     /// </summary>
     private static async Task<TailRead> ReadTailOrAllAsync(
-        AppDbContext db, Guid sessionId, PromptCache.Entry cached, CancellationToken ct)
+        ITranscriptPromptSpanStore store, Guid sessionId, PromptCache.Entry cached, CancellationToken ct)
     {
         if (cached.Stamp.MaxSequence is long anchor)
         {
-            var proof = await ReadStampAsync(db, sessionId, ct, anchor);
+            var proof = await store.ReadStampAsync(sessionId, anchor, ct);
             if (proof.Stamp.FirstId == cached.Stamp.FirstId
                 && proof.PrefixCount == cached.Stamp.Count
                 && proof.AnchorId == cached.Stamp.TopId
                 && proof.Stamp.MaxSequence > anchor)
             {
-                var tail = await ReadRowsAsync(db, sessionId, anchor, TailTag, ct);
+                var tail = await ReadRowsAsync(store, sessionId, anchor, ct);
                 if (tail.Rows.Length > 0
                     && tail.Rows.Length == proof.Stamp.Count - cached.Stamp.Count
                     && tail.Ids[^1] == proof.Stamp.TopId)
@@ -198,156 +186,22 @@ internal static class TranscriptPromptSpan
             }
         }
 
-        return new TailRead(await ReadRowsAsync(db, sessionId, after: null, ReadTag, ct), false);
+        return new TailRead(await ReadRowsAsync(store, sessionId, after: null, ct), false);
     }
 
-    private const string ReadTag = "prompt-span.read";
-    private const string TailTag = "prompt-span.tail";
-
     private static async Task<PromptCache.Entry> ReadRowsAsync(
-        AppDbContext db, Guid sessionId, long? after, string tag, CancellationToken ct)
+        ITranscriptPromptSpanStore store, Guid sessionId, long? after, CancellationToken ct)
     {
-        var query = db.TranscriptEntries.AsNoTracking()
-            .TagWith(tag)
-            .Where(t => t.AgentSessionId == sessionId
-                && (t.Kind == TranscriptKinds.UserPrompt
-                    || t.Kind == TranscriptKinds.QueuedUserPrompt));
-        if (after is long anchor)
-            query = query.Where(t => t.Sequence > anchor);
-        var read = await query
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Id, Row = new PromptRow(t.Sequence, t.Text, t.Timestamp, t.Kind) })
-            .ToListAsync(ct);
-
+        var read = await store.ReadRowsAsync(sessionId, after, ct);
         var rows = ImmutableArray.CreateBuilder<PromptRow>(read.Count);
         var ids = ImmutableArray.CreateBuilder<Guid>(read.Count);
-        foreach (var r in read)
+        foreach (var row in read)
         {
-            rows.Add(r.Row);
-            ids.Add(r.Id);
+            rows.Add(new PromptRow(row.Sequence, row.Text, row.Timestamp, row.Kind));
+            ids.Add(row.Id);
         }
 
         return PromptCache.Entry.Derive(rows.MoveToImmutable(), ids.MoveToImmutable());
-    }
-
-    // One statement, one snapshot, no Text. A count plus one LIMIT 1 lateral per kind and
-    // direction: each lateral is a one-row range of IX_TranscriptEntries_AgentSessionId_Kind_Sequence
-    // (Kind IN (...) ORDER BY Sequence LIMIT 1 would scan every prompt entry; plan review A-1).
-    private const string StampSelect = """
-        SELECT c."Count",
-               fu."Sequence" AS "FirstUserSeq", fu."Id" AS "FirstUserId",
-               fq."Sequence" AS "FirstQueuedSeq", fq."Id" AS "FirstQueuedId",
-               tu."Sequence" AS "TopUserSeq", tu."Id" AS "TopUserId",
-               tq."Sequence" AS "TopQueuedSeq", tq."Id" AS "TopQueuedId"
-        """;
-
-    // The miss proof for the cached anchor @anchor: prompt rows at or below it, and the prompt id
-    // stored at it (the unique (AgentSessionId, Sequence) index).
-    private const string ProofSelect = """
-        ,
-               (SELECT count(*) FROM "TranscriptEntries"
-                WHERE "AgentSessionId" = @session AND "Kind" IN (@user, @queued)
-                  AND "Sequence" <= @anchor) AS "PrefixCount",
-               (SELECT "Id" FROM "TranscriptEntries"
-                WHERE "AgentSessionId" = @session AND "Kind" IN (@user, @queued)
-                  AND "Sequence" = @anchor) AS "AnchorId"
-        """;
-
-    private const string StampFrom = """
-        FROM (SELECT count(*) AS "Count" FROM "TranscriptEntries"
-              WHERE "AgentSessionId" = @session AND "Kind" IN (@user, @queued)) AS c
-        LEFT JOIN LATERAL (SELECT "Sequence", "Id" FROM "TranscriptEntries"
-              WHERE "AgentSessionId" = @session AND "Kind" = @user
-              ORDER BY "Sequence" ASC LIMIT 1) AS fu ON true
-        LEFT JOIN LATERAL (SELECT "Sequence", "Id" FROM "TranscriptEntries"
-              WHERE "AgentSessionId" = @session AND "Kind" = @queued
-              ORDER BY "Sequence" ASC LIMIT 1) AS fq ON true
-        LEFT JOIN LATERAL (SELECT "Sequence", "Id" FROM "TranscriptEntries"
-              WHERE "AgentSessionId" = @session AND "Kind" = @user
-              ORDER BY "Sequence" DESC LIMIT 1) AS tu ON true
-        LEFT JOIN LATERAL (SELECT "Sequence", "Id" FROM "TranscriptEntries"
-              WHERE "AgentSessionId" = @session AND "Kind" = @queued
-              ORDER BY "Sequence" DESC LIMIT 1) AS tq ON true
-        """;
-
-    private const string StampSql = StampSelect + "\n" + StampFrom;
-    private const string ProofSql = StampSelect + ProofSelect + "\n" + StampFrom;
-
-    /// <summary>
-    /// The live stamp (tag <c>prompt-span.stamp</c>), or with <paramref name="anchor"/> the miss
-    /// proof (tag <c>prompt-span.proof</c>): the same stamp plus the prefix count and anchor id.
-    /// </summary>
-    private static async Task<(Stamp Stamp, long PrefixCount, Guid? AnchorId)> ReadStampAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct, long? anchor = null)
-    {
-        var parameters = new List<object>
-        {
-            new NpgsqlParameter("session", sessionId),
-            new NpgsqlParameter("user", NpgsqlDbType.Varchar) { Value = TranscriptKinds.UserPrompt },
-            new NpgsqlParameter("queued", NpgsqlDbType.Varchar) { Value = TranscriptKinds.QueuedUserPrompt },
-        };
-        if (anchor is not long at)
-        {
-            var row = (await db.Database.SqlQueryRaw<StampRow>(StampSql, parameters.ToArray())
-                .TagWith("prompt-span.stamp").ToListAsync(ct)).Single();
-            return (Stamp.Combine(row.Count, row.FirstUserSeq, row.FirstUserId, row.FirstQueuedSeq,
-                row.FirstQueuedId, row.TopUserSeq, row.TopUserId, row.TopQueuedSeq, row.TopQueuedId), 0, null);
-        }
-
-        parameters.Add(new NpgsqlParameter("anchor", at));
-        var proof = (await db.Database.SqlQueryRaw<ProofRow>(ProofSql, parameters.ToArray())
-            .TagWith("prompt-span.proof").ToListAsync(ct)).Single();
-        return (Stamp.Combine(proof.Count, proof.FirstUserSeq, proof.FirstUserId, proof.FirstQueuedSeq,
-                proof.FirstQueuedId, proof.TopUserSeq, proof.TopUserId, proof.TopQueuedSeq, proof.TopQueuedId),
-            proof.PrefixCount, proof.AnchorId);
-    }
-
-    /// <summary>Count, first id, max sequence and top id of a session's prompt rows.</summary>
-    internal readonly record struct Stamp(long Count, Guid? FirstId, long? MaxSequence, Guid? TopId)
-    {
-        internal static Stamp Empty { get; } = new(0, null, null, null);
-
-        /// <summary>Sequences are unique per session, so the two kinds never tie.</summary>
-        internal static Stamp Combine(
-            long count,
-            long? firstUserSeq, Guid? firstUserId, long? firstQueuedSeq, Guid? firstQueuedId,
-            long? topUserSeq, Guid? topUserId, long? topQueuedSeq, Guid? topQueuedId)
-        {
-            var firstId = firstQueuedSeq is null || (firstUserSeq is not null && firstUserSeq < firstQueuedSeq)
-                ? firstUserId
-                : firstQueuedId;
-            var userIsTop = topQueuedSeq is null || (topUserSeq is not null && topUserSeq > topQueuedSeq);
-            return new Stamp(
-                count, firstId, userIsTop ? topUserSeq : topQueuedSeq, userIsTop ? topUserId : topQueuedId);
-        }
-    }
-
-    private sealed class StampRow
-    {
-        public long Count { get; set; }
-        public long? FirstUserSeq { get; set; }
-        public Guid? FirstUserId { get; set; }
-        public long? FirstQueuedSeq { get; set; }
-        public Guid? FirstQueuedId { get; set; }
-        public long? TopUserSeq { get; set; }
-        public Guid? TopUserId { get; set; }
-        public long? TopQueuedSeq { get; set; }
-        public Guid? TopQueuedId { get; set; }
-    }
-
-    private sealed class ProofRow
-    {
-        public long Count { get; set; }
-        public long? FirstUserSeq { get; set; }
-        public Guid? FirstUserId { get; set; }
-        public long? FirstQueuedSeq { get; set; }
-        public Guid? FirstQueuedId { get; set; }
-        public long? TopUserSeq { get; set; }
-        public Guid? TopUserId { get; set; }
-        public long? TopQueuedSeq { get; set; }
-        public Guid? TopQueuedId { get; set; }
-        public long PrefixCount { get; set; }
-        public Guid? AnchorId { get; set; }
     }
 
     /// <summary>
@@ -357,13 +211,13 @@ internal static class TranscriptPromptSpan
     /// whole transcript).
     /// </summary>
     internal static async Task<bool> HasTurnPromptSinceAsync(
-        AppDbContext db, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
-        (await LoadAsync(db, sessionId, dispatchedAt, ct)).TurnPrompts.Count > 0;
+        ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
+        (await LoadAsync(store, work, sessionId, dispatchedAt, ct)).TurnPrompts.Count > 0;
 
     /// <summary>A real typed or queued prompt supersedes an older API-error boundary.</summary>
     internal static async Task<bool> HasTurnPromptAfterAsync(
-        AppDbContext db, Guid sessionId, long afterSequence, CancellationToken ct) =>
-        (await LoadAsync(db, sessionId, dispatchedAt: null, ct)).TurnPrompts
+        ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, long afterSequence, CancellationToken ct) =>
+        (await LoadAsync(store, work, sessionId, dispatchedAt: null, ct)).TurnPrompts
             .Any(p => p.Sequence > afterSequence);
 
     /// <summary>
@@ -446,17 +300,17 @@ internal static class TranscriptPromptSpan
             _nowMs = nowMs;
         }
 
-        internal readonly record struct Key(string Connection, Guid SessionId);
+        internal readonly record struct Key(object Identity, Guid SessionId);
 
         /// <summary>One session's prompt rows in sequence order, their ids, and the stamp derived from them.</summary>
-        internal sealed record Entry(Stamp Stamp, ImmutableArray<PromptRow> Rows, ImmutableArray<Guid> Ids, long Chars)
+        internal sealed record Entry(PromptSpanStamp Stamp, ImmutableArray<PromptRow> Rows, ImmutableArray<Guid> Ids, long Chars)
         {
             internal static Entry Derive(ImmutableArray<PromptRow> rows, ImmutableArray<Guid> ids)
             {
                 var chars = 0L;
                 foreach (var row in rows)
                     chars += (row.Text?.Length ?? 0) + RowOverheadChars;
-                var stamp = rows.IsEmpty ? Stamp.Empty : new Stamp(rows.Length, ids[0], rows[^1].Sequence, ids[^1]);
+                var stamp = rows.IsEmpty ? default : new PromptSpanStamp(rows.Length, ids[0], rows[^1].Sequence, ids[^1]);
                 return new Entry(stamp, rows, ids, chars);
             }
 
@@ -505,13 +359,13 @@ internal static class TranscriptPromptSpan
             }
         }
 
-        internal void Forget(AppDbContext db, Guid sessionId)
+        internal void Forget(ITranscriptPromptSpanStore store, Guid sessionId)
         {
-            if (db.Database.GetConnectionString() is not { } connection)
+            if (store.CacheIdentity is not { } identity)
                 return;
             lock (_gate)
             {
-                if (_slots.TryGetValue(new Key(connection, sessionId), out var node))
+                if (_slots.TryGetValue(new Key(identity, sessionId), out var node))
                     Remove(node);
             }
         }

@@ -2013,12 +2013,12 @@ public sealed partial class AgentTaskReplyService
 
         // The newest TurnEnd can still be the dead turn while its successor is working.
         // Adoption comes first; every classification then follows the transcript's verdict.
-        if (await TranscriptPromptSpan.HasTurnPromptAfterAsync(db, sessionId, stub.Sequence, ct))
+        if (await TranscriptPromptSpan.HasTurnPromptAfterAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, stub.Sequence, ct))
         {
             var promoted = task.Status == AgentTaskStatus.Dispatched;
             if (promoted)
                 task.Status = AgentTaskStatus.Working;
-            var prompts = await TranscriptPromptSpan.LoadAsync(db, sessionId, dispatchedAt: null, ct);
+            var prompts = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, dispatchedAt: null, ct);
             var resumed = prompts.TurnPrompts.First(p => p.Sequence > stub.Sequence);
             var recorded = await RecordApiErrorDeferredAsync(
                 db, task, stub, classification, $"session resumed at seq {resumed.Sequence}", now, ct);
@@ -3721,7 +3721,7 @@ public sealed partial class AgentTaskReplyService
     /// </summary>
     private static Task<TranscriptPromptSpan.Result> LoadPromptsInSpanAsync(
         AppDbContext db, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
-        TranscriptPromptSpan.LoadAsync(db, sessionId, dispatchedAt, ct);
+        TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, dispatchedAt, ct);
 
     private static async Task<List<TurnText>> LoadTurnTextsAsync(
         AppDbContext db, Guid sessionId, long afterSequence, long? beforeSequence, CancellationToken ct)

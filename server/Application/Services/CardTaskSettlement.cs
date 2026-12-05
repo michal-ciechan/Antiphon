@@ -258,7 +258,7 @@ public sealed class CardTaskSettlement
         if (brief is not null)
             return brief.Status == QueuedMessageStatus.Sent;
 
-        var span = await TranscriptPromptSpan.LoadAsync(_db, sessionId, task.DispatchedAt, ct);
+        var span = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(_db), new EfUnitOfWork(_db), sessionId, task.DispatchedAt, ct);
         return span.TurnPrompts.Count > 0;
     }
 

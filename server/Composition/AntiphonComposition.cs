@@ -161,6 +161,7 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ByoaSettings.SectionName))
             .Validate(s => s.Problems().Count == 0, "Byoa settings are not valid; see docs/features/014-byoa/reference.md (Settings).")
             .ValidateOnStart();
+        builder.Services.AddScoped<IByoaKeyStore, ByoaKeyStore>();
         builder.Services.AddScoped<ByoaKeyService>();
         builder.Services.AddSingleton<ByoaKeyRateLimiter>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ByoaKeyRateLimiter>());
@@ -648,6 +649,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         // CARD-1729 Phase 9, round (d): the transaction and locking ports over the scoped context.
         builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        builder.Services.AddScoped<ITranscriptPromptSpanStore, TranscriptPromptSpanStore>();
         builder.Services.AddScoped<IHostCleanupStore, HostCleanupStore>();
         builder.Services.AddScoped<HostCleanupService>();
         builder.Services.AddScoped<IRowLocks, EfRowLocks>();

@@ -13,15 +13,16 @@ public static class ApiErrorRecoveryComposition
     {
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
+        services.TryAddScoped<ITranscriptPromptSpanStore, TranscriptPromptSpanStore>();
         services.AddScoped<IApiErrorRecoveryStore, ApiErrorRecoveryStore>();
         services.AddScoped<IApiErrorRecoveryPromptReader, PromptReader>();
         services.AddScoped<IApiErrorRecoveryCapacity, Capacity>();
     }
 
-    private sealed class PromptReader(AppDbContext db) : IApiErrorRecoveryPromptReader
+    private sealed class PromptReader(ITranscriptPromptSpanStore store, IUnitOfWork work) : IApiErrorRecoveryPromptReader
     {
         public Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct) =>
-            TranscriptPromptSpan.HasTurnPromptAfterAsync(db, sessionId, sequence, ct);
+            TranscriptPromptSpan.HasTurnPromptAfterAsync(store, work, sessionId, sequence, ct);
     }
 
     // CapacityRecoveryService still supports context-based callers. Passing the scoped context

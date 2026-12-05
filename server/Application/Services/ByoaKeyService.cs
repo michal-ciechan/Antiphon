@@ -4,8 +4,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -73,14 +72,16 @@ public sealed class ByoaKeyService
 
     private const int MaxHistory = 500;
 
-    private readonly AppDbContext _db;
+    private readonly IByoaKeyStore _store;
+    private readonly IUnitOfWork _work;
     private readonly TimeProvider _time;
     private readonly IOptionsMonitor<ByoaSettings> _settings;
     private readonly ILogger<ByoaKeyService> _logger;
 
-    public ByoaKeyService(AppDbContext db, TimeProvider time, IOptionsMonitor<ByoaSettings> settings, ILogger<ByoaKeyService> logger)
+    public ByoaKeyService(IByoaKeyStore store, IUnitOfWork work, TimeProvider time, IOptionsMonitor<ByoaSettings> settings, ILogger<ByoaKeyService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _time = time;
         _settings = settings;
         _logger = logger;
@@ -105,8 +106,7 @@ public sealed class ByoaKeyService
         if (rate < 1 || rate > settings.MaxRateLimitPerMinute)
             throw new ValidationException("rateLimitPerMinute", $"The rate limit must be between 1 and {settings.MaxRateLimitPerMinute} requests per minute.");
 
-        var active = await _db.ByoaKeys.AsNoTracking()
-            .CountAsync(k => k.OwnerLogin == owner.Login && k.RevokedAt == null && (k.ExpiresAt == null || k.ExpiresAt > now), ct);
+        var active = await _store.CountActiveAsync(owner.Login, now, ct);
         if (active >= settings.MaxActiveKeysPerOwner)
             throw new ConflictException($"You already hold {active} active BYOA keys (the limit is {settings.MaxActiveKeysPerOwner}). Revoke one first.", "byoa_key_limit");
 
@@ -128,8 +128,8 @@ public sealed class ByoaKeyService
             CreatedAt = now,
             ExpiresAt = expiresAt,
         };
-        _db.ByoaKeys.Add(row);
-        await _db.SaveChangesAsync(ct);
+        _store.AddKey(row);
+        await _work.SaveAsync(ct);
 
         // Never the key or its hash: name, prefix, scopes and lifetime only.
         _logger.LogInformation("BYOA key '{Name}' ({Prefix}) made by {Owner} with scopes {Scopes}, expires {ExpiresAt}",
@@ -141,21 +141,18 @@ public sealed class ByoaKeyService
     public async Task<IReadOnlyList<ByoaKeyDto>> ListAsync(string ownerLogin, CancellationToken ct)
     {
         var now = UtcNow();
-        var rows = await _db.ByoaKeys.AsNoTracking()
-            .Where(k => k.OwnerLogin == ownerLogin)
-            .OrderByDescending(k => k.CreatedAt)
-            .ToListAsync(ct);
+        var rows = await _store.ListKeysAsync(ownerLogin, ct);
         return rows.Select(r => ToDto(r, now)).ToList();
     }
 
     public async Task<ByoaKeyDto> RevokeAsync(string ownerLogin, Guid id, CancellationToken ct)
     {
-        var row = await _db.ByoaKeys.FirstOrDefaultAsync(k => k.Id == id && k.OwnerLogin == ownerLogin, ct)
+        var row = await _store.FindOwnedKeyAsync(ownerLogin, id, tracked: true, ct)
                   ?? throw new NotFoundException("BYOA key", id);
         if (row.RevokedAt is null)
         {
             row.RevokedAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             _logger.LogWarning("BYOA key '{Name}' ({Prefix}) revoked by {Owner}", row.Name, row.Prefix, ownerLogin);
         }
 
@@ -164,14 +161,10 @@ public sealed class ByoaKeyService
 
     public async Task<IReadOnlyList<ByoaKeyRequestDto>> ListRequestsAsync(string ownerLogin, Guid id, int? limit, CancellationToken ct)
     {
-        var key = await _db.ByoaKeys.AsNoTracking().FirstOrDefaultAsync(k => k.Id == id && k.OwnerLogin == ownerLogin, ct)
+        var key = await _store.FindOwnedKeyAsync(ownerLogin, id, tracked: false, ct)
                   ?? throw new NotFoundException("BYOA key", id);
         var take = Math.Clamp(limit ?? 100, 1, MaxHistory);
-        var rows = await _db.ByoaKeyRequests.AsNoTracking()
-            .Where(r => r.KeyId == key.Id)
-            .OrderByDescending(r => r.At)
-            .Take(take)
-            .ToListAsync(ct);
+        var rows = await _store.ListKeyRequestsAsync(key.Id, take, ct);
         return rows.Select(r => ToRequestDto(r, key)).ToList();
     }
 
@@ -179,12 +172,7 @@ public sealed class ByoaKeyService
     public async Task<IReadOnlyList<ByoaKeyRequestDto>> ListRunActivityAsync(Guid reviewRunId, int? limit, CancellationToken ct)
     {
         var take = Math.Clamp(limit ?? 100, 1, MaxHistory);
-        var rows = await _db.ByoaKeyRequests.AsNoTracking()
-            .Include(r => r.Key)
-            .Where(r => r.ReviewRunId == reviewRunId)
-            .OrderByDescending(r => r.At)
-            .Take(take)
-            .ToListAsync(ct);
+        var rows = await _store.ListRunRequestsAsync(reviewRunId, take, ct);
         return rows.Select(r => ToRequestDto(r, r.Key)).ToList();
     }
 
@@ -198,7 +186,7 @@ public sealed class ByoaKeyService
         if (prefix is null)
             return ByoaKeyAuthResult.Fail(FailureInvalid, "The request's key (X-Antiphon-Api-Key or Authorization: Bearer) is not a BYOA key.");
 
-        var candidates = await _db.ByoaKeys.AsNoTracking().Where(k => k.Prefix == prefix).ToListAsync(ct);
+        var candidates = await _store.FindByPrefixAsync(prefix, ct);
         ByoaKey? match = null;
         foreach (var candidate in candidates)
         {
@@ -223,7 +211,7 @@ public sealed class ByoaKeyService
     /// <summary>Records one request against its key and bumps the key's last-used time and request count.</summary>
     public async Task RecordRequestAsync(ByoaKeyRequestRecord record, CancellationToken ct)
     {
-        _db.ByoaKeyRequests.Add(new ByoaKeyRequest
+        _store.AddRequest(new ByoaKeyRequest
         {
             Id = Guid.NewGuid(),
             KeyId = record.KeyId,
@@ -238,11 +226,8 @@ public sealed class ByoaKeyService
             DurationMs = record.DurationMs,
             Agent = ByoaAuth.SanitizeAgent(record.Agent),
         });
-        await _db.SaveChangesAsync(ct);
-        await _db.ByoaKeys.Where(k => k.Id == record.KeyId)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(k => k.RequestCount, k => k.RequestCount + 1)
-                .SetProperty(k => k.LastUsedAt, record.At), ct);
+        await _work.SaveAsync(ct);
+        await _store.RecordUsageAsync(record.KeyId, record.At, ct);
     }
 
     private static DateTime? ResolveExpiry(CreateByoaKeyRequest request, ByoaKeySettings settings, DateTime now)

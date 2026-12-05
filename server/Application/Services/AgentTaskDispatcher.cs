@@ -2653,7 +2653,7 @@ public sealed partial class AgentTaskDispatcher
             // HasTurnPromptSinceAsync stays for any other caller; this arm takes the Result so
             // a queued-only hit can be named in the log (CARD-0135 D6).
             var span = await TranscriptPromptSpan.LoadAsync(
-                _db, sessionId, task.DispatchedAt, ct);
+                new TranscriptPromptSpanStore(_db), new EfUnitOfWork(_db), sessionId, task.DispatchedAt, ct);
             var started = span.TurnPrompts.Count > 0;
             if (started
                 && span.TurnPrompts.All(p => p.Kind == TranscriptKinds.QueuedUserPrompt))

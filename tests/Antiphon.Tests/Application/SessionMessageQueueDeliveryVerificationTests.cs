@@ -352,10 +352,10 @@ public partial class SessionMessageQueueDeliveryVerificationTests
             timestamp: h.Now);
 
         await using var db = CreateContext();
-        var span = await TranscriptPromptSpan.LoadAsync(db, h.SessionId, dispatchedAt, CancellationToken.None);
+        var span = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), h.SessionId, dispatchedAt, CancellationToken.None);
         var queued = span.TurnPrompts.ShouldHaveSingleItem();
         queued.Kind.ShouldBe(TranscriptKinds.QueuedUserPrompt);
-        (await TranscriptPromptSpan.HasTurnPromptSinceAsync(db, h.SessionId, dispatchedAt, CancellationToken.None))
+        (await TranscriptPromptSpan.HasTurnPromptSinceAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), h.SessionId, dispatchedAt, CancellationToken.None))
             .ShouldBeTrue();
     }
 
