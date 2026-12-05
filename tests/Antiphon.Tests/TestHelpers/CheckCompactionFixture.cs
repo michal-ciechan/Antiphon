@@ -58,10 +58,13 @@ internal static class CheckCompactionFixture
         while (Directory.GetFiles(root, "held-*").Length < count)
         {
             foreach (var worker in workers)
-                worker.ThrowIfExited($"{count} held workers");
+                await worker.ThrowIfExitedAsync($"{count} held workers");
             if (DateTime.UtcNow >= until)
+            {
+                var descriptions = await Task.WhenAll(workers.Select(worker => worker.DescribeAsync()));
                 throw new TimeoutException($"Only {Directory.GetFiles(root, "held-*").Length} of {count} crash workers held within {ReadyBudget}."
-                    + string.Concat(workers.Select(worker => Environment.NewLine + worker.Describe())));
+                    + Environment.NewLine + string.Join(Environment.NewLine, descriptions));
+            }
             await Task.Delay(25);
         }
     }
@@ -206,6 +209,7 @@ internal sealed class CrashRoot(string fullPath) : IAsyncDisposable
 /// </summary>
 internal sealed class CrashWorker : IAsyncDisposable
 {
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private readonly string _root;
     private readonly StringBuilder _output = new();
     private readonly StringBuilder _error = new();
@@ -234,22 +238,33 @@ internal sealed class CrashWorker : IAsyncDisposable
             CheckCompactionFixture.ReadyBudget, "the held boundary");
 
     // Ready means the scanner finished its first notification pass.
-    public Task WaitForReadyAsync() =>
-        WaitUntilAsync(() => Task.FromResult(ScanCount() > 0), CheckCompactionFixture.ReadyBudget, "the first notification scan");
+    public async Task WaitForReadyAsync()
+    {
+        const string what = "the first notification scan";
+        try
+        {
+            await LiveFixtureText.WaitForTextAsync(ScansPath, static text => text.Length > 0,
+                CheckCompactionFixture.ReadyBudget, PollInterval, checkPending: () => ThrowIfExitedAsync(what));
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Crash worker never reached {what} within {CheckCompactionFixture.ReadyBudget}.{Environment.NewLine}{await DescribeAsync()}", error);
+        }
+    }
 
     public async Task WaitUntilAsync(Func<Task<bool>> condition, TimeSpan budget, string what, Func<Task<string>>? describe = null)
     {
         var until = DateTime.UtcNow + budget;
         while (!await condition())
         {
-            ThrowIfExited(what);
+            await ThrowIfExitedAsync(what);
             if (DateTime.UtcNow >= until)
             {
                 var state = describe is null ? "" : Environment.NewLine + await describe();
-                throw new TimeoutException($"Crash worker never reached {what} within {budget}.{state}{Environment.NewLine}{Describe()}");
+                throw new TimeoutException($"Crash worker never reached {what} within {budget}.{state}{Environment.NewLine}{await DescribeAsync()}");
             }
 
-            await Task.Delay(100);
+            await Task.Delay(PollInterval);
         }
     }
 
@@ -262,20 +277,32 @@ internal sealed class CrashWorker : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            throw new TimeoutException($"Crash worker did not exit within {CheckCompactionFixture.ExitBudget}.{Environment.NewLine}{Describe()}");
+            throw new TimeoutException($"Crash worker did not exit within {CheckCompactionFixture.ExitBudget}.{Environment.NewLine}{await DescribeAsync()}");
         }
     }
 
-    public void ThrowIfExited(string what)
+    public async Task ThrowIfExitedAsync(string what)
     {
         if (!Process.HasExited)
             return;
         Process.WaitForExit(); // flushes the redirected stderr into Describe
-        throw new InvalidOperationException($"Crash worker exited with {Process.ExitCode} before {what}.{Environment.NewLine}{Describe()}");
+        throw new InvalidOperationException($"Crash worker exited with {Process.ExitCode} before {what}.{Environment.NewLine}{await DescribeAsync()}");
     }
 
-    public string Describe() =>
-        $"crash worker {Process.Id} root {_root} scans {ScanCount()}{Environment.NewLine}stderr:{Environment.NewLine}{Error}";
+    public async Task<string> DescribeAsync()
+    {
+        string scans;
+        try
+        {
+            scans = (await ScanCountAsync()).ToString();
+        }
+        catch (TimeoutException error)
+        {
+            scans = error.InnerException?.Message ?? error.Message;
+        }
+
+        return $"crash worker {Process.Id} root {_root} scans {scans}{Environment.NewLine}stderr:{Environment.NewLine}{Error}";
+    }
 
     public async Task StopAsync()
     {
@@ -310,10 +337,25 @@ internal sealed class CrashWorker : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
-    private int ScanCount()
+    private string ScansPath => Path.Combine(_root, "scans.txt");
+
+    internal async Task<int> ScanCountAsync()
     {
-        var scans = Path.Combine(_root, "scans.txt");
-        return File.Exists(scans) ? File.ReadAllLines(scans).Length : 0;
+        string text;
+        try
+        {
+            text = await LiveFixtureText.ReadWithRetryAsync(ScansPath, PollInterval);
+        }
+        catch (FileNotFoundException)
+        {
+            return 0;
+        }
+
+        using var reader = new StringReader(text);
+        var count = 0;
+        while (reader.ReadLine() is not null)
+            count++;
+        return count;
     }
 
     private static void Append(StringBuilder buffer, string? line)

@@ -64,7 +64,7 @@ public partial class CheckNoteDeliveryHandoffTests
             await using var during = NewDb(schema.ConnectionString);
             (await SessionMessageQueueService.IsWorkingAsync(during, parent.SessionId, CancellationToken.None))
                 .ShouldBeTrue("the first scan ran before the turn ended");
-            File.ReadAllLines(Path.Combine(root.FullPath, "scans.txt")).ShouldNotBeEmpty();
+            (await scanner.ScanCountAsync()).ShouldBeGreaterThan(0);
             (await MatchingPromptsAsync(during, parent.SessionId, seeded.Body)).Count.ShouldBe(0);
             (await during.SessionQueuedMessages.CountAsync(m => m.SourceLandNotificationId != null))
                 .ShouldBeGreaterThan(0);
