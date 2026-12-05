@@ -18,7 +18,8 @@ namespace Antiphon.Tests.Application;
 public class CardFilePrivacyBoundaryAcceptanceTests
 {
     private static CardService Cards(CardFilePrivacyWorld world, AppDbContext db, MockEventBus events) =>
-        new(db, null!, null!, null!, events, TimeProvider.System, null!, cardFiles: world.Service(db));
+        new(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),
+            null!, null!, null!, events, TimeProvider.System, null!, cardFiles: world.Service(db));
 
     [Test]
     public async Task Private_card_metadata_and_archive_groups_never_enter_any_new_blob()

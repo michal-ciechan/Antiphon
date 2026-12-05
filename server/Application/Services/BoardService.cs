@@ -72,7 +72,7 @@ public sealed class BoardService
         {
             Columns = detail.Columns.Select(column => column with
             {
-                Cards = column.Cards.Select(card => CardBlockerSummaries.Attach(card, blockers)).ToList(),
+                Cards = column.Cards.Select(card => CardBlockers.AttachSummaries(card, blockers)).ToList(),
             }).ToList(),
         };
         if (summary)

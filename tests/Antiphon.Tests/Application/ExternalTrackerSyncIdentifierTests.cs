@@ -227,7 +227,8 @@ public class ExternalTrackerSyncIdentifierTests
         new(db, [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
 
     private static CardService NewCardService(AppDbContext db) =>
-        new(db, null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
+        new(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),
+            null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 

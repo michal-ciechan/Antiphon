@@ -714,6 +714,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTaskLandMonitorService>();
         builder.Services.AddSingleton<LandDeliveryBoundary>();
         builder.Services.AddScoped<AgentTaskLandingProtocol>();
+        builder.Services.AddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();
+        builder.Services.AddScoped<ILandingProtocolAdmissionReader, LandingProtocolAdmissionReader>();
         // CARD-0589 S4: the land verifier holds a host build slot from the local session runner.
         builder.Services.Configure<LandingSettings>(builder.Configuration.GetSection("Landing"));
         builder.Services.AddSingleton<IBuildSlotGate, SessionRunnerBuildSlotGate>();
@@ -817,6 +819,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<BoardService>();
         builder.Services.AddScoped<CardTaskSettlement>();
         builder.Services.AddScoped<CardService>();
+        builder.Services.AddScoped<ICardStore, CardStore>();
+        builder.Services.AddScoped<ICardContextUsageReader, CardContextUsageReader>();
         builder.Services.AddScoped<IScheduledCardActions>(sp => sp.GetRequiredService<CardService>());
         builder.Services.AddSingleton<CardTaskFileSyncGate>();
         builder.Services.AddSingleton<CardFileBoardLookup>();
@@ -1227,6 +1231,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TrackerTokenResolver>();
         // CARD-0347: per-card close/reopen state push, shared with the bidirectional run.
         builder.Services.AddScoped<TrackerCardStatePushService>();
+        builder.Services.AddScoped<ICardStatePush>(sp => sp.GetRequiredService<TrackerCardStatePushService>());
         // CARD-0166 S4+: bidirectional sync (never on the orchestrator tick — trigger endpoints in S7).
         builder.Services.AddScoped<TrackerBidirectionalSyncService>();
         // CARD-0171: opt-in change summary to the board's tracker.notify_channel, after a sync commits.

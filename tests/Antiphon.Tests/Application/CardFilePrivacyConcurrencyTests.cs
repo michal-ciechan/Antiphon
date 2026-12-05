@@ -32,7 +32,7 @@ public class CardFilePrivacyConcurrencyTests
         var sync = world.Service(syncDb, true, repository: repo).SyncBoardAsync(world.BoardId, ct: deadline.Token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await using var editDb = world.Db(); var token = (await editDb.Cards.SingleAsync(c => c.Id == id)).ConcurrencyToken;
-        var cards = new CardService(editDb, null!, null!, null!, new MockEventBus(), TimeProvider.System, null!, cardFiles: world.Service(editDb));
+        var cards = new CardService(new CardStore(editDb), new CardContextUsageReader(editDb), new EfUnitOfWork(editDb), new EfRowLocks(editDb), new EfAdvisoryLocks(editDb), null!, null!, null!, new MockEventBus(), TimeProvider.System, null!, cardFiles: world.Service(editDb));
         async Task Mutate() {
             if (mutation == "card") await cards.UpdateContentAsync(id, new(token, "private", CardFileVisibility: CardFileVisibility.Private), default);
             if (mutation == "board") await world.Service(editDb).UpdateSettingsAsync(world.BoardId, false, true, new MockEventBus(), default);

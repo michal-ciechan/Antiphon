@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -21,6 +22,11 @@ public static class CardBlockers
     private static readonly Func<CardStatus, DateTime?, bool> ResolvedCompiled = Resolved.Compile();
 
     public static bool IsResolved(CardStatus status, DateTime? archivedAt) => ResolvedCompiled(status, archivedAt);
+
+    internal static CardDto AttachSummaries(CardDto dto, IReadOnlyDictionary<Guid, List<CardBlockerSummaryDto>> blockers) =>
+        blockers.TryGetValue(dto.Id, out var rows)
+            ? dto with { Blockers = rows, OpenBlockerCount = rows.Count(r => !r.Resolved) }
+            : dto;
 
     /// <summary>A <c>BlockedBy</c> row whose blocker is not resolved.</summary>
     public static readonly Expression<Func<CardRelationship, bool>> IsOpenBlocker = BuildIsOpenBlocker();

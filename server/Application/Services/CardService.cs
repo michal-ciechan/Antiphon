@@ -9,12 +9,9 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -82,7 +79,11 @@ public sealed class CardService : IScheduledCardActions
     /// </summary>
     internal const string SchedulerActor = "scheduler";
 
-    private readonly AppDbContext _db;
+    private readonly ICardStore _store;
+    private readonly ICardContextUsageReader _contextUsage;
+    private readonly IUnitOfWork _work;
+    private readonly IRowLocks _rowLocks;
+    private readonly IAdvisoryLocks _advisoryLocks;
     private readonly CardTaskFileService? _cardFiles;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentTuiLaunchResolver? _launchResolver;
@@ -102,13 +103,17 @@ public sealed class CardService : IScheduledCardActions
     private readonly GrokRulesSettings _grokRulesSettings;
     // CARD-0347: optional like the launch resolver. Production always registers it; a fixture
     // that omits it gets no GitHub push on close/reopen.
-    private readonly TrackerCardStatePushService? _trackerStatePush;
+    private readonly ICardStatePush? _trackerStatePush;
     private readonly WorkspaceUseAdmission? _workspaceUse;
     // CARD-0738. Null in harnesses that never close a card; production DI always supplies it.
     private readonly CardTaskSettlement? _taskSettlement;
 
     public CardService(
-        AppDbContext db,
+        ICardStore store,
+        ICardContextUsageReader contextUsage,
+        IUnitOfWork work,
+        IRowLocks rowLocks,
+        IAdvisoryLocks advisoryLocks,
         AgentRegistry agentRegistry,
         OrchestratorService orchestrator,
         AgentSessionLaunchQueue launchQueue,
@@ -122,7 +127,7 @@ public sealed class CardService : IScheduledCardActions
         IOptions<DelegationSettings>? delegationSettings = null,
         AgentSessionLaunchComposer? launchComposer = null,
         IOptions<CardsSettings>? cards = null,
-        TrackerCardStatePushService? trackerStatePush = null,
+        ICardStatePush? trackerStatePush = null,
         IOptions<GrokRulesSettings>? grokRulesSettings = null,
         CardTaskFileService? cardFiles = null,
         WorkspaceUseAdmission? workspaceUse = null,
@@ -130,7 +135,11 @@ public sealed class CardService : IScheduledCardActions
     {
         _taskSettlement = taskSettlement;
         _workspaceUse = workspaceUse;
-        _db = db;
+        _store = store;
+        _contextUsage = contextUsage;
+        _work = work;
+        _rowLocks = rowLocks;
+        _advisoryLocks = advisoryLocks;
         _cardFiles = cardFiles;
         _agentRegistry = agentRegistry;
         _launchResolver = launchResolver;
@@ -155,10 +164,7 @@ public sealed class CardService : IScheduledCardActions
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterBoardAsync(boardId, true, ct);
         if (_cardFiles is not null) await _cardFiles.ValidateMutationTargetAsync(boardId, ct);
 
-        var board = await _db.Boards
-            .Include(b => b.Columns)
-            .Include(b => b.Cards)
-            .FirstOrDefaultAsync(b => b.Id == boardId, ct)
+        var board = await _store.FindBoardForCreationAsync(boardId, ct)
             ?? throw new NotFoundException(nameof(Board), boardId);
 
         var column = request.BoardColumnId is Guid columnId
@@ -195,8 +201,8 @@ public sealed class CardService : IScheduledCardActions
             UpdatedAt = now
         };
 
-        _db.Cards.Add(card);
-        await _db.SaveChangesAsync(ct);
+        _store.Add(card);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("CardChanged", new { boardId = board.Id, cardId = card.Id }, ct);
 
         fileLease?.Dispose();
@@ -206,9 +212,8 @@ public sealed class CardService : IScheduledCardActions
     public async Task<CardDto> GetByIdAsync(Guid id, CancellationToken ct)
     {
         var card = await LoadCardAsync(id, ct);
-        var dto = await SessionContextUsage.AttachToCardAsync(
-            _db, BoardService.ToCardDto(card), _contextWindow, _logger, ct);
-        dto = CardBlockerSummaries.Attach(dto, await CardBlockerSummaries.LoadAsync(_db, [card.Id], ct));
+        var dto = await _contextUsage.AttachAsync(BoardService.ToCardDto(card), _contextWindow, _logger, ct);
+        dto = CardBlockers.AttachSummaries(dto, await _store.LoadBlockersAsync([card.Id], ct));
         if (_cardFiles is null) return dto;
         try { return dto with { CardFileStatus = await _cardFiles.GetCardStatusAsync(id, ct) }; }
         catch (OperationCanceledException) { throw; }
@@ -261,23 +266,13 @@ public sealed class CardService : IScheduledCardActions
             token.RequireScope(kind, boardId, status, updatedSince, queryText, includeArchived, effectiveLimit);
         }
 
-        IQueryable<Card> query = CardReadQuery.Create(_db, queryText);
-        if (!includeArchived)
-            query = query.Where(card => card.ArchivedAt == null);
-        if (updatedSince is DateTime since)
-            query = query.Where(card => card.UpdatedAt >= since);
-        if (status is CardStatus requestedStatus)
-            query = query.Where(card => card.Status == requestedStatus);
-        if (boardId is Guid requestedBoardId)
-            query = query.Where(card => card.BoardId == requestedBoardId);
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var scope = new CardReadFilter(queryText, includeArchived, updatedSince, status, boardId);
+        await using var transaction = await _work.BeginAsync(ct, IsolationLevel.RepeatableRead, joinExisting: false);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         // Include a version byte, then fixed-width UUID and UTC ticks for every matching row.
         hash.AppendData([1]);
         long total = 0;
-        await foreach (var row in query.OrderBy(card => card.Id)
-            .Select(card => new { card.Id, card.UpdatedAt }).AsAsyncEnumerable().WithCancellation(ct))
+        await foreach (var row in _store.StreamStamps(scope).WithCancellation(ct))
         {
             var encoded = new byte[24];
             row.Id.TryWriteBytes(encoded.AsSpan(0, 16));
@@ -290,18 +285,8 @@ public sealed class CardService : IScheduledCardActions
             throw new ConflictException("Matching cards changed during pagination; restart without pageToken.",
                 "card_page_changed");
 
-        var pageQuery = query;
-        if (token is not null)
-            pageQuery = pageQuery.Where(card => card.UpdatedAt < token.AfterUpdatedAt ||
-                (card.UpdatedAt == token.AfterUpdatedAt && card.Id.CompareTo(token.AfterId) > 0));
-        var cards = await pageQuery
-            .Include(card => card.AssignedAgent)
-            .Include(card => card.ActiveWorkflowRun)!.ThenInclude(run => run!.CurrentStage)
-            .Include(card => card.ExternalIssueRef)
-            .OrderByDescending(card => card.UpdatedAt)
-            .ThenBy(card => card.Id)
-            .Take(effectiveLimit + 1)
-            .ToListAsync(ct);
+        var cards = await _store.ReadPageAsync(scope,
+            token is null ? null : new CardStamp(token.AfterId, token.AfterUpdatedAt), effectiveLimit + 1, ct);
 
         var truncated = cards.Count > effectiveLimit;
         if (truncated)
@@ -315,8 +300,8 @@ public sealed class CardService : IScheduledCardActions
                 last.UpdatedAt.ToUniversalTime(), last.Id,
                 fingerprint).Encode();
         }
-        var blockers = await CardBlockerSummaries.LoadAsync(_db, cards.Select(card => card.Id).ToList(), ct);
-        var summaries = cards.Select(card => CardBlockerSummaries.Attach(BoardService.ToSummaryDto(
+        var blockers = await _store.LoadBlockersAsync(cards.Select(card => card.Id).ToList(), ct);
+        var summaries = cards.Select(card => CardBlockers.AttachSummaries(BoardService.ToSummaryDto(
             BoardService.ToCardDto(card), _cards.SummaryPreviewChars), blockers)).ToList();
         await transaction.CommitAsync(ct);
         return (summaries, total, truncated, next);
@@ -357,7 +342,7 @@ public sealed class CardService : IScheduledCardActions
         if (Guid.TryParse(raw, out var cardId))
         {
             // A guid is exact; scope is ignored. -Board beside a guid is not a contradiction.
-            if (!await _db.Cards.AsNoTracking().AnyAsync(c => c.Id == cardId, ct))
+            if (!await _store.CardExistsAsync(cardId, ct))
                 throw new NotFoundException(nameof(Card), cardId);
             return cardId;
         }
@@ -373,7 +358,7 @@ public sealed class CardService : IScheduledCardActions
 
         if (canonical is not null)
         {
-            var result = await CardIdentifierScope.ResolveAsync(_db, canonical, scope, ct);
+            var result = await _store.ResolveIdentifierAsync(canonical, scope, ct);
             if (result.Match is { } match)
                 return match.Id;
             if (result.Candidates.Count > 0 && result.ScopeName == "board")
@@ -385,22 +370,7 @@ public sealed class CardService : IScheduledCardActions
 
         // Foreign tracker key (ANT-12): unique per tracker, so scopes A/B are not applied. An
         // explicit-board fence still is — the caller named the board.
-        var lowered = raw.ToLowerInvariant();
-        IQueryable<Card> query = _db.Cards.AsNoTracking()
-            .Where(c => c.Identifier == raw || c.Identifier.ToLower() == lowered);
-        query = query.Union(
-            _db.Cards.AsNoTracking()
-                .Where(c => c.ExternalIssueRef != null
-                    && (c.ExternalIssueRef.ExternalKey == raw
-                        || c.ExternalIssueRef.ExternalKey.ToLower() == lowered)));
-        if (scope.ExplicitBoardId is Guid boardId)
-            query = query.Where(c => c.BoardId == boardId);
-
-        var matches = await query
-            .Select(c => c.Id)
-            .Distinct()
-            .Take(2)
-            .ToListAsync(ct);
+        var matches = await _store.FindForeignIdentifierAsync(raw, scope.ExplicitBoardId, ct);
 
         return matches.Count switch
         {
@@ -419,10 +389,7 @@ public sealed class CardService : IScheduledCardActions
         CancellationToken ct)
     {
         var boardName = explicitBoardId is Guid boardId
-            ? await _db.Boards.AsNoTracking()
-                .Where(b => b.Id == boardId)
-                .Select(b => (string?)b.Name)
-                .FirstOrDefaultAsync(ct) ?? boardId.ToString()
+            ? await _store.FindBoardNameAsync(boardId, ct) ?? boardId.ToString()
             : "unknown";
         var holders = string.Join(
             ", ",
@@ -453,8 +420,8 @@ public sealed class CardService : IScheduledCardActions
             .ToList();
 
         return new ConflictException(
-            CardIdentifierScope.DescribeCandidates(canonical, candidates),
-            CardIdentifierScope.AmbiguousCode,
+            CardScopeResult.DescribeCandidates(canonical, candidates),
+            CardScopeResult.AmbiguousCode,
             new Dictionary<string, object?> { ["candidates"] = payload });
     }
 
@@ -515,8 +482,7 @@ public sealed class CardService : IScheduledCardActions
         if (card.ArchivedAt is not null)
             throw new ConflictException($"Card '{card.Identifier}' is archived; unarchive it before moving it.");
 
-        var targetColumn = await _db.BoardColumns
-            .FirstOrDefaultAsync(c => c.Id == request.BoardColumnId, ct)
+        var targetColumn = await _store.FindColumnAsync(request.BoardColumnId, ct)
             ?? throw new NotFoundException(nameof(BoardColumn), request.BoardColumnId);
         if (targetColumn.BoardId != card.BoardId)
             throw new ValidationException(nameof(request.BoardColumnId), "Target column belongs to a different board.");
@@ -528,7 +494,7 @@ public sealed class CardService : IScheduledCardActions
         // checkpoint still knows whose workspace to snapshot.
         var assignedAgentId = card.AssignedAgentId;
         ApplyColumnMove(card, targetColumn, reason: request.Reason);
-        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_db, card, UtcNow(), ct);
+        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, UtcNow(), ct);
 
         // Hold/clear in the SAME write as the move. A tick between two saves can still claim
         // (CARD-0087). Spawn knowledge stays here, not in ApplyColumnMove (CARD-0051).
@@ -595,7 +561,7 @@ public sealed class CardService : IScheduledCardActions
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterCardAsync(id, ct);
 
         var card = await LoadCardForUpdateAsync(id, ct);
-        await _db.Entry(card).ReloadAsync(ct);
+        await _store.ReloadAsync(card, ct);
         if (_cardFiles is not null) await _cardFiles.ValidateMutationTargetAsync(card.BoardId, ct);
         if (request.ConcurrencyToken == Guid.Empty)
             throw new ValidationException(nameof(request.ConcurrencyToken), "Card concurrency token is required.");
@@ -678,11 +644,9 @@ public sealed class CardService : IScheduledCardActions
             throw new ConflictException($"Card '{card.Identifier}' is archived; unarchive it before reordering it.");
 
         var now = UtcNow();
-        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await using var transaction = await _work.BeginAsync(ct, IsolationLevel.ReadCommitted, joinExisting: false);
 
-        var columnCards = await _db.Cards
-            .Where(c => c.BoardColumnId == card.BoardColumnId && c.ArchivedAt == null)
-            .ToListAsync(ct);
+        var columnCards = await _store.ReadActiveColumnCardsAsync(card.BoardColumnId, ct);
 
         var ordered = columnCards
             .OrderBy(c => CardRanking.OrderKey(c, now))
@@ -808,7 +772,7 @@ public sealed class CardService : IScheduledCardActions
     {
         ValidateReorderBoardRequest(request);
 
-        var boardExists = await _db.Boards.AnyAsync(b => b.Id == boardId, ct);
+        var boardExists = await _store.BoardExistsAsync(boardId, ct);
         if (!boardExists)
             throw new NotFoundException(nameof(Board), boardId);
 
@@ -837,11 +801,9 @@ public sealed class CardService : IScheduledCardActions
             resolved.Add((entry, cardId));
         }
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await using var transaction = await _work.BeginAsync(ct, IsolationLevel.ReadCommitted, joinExisting: false);
 
-        var boardCards = await _db.Cards
-            .Where(c => c.BoardId == boardId && c.ArchivedAt == null)
-            .ToListAsync(ct);
+        var boardCards = await _store.ReadActiveBoardCardsAsync(boardId, ct);
         var byId = boardCards.ToDictionary(c => c.Id);
 
         var listed = new List<Card>();
@@ -925,14 +887,7 @@ public sealed class CardService : IScheduledCardActions
             RenumberCell([.. listedInCell, .. unlisted], now);
         }
 
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new ConflictException("Board card order was modified by another operation.", ex);
-        }
+        await _store.SaveBoardOrderAsync(ct);
 
         await transaction.CommitAsync(ct);
 
@@ -959,7 +914,7 @@ public sealed class CardService : IScheduledCardActions
         bool forced,
         CancellationToken ct)
     {
-        var card = await _db.Cards.FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        var card = await _store.FindTrackedCardAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
 
         var existing = BoardService.ParseLabels(card.LabelsJson);
@@ -1005,10 +960,7 @@ public sealed class CardService : IScheduledCardActions
 
         if (card.OwnerSessionId is Guid ownerSessionId)
         {
-            var liveSession = await _db.AgentSessions.AnyAsync(
-                s => s.Id == ownerSessionId
-                    && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running),
-                ct);
+            var liveSession = await _store.HasLiveSessionAsync(ownerSessionId, ct);
             if (liveSession)
             {
                 throw new ConflictException(
@@ -1018,12 +970,7 @@ public sealed class CardService : IScheduledCardActions
 
         if (card.ActiveWorkflowRunId is Guid runId)
         {
-            var runningWorkflow = await _db.CardWorkflowRuns.AnyAsync(
-                r => r.Id == runId
-                    && r.Status != CardWorkflowRunStatus.Completed
-                    && r.Status != CardWorkflowRunStatus.Failed
-                    && r.Status != CardWorkflowRunStatus.Canceled,
-                ct);
+            var runningWorkflow = await _store.HasActiveWorkflowRunAsync(runId, ct);
             if (runningWorkflow)
             {
                 throw new ConflictException(
@@ -1121,7 +1068,7 @@ public sealed class CardService : IScheduledCardActions
         await SaveCardWriteAsync(card, ct);
         if (_workspaceUse is not null)
         {
-            var related = await _db.AgentTasks.AsNoTracking().Where(t => t.CardId == card.Id).Select(t => t.Id).ToListAsync(ct);
+            var related = await _store.ReadTaskIdsAsync(card.Id, ct);
             foreach (var taskId in related)
                 await _workspaceUse.InvalidateReleaseAsync(taskId, ct);
         }
@@ -1139,18 +1086,17 @@ public sealed class CardService : IScheduledCardActions
         PublishedCardCompletionProposal proposal, PublishedCardCompletion completion, string actor, CancellationToken ct)
     {
         CardCompletionAcceptanceService.RequireActor(actor);
-        if (!ReferenceEquals(_db, completion.Database)) throw new InvalidOperationException("Completion must use the card transaction's context.");
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await new EfRowLocks(_db).LockAsync<Card>(proposal.CardId, ct);
+        if (!completion.SharesContext(_store.ContextIdentity)) throw new InvalidOperationException("Completion must use the card transaction's context.");
+        await using var transaction = await _work.BeginAsync(ct, joinExisting: false);
+        await _rowLocks.LockAsync<Card>(proposal.CardId, ct);
         await completion.Boundary.ReachedAsync("completion-card-locked", proposal.CardId, proposal.AcceptanceId, ct);
         var card = await LoadCardForUpdateAsync(proposal.CardId, ct);
-        await _db.Entry(card).ReloadAsync(ct);
+        await _store.ReloadAsync(card, ct);
         completion.RequirePolicy(proposal);
-        var prior = await _db.CardCompletionReceipts.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.CardId == card.Id && r.AcceptanceId == proposal.AcceptanceId, ct);
+        var prior = await _store.FindCompletionReceiptAsync(card.Id, proposal.AcceptanceId, ct);
         if (prior is not null)
         {
-            var latest = await new CardCompletionAcceptanceStore(_db).ReadLatestAsync(card.Id, ct);
+            var latest = await _store.ReadLatestAcceptanceAsync(card.Id, ct);
             if (prior.OriginalCardToken != proposal.CardToken || prior.AcceptanceRevision != proposal.AcceptanceRevision
                 || latest?.Id != proposal.AcceptanceId || card.Status != CardStatus.Done || card.ConcurrencyToken != prior.ResultCardToken)
                 throw CardCompletionAcceptanceService.Refuse("replayed_card_changed");
@@ -1175,17 +1121,16 @@ public sealed class CardService : IScheduledCardActions
         var move = card.Revisions.Single(r => r.RevisionNumber == card.RevisionCount);
         // Navigation-created revisions receive their key when EF starts tracking them.
         // Track explicitly before copying that key into the durable close receipt.
-        _db.CardRevisions.Add(move);
+        _store.Add(move);
         await completion.Boundary.ReachedAsync("completion-after-move", card.Id, acceptance.Id, ct);
         // Dequeue clears AssignedAgentId. Capture it first, matching MoveAsync.
         var checkpointAgentId = card.AssignedAgentId;
-        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_db, card, UtcNow(), ct);
+        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, UtcNow(), ct);
         card.AutoDispatchHeldAt = null;
         await completion.Boundary.ReachedAsync("completion-after-dequeue", card.Id, acceptance.Id, ct);
         if (card.ActiveWorkflowRunId is Guid runId)
         {
-            var run = await _db.CardWorkflowRuns.SingleAsync(r => r.Id == runId, ct);
-            await _db.Entry(run).ReloadAsync(ct);
+            var run = await _store.ReloadWorkflowAsync(runId, ct);
             run.Status = CardWorkflowRunStatus.Completed; run.CompletedAt = UtcNow(); run.UpdatedAt = UtcNow();
             card.ActiveWorkflowRunId = null;
         }
@@ -1197,7 +1142,7 @@ public sealed class CardService : IScheduledCardActions
             LandedSha = acceptance.LandedSha!, OriginalCardToken = proposal.CardToken, ResultCardToken = card.ConcurrencyToken,
             MoveRevisionId = move.Id, Actor = actor, RecordedAt = UtcNow(),
         };
-        _db.CardCompletionReceipts.Add(receipt);
+        _store.Add(receipt);
         await completion.Boundary.ReachedAsync("completion-before-save", card.Id, receipt.Id, ct);
         completion.RequirePolicy(proposal);
         await SaveCardWriteAsync(card, ct);
@@ -1260,7 +1205,7 @@ public sealed class CardService : IScheduledCardActions
         }
 
         ApplyColumnMove(card, targetColumn, enforceStateMachine: true, reason: reason, movedBy: movedBy);
-        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_db, card, UtcNow(), ct);
+        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, UtcNow(), ct);
 
         // Hold in the SAME write as the move (CARD-0087): an automated landing in an active column
         // spawns nothing, so without the hold the orchestrator tick would start a card session on
@@ -1379,36 +1324,28 @@ public sealed class CardService : IScheduledCardActions
     /// <summary>The card's history, newest first. One interleaved sequence across every kind.</summary>
     public async Task<CardPrivateNotesDto> GetPrivateNotesAsync(Guid id, int? revisionNumber, CancellationToken ct)
     {
-        var card = await _db.Cards.AsNoTracking().Where(c => c.Id == id)
-            .Select(c => new { c.Id, c.PrivateNotes, c.ConcurrencyToken }).FirstOrDefaultAsync(ct)
+        var card = await _store.FindPrivateNotesAsync(id, ct)
             ?? throw new NotFoundException(nameof(Card), id);
-        if (revisionNumber is null) return new(card.Id, card.PrivateNotes, card.ConcurrencyToken, null);
+        if (revisionNumber is null) return card;
         if (revisionNumber <= 0) throw new ValidationException("revisionNumber", "revisionNumber must be positive.");
-        var revision = await _db.CardRevisions.AsNoTracking().Where(r => r.CardId == id
-            && r.RevisionNumber == revisionNumber && r.Kind == CardRevisionKind.ContentEdit)
-            .Select(r => new { r.PrivateNotes }).FirstOrDefaultAsync(ct)
+        var revision = await _store.FindRevisionPrivateNotesAsync(id, revisionNumber.Value, ct)
             ?? throw new NotFoundException("CardRevision", revisionNumber);
-        return new(card.Id, revision.PrivateNotes, card.ConcurrencyToken, revisionNumber);
+        return new(card.CardId, revision.PrivateNotes, card.ConcurrencyToken, revisionNumber);
     }
 
     public async Task<IReadOnlyList<CardRevisionDto>> GetRevisionsAsync(Guid id, CancellationToken ct)
     {
-        if (!await _db.Cards.AnyAsync(c => c.Id == id, ct))
+        if (!await _store.TrackedCardExistsAsync(id, ct))
             throw new NotFoundException(nameof(Card), id);
 
-        var revisions = await _db.CardRevisions
-            .AsNoTracking()
-            .Where(r => r.CardId == id)
-            .OrderByDescending(r => r.RevisionNumber)
-            .ToListAsync(ct);
+        var revisions = await _store.ReadRevisionsAsync(id, ct);
 
         return revisions.Select(BoardService.ToRevisionDto).ToList();
     }
 
     public const string CardRelationshipCycleCode = "card_relationship_cycle";
     public const string CardRelationshipExistsCode = "card_relationship_exists";
-    private const string RelationshipGraphLockSql =
-        "SELECT pg_advisory_xact_lock(hashtext('antiphon.card-relationships.graph'))";
+    private const string RelationshipGraphLockName = "antiphon.card-relationships.graph";
 
     private static readonly string[] RelationshipKindNames = [nameof(CardRelationshipKind.BlockedBy)];
 
@@ -1418,26 +1355,11 @@ public sealed class CardService : IScheduledCardActions
     /// </summary>
     public async Task<CardRelationshipsDto> GetRelationshipsAsync(Guid id, CancellationToken ct)
     {
-        var self = await _db.Cards.AsNoTracking().Where(c => c.Id == id)
-            .Select(c => new { c.Status, c.ArchivedAt }).FirstOrDefaultAsync(ct)
+        var self = await _store.FindRelationshipStateAsync(id, ct)
             ?? throw new NotFoundException(nameof(Card), id);
 
-        var blockedBy = await _db.CardRelationships.AsNoTracking()
-            .Where(r => r.CardId == id)
-            .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new CardRelationshipDto(
-                r.Id, r.Kind, r.CardId, r.RelatedCardId, r.RelatedCard.Identifier, r.RelatedCard.Title,
-                r.RelatedCard.BoardId, r.RelatedCard.Status, r.RelatedCard.ArchivedAt, false,
-                r.Reason, r.CreatedBy, r.CreatedAt))
-            .ToListAsync(ct);
-        var blocks = await _db.CardRelationships.AsNoTracking()
-            .Where(r => r.RelatedCardId == id)
-            .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new CardRelationshipDto(
-                r.Id, r.Kind, r.CardId, r.CardId, r.Card.Identifier, r.Card.Title,
-                r.Card.BoardId, r.Card.Status, r.Card.ArchivedAt, false,
-                r.Reason, r.CreatedBy, r.CreatedAt))
-            .ToListAsync(ct);
+        var blockedBy = await _store.ReadBlockersAsync(id, ct);
+        var blocks = await _store.ReadBlockedCardsAsync(id, ct);
 
         var selfResolved = CardBlockers.IsResolved(self.Status, self.ArchivedAt);
         return new CardRelationshipsDto(
@@ -1464,7 +1386,7 @@ public sealed class CardService : IScheduledCardActions
             throw new ValidationException(errors);
         var kind = Enum.Parse<CardRelationshipKind>(request.Kind!);
 
-        var card = await _db.Cards.FirstOrDefaultAsync(c => c.Id == id, ct)
+        var card = await _store.FindTrackedCardAsync(id, ct)
             ?? throw new NotFoundException(nameof(Card), id);
         RequireRelationshipWrite(card, request.ConcurrencyToken);
 
@@ -1472,7 +1394,7 @@ public sealed class CardService : IScheduledCardActions
             request.RelatedCard!, new CardScopeContext(request.RelatedBoardId, card.Id, null, null), ct);
         if (relatedId == card.Id)
             throw new ValidationException("relatedCard", $"Card '{card.Identifier}' cannot block itself.");
-        var related = await _db.Cards.AsNoTracking().FirstAsync(c => c.Id == relatedId, ct);
+        var related = await _store.RequireRelatedCardAsync(relatedId, ct);
         if (related.ArchivedAt is not null)
             throw new ConflictException(
                 $"Card '{related.Identifier}' is archived; unarchive it before naming it as a blocker.");
@@ -1481,11 +1403,10 @@ public sealed class CardService : IScheduledCardActions
         // two adds cannot each walk a graph that lacks the other's edge. Edges cross boards, so a
         // per-board key would not serialise a cross-board ring
         // (CardRelationshipApiTests.Concurrent_adds_closing_a_ring_commit_all_but_one_and_refuse_one_as_a_cycle).
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        await _db.Database.ExecuteSqlRawAsync(RelationshipGraphLockSql, ct);
+        await using var tx = await _work.BeginAsync(ct, joinExisting: false);
+        await _advisoryLocks.AcquireAsync(RelationshipGraphLockName, ct);
 
-        if (await _db.CardRelationships.AnyAsync(
-                r => r.CardId == card.Id && r.RelatedCardId == related.Id && r.Kind == kind, ct))
+        if (await _store.RelationshipExistsAsync(card.Id, related.Id, kind, ct))
         {
             throw new ConflictException(
                 $"Card '{card.Identifier}' is already blocked by '{related.Identifier}'.",
@@ -1494,8 +1415,7 @@ public sealed class CardService : IScheduledCardActions
 
         if (await FindBlockerPathAsync(related.Id, card.Id, ct) is { } path)
         {
-            var identifiers = await _db.Cards.AsNoTracking().Where(c => path.Contains(c.Id))
-                .ToDictionaryAsync(c => c.Id, c => c.Identifier, ct);
+            var identifiers = await _store.ReadIdentifiersAsync(path, ct);
             var chain = string.Join(" <- ", new[] { card.Id }.Concat(path).Select(p => identifiers[p]));
             throw new ConflictException(
                 $"Blocking '{card.Identifier}' by '{related.Identifier}' would make a cycle: {chain}.",
@@ -1513,7 +1433,7 @@ public sealed class CardService : IScheduledCardActions
             CreatedBy = string.IsNullOrWhiteSpace(request.CreatedBy) ? null : request.CreatedBy.Trim(),
             CreatedAt = now,
         };
-        _db.CardRelationships.Add(row);
+        _store.Add(row);
         CardRevisionLog.AppendRelationship(card, CardRevisionKind.RelationshipAdded, related.Id,
             related.Identifier, kind, request.Reason, request.CreatedBy, now);
         card.UpdatedAt = now;
@@ -1538,16 +1458,14 @@ public sealed class CardService : IScheduledCardActions
         if (errors.Count > 0)
             throw new ValidationException(errors);
 
-        var card = await _db.Cards.FirstOrDefaultAsync(c => c.Id == id, ct)
+        var card = await _store.FindTrackedCardAsync(id, ct)
             ?? throw new NotFoundException(nameof(Card), id);
         RequireRelationshipWrite(card, request.ConcurrencyToken);
-        var row = await _db.CardRelationships.Include(r => r.RelatedCard)
-            .FirstOrDefaultAsync(r => r.Id == relationshipId && r.CardId == card.Id
-                && r.Kind == CardRelationshipKind.BlockedBy, ct)
+        var row = await _store.FindBlockerAsync(relationshipId, card.Id, ct)
             ?? throw new NotFoundException(nameof(CardRelationship), relationshipId);
 
         var now = UtcNow();
-        _db.CardRelationships.Remove(row);
+        _store.Remove(row);
         CardRevisionLog.AppendRelationship(card, CardRevisionKind.RelationshipRemoved, row.RelatedCardId,
             row.RelatedCard.Identifier, row.Kind, request.Reason, request.RemovedBy, now);
         card.UpdatedAt = now;
@@ -1581,10 +1499,7 @@ public sealed class CardService : IScheduledCardActions
         var frontier = new List<Guid> { start };
         while (frontier.Count > 0)
         {
-            var edges = await _db.CardRelationships.AsNoTracking()
-                .Where(r => frontier.Contains(r.CardId) && r.Kind == CardRelationshipKind.BlockedBy)
-                .Select(r => new { r.CardId, r.RelatedCardId })
-                .ToListAsync(ct);
+            var edges = await _store.ReadBlockerEdgesAsync(frontier, ct);
             var next = new List<Guid>();
             foreach (var edge in edges)
             {
@@ -1818,7 +1733,7 @@ public sealed class CardService : IScheduledCardActions
     /// Two shapes mean the same thing. The card's concurrency token catches the ordinary race. The
     /// revision sequence catches the rest: two writers who both read <c>RevisionCount = n</c> both
     /// allocate n + 1, and the unique <c>(CardId, RevisionNumber)</c> index rejects the loser — as
-    /// a <see cref="DbUpdateException"/>, which is NOT a concurrency exception and would otherwise
+    /// a <c>DbUpdateException</c>, which is NOT a concurrency exception and would otherwise
     /// escape as an unexplained 500. Two concurrent channel delegations of one card did exactly
     /// that. The database's own message is attached rather than paraphrased, so a 409 that turns
     /// out to be a misdiagnosis still has something to debug from.
@@ -1832,55 +1747,18 @@ public sealed class CardService : IScheduledCardActions
             settlement.LeftOpen.Select(t => t.ShortId).ToArray());
     }
 
-    private async Task SaveCardWriteAsync(Card card, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new ConflictException($"Card '{card.Identifier}' was modified by another operation.", ex);
-        }
-        catch (DbUpdateException ex) when (IsDuplicateRevisionNumber(ex))
-        {
-            throw new ConflictException(
-                $"Card '{card.Identifier}' was modified by another operation "
-                + $"({AgentService.DescribeDbFailure(ex)}).",
-                ex);
-        }
-    }
-
-    private static bool IsDuplicateRevisionNumber(DbUpdateException ex) =>
-        ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_CardRevisions_CardId_RevisionNumber"
-        };
+    private Task SaveCardWriteAsync(Card card, CancellationToken ct) =>
+        _store.SaveCardWriteAsync(card, ct);
 
     private async Task<Card> LoadCardAsync(Guid id, CancellationToken ct)
     {
-        return await _db.Cards
-            .AsNoTracking()
-            .Include(c => c.AgentSessions)
-            .Include(c => c.AssignedAgent)
-            .Include(c => c.ActiveWorkflowRun)!.ThenInclude(r => r!.CurrentStage)
-            .Include(c => c.ExternalIssueRef)
-            .FirstOrDefaultAsync(c => c.Id == id, ct)
+        return await _store.FindCardAsync(id, ct)
             ?? throw new NotFoundException(nameof(Card), id);
     }
 
     private async Task<Card> LoadCardForUpdateAsync(Guid id, CancellationToken ct)
     {
-        return await _db.Cards
-            .Include(c => c.Board).ThenInclude(b => b.Columns)
-            .Include(c => c.Board).ThenInclude(b => b.WorkflowDefinitions)
-            .Include(c => c.BoardColumn)
-            .Include(c => c.AgentSessions)
-            .Include(c => c.AssignedAgent)
-            .Include(c => c.ActiveWorkflowRun)!.ThenInclude(r => r!.CurrentStage)
-            .Include(c => c.ExternalIssueRef)
-            .FirstOrDefaultAsync(c => c.Id == id, ct)
+        return await _store.FindCardForUpdateAsync(id, ct)
             ?? throw new NotFoundException(nameof(Card), id);
     }
 
@@ -1949,11 +1827,8 @@ public sealed class CardService : IScheduledCardActions
         }
     }
 
-    private async Task<string> NextIdentifierAsync(Guid boardId, CancellationToken ct)
-    {
-        var allocator = await CardIdentifierAllocator.ForBoardAsync(new CardIdentifierReader(_db), boardId, ct);
-        return allocator.Next();
-    }
+    private Task<string> NextIdentifierAsync(Guid boardId, CancellationToken ct) =>
+        _store.NextIdentifierAsync(boardId, ct);
 
     private static string BuildPrompt(Card card, BoardWorkflowDefinition? activeDefinition)
     {
@@ -2009,7 +1884,7 @@ public sealed class CardService : IScheduledCardActions
     /// <summary>
     /// Records an over-length field as a validation error instead of letting it reach Postgres.
     /// A value past its column width comes back as <c>22001: value too long</c> inside a
-    /// <see cref="DbUpdateException"/>, which is not an <c>HttpException</c>, so the middleware
+    /// <c>DbUpdateException</c>, which is not an <c>HttpException</c>, so the middleware
     /// answers a raw 500 that names nothing — the failure this method exists to prevent. Both the
     /// limit and the actual length are in the message: callers composing corrections
     /// programmatically need a deterministic pre-check.
@@ -2232,7 +2107,7 @@ public sealed class CardService : IScheduledCardActions
 
         var inColumn = columnCards.Find(c => c.Id == neighbourId);
         var neighbour = inColumn
-            ?? await _db.Cards.AsNoTracking().FirstOrDefaultAsync(c => c.Id == neighbourId, ct);
+            ?? await _store.FindPlacementNeighbourAsync(neighbourId, ct);
         if (neighbour is null)
             throw new ValidationException(field, $"No card matches '{raw.Trim()}'.");
         if (neighbour.BoardId != moved.BoardId)

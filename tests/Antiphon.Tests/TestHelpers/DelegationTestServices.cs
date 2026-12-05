@@ -107,6 +107,10 @@ internal static class DelegationTestServices
         services.TryAddScoped<AgentTaskLandingState>();
         services.TryAddSingleton<ILandingVerifier, LandingVerifier>();
         services.TryAddScoped<AgentTaskLandingProtocol>();
+        services.TryAddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();
+        services.TryAddScoped<ILandingProtocolAdmissionReader, LandingProtocolAdmissionReader>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.AddGitWorkspaceService();
         services.TryAddSingleton<GatedCommitService>();
         services.TryAddScoped<DelegationWorktreeService>();

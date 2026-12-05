@@ -459,7 +459,8 @@ public sealed class CardDoneWorktreeCleanupTests
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
     private static CardService Cards(AppDbContext db) =>
-        new(db, null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
+        new(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),
+            null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
 
     private static async Task DoneAsync(IsolatedTestSchema schema, Guid cardId, Guid doneId)
     {

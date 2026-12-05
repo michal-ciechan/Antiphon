@@ -487,7 +487,7 @@ public sealed class CardTaskSettlementTests
             var settlement = new CardTaskSettlement(
                 db, tasks, new MockEventBus(), TimeProvider.System, NullLogger<CardTaskSettlement>.Instance);
             return new CardService(
-                db, null!, null!, null!, new MockEventBus(), TimeProvider.System, null!, taskSettlement: settlement);
+                new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db), null!, null!, null!, new MockEventBus(), TimeProvider.System, null!, taskSettlement: settlement);
         }
 
         public async Task<Card> SeedCardAsync(string identifier, BoardColumn column)

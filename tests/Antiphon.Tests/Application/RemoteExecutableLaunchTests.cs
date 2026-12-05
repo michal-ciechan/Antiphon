@@ -243,6 +243,11 @@ public class RemoteExecutableLaunchTests
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
         services.AddScoped<CardService>();
+        services.TryAddScoped<ICardStore, CardStore>();
+        services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         services.AddLogging();
 
         var provider = services.BuildServiceProvider();
