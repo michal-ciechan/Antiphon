@@ -131,10 +131,11 @@ public static class ReviewReviewSteps
                 continue;
             }
 
+            var previous = ReviewWalk.Output<ReviewerOutput>(child);
+            var resumingAdmission = child.Status == ReviewNodeStatus.Waiting && previous is { Handle: null };
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
             await walk.SaveOwnedAsync(ct);
-            var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
             var admissionBusy = false;
             var unchanged = false;
@@ -155,7 +156,6 @@ public static class ReviewReviewSteps
                     if (admissionBusy)
                     {
                         const string retrySummary = "reviewer creation waiting for workspace admission";
-                        unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = retrySummary;
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
@@ -163,8 +163,8 @@ public static class ReviewReviewSteps
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
                     {
-                        // A reviewer still running under the same handle changes nothing on the code host.
-                        unchanged = previous?.Handle is { } polled && polled == result.Handle;
+                        // Attaching a handle after an admission park does not change the completed count.
+                        unchanged = resumingAdmission || previous?.Handle is { } polled && polled == result.Handle;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = $"reviewer running ({result.Handle})";
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt));

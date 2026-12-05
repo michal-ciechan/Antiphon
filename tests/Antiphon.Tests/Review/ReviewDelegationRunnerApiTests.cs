@@ -478,7 +478,11 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             (await world.VersionAsync(previous.Owner.IterationId)).ShouldBe(previous.Owner.Version, id);
         }
         else
+        {
             state.Owner.IterationId.ShouldBe(previous.Owner.IterationId, id);
+            if (previous.Child is not null)
+                state.Child!.Id.ShouldBe(previous.Child.Id, id + " replacement reused the persisted reviewer");
+        }
 
         if (mode is "reclaim-release" or "reclaim-fail")
         {
@@ -666,6 +670,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             state.AssertRunning(id);
             state.Owner.IterationId.ShouldBe(before.Owner.IterationId, id);
             state.Owner.Version.ShouldNotBe(before.Owner.Version, id);
+            state.Child!.Id.ShouldBe(before.Child!.Id, id);
         }
         create.Release();
         await Should.ThrowAsync<ReviewClaimLostException>(async () => { await losing; });
@@ -772,12 +777,16 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             var parked = await world.ReadAsync();
             parked.AssertParked(before, null, id);
             parked.Events.ShouldBe(before.Events, id);
-            AssertParkedReviewer(await world.DetailAsync(), "Pending", "reviewer creation waiting for workspace admission");
+            var detail = await world.DetailAsync();
+            AssertParkedReviewer(detail, "Pending", "reviewer creation waiting for workspace admission");
+            Node(detail, "reviewer").GetProperty("id").GetGuid().ShouldBe(parked.Child!.Id, id);
             if (mode == "kafka-on")
             {
                 await held.RollbackAsync(world.Token);
                 await world.ResumeAsync(parked);
-                (await world.ReadAsync()).Events.ShouldBe(before.Events, id + " poll resume must not enqueue");
+                var resumed = await world.ReadAsync();
+                resumed.Events.Except(before.Events).ShouldBeEmpty(id + " poll resume must not enqueue");
+                resumed.Events.ShouldBe(before.Events, id);
                 await world.CloseAsync();
                 var terminal = await world.ReadAsync();
                 terminal.Events.Where(e => before.Events.Contains(e)).ShouldBe(before.Events, id);
@@ -786,8 +795,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         }
     }
 
-    internal sealed class RaceCut
+    internal sealed class RaceCut(string label)
     {
+        public string Label { get; } = label;
         public TaskCompletionSource<int> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<Exception?> _continue = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -812,7 +822,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         public RaceCut Arm(string actor, string stage)
         {
-            var cut = new RaceCut();
+            var cut = new RaceCut($"{actor}/{stage}");
             _cuts.TryAdd((actor, stage), cut).ShouldBeTrue($"one cut for {actor}/{stage}");
             return cut;
         }
@@ -889,7 +899,11 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             var trackedRun = db.ChangeTracker.Entries<ReviewRun>().SingleOrDefault(entry => entry.Entity.Id == RunId);
             if (trackedRun is null)
             {
-                if (_runnerCalls.ContainsKey(actor) || _cuts.ContainsKey((actor, "parent-start-lock")))
+                var transaction = db.Database.CurrentTransaction!.TransactionId;
+                // The real gateway has no tracked review graph either. Its gate transaction
+                // has its own cut and must complete before rollback recovery can be observed.
+                if (_commits.GetValueOrDefault(transaction) != "create"
+                    && (_runnerCalls.ContainsKey(actor) || _cuts.ContainsKey((actor, "parent-start-lock"))))
                     await PauseAsync("recovery-lock", pid, ct);
                 return;
             }
@@ -1145,7 +1159,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         public async Task<int> ReachAsync(RaceCut cut, Task actor)
         {
-            await ReachCutAsync(cut.Entered.Task, actor, _case, Token);
+            await ReachCutAsync(cut.Entered.Task, actor, $"{_case} {cut.Label}", Token);
             return await cut.Entered.Task;
         }
 
