@@ -10,7 +10,7 @@ using Antiphon.Tests.TestHelpers;
 using Antiphon.Nightly;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Exceptions;
-using Checkpoints = Antiphon.Checkpoints;
+using CheckpointTool = Antiphon.Checkpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -404,9 +404,9 @@ public class AgentTaskPoolTests
                 {
                     var path = new Uri(uri).AbsolutePath;
                     path.ShouldBe($"/api/agent-tasks/build-slot-owner/{sessionId:D}");
-                    var answer = ReadAssignmentAsync(headers[AgentTaskEndpoints.TokenHeader], CancellationToken.None)
+                    var assignment = ReadAssignmentAsync(headers[AgentTaskEndpoints.TokenHeader], CancellationToken.None)
                         .GetAwaiter().GetResult();
-                    return new(answer.Status, answer.Body);
+                    return new(assignment.Status, assignment.Body);
                 }
                 headers.ContainsKey(AgentTaskEndpoints.TokenHeader).ShouldBeFalse();
                 if (method == "DELETE")
@@ -445,29 +445,31 @@ public class AgentTaskPoolTests
             vars["ANTIPHON_TASK_ID"].ShouldBe(prior.Id.ToString("D"));
             var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
             File.WriteAllText(Path.Combine(tool, "sentinel.txt"), "checkpoint tool");
-            var request = new Checkpoints.RunRequest { Slots = "off" };
-            var manifest = new Checkpoints.CheckpointManifest
+            var request = new CheckpointTool.RunRequest { Slots = "off" };
+            var manifest = new CheckpointTool.CheckpointManifest
             {
                 Checkpoints = [new() { Id = "CP-1", After = ["proof"], Command = "true", EstimatedMinutes = 1 }],
             };
             using var output = new StringWriter();
+            var livenessReads = new List<Guid>();
             using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
             {
                 var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
                 if (message.RequestUri!.AbsolutePath == $"/api/agent-tasks/build-slot-owner/{sessionId:D}")
                     return await ReadAssignmentAsync(token, ct);
                 var id = Guid.Parse(message.RequestUri.Segments[^1]);
+                livenessReads.Add(id);
                 using var scope = provider.CreateScope();
                 var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
                 var detail = await service.GetAsync(id, ct);
                 return (200, System.Text.Json.JsonSerializer.Serialize(new
                 {
-                    summary = new { id, status = detail.Summary.Status.ToString(), agentSessionId = detail.Summary.AgentSessionId },
-                    session = new { sessionId, status = detail.Session!.Status.ToString() },
+                    summary = new { id = detail.Summary.Id, status = detail.Summary.Status.ToString(), agentSessionId = detail.Summary.AgentSessionId },
+                    session = new { sessionId = detail.Session!.SessionId, status = detail.Session.Status.ToString() },
                 }));
             });
-            var started = await Checkpoints.CheckpointApp.StartAsync(manifest, request, workspace.Path, output,
-                new Checkpoints.CheckpointApp.Runtime
+            var started = await CheckpointTool.CheckpointApp.StartAsync(manifest, request, workspace.Path, output,
+                new CheckpointTool.CheckpointApp.Runtime
                 {
                     EnvironmentLookup = vars.GetValueOrDefault,
                     OwnerHandler = handler,
@@ -476,9 +478,10 @@ public class AgentTaskPoolTests
                     ToolDirectory = tool,
                     Launch = _ => Environment.ProcessId,
                 });
-            started.ExitCode.ShouldBe(Checkpoints.ExitCodes.Green, output.ToString());
-            var pinned = System.Text.Json.JsonSerializer.Deserialize<Checkpoints.RunRequest>(
-                File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), Checkpoints.CheckpointApp.Json)!;
+            started.ExitCode.ShouldBe(CheckpointTool.ExitCodes.Green, output.ToString());
+            livenessReads.ShouldHaveSingleItem().ShouldBe(task.Id);
+            var pinned = System.Text.Json.JsonSerializer.Deserialize<CheckpointTool.RunRequest>(
+                File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointTool.CheckpointApp.Json)!;
             pinned.OwnerTaskId.ShouldBe(task.Id.ToString("D"));
             pinned.OwnerSessionId.ShouldBe(sessionId.ToString("D"));
         }
