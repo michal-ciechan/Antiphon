@@ -16,13 +16,22 @@ persistence to move and mark it `n/a`.
   (`docs/superpowers/plans/2026-12-01-card-1729-phase5-6.md`).
 - **Bottom agent** works UP this table from the last row, branches `wip/card-1729-p9-zNN`.
 
+## Shared branch
+
+All Phase 9 work goes to the shared branch `card-1729-p9` on origin, never straight to master.
+Each agent branches its batch off `origin/card-1729-p9`, rebases onto it before pushing
+(`git push origin HEAD:card-1729-p9`), and never merges. Once a day the operator lands the branch on
+master: rebase `card-1729-p9` onto `origin/master`, run the checks, fast-forward master to it, then
+force-with-lease the branch to the same commit. After a landing, rebase local work with
+`git rebase origin/card-1729-p9` (commits already landed are skipped automatically).
+
 ## Claim protocol
 
 1. Before starting, `git fetch` and re-read this file on origin/master. Skip any row not `open`.
 2. Claim by changing the row's status to `claimed: bottom zNN` (or `top dNN`), commit only this
-   file, rebase on origin/master and push straight away, before writing code. If the push loses a race,
+   file, rebase on origin/card-1729-p9 and push it to that branch straight away, before writing code. If the push loses a race,
    re-read and pick again.
-3. When the batch lands on master, set the row to `done: <commit>` in the same push.
+3. When the batch is pushed to `card-1729-p9`, set the row to `done: <commit>` in the same push.
 4. Conflicts: in this file keep both sides' status changes; `tests/derived-impact-index.json` is
    generated (take master's copy and regenerate); in the plan doc's Phase 9 section keep both result
    blocks; shared ports (`IUnitOfWork`, `IRowLocks`, `IAdvisoryLocks`, `ISetBasedWriter`), DI
