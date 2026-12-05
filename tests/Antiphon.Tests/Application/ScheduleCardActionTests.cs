@@ -155,6 +155,56 @@ public class ScheduleCardActionTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task A_definitive_create_failure_completes_the_disk_retry_and_stops_the_sweep(bool repeat)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        var delegates = new FakeScheduledDelegates
+        {
+            Refusal = new ConflictException("disk_floor_below: runner=desktop free=25 floor=30", "disk_floor_below"),
+        };
+        await using var world = await World.CreateAsync(delegates: delegates, clock: clock);
+        var due = clock.GetUtcNow().UtcDateTime.AddMinutes(1);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            Repeat = repeat ? ScheduleRepeat.Interval : ScheduleRepeat.Once,
+            EveryMinutes = repeat ? 10 : null,
+            AnchorAt = repeat ? due : null,
+            FireAt = repeat ? null : due,
+        };
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await world.RestartAndSweepAsync();
+        var original = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        original.Outcome.ShouldBe(ScheduleFireOutcome.DeferredForDisk);
+
+        delegates.Refusal = new IOException("database connection interrupted");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await world.RestartAndSweepAsync();
+        (await world.FiresAsync(created.Id)).ShouldHaveSingleItem().Outcome.ShouldBe(ScheduleFireOutcome.Claimed);
+
+        var missing = Guid.NewGuid();
+        delegates.Refusal = new NotFoundException(nameof(AgentTask), missing);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await world.RestartAndSweepAsync();
+        var failed = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        failed.Id.ShouldBe(original.Id);
+        failed.Outcome.ShouldBe(ScheduleFireOutcome.Failed, "a missing follow-up task cannot become retryable again");
+        failed.Detail.ShouldContain(missing.ToString());
+
+        delegates.Refusal = null;
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await world.RestartAndSweepAsync();
+        var final = await world.FiresAsync(created.Id);
+        final.Single(fire => fire.Id == original.Id).Outcome.ShouldBe(ScheduleFireOutcome.Failed);
+        if (repeat)
+            final.Single(fire => fire.FireNumber == 2).CreatedTaskId.ShouldBe(delegates.Created.ShouldHaveSingleItem().Id);
+        else
+            delegates.Created.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task a_disk_retry_recovers_across_restart_on_either_side_of_task_creation(bool afterCreate)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));

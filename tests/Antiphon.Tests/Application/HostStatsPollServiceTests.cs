@@ -9,6 +9,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -302,11 +303,21 @@ public sealed class HostStatsPollServiceTests
         await using (peer)
         {
             var intake = new DiskAlertIntake { AcceptCritical = false };
-            var settings = Options.Create(new WorkspaceDiskAlarmSettings { Runners = new() { [host.AllowedRunnerId] = "/work" } });
+            var runnerLogs = scratch.PathOf("runner-logs");
+            var serverState = scratch.PathOf("server-state");
+            // A file in place of the runner-log directory makes writes fail even when the test runs as root.
+            File.WriteAllText(runnerLogs, "");
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["WorkspaceDiskAlarm:AlertStateDirectory"] = serverState,
+                [$"WorkspaceDiskAlarm:Runners:{host.AllowedRunnerId}"] = "/work",
+            }).Build();
             using var services = new ServiceCollection()
                 .AddSingleton<IAlertService>(intake)
-                .AddSingleton(Options.Create(new AgentSessionSettings { SessionLogPath = scratch.PathOf("session-logs") }))
+                .AddSingleton(Options.Create(new AgentSessionSettings { SessionLogPath = runnerLogs }))
+                .Configure<WorkspaceDiskAlarmSettings>(configuration.GetSection(WorkspaceDiskAlarmSettings.SectionName))
                 .BuildServiceProvider();
+            var settings = services.GetRequiredService<IOptions<WorkspaceDiskAlarmSettings>>();
             var poll = Restart();
             var freeGiB = 80L;
             peer.Reply = frame =>
@@ -321,6 +332,8 @@ public sealed class HostStatsPollServiceTests
             };
 
             await poll.TickOnceAsync();
+            await poll.TickOnceAsync();
+            Critical().Select(attempt => attempt.Id).Distinct().ShouldHaveSingleItem();
             freeGiB = 90;
             await poll.TickOnceAsync();
             freeGiB = 79;
@@ -338,6 +351,7 @@ public sealed class HostStatsPollServiceTests
             await Restart().TickOnceAsync();
 
             Critical().ShouldBe(original, ignoreOrder: true);
+            File.Exists(Path.Combine(serverState, "workspace-disk-alerts.json")).ShouldBeTrue();
 
             (Guid Id, AlertRaise Raise)[] Critical() =>
                 intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical).ToArray();
@@ -350,6 +364,51 @@ public sealed class HostStatsPollServiceTests
                     time, NullLogger<HostStatsPollService>.Instance,
                     new WorkspaceDiskPressure(cache, settings, time), services.GetRequiredService<IServiceScopeFactory>());
             }
+        }
+    }
+
+    [Test]
+    public async Task A_failed_disk_alert_backlog_is_replayed_in_bounded_rotating_batches()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake { AcceptCritical = false, AcceptWarning = false };
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+                { Runners = new() { [host.AllowedRunnerId] = "/work" } }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            var freeGiB = 7L;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with
+                {
+                    Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 100L << 30)] },
+                });
+            };
+            for (var crossing = 0; crossing < 17; crossing++)
+            {
+                freeGiB = 7;
+                await poll.TickOnceAsync();
+                freeGiB = 70;
+                await poll.TickOnceAsync();
+            }
+
+            intake.Attempts.Clear();
+            await poll.TickOnceAsync();
+            var first = intake.Attempts.Select(attempt => attempt.Id).ToArray();
+            first.Length.ShouldBe(16, "a poll must budget at most 16 intake attempts");
+            intake.Attempts.Clear();
+            await poll.TickOnceAsync();
+            intake.Attempts.Count.ShouldBe(16);
+            intake.Attempts.Select(attempt => attempt.Id).Intersect(first).ShouldBeEmpty(
+                "persistent failures must leave room for later pending crossings");
         }
     }
 

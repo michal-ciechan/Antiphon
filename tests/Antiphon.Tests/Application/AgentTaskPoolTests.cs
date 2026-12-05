@@ -9,6 +9,8 @@ using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Nightly;
 using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Application.Exceptions;
+using Checkpoints = Antiphon.Checkpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -342,18 +344,31 @@ public class AgentTaskPoolTests
     // ---- selection guards ------------------------------------------------------------------
 
     [Test]
-    public async Task A_warm_handoff_cannot_inherit_the_previous_tasks_build_disk_admission()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_warm_handoff_cannot_inherit_the_previous_tasks_build_disk_admission(bool standing)
     {
         using var workspace = new TempWorkspace();
         var (dispatcher, _, provider) = CreateHarness();
         var (agentId, sessionId) = await SeedWarmAgentAsync(
             workspace.Path, AgentModelLevel.Medium, idleMinutes: 3);
         var rawToken = new string('a', 64);
+        var hash = AgentTaskService.HashToken(rawToken);
         var prior = await SeedSettledTaskOnAsync(
-            agentId, sessionId, workspace.Path, tokenHash: AgentTaskService.HashToken(rawToken));
-        var task = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium);
+            agentId, sessionId, workspace.Path, tokenHash: standing ? null : hash);
+        var task = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium,
+            pinnedAgentId: standing ? agentId : null);
         var probe = new BuildDiskProbe();
         await using var verify = CreateContext();
+        if (standing)
+        {
+            await verify.Agents.Where(row => row.Id == agentId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.IsPoolDelegate, false)
+                    .SetProperty(row => row.AlwaysOn, true));
+            await verify.AgentSessions.Where(row => row.Id == sessionId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.StandingAgentId, agentId)
+                    .SetProperty(row => row.DelegationTokenHash, hash));
+        }
         await verify.AgentTasks.Where(row => row.Id == prior.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, AgentTaskStatus.Dispatched)
                 .SetProperty(row => row.CompletedAt, (DateTime?)null));
@@ -372,6 +387,8 @@ public class AgentTaskPoolTests
             ["ANTIPHON_API"] = "http://assignment.test",
             ["ANTIPHON_BUILD_SLOTS_URL"] = "http://slots.test/build-slots",
         };
+        if (standing)
+            vars.Remove("ANTIPHON_TASK_ID");
         var processes = new FakeProcessTable();
         var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
         Guid? acceptedTask = null;
@@ -387,14 +404,9 @@ public class AgentTaskPoolTests
                 {
                     var path = new Uri(uri).AbsolutePath;
                     path.ShouldBe($"/api/agent-tasks/build-slot-owner/{sessionId:D}");
-                    var http = new DefaultHttpContext();
-                    http.Request.Headers[AgentTaskEndpoints.TokenHeader] = headers[AgentTaskEndpoints.TokenHeader];
-                    using var scope = provider.CreateScope();
-                    var result = AgentTaskEndpoints.ReadBuildSlotOwnerAsync(sessionId, http,
-                        scope.ServiceProvider.GetRequiredService<AgentTaskService>(), CancellationToken.None)
+                    var answer = ReadAssignmentAsync(headers[AgentTaskEndpoints.TokenHeader], CancellationToken.None)
                         .GetAwaiter().GetResult();
-                    return new(((IStatusCodeHttpResult)result).StatusCode!.Value,
-                        System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value));
+                    return new(answer.Status, answer.Body);
                 }
                 headers.ContainsKey(AgentTaskEndpoints.TokenHeader).ShouldBeFalse();
                 if (method == "DELETE")
@@ -404,20 +416,20 @@ public class AgentTaskPoolTests
                 if (answer is Antiphon.SessionRunner.BuildSlotOutcome.DiskFloor disk)
                     return new(409, System.Text.Json.JsonSerializer.Serialize(new { type = RunnerDiskFloor.Code, detail = disk.Refusal.Detail }));
                 var grant = ((Antiphon.SessionRunner.BuildSlotOutcome.Granted)answer).Grant;
-                acceptedTask = Guid.Parse(request.TaskId!);
+                acceptedTask = Guid.TryParse(request.TaskId, out var ownerId) ? ownerId : null;
                 return new(200, System.Text.Json.JsonSerializer.Serialize(grant, json));
             },
         };
         var options = new BuildSlotOptions();
         var initial = Enter(101);
         initial.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted);
-        acceptedTask.ShouldBe(prior.Id);
         BuildSlotBroker.Exit(initial, host);
         probe.FreeGiB = 25;
         var continued = Enter(102);
-        continued.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted);
-        acceptedTask.ShouldBe(prior.Id);
         BuildSlotBroker.Exit(continued, host);
+        continued.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted,
+            "the same task may acquire a second lease below the soft floor");
+        acceptedTask.ShouldBe(prior.Id);
 
         await verify.AgentTasks.Where(row => row.Id == prior.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, AgentTaskStatus.Succeeded)
@@ -428,11 +440,84 @@ public class AgentTaskPoolTests
         BuildSlotBroker.Exit(firstForNewTask, host);
         firstForNewTask.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.DiskFloor);
 
+        if (!standing)
+        {
+            vars["ANTIPHON_TASK_ID"].ShouldBe(prior.Id.ToString("D"));
+            var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
+            File.WriteAllText(Path.Combine(tool, "sentinel.txt"), "checkpoint tool");
+            var request = new Checkpoints.RunRequest { Slots = "off" };
+            var manifest = new Checkpoints.CheckpointManifest
+            {
+                Checkpoints = [new() { Id = "CP-1", After = ["proof"], Command = "true", EstimatedMinutes = 1 }],
+            };
+            using var output = new StringWriter();
+            using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
+            {
+                var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
+                if (message.RequestUri!.AbsolutePath == $"/api/agent-tasks/build-slot-owner/{sessionId:D}")
+                    return await ReadAssignmentAsync(token, ct);
+                var id = Guid.Parse(message.RequestUri.Segments[^1]);
+                using var scope = provider.CreateScope();
+                var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+                var detail = await service.GetAsync(id, ct);
+                return (200, System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    summary = new { id, status = detail.Summary.Status.ToString(), agentSessionId = detail.Summary.AgentSessionId },
+                    session = new { sessionId, status = detail.Session!.Status.ToString() },
+                }));
+            });
+            var started = await Checkpoints.CheckpointApp.StartAsync(manifest, request, workspace.Path, output,
+                new Checkpoints.CheckpointApp.Runtime
+                {
+                    EnvironmentLookup = vars.GetValueOrDefault,
+                    OwnerHandler = handler,
+                    SourceCapture = _ => Antiphon.Tests.Checkpoints.CheckpointFixtures.CleanSource(),
+                    SourceBranch = "warm-handoff",
+                    ToolDirectory = tool,
+                    Launch = _ => Environment.ProcessId,
+                });
+            started.ExitCode.ShouldBe(Checkpoints.ExitCodes.Green, output.ToString());
+            var pinned = System.Text.Json.JsonSerializer.Deserialize<Checkpoints.RunRequest>(
+                File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), Checkpoints.CheckpointApp.Json)!;
+            pinned.OwnerTaskId.ShouldBe(task.Id.ToString("D"));
+            pinned.OwnerSessionId.ShouldBe(sessionId.ToString("D"));
+        }
+
+        async Task<(int Status, string Body)> ReadAssignmentAsync(string token, CancellationToken ct)
+        {
+            var http = new DefaultHttpContext();
+            http.Request.Headers[AgentTaskEndpoints.TokenHeader] = token;
+            using var scope = provider.CreateScope();
+            try
+            {
+                var result = await AgentTaskEndpoints.ReadBuildSlotOwnerAsync(sessionId, http,
+                    scope.ServiceProvider.GetRequiredService<AgentTaskService>(), ct);
+                return (((IStatusCodeHttpResult)result).StatusCode!.Value,
+                    System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value));
+            }
+            catch (ForbiddenException)
+            {
+                return (403, "");
+            }
+        }
+
         Antiphon.Nightly.BuildSlotLease Enter(int pid)
         {
             processes.CurrentPid = pid;
             processes.Start(pid, clock.GetUtcNow().UtcDateTime);
             return BuildSlotBroker.Enter("warm handoff", options, host);
+        }
+    }
+
+    private sealed class CheckpointOwnerHttpHandler(
+        Func<System.Net.Http.HttpRequestMessage, CancellationToken, Task<(int Status, string Body)>> send)
+        : System.Net.Http.HttpMessageHandler
+    {
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var (status, body) = await send(request, cancellationToken);
+            return new((System.Net.HttpStatusCode)status) { Content = new System.Net.Http.StringContent(body) };
         }
     }
 
