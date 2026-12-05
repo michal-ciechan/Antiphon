@@ -24,30 +24,24 @@ namespace Antiphon.E2E;
 [NotInParallel("C467LandDelivery")]
 public class LandDeliveryFixtureProbeTests
 {
-    [Test]
-    public async Task Native_snapshot_defers_an_unterminated_record_but_keeps_malformed_complete_records()
+    private static async Task AssertNativeSnapshotRecordsAsync(LandDeliveryFixture fixture)
     {
-        await using var fixture = new LandDeliveryFixture();
         var native = Path.Combine(fixture.Root, "native");
         Directory.CreateDirectory(native);
-        try
+        var path = Path.Combine(native, "updates.jsonl");
+        await File.WriteAllTextAsync(path, "{\"sequence\":1}\r\n{\"sequence\":");
+        var snapshot = await fixture.ReadNativeLinesAsync();
+        var sequences = snapshot.Select(line =>
         {
-            var path = Path.Combine(native, "updates.jsonl");
-            await File.WriteAllTextAsync(path, "{\"sequence\":1}\r\n{\"sequence\":");
-            var snapshot = await fixture.ReadNativeLinesAsync();
-            var sequences = snapshot.Select(line =>
-            {
-                using var record = JsonDocument.Parse(line);
-                return record.RootElement.GetProperty("sequence").GetInt32();
-            }).ToArray();
-            sequences.ShouldBe([1]);
+            using var record = JsonDocument.Parse(line);
+            return record.RootElement.GetProperty("sequence").GetInt32();
+        }).ToArray();
+        sequences.ShouldBe([1]);
 
-            await File.AppendAllTextAsync(path, "2}\n{bad}\n");
-            snapshot = await fixture.ReadNativeLinesAsync();
-            snapshot.ShouldBe(["{\"sequence\":1}", "{\"sequence\":2}", "{bad}"]);
-            Should.Throw<JsonException>(() => JsonDocument.Parse(snapshot[^1]));
-        }
-        finally { ReadOnlyDirectory.Delete(fixture.Root); }
+        await File.AppendAllTextAsync(path, "2}\n{bad}\n");
+        snapshot = await fixture.ReadNativeLinesAsync();
+        snapshot.ShouldBe(["{\"sequence\":1}", "{\"sequence\":2}", "{bad}"]);
+        Should.Throw<JsonException>(() => JsonDocument.Parse(snapshot[^1]));
     }
 
     [Test]
@@ -280,7 +274,8 @@ public class LandDeliveryFixtureProbeTests
             await File.WriteAllTextAsync(Path.Combine(f.Root, $"attention-{Guid.NewGuid():N}.json"), "{}");
             f.ProtocolProgress().ShouldBe(1, "a partial .tmp record and a foreign evidence file are not progress");
             await File.WriteAllTextAsync(Path.Combine(f.Root, $"protocol-git-{Guid.NewGuid():N}.json"), "{}");
-            f.ProtocolProgress().ShouldBe(2);
+            await AssertNativeSnapshotRecordsAsync(f);
+            f.ProtocolProgress().ShouldBe(2, "native transcript records are separate from land protocol progress");
         }
         finally { Directory.Delete(f.Root, recursive: true); }
     }
