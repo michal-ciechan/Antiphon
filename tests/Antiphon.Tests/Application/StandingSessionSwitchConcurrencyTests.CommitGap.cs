@@ -23,7 +23,7 @@ public partial class StandingSessionSwitchConcurrencyTests
     {
         const string prompt = "Retry the standing launch.\nKeep the complete second line.";
         var gate = new FreshCommitGate();
-        var adapter = new FakeAgentProtocolAdapter();
+        var adapter = new FakeAgentProtocolAdapter().WithClaudeDialogObservation();
         await using var f = new StandingRecoveryFixture(
             s => s.AddDbContext<AppDbContext>(b => b.AddInterceptors(gate)), adapter);
         await f.SeedAsync();
