@@ -155,7 +155,8 @@ public class HerdrAdoptionSweepTests
             {
                 await first.AdoptOrphanedHostsAsync(probe, CancellationToken.None);
                 var session = first.Get(sidecar.SessionId);
-                session.Status.ShouldBe(retained ? "Pending" : "Exited");
+                session.Status.ShouldBe(retained ? "Starting" : "Exited");
+                session.Pending.ShouldBe(retained ? HerdrPendingReasons.Unreachable : null);
                 File.Exists(activePath).ShouldBe(retained);
                 if (retained)
                     File.Exists(lastPath).ShouldBeFalse();
