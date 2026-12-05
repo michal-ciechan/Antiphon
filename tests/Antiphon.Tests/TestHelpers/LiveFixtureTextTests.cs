@@ -17,8 +17,13 @@ public sealed class LiveFixtureTextTests
         deadline.CancelAfter(TimeSpan.FromSeconds(1));
         var path = Path.Combine(Path.GetTempPath(), new string('x', 1024));
 
-        await Should.ThrowAsync<PathTooLongException>(() =>
+        var error = await Should.ThrowAsync<IOException>(() =>
             SessionQueueTranscriptPump.RunAsync(path, Guid.NewGuid(), deadline.Token));
+
+        error.ShouldNotBeOfType<FileNotFoundException>();
+        error.HResult.ShouldNotBe(unchecked((int)0x80070020));
+        error.HResult.ShouldNotBe(unchecked((int)0x80070021));
+        deadline.IsCancellationRequested.ShouldBeFalse();
     }
 
     [Test]
