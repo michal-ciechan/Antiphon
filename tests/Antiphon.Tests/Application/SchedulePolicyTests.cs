@@ -135,6 +135,10 @@ public sealed class SchedulePolicyTests
 
         public Task<List<Schedule>> ListDueAsync(DateTime now, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<List<ScheduleFire>> ListDiskDeferredAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<bool> TryClaimDiskDeferredAsync(Guid scheduleId, int number, DateTime deferredAt, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<Schedule?> FindDetachedAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<int> ClaimAsync(Guid id, int seenCount, DateTime? seenNext, int fireNumber, DateTime? next, DateTime now, bool manual, CancellationToken ct) => throw new NotSupportedException();

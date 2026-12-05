@@ -65,7 +65,8 @@
 // Exit 0 done; 1 a refused value, a missing file or a failed request (a land refusal also on stdout); 2 a local refusal the
 // script also answered with 2 (ceiling_invalid, workspace_switch_conflict, the --runner, --start-ref and base-override
 // shapes, operator_token_unavailable) and usage errors (NightlyUsageException: an unknown flag, a flag the verb does not read,
-// a value outside its choices, a missing task). Plain C#: no PowerShell types. ASCII only.
+// a value outside its choices, a missing task). Exit 10 indicates a disk_floor_below deferral on task creation.
+// Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -1388,7 +1389,9 @@ namespace Antiphon.Nightly
                         if (body != null && body.TryGetPropertyValue(field, out var raw) && !IsNull(raw) && BoardCli.Text(raw) != "") value = BoardCli.Text(raw);
                         BindDiagnosis(field, value);
                     }
-                    throw new DelegateRefusal("Antiphon " + method + " " + path + " failed: " + detail);
+                    var exit = method == "POST" && path == "/api/agent-tasks" && answer.Status == 409
+                        && BoardCli.Text(BoardCli.Get(Parse(answer.Body), "code")) == "disk_floor_below" ? 10 : 1;
+                    throw new DelegateRefusal("Antiphon " + method + " " + path + " failed: " + detail, exit);
                 }
                 return Parse(answer.Body);
             }

@@ -128,6 +128,13 @@ public class ScheduleCardActionTests
         original.Detail.ShouldContain("disk_floor_below");
         (await world.ReloadScheduleAsync(created.Id)).NextFireAt.ShouldBeNull();
 
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await world.ClaimAndFireAsync(created.Id);
+        var deferred = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        deferred.Id.ShouldBe(original.Id);
+        deferred.Outcome.ShouldBe(ScheduleFireOutcome.DeferredForDisk);
+        deferred.CompletedAt.ShouldBe(clock.GetUtcNow().UtcDateTime);
+
         delegates.Refusal = null;
         clock.Advance(TimeSpan.FromSeconds(5));
         await world.ClaimAndFireAsync(created.Id);

@@ -14,6 +14,7 @@ public class ScheduleFire
     public int FireNumber { get; set; }
     public DateTime DueAt { get; set; }
     public DateTime ClaimedAt { get; set; }
+    /// <summary>Last attempt completion time. On disk deferral it also anchors the retry delay.</summary>
     public DateTime? CompletedAt { get; set; }
     public ScheduleFireOutcome Outcome { get; set; } = ScheduleFireOutcome.Claimed;
     public string? Detail { get; set; }

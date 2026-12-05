@@ -19,6 +19,7 @@ export type ScheduleFireOutcome =
   | 'Released'
   | 'Spawned'
   | 'Refused'
+  | 'DeferredForDisk'
   | 'Failed'
   | 'Delegated'
   | 'SkippedPreviousOpen'

@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -21,6 +22,7 @@ public sealed class ScheduleService
     public const int MaxCreatedByLength = 200;
 
     internal const string SchedulerActor = CardService.SchedulerActor;
+    private static readonly TimeSpan DiskDeferralBackoff = TimeSpan.FromMinutes(1);
 
     private static readonly CardStatus[] CardActionTargets =
         [CardStatus.Backlog, CardStatus.InProgress, CardStatus.Review];
@@ -110,6 +112,12 @@ public sealed class ScheduleService
                 claimed++;
         }
 
+        foreach (var fire in await _store.ListDiskDeferredAsync(now - DiskDeferralBackoff, ct))
+        {
+            _queue.TryEnqueue(new FireClaim(fire.ScheduleId, fire.DueAt, fire.FireNumber, fire.Manual)
+                { DeferredAt = fire.CompletedAt });
+        }
+
         return claimed;
     }
 
@@ -170,6 +178,10 @@ public sealed class ScheduleService
 
     public async Task FireAsync(FireClaim claim, CancellationToken ct)
     {
+        if (claim.DeferredAt is DateTime deferredAt
+            && !await _store.TryClaimDiskDeferredAsync(claim.ScheduleId, claim.FireNumber, deferredAt, ct))
+            return;
+
         try
         {
             await FireCoreAsync(claim, ct);
@@ -195,7 +207,7 @@ public sealed class ScheduleService
             return;
 
         var now = UtcNow();
-        if (!claim.Manual && schedule.MissedGraceMinutes is int grace)
+        if (claim.DeferredAt is null && !claim.Manual && schedule.MissedGraceMinutes is int grace)
         {
             var late = now - claim.DueAt;
             if (late > TimeSpan.FromMinutes(grace))
@@ -447,7 +459,7 @@ public sealed class ScheduleService
 
     /// <summary>
     /// GitHub #98: create the schedule's agent task, as <c>POST /api/agent-tasks</c> would. Pipeline caps, quota and model holds
-    /// apply; a 409 is a Refused fire (the next occurrence tries again), never rerouted. With SkipIfPreviousOpen, a fire whose
+    /// apply. Disk-floor refusals defer this fire, while other refusals wait for the next occurrence. With SkipIfPreviousOpen, a fire whose
     /// previous fire's task is still open is skipped.
     /// </summary>
     private async Task FireDelegateAsync(Schedule schedule, FireClaim claim, CancellationToken ct)
@@ -475,6 +487,11 @@ public sealed class ScheduleService
             var taskId = await _delegates.CreateAsync(request, ct);
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Delegated,
                 $"created {request.Role} task {taskId:D}", null, null, ct, createdTaskId: taskId);
+        }
+        catch (HttpException ex) when (ex.StatusCode == 409 && ex.Code == RunnerDiskFloor.Code)
+        {
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.DeferredForDisk,
+                ex.Message, null, null, ct);
         }
         catch (HttpException ex) when (ex.StatusCode is 409 or 422 or 403)
         {
@@ -658,7 +675,16 @@ public sealed class ScheduleService
 
         await _unitOfWork.SaveAsync(ct);
         if (schedule is not null)
-            await PublishChangedAsync(schedule, ct);
+        {
+            try
+            {
+                await PublishChangedAsync(schedule, ct);
+            }
+            catch (Exception ex) when (outcome == ScheduleFireOutcome.DeferredForDisk && ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Schedule {ScheduleId} disk deferral was saved but its notification failed", scheduleId);
+            }
+        }
     }
 
     public async Task PruneFiresAsync(CancellationToken ct)
@@ -1106,7 +1132,7 @@ public sealed class ScheduleService
             effect = request is null
                 ? "no delegate task request"
                 : $"will create a {request.Role} task ({request.AgentKind?.ToString() ?? "role default"} kind) each fire: {what}; spend: immediate task";
-            warnings.Add("Pipeline, stage and host caps, quotas and model holds apply at fire time; a refusal is recorded as Refused and the next occurrence tries again.");
+            warnings.Add("Pipeline, stage and host caps, quotas and model holds apply at fire time. A disk-floor refusal defers this occurrence and retries it after backoff.");
             if (schedule.SkipIfPreviousOpen)
                 warnings.Add("A fire is skipped while the previous fire's task is still open.");
         }

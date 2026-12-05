@@ -2,7 +2,7 @@ namespace Antiphon.Server.Domain.Enums;
 
 /// <summary>
 /// What happened to one claimed fire (CARD-0057). Numbering is the contract: append, never
-/// renumber. Fourteen named outcomes.
+/// renumber.
 /// </summary>
 public enum ScheduleFireOutcome
 {
@@ -50,4 +50,7 @@ public enum ScheduleFireOutcome
 
     /// <summary>ReviewRun kind: the fire started a review run (GitHub #69).</summary>
     ReviewStarted = 14,
+
+    /// <summary>Delegate: a disk-floor refusal. The same occurrence is eligible again after backoff.</summary>
+    DeferredForDisk = 15,
 }

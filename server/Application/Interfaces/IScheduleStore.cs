@@ -7,6 +7,10 @@ public interface IScheduleStore
 {
     Task<List<Schedule>> ListDueAsync(DateTime now, CancellationToken ct);
 
+    Task<List<ScheduleFire>> ListDiskDeferredAsync(DateTime cutoff, CancellationToken ct);
+
+    Task<bool> TryClaimDiskDeferredAsync(Guid scheduleId, int number, DateTime deferredAt, CancellationToken ct);
+
     Task<Schedule?> FindDetachedAsync(Guid id, CancellationToken ct);
 
     Task<int> ClaimAsync(Guid id, int seenCount, DateTime? seenNext, int fireNumber, DateTime? next, DateTime now, bool manual, CancellationToken ct);
