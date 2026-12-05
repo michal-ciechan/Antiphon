@@ -1,4 +1,5 @@
 // Read-only inputs for watch-qual --follow. Paths and records are bound before the watcher writes its scratch state.
+#nullable enable annotations
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -285,7 +286,21 @@ namespace Antiphon.Nightly
                     && StringField(row, "chunk") == chunk.Id
                     && StringField(row, "result") == "pass"
                     && Member(row, "processExitTolerated")?.ValueKind == JsonValueKind.True
-                    && Member(row, "timedOut")?.ValueKind == JsonValueKind.False);
+                    && Member(row, "timedOut")?.ValueKind == JsonValueKind.False
+                    && MatchesLegacySkipAttempt(schedule, summary, row));
+        }
+
+        private static bool MatchesLegacySkipAttempt(Schedule schedule, JsonElement? summary, JsonElement row)
+        {
+            var rowRun = Member(row, "runId");
+            if (string.IsNullOrWhiteSpace(schedule.Attempt) || (Present(rowRun) && Str(rowRun) != schedule.RunId))
+                return false;
+
+            // A selection can store the attempt as a number, while the dispatch and stamped row use strings.
+            var attempts = new[] { Member(summary, "attempt"), Member(Member(summary, "selection"), "attempt"), Member(row, "attempt") }
+                .Where(Present).ToArray();
+            return attempts.Length > 0 && attempts.All(attempt =>
+                (IsString(attempt) || IsInteger(attempt)) && Text(attempt) == schedule.Attempt);
         }
 
         internal RunningChunk? ReadRunningChunk(Schedule schedule)

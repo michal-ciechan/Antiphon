@@ -832,7 +832,7 @@ namespace Antiphon.Nightly
             if (run.TimedOut) { timingPhase = "timeout"; timingWhy = "timeout"; }
             else if (s.IsNative && !Exists(trxPath)) timingWhy = "missing-trx";
             else if (isClient && !Exists(jsonPath)) timingWhy = "missing-client-json";
-            else if (isClient) timingWhy = "no-trx:client";
+            else if (isClient) timingWhy = run.ExitCode == 0 ? "no-trx:client" : "client-failed";
             else if (isScripts && run.ExitCode != 0) timingWhy = "script-failed";
             else if (isScripts) timingWhy = "no-trx:scripts";
             if (completedHang) timingWhy = "completed-but-hung";
@@ -845,8 +845,10 @@ namespace Antiphon.Nightly
             terminal.BuildSeconds = c.BuildSeconds;
             terminal.QueueWaitSeconds = queueWaitSeconds;
             terminal.TrxPath = s.IsNative ? trxPath : "";
-            terminal.AllSkipsApproved = s.IsNative && run.ExitCode == 8 && !run.TimedOut
-                ? exitTolerated && chunkTestsPassed && chunkCoverageComplete : (bool?)null;
+            var allSkipped = PsValue.Prop(nativeVerdict, "rows") is TrxIdentity[] { Length: > 0 } rows
+                && rows.All(row => row.Outcome == "NotExecuted");
+            if (s.IsNative && !run.TimedOut && (allSkipped || run.ExitCode == 8))
+                terminal.AllSkipsApproved = chunkTestsPassed && chunkCoverageComplete;
             terminal.Terminal = true;
             if (!run.TimedOut) terminal.CompletedAt = Stamp(host.UtcNow);
             QualificationTiming.Update(terminal, host.UtcNow);
