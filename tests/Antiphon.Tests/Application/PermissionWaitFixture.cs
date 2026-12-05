@@ -103,6 +103,7 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
                     services.AddSingleton<IAgentProtocolAdapterFactory>(launches);
                     services.AddSingleton<ProviderDialogObservationService>();
                     services.AddSingleton<TaskProviderWaitReader>();
+                    services.AddScoped<IProviderWaitWarningStore, ProviderWaitWarningStore>();
                     services.AddSingleton<ProviderWaitWarningWriter>();
                     services.AddSingleton<LandDeliveryBoundary>(boundary);
                     services.AddSingleton<CompletionNoteFlushQueue>();

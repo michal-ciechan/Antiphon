@@ -672,7 +672,7 @@ public sealed class BlockedReplyReportRetentionTests
     private static async Task<bool> OwedAsync(RunnerSettlementWorld world)
     {
         await using var db = world.CreateContext();
-        return await CallerWakeService.OwedReports(db, DateTime.UtcNow.AddDays(30), world.CallerSessionId)
+        return await CallerWakeStore.OwedReports(db, DateTime.UtcNow.AddDays(30), world.CallerSessionId)
             .AnyAsync(t => t.Id == world.TaskId);
     }
 

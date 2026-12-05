@@ -358,22 +358,8 @@ internal static class TaskDeadlinePolicy
     internal static async Task<LastEntry?> LoadLastEntryAsync(
         AppDbContext db, Guid sessionId, CancellationToken ct)
     {
-        var bySequence = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .OrderByDescending(t => t.Sequence)
-            .Select(t => new LastEntry(t.Sequence, t.Kind, t.Timestamp ?? t.CreatedAt))
-            .FirstOrDefaultAsync(ct);
-        if (bySequence is null)
-            return null;
-
-        var byTimestamp = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .OrderByDescending(t => t.Timestamp ?? t.CreatedAt)
-            .ThenByDescending(t => t.Sequence)
-            .Select(t => new LastEntry(t.Sequence, t.Kind, t.Timestamp ?? t.CreatedAt))
-            .FirstOrDefaultAsync(ct);
-
-        return byTimestamp is not null && byTimestamp.At > bySequence.At ? byTimestamp : bySequence;
+        var entry = await DeadlineTranscript.LoadLastEntryAsync(db, sessionId, ct);
+        return entry is null ? null : new LastEntry(entry.Sequence, entry.Kind, entry.At);
     }
 
     /// <summary>The phase clause both the failure reason and the attention row end with.</summary>

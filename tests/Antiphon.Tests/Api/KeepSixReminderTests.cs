@@ -172,7 +172,37 @@ public class KeepSixReminderTests
         var pending = (await RemindersAsync(seated.SessionId)).ShouldHaveSingleItem();
         var before = DateTime.UtcNow.AddSeconds(-2);
 
-        var body = await AckAsync(seated.AgentId);
+        // A legacy holder on a separate connection must block the service's ack transaction.
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var blocker = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        await using var held = await blocker.Database.BeginTransactionAsync(ct);
+        await blocker.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtext('antiphon.keep-six.reminder'))", ct);
+
+        var ack = AckAsync(seated.AgentId);
+        try
+        {
+            while (!(await blocker.Database.SqlQueryRaw<bool>(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks holder
+                    JOIN pg_locks waiter USING (locktype, database, classid, objid, objsubid)
+                    WHERE holder.pid = pg_backend_pid() AND holder.locktype = 'advisory'
+                        AND holder.granted AND NOT waiter.granted
+                ) AS "Value"
+                """).ToListAsync(ct)).Single())
+            {
+                ack.IsCompleted.ShouldBeFalse("ack must wait for the legacy reminder lock");
+                await Task.Delay(25, ct);
+            }
+        }
+        finally
+        {
+            await held.RollbackAsync(CancellationToken.None);
+        }
+        var body = await ack;
 
         var acknowledged = body.GetProperty("lastAcknowledgedAt").GetDateTimeOffset().UtcDateTime;
         acknowledged.ShouldBeGreaterThan(before);

@@ -86,7 +86,7 @@ public sealed class C1656RecordReleaseHardeningTests
 
         var control = await SeedStuckAsync(schema.ConnectionString);
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-            await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            await RecordOperatorReleaseAsync(
                 db, clock, Runner, Slot, control, Generation, "control", "operator", CancellationToken.None);
         (await ReadAsync(schema.ConnectionString, control)).Task.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull("the control is stamped");
 
@@ -94,7 +94,7 @@ public sealed class C1656RecordReleaseHardeningTests
         var goLive = new GoLiveWhileStuckRecordIsRead(schema.ConnectionString, raced);
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, goLive)))
         {
-            var refused = await Should.ThrowAsync<ConflictException>(() => WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            var refused = await Should.ThrowAsync<ConflictException>(() => RecordOperatorReleaseAsync(
                 db, clock, Runner, Slot, raced, Generation, "raced", "operator", CancellationToken.None));
             refused.Code.ShouldBe(WorkspaceSlotReleaseService.TaskLiveCode);
         }
@@ -119,7 +119,7 @@ public sealed class C1656RecordReleaseHardeningTests
             other.AgentTasks.Where(t => t.Id == id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Attempt, 2), ct));
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, change)))
         {
-            var refused = await Should.ThrowAsync<ConflictException>(() => WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            var refused = await Should.ThrowAsync<ConflictException>(() => RecordOperatorReleaseAsync(
                 db, TimeProvider.System, Runner, Slot, raced, Generation, "raced", "operator", CancellationToken.None));
             refused.Code.ShouldBe(WorkspaceSlotReleaseService.ChangedCode);
         }
@@ -152,7 +152,7 @@ public sealed class C1656RecordReleaseHardeningTests
         });
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, change)))
         {
-            var refused = await Should.ThrowAsync<ConflictException>(() => WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            var refused = await Should.ThrowAsync<ConflictException>(() => RecordOperatorReleaseAsync(
                 db, TimeProvider.System, Runner, Slot, raced, Generation, "raced", "operator", CancellationToken.None));
             refused.Code.ShouldBe(WorkspaceSlotReleaseService.ChangedCode);
         }
@@ -190,7 +190,7 @@ public sealed class C1656RecordReleaseHardeningTests
         });
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, change)))
         {
-            var refused = await Should.ThrowAsync<ConflictException>(() => WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            var refused = await Should.ThrowAsync<ConflictException>(() => RecordOperatorReleaseAsync(
                 db, TimeProvider.System, Runner, Slot, raced, Generation, "raced", "operator", CancellationToken.None));
             refused.Code.ShouldBe(WorkspaceSlotReleaseService.ChangedCode);
         }
@@ -216,7 +216,7 @@ public sealed class C1656RecordReleaseHardeningTests
         });
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, delete)))
         {
-            var refused = await Should.ThrowAsync<ConflictException>(() => WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            var refused = await Should.ThrowAsync<ConflictException>(() => RecordOperatorReleaseAsync(
                 db, TimeProvider.System, Runner, Slot, raced, Generation, "raced", "operator", CancellationToken.None));
             refused.Code.ShouldBe(WorkspaceSlotReleaseService.ChangedCode);
         }
@@ -240,7 +240,7 @@ public sealed class C1656RecordReleaseHardeningTests
             Exception? thrown = null;
             try
             {
-                await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+                await RecordOperatorReleaseAsync(
                     db, TimeProvider.System, Runner, Slot, id, Generation, "rolled back", "operator", CancellationToken.None);
             }
             catch (Exception ex)
@@ -257,6 +257,12 @@ public sealed class C1656RecordReleaseHardeningTests
         task.RemoteWorktreePath.ShouldBe("/work/worktrees/" + Slot);
         events.ShouldNotContain(text => text.StartsWith(WorkspaceSlotCodes.ReleaseRecorded, StringComparison.Ordinal));
     }
+
+    private static Task RecordOperatorReleaseAsync(AppDbContext db, TimeProvider clock, string runnerId,
+        string slotId, Guid taskId, int generation, string reason, string requester, CancellationToken ct) =>
+        WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            new WorkspaceSlotReleaseStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), clock,
+            runnerId, slotId, taskId, generation, reason, requester, ct);
 
     private static WorkspaceSlotRecordReleaseRouteRequest Body(string requester) =>
         new(Guid.NewGuid(), Generation, "runner lost the slot", requester);

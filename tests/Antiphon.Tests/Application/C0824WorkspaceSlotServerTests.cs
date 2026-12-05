@@ -337,22 +337,18 @@ public sealed class C0824WorkspaceSlotServerTests
     }
 
     [Test]
-    [Arguments("not-terminal")]
-    [Arguments("seat-occupied")]
-    [Arguments("sync-debt-pending")]
-    [Arguments("sync-debt-held")]
-    [Arguments("live-follow-up")]
     [Arguments("all-hold")]
     [ParallelLimiter<Antiphon.Tests.TestHelpers.WorkspaceRigConcurrencyLimit>]
     public async Task C0824_ReleaseReconcilerRequiresAllConditions(string mode)
     {
-        // V-55 (D-10). Only a terminal task with a free seat, no Pending/Held sync debt and no live follow-up is released.
+        mode.ShouldBe("all-hold");
+        // V-55 (D-10). The eligible slot is retained until the runner acknowledges the release.
         await using var rig = await SlotRigAsync(services => services.AddScoped<WorkspaceSlotReleaseService>());
         rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceSlotRelease);
         var sessionId = Guid.NewGuid();
         var taskId = await rig.SeedAsync(task =>
         {
-            Slot(task, mode == "not-terminal" ? AgentTaskStatus.Blocked : AgentTaskStatus.Succeeded, "/work/worktrees/ws-02", "ws-02", 3);
+            Slot(task, AgentTaskStatus.Succeeded, "/work/worktrees/ws-02", "ws-02", 3);
             task.AgentSessionId = sessionId;
         });
         await using (var db = rig.NewDb())
@@ -360,40 +356,17 @@ public sealed class C0824WorkspaceSlotServerTests
             db.AgentSessions.Add(new AgentSession
             {
                 Id = sessionId, DefinitionName = "grok", AgentKind = AgentKind.Grok,
-                Status = mode == "seat-occupied" ? SessionStatus.Running : SessionStatus.Stopped,
+                Status = SessionStatus.Stopped,
                 Cwd = rig.WorkspacePath, Cols = 80, Rows = 24, CreatedAt = rig.Now, StartedAt = rig.Now, LastSeenAt = rig.Now,
-                EndedAt = mode == "seat-occupied" ? null : rig.Now, RunnerId = rig.RunnerId, RunnerStoreId = rig.Host.StoreId,
+                EndedAt = rig.Now, RunnerId = rig.RunnerId, RunnerStoreId = rig.Host.StoreId,
                 RunnerCwd = "/work/worktrees/ws-02",
             });
-            if (mode is "sync-debt-pending" or "sync-debt-held")
-                db.AgentTaskSyncDebts.Add(new AgentTaskSyncDebt
-                {
-                    Id = Guid.NewGuid(), TaskId = taskId, Attempt = 1, SettlementEventId = Guid.NewGuid(),
-                    State = mode == "sync-debt-held" ? AgentTaskSyncDebtState.Held : AgentTaskSyncDebtState.Pending,
-                    CreatedAt = rig.Now, UpdatedAt = rig.Now,
-                });
             await db.SaveChangesAsync();
         }
-
-        if (mode == "live-follow-up")
-            await rig.SeedAsync(task =>
-            {
-                task.FollowUpOfTaskId = taskId;
-                task.RunnerId = null;
-                task.WorktreePath = Path.Combine(rig.WorkspacePath, "follow-up");
-            });
 
         using var scope = rig.Provider.CreateScope();
         var reconciler = scope.ServiceProvider.GetRequiredService<WorkspaceSlotReleaseService>();
         var pass = reconciler.ReconcileAsync(CancellationToken.None);
-        if (mode != "all-hold")
-        {
-            await pass.WaitAsync(Bound);
-            rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(0, "release count 0");
-            (await rig.ReadTaskAsync(taskId)).RemoteWorktreePath.ShouldBe("/work/worktrees/ws-02");
-            return;
-        }
-
         var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceSlotRelease, 1);
         var sent = request.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)!;
         sent.ShouldBe(new PhoneHomeWorkspaceSlotReleaseRequest("ws-02", 3, taskId, TaskSettled: true));

@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -18,7 +16,9 @@ namespace Antiphon.Server.Application.Review;
 /// nodes and edges; only the entry is fixed (<c>workflow_entry_fixed</c>, D-3).
 /// </summary>
 public sealed class ReviewWorkflowEditorService(
-    AppDbContext db,
+    IReviewWorkflowEditorStore store,
+    IReviewStore reviewStore,
+    IUnitOfWork unitOfWork,
     ReviewViewer viewer,
     ReviewReadScope reads,
     ReviewWorkflowService workflows,
@@ -39,7 +39,7 @@ public sealed class ReviewWorkflowEditorService(
         {
             if (request.RunId is not { } runId)
                 throw new ValidationException("runId", "A next-round workflow names the run it is for.");
-            nextRoundRun = await new ReviewStore(db).FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Subject, tracked: true, ct)
+            nextRoundRun = await reviewStore.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Subject, tracked: true, ct)
                 ?? throw reads.RunNotFound(runId);
             if (nextRoundRun.Status is Domain.Enums.ReviewRunStatus.Closed or Domain.Enums.ReviewRunStatus.Merged)
                 throw new ConflictException("The run has finished; it has no next round.", "review_run_finished");
@@ -83,22 +83,21 @@ public sealed class ReviewWorkflowEditorService(
         };
 
         // One save per scope at a time, so two saves from the same base cannot both pass the check.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({"review-workflow-save|" + request.Scope + "|" + repositoryKey}, 0))", ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await store.LockScopeAsync(request.Scope, repositoryKey, ct);
         if (request.BaseRevisionId is { } expected && !request.Force)
         {
-            var newest = await NewestAsync(request.Scope, repositoryKey, ct);
+            var newest = await store.FindNewestIdAsync(request.Scope, repositoryKey, ct);
             if ((newest ?? Guid.Empty) != expected)
                 throw new ConflictException(
                     $"The workflow at this scope changed since you started editing (newest is {(newest is null ? "none" : newest.ToString())}). Reload it, or save with force.",
                     "workflow_save_conflict");
         }
 
-        db.ReviewWorkflowRevisions.Add(revision);
+        store.Add(revision);
         if (nextRoundRun is not null)
             nextRoundRun.PendingWorkflowRevisionId = revision.Id;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return (ToSummary(revision), validation);
     }
@@ -113,20 +112,9 @@ public sealed class ReviewWorkflowEditorService(
 
         var size = Math.Clamp(pageSize ?? 20, 1, MaxPageSize);
         var skip = (Math.Max(page ?? 1, 1) - 1) * size;
-        var revisions = AtScope(scope, key);
-        var total = await revisions.CountAsync(ct);
-        var items = await revisions.Skip(skip).Take(size).ToListAsync(ct);
+        var (items, total) = await store.ListAsync(scope, key, skip, size, ct);
         return new ReviewListDto<WorkflowRevisionSummaryDto>(items.Select(ToSummary).ToList(), total);
     }
-
-    // Newest first: the same order the list shows and intake resolves.
-    private IQueryable<ReviewWorkflowRevision> AtScope(ReviewWorkflowScope scope, string? key) =>
-        db.ReviewWorkflowRevisions.AsNoTracking()
-            .Where(revision => revision.Scope == scope && revision.RepositoryKey == key)
-            .OrderByDescending(revision => revision.CreatedAt).ThenByDescending(revision => revision.Id);
-
-    private async Task<Guid?> NewestAsync(ReviewWorkflowScope scope, string? key, CancellationToken ct) =>
-        await AtScope(scope, key).Select(revision => (Guid?)revision.Id).FirstOrDefaultAsync(ct);
 
     private static string? RequireScope(ReviewWorkflowScope scope, string? repositoryKey)
     {

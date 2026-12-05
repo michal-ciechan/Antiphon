@@ -2019,7 +2019,7 @@ public sealed partial class AttentionService
     internal static async Task<List<AttentionItemDto>> BuildUnreadReportItemsAsync(
         AppDbContext db, DateTime now, CancellationToken ct)
     {
-        var groups = await CallerWakeService.OwedReports(db, now - CallerWakeService.ReportInterval)
+        var groups = await CallerWakeStore.OwedReports(db, now - CallerWakeService.ReportInterval)
             .GroupBy(t => t.ParentSessionId!.Value)
             .Select(g => new { SessionId = g.Key, Count = g.Count(), Oldest = g.Min(t => t.CompletedAt) })
             .ToListAsync(ct);

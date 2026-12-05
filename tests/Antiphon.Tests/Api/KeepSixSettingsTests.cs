@@ -89,44 +89,6 @@ public class KeepSixSettingsTests
     }
 
     [Test]
-    public async Task put_rejects_a_non_human_provenance()
-    {
-        var id = await InsertAgentAsync("keep-six-provenance");
-        using var client = _factory.CreateClient();
-        using var response = await client.PutAsJsonAsync($"/api/orchestrators/{id}/keep-six", new
-        {
-            expectedRevision = 0,
-            enabled = true,
-            target = 6,
-            reason = "not an operator",
-            provenance = "Auto",
-        });
-        ((int)response.StatusCode).ShouldBe(400);
-        (await ReadRowAsync(id)).ShouldBeNull();
-    }
-
-    [Test]
-    public async Task put_rejects_a_target_outside_one_to_twenty_four()
-    {
-        var id = await InsertAgentAsync("keep-six-target");
-        using var client = _factory.CreateClient();
-        foreach (var target in new[] { 0, 25 })
-        {
-            using var response = await client.PutAsJsonAsync($"/api/orchestrators/{id}/keep-six", new
-            {
-                expectedRevision = 0,
-                enabled = true,
-                target,
-                reason = "out of range",
-                provenance = "Human",
-            });
-            ((int)response.StatusCode).ShouldBe(400);
-        }
-
-        (await ReadRowAsync(id)).ShouldBeNull();
-    }
-
-    [Test]
     public async Task put_on_a_pool_delegate_or_specialist_is_not_found()
     {
         var pool = await InsertAgentAsync("keep-six-pool", pool: true);

@@ -1446,7 +1446,8 @@ public sealed partial class AgentTaskDispatcher
                 || !Guid.TryParse(owners[0], out var recordedStore) || recordedStore != store)
                 return SlotRelease.Pending;
         }
-        var unknown = await WorkspaceSlotReleaseService.UnknownAttemptsAsync(_db, task, ct);
+        var releaseStore = new WorkspaceSlotReleaseStore(_db);
+        var unknown = await WorkspaceSlotReleaseService.UnknownAttemptsAsync(releaseStore, task, ct);
         if (unknown >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
             return SlotRelease.Stuck;
         PhoneHomeWorkspaceSlotReleaseResponse response;
@@ -1458,7 +1459,7 @@ public sealed partial class AgentTaskDispatcher
         }
         catch (Exception ex) when (WorkspaceSlotReleaseService.IsUnknownSlot(ex))
         {
-            var stuck = WorkspaceSlotReleaseService.RecordUnknown(_db, task, unknown, UtcNow());
+            var stuck = WorkspaceSlotReleaseService.RecordUnknown(releaseStore, task, unknown, UtcNow());
             await _db.SaveChangesAsync(ct);
             _logger.LogWarning("Workspace slot {Slot} of task {Task} is unknown to draining runner {Runner} (attempt {Attempt})",
                 task.RemoteWorkspaceSlotId, task.Id, runnerId, unknown + 1);

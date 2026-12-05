@@ -196,7 +196,8 @@ public sealed class AgentTuiProfileConcurrencyTests
     private static AgentTuiProfileImporter CreateImporter(
         AppDbContext db,
         AgentRegistrySettings settings) => new(
-        db,
+        new AgentTuiProfileImportStore(db),
+        new EfUnitOfWork(db),
         Options.Create(settings),
         new ReversibleApiKeyProtector(),
         new AgentTuiRunnerCatalog(),
