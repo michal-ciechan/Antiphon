@@ -117,7 +117,7 @@ public sealed partial class LandDeliveryFixture
         }
         catch (TimeoutException ex)
         {
-            throw await ReviewReceiptTimeoutAsync(ex);
+            throw await ReviewDeliveryTimeoutAsync(ex);
         }
 
         await using var observer = CreateContext();
@@ -187,41 +187,69 @@ public sealed partial class LandDeliveryFixture
     }
 
     /// <summary>
-    /// C488: Review-task note, queue and outcome projection. Null when no Review task exists.
+    /// C488: Review-task, note, queue and outcome projection. Null before the Review is created.
     /// Metadata only: no body, wire text or error prose.
     /// </summary>
-    internal async Task<JsonElement?> CaptureReviewDeliveryStateAsync(AppDbContext db)
+    internal async Task<JsonElement?> CaptureReviewDeliveryStateAsync(AppDbContext db, CancellationToken ct = default)
     {
         if (ReviewTaskId == Guid.Empty) return null;
+        var task = await db.AgentTasks.AsNoTracking()
+            .Where(t => t.Id == ReviewTaskId)
+            .Select(t => new { t.Status, t.AgentSessionId, t.CompletedAt })
+            .SingleOrDefaultAsync(ct);
         var notes = await db.AgentTaskLandNotifications.AsNoTracking()
             .Where(n => n.TaskId == ReviewTaskId)
-            .Select(n => new { n.Id, n.Kind, n.State, n.QueueMessageId, n.LastErrorCode, n.EnqueueAttempts })
-            .ToListAsync();
+            .Select(n => new { n.Id, n.Kind, n.State, n.QueueMessageId, n.LastErrorCode, n.LastErrorAt,
+                n.EnqueueAttempts, n.NextAttemptAt, n.EnqueuedAt, n.ConfirmedAt })
+            .ToListAsync(ct);
         var queue = await db.SessionQueuedMessages.AsNoTracking()
             .Where(m => m.SourceTaskId == ReviewTaskId)
-            .Select(m => new { m.Id, m.Status, m.DeliveryAttempts, m.LastDeliveryStartedAt, m.HoldUntil })
-            .ToListAsync();
+            .Select(m => new { m.Id, m.SourceLandNotificationId, m.CreatedAt, m.Status, m.DeliveryAttempts,
+                m.DeliveryVerdict, m.LastDeliveryStartedAt, m.HoldUntil })
+            .ToListAsync(ct);
         var outcomes = await db.StageOutcomes.AsNoTracking()
             .Where(o => o.StageTaskId == ReviewTaskId)
             .Select(o => new { o.Id, o.Stage, o.Outcome, o.StageTaskId, o.SubjectTaskId, o.RecordedAt })
-            .ToListAsync();
-        return JsonSerializer.SerializeToElement(new { notes, queue, outcomes }, ApiJson);
+            .ToListAsync(ct);
+        return JsonSerializer.SerializeToElement(new { task, notes, queue, outcomes }, ApiJson);
     }
 
-    private async Task<TimeoutException> ReviewReceiptTimeoutAsync(TimeoutException original)
+    private async Task<TimeoutException> ReviewDeliveryTimeoutAsync(TimeoutException original, string? barrierPath = null)
     {
-        string scans;
-        try { scans = Directory.GetFiles(Root, "completion-scan-*.observation.json").Length.ToString(); }
-        catch (Exception ex) { scans = "unavailable:" + ex.GetType().Name; }
-        string state;
+        var held = barrierPath is null ? null : new
+        {
+            barrierPresent = File.Exists(barrierPath),
+            reportHeld = File.Exists(Path.Combine(Root, "review-report-hold.held")),
+            reportReleased = File.Exists(Path.Combine(Root, "review-report-hold.release")),
+            childPid = _child?.Id,
+            childExited = _child?.HasExited,
+        };
+        var completionScanCount = CountReviewObservations("completion-scan");
+        var notificationScanCount = CountReviewObservations("notification-scan");
+        var queueRelinkCount = CountReviewObservations("queue-existing-key");
+        var droppedScheduleCount = CountReviewObservations("wakeup-dropped-completion-schedule");
+        JsonElement? review = null;
+        string? captureError = null;
         try
         {
-            await using var db = CreateContext();
-            var review = await CaptureReviewDeliveryStateAsync(db);
-            state = JsonSerializer.Serialize(new { completionScanCount = scans, review }, ApiJson);
+            if (ReviewTaskId != Guid.Empty)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await using var db = CreateContext();
+                review = await CaptureReviewDeliveryStateAsync(db, deadline.Token);
+            }
         }
-        catch (Exception ex) { state = "unavailable:" + ex.GetType().Name + " completionScanCount=" + scans; }
-        return new TimeoutException(original.Message + " | reviewState=" + state, original);
+        catch (Exception ex) { captureError = ex.GetType().Name; }
+
+        var state = JsonSerializer.Serialize(new { held, completionScanCount, notificationScanCount,
+            queueRelinkCount, droppedScheduleCount, review, captureError }, ApiJson);
+        return new TimeoutException($"{original.Message} | reviewTaskId={ReviewTaskId} evidenceRoot={Root} | reviewState={state}", original);
+    }
+
+    private int? CountReviewObservations(string boundary)
+    {
+        try { return Directory.GetFiles(Root, $"{boundary}-*.observation.json").Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     public async Task WaitForUnattemptedReviewQueueAsync()
@@ -254,7 +282,15 @@ public sealed partial class LandDeliveryFixture
             "settlement-committed-before-enqueue" => "settlement-saved",
             _ => throw new ArgumentOutOfRangeException(nameof(cut)),
         };
-        await UntilAsync(() => Task.FromResult(File.Exists(Path.Combine(Root, barrier + ".barrier.json"))), barrier, seconds);
+        var barrierPath = Path.Combine(Root, barrier + ".barrier.json");
+        try
+        {
+            await UntilAsync(() => Task.FromResult(File.Exists(barrierPath)), barrier, seconds);
+        }
+        catch (TimeoutException ex)
+        {
+            throw await ReviewDeliveryTimeoutAsync(ex, barrierPath);
+        }
         await using var db = CreateContext();
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == ReviewTaskId);
         if (cut is "settlement-before-save" or "settlement-before-commit")
