@@ -392,6 +392,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     // room than a control request; everything else is an in-memory runner operation.
     internal static TimeSpan RequestTimeoutFor(PhoneHomeOperation operation) => operation switch
     {
+        PhoneHomeOperation.ConditionalInputFence => TimeSpan.FromSeconds(2),
         PhoneHomeOperation.WorkspaceMirror or PhoneHomeOperation.WorkspaceRemove => TimeSpan.FromMinutes(5),
         // CARD-0824 S1: a release or cold reset runs git under the runner's mutation lock.
         PhoneHomeOperation.WorkspaceSlotRelease or PhoneHomeOperation.WorkspaceSlotColdReset
@@ -433,7 +434,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         if (Volatile.Read(ref _closedReason) is not null || _socket.State != WebSocketState.Open)
             throw ClosedBeforeSend(operation, Volatile.Read(ref _closedReason) ?? $"socket {_socket.State}");
         if (!DispatchEligible && operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained or PhoneHomeOperation.Input
-            or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.KillGeneration
+            or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ConditionalInputFence or PhoneHomeOperation.KillGeneration
             or PhoneHomeOperation.ClearBuffer or PhoneHomeOperation.Resize)
             throw new InvalidOperationException(Antiphon.Server.Application.Services.PhoneHomeTransportLoss.NotDispatchEligibleMessage);
         if (Volatile.Read(ref _inFlight) >= _limits.MaxInFlightRequests)

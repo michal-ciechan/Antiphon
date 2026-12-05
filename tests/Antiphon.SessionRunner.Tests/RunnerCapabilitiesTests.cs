@@ -17,6 +17,27 @@ public class RunnerCapabilitiesTests
         PhoneHomeRuntimeAdapter.StaticFeatures.ShouldContain(RunnerCapabilityFeatures.WorkspacePublishV1);
 
     [Test]
+    public void Conditional_input_fence_is_additive_on_the_runner_wire()
+    {
+        PhoneHomeRuntimeAdapter.StaticFeatures.ShouldContain("conditionalInputFenceV1");
+        ((int)PhoneHomeOperation.ConditionalInput).ShouldBe(10);
+        ((int)PhoneHomeOperation.ConditionalInputFence).ShouldBe(54);
+        var original = new RunnerConditionalInputRequest(DateTime.UnixEpoch, 2, "/remote-control");
+        var wire = PhoneHomeFraming.Json;
+        var legacy = JsonSerializer.SerializeToElement(original, wire);
+        legacy.TryGetProperty("automaticArm", out _).ShouldBeFalse();
+        legacy.Deserialize<RunnerConditionalInputRequest>(wire).ShouldBe(original);
+
+        var tagged = original with { AutomaticArm = new(Guid.NewGuid(), 4) };
+        JsonSerializer.SerializeToElement(tagged, wire).Deserialize<RunnerConditionalInputRequest>(wire)
+            .ShouldBe(tagged);
+        var fence = new RunnerConditionalInputFenceRequest(1, Guid.NewGuid(), DateTime.UnixEpoch,
+            Guid.NewGuid(), tagged.AutomaticArm!.ArmId, tagged.AutomaticArm.ClaimInputRevision);
+        JsonSerializer.SerializeToElement(fence, wire).Deserialize<RunnerConditionalInputFenceRequest>(wire)
+            .ShouldBe(fence);
+    }
+
+    [Test]
     public void Declared_transcript_formats_match_the_formats_implemented_by_the_runner()
     {
         // The runtime's list is the gate used before its Grok/Codex/Claude dispatch branches and

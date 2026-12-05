@@ -21,6 +21,11 @@ public class ClaudeDialogInputGuardTests
         await using var f = new Fixture();
         f.Session.AttachTailerForTest(new Tailer(f.Id));
         var (fence, delayed) = await CreateArmAsync(f, ct);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence with { Version = 2 }, ct)).Outcome
+            .ShouldBe(ConditionalInputFenceOutcomes.Unsupported);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence with { SessionId = Guid.NewGuid() }, ct)).Outcome
+            .ShouldBe(ConditionalInputFenceOutcomes.Stale);
+        (await f.Runtime.GetSnapshotAsync(f.Id, ct)).Dialog!.InputRevision.ShouldBe(fence.ClaimInputRevision);
         var first = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
         var observation = await f.Runtime.GetSnapshotAsync(f.Id, ct);
         observation.LastSequence.ShouldBe(delayed.ExpectedLastSequence, "the fence does not redraw the terminal");
@@ -58,6 +63,7 @@ public class ClaudeDialogInputGuardTests
         await AssertBusyFenceAsync(ct);
         await AssertBufferedArmAsync(submit: false, ct);
         await AssertBufferedArmAsync(submit: true, ct);
+        await AssertReplacementRefusesOldCustodyAsync(ct);
     }
 
     private static async Task<(RunnerConditionalInputFenceRequest Fence, RunnerConditionalInputRequest Body)>
@@ -96,13 +102,14 @@ public class ClaudeDialogInputGuardTests
             busy.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Busy);
             busy.Reason.ShouldBe("write-gate-busy");
             busy.FenceInputRevision.ShouldBeNull();
-            f.Session.RenderDialogScreenForTest(Modal);
         }
         finally
         {
+            f.Session.RenderDialogScreenForTest(Modal);
             release.TrySetResult();
-            (await writer).Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
+            await writer;
         }
+        writer.Result.Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
         f.Child.Inputs.ShouldBeEmpty();
     }
 
@@ -115,12 +122,12 @@ public class ClaudeDialogInputGuardTests
         (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
         if (submit)
         {
-            tailer.Prompt("<command-name>/remote-control</command-name>", 1);
+            tailer.AppendPrompt("<command-name>/remote-control</command-name>");
             f.Session.RenderDialogScreenForTest(ArmDraft);
             var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
             (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
             f.Session.RenderDialogScreenForTest(Clear);
-            tailer.Prompt(RemoteControl, 2);
+            tailer.AppendPrompt(RemoteControl);
         }
         var held = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
         held.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
@@ -128,7 +135,7 @@ public class ClaudeDialogInputGuardTests
         f.Clock.Now += TimeSpan.FromMilliseconds(500);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
         if (submit)
-            tailer.Prompt("<command-name>/remote-control</command-name>", 3);
+            tailer.AppendPrompt("<command-name>/remote-control</command-name>");
         else
         {
             f.Session.RenderDialogScreenForTest(ArmDraft);
@@ -139,6 +146,27 @@ public class ClaudeDialogInputGuardTests
         f.Clock.Now += TimeSpan.FromMilliseconds(500);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
         f.Child.Inputs.ShouldBe(submit ? [RemoteControl, "\r"] : [RemoteControl]);
+    }
+
+    private static async Task AssertReplacementRefusesOldCustodyAsync(CancellationToken ct)
+    {
+        await using var f = new Fixture();
+        f.Session.AttachTailerForTest(new Tailer(f.Id));
+        var (fence, body) = await CreateArmAsync(f, ct);
+        var replacementChild = new Child();
+        var replacement = new SessionRunnerRuntime.RunnerSession(f.Id,
+            f.Settings, new SessionRunnerEventHub(), NullLogger.Instance);
+        replacement.BindDialogChildForTest(replacementChild, f.Generation, Clear);
+        replacement.AttachTailerForTest(new Tailer(f.Id));
+        f.Runtime.ReplaceTrackedSessionForTest(f.Session, replacement);
+        await f.Session.DisposeAsync();
+        var current = await f.Runtime.GetSnapshotAsync(f.Id, ct);
+        current.LastSequence.ShouldBe(body.ExpectedLastSequence);
+        current.Dialog!.InputRevision.ShouldBe(fence.ClaimInputRevision);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Stale);
+        (await f.Runtime.SendConditionalInputAsync(f.Id, body with { RequireClaudeDialogClear = false }, ct))
+            .Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
+        replacementChild.Inputs.ShouldBeEmpty();
     }
 
     [Test]
@@ -506,14 +534,25 @@ public class ClaudeDialogInputGuardTests
             BeforeObservation?.Invoke();
             return Task.FromResult(new TerminalTranscriptObservation(TerminalTranscriptReadStatus.Unbound, TerminalTranscriptVerdict.Unknown));
         }
-        private RunnerTranscriptDto _snapshot = new(id, [], 0);
+        private RunnerTranscriptDto _snapshot = new(id, [], 0,
+            Readiness: new("Ready", "fixture-bound-file", 0, 0));
         public string? BoundTranscriptPath => "/owned/conversation.jsonl";
         public string? NativeBindingIdentity => "native-file-conversation";
         public string? BindHow => "exact";
         public string? UnboundReason => null;
-        public void Prompt(string text, long sequence = 1) => _snapshot = new(id,
-            [new(id, sequence, TranscriptKinds.UserPrompt, "native-prompt", null, DateTimeOffset.UtcNow,
-                "user", text, null, null, null, null, null)], sequence);
+        public void Prompt(string text) =>
+            _snapshot = _snapshot with { Entries = [CreatePrompt(1, text)], LastSequence = 1 };
+        public void AppendPrompt(string text)
+        {
+            var sequence = _snapshot.LastSequence + 1;
+            _snapshot = _snapshot with
+            {
+                Entries = [.. _snapshot.Entries, CreatePrompt(sequence, text)], LastSequence = sequence
+            };
+        }
+        private RunnerTranscriptEvent CreatePrompt(long sequence, string text) =>
+            new(id, sequence, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("N"), null, DateTimeOffset.UtcNow,
+                "user", text, null, null, null, null, null);
         public RunnerTranscriptDto Snapshot() => _snapshot;
         public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
             TranscriptEntries.Page(_snapshot, _snapshot.Entries, since, format);

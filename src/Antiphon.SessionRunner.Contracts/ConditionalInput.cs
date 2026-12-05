@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Antiphon.SessionRunner.Contracts;
 
 /// <summary>
@@ -28,7 +30,7 @@ public sealed record RunnerConditionalInputRequest(
     Guid? ExpectedRuntimeEpoch = null,
     ClaudeDialogInputIntent DialogIntent = ClaudeDialogInputIntent.None,
     RunnerTaskLaunch? TaskLaunch = null,
-    RunnerAutomaticArmInput? AutomaticArm = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RunnerAutomaticArmInput? AutomaticArm = null);
 
 public sealed record RunnerAutomaticArmInput(Guid ArmId, long ClaimInputRevision);
 

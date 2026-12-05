@@ -376,6 +376,17 @@ app.MapPost("/sessions/{id:guid}/conditional-input", async (
     return Results.Ok(result);
 }).AddEndpointFilter(HerdrUnreachableFilter);
 
+app.MapPost("/sessions/{id:guid}/conditional-input-fence", async (
+    Guid id,
+    RunnerConditionalInputFenceRequest request,
+    SessionRunnerRuntime runtime,
+    HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var result = await runtime.FenceConditionalInputAsync(id, request, context.RequestAborted);
+    return Results.Ok(result);
+});
+
 app.MapGet("/events", async (HttpContext context, SessionRunnerRuntime runtime, IConfiguration config) =>
 {
     context.Response.Headers.CacheControl = "no-cache";
@@ -443,7 +454,7 @@ internal static class TerminalSeatReleaseRoutes
                 features = [.. features, RunnerCapabilityFeatures.VerificationCustodyV1];
             if (runtime.VerificationCustodyBackend == VerificationCustodyBackends.LinuxCgroup)
                 features = [.. features, RunnerCapabilityFeatures.VerificationDeadHostRecoveryV1];
-            features = [.. features, RunnerCapabilityFeatures.TerminalSeatReleaseV1,
+            features = [.. features, RunnerCapabilityFeatures.ConditionalInputFenceV1, RunnerCapabilityFeatures.TerminalSeatReleaseV1,
                 RunnerCapabilityFeatures.TerminalSeatDeliveryEvidenceV1];
             if (runtime.SupportsWorkspacePark)
                 features = [.. features, RunnerCapabilityFeatures.WorkspaceParkV1,

@@ -13,7 +13,7 @@ namespace Antiphon.SessionRunner;
 public sealed partial class SessionRunnerRuntime
 {
     /// <summary>Per-session state. Internal so <see cref="HerdrEventPumpService"/> can verify/apply status.</summary>
-    internal sealed class RunnerSession : IAsyncDisposable, IHerdrRunnerSession
+    internal sealed partial class RunnerSession : IAsyncDisposable, IHerdrRunnerSession
     {
         private ProcessStopIntentStore? _stopIntents;
         internal ProcessStopIntentStore? StopIntents
@@ -133,7 +133,7 @@ public sealed partial class SessionRunnerRuntime
 
         internal void WithScreenLock(Action action) { lock (_gate) action(); }
 
-        private ProviderDialogObservation ObserveDialog(Guid runtimeEpoch, TimeProvider? clock = null)
+        private ProviderDialogObservation ObserveDialog(TimeProvider? clock = null)
         {
             // A sequence belongs to this object only. Cache parsing, never write authority.
             if (_dialogSequence != _lastSequence || _dialogObservation is null)
@@ -149,22 +149,22 @@ public sealed partial class SessionRunnerRuntime
             };
             var known = !_adopted && !_terminalInputUncertain && _backend == SessionBackends.PtyHost;
             var state = known ? classified : ProviderDialogState.Unknown;
+            if (known && _automaticArm is { Body: not null, Enter: null } arm)
+                ObserveAutomaticArmDraft(arm, _dialogObservation, _screen?.GetScreenText() ?? "");
             if (clock is not null)
                 _submittedInput.ObserveEmpty(_screen?.GetScreenText() ?? "", _inputRevision,
                     clock.GetUtcNow(), known && _terminalInputWriters == 0);
             var proof = _submittedInput.Read(_inputRevision, _acceptedStartedAt, _tailer?.NativeBindingIdentity,
                 _submittedInput.HasSubmittedCapture ? _tailer?.Snapshot() : null,
                 known && _terminalInputWriters == 0 && !_terminalComposerPending);
-            return new(_sessionId, runtimeEpoch, _acceptedStartedAt, _lastSequence, _inputRevision,
+            return new(_sessionId, _dialogRuntimeEpoch, _acceptedStartedAt, _lastSequence, _inputRevision,
                 state, _dialogObservation.Kind.ToString(), _dialogObservation.CanCancel, known, proof,
                 _adopted, _terminalInputUncertain, classified);
         }
 
-        internal string? CheckDialogInput(RunnerConditionalInputRequest request, Guid runtimeEpoch)
+        private string? CheckDialogInput(RunnerConditionalInputRequest request)
         {
-            if (request.ExpectedRuntimeEpoch != runtimeEpoch || request.ExpectedInputRevision != _inputRevision)
-                return ConditionalInputOutcomes.StaleObservation;
-            var observation = ObserveDialog(runtimeEpoch);
+            var observation = ObserveDialog();
             if (request.DialogIntent != ClaudeDialogInputIntent.None)
             {
                 if (!observation.InputHistoryKnown) return ConditionalInputOutcomes.ObservationUnknown;
@@ -234,7 +234,9 @@ public sealed partial class SessionRunnerRuntime
                 ClearDeliveryEvidence();
                 _submittedInput.Clear();
                 _dialogObservation = null;
-                _acceptedStartedAt = value is { } v ? SessionGeneration.Normalize(v) : null;
+                var generation = value is { } v ? SessionGeneration.Normalize(v) : (DateTime?)null;
+                if (_acceptedStartedAt != generation) _automaticArm = null;
+                _acceptedStartedAt = generation;
             }
         }
 
@@ -1658,8 +1660,8 @@ public sealed partial class SessionRunnerRuntime
         /// feeds); a cancelled caller token rethrows unchanged. The pty-host branch never awaits.
         /// </summary>
         public Task<RunnerSnapshotDto> GetSnapshotAsync(
-            TimeProvider clock, TimeSpan paneReadTimeout, CancellationToken ct, Guid runtimeEpoch = default) =>
-            Unwrap(ReadSnapshotAsync(clock, paneReadTimeout, ct, runtimeEpoch, null));
+            TimeProvider clock, TimeSpan paneReadTimeout, CancellationToken ct) =>
+            Unwrap(ReadSnapshotAsync(clock, paneReadTimeout, ct));
 
         private static async Task<RunnerSnapshotDto> Unwrap(Task<PtyRead<RunnerSnapshotDto>> pending)
         {
@@ -1668,8 +1670,7 @@ public sealed partial class SessionRunnerRuntime
         }
 
         public async Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(
-            TimeProvider clock, TimeSpan paneReadTimeout, CancellationToken ct, Guid runtimeEpoch = default,
-            string? ifNoneMatch = null)
+            TimeProvider clock, TimeSpan paneReadTimeout, CancellationToken ct, string? ifNoneMatch = null)
         {
             if (_pendingReason is not null)
                 throw IHerdrRunnerSessionState.PendingUnavailable();
@@ -1699,7 +1700,7 @@ public sealed partial class SessionRunnerRuntime
                                 _lastSequence,
                                 _startedAt,
                                 _acceptedStartedAt,
-                                new ProviderDialogObservation(_sessionId, runtimeEpoch, _acceptedStartedAt,
+                                new ProviderDialogObservation(_sessionId, _dialogRuntimeEpoch, _acceptedStartedAt,
                                     _lastSequence, _inputRevision, ProviderDialogState.Unknown)));
                         }
                     }
@@ -1724,7 +1725,7 @@ public sealed partial class SessionRunnerRuntime
 
             lock (_gate)
             {
-                var dialog = ObserveDialog(runtimeEpoch, clock);
+                var dialog = ObserveDialog(clock);
                 var conditional = !herdrLane && CanConditionalPtyRead();
                 var etag = conditional
                     ? PtyObservationMatch.Snapshot(

@@ -187,6 +187,7 @@ public static class RunnerCapabilityFeatures
     /// there is no fallback to unguarded <c>/input</c>.
     /// </summary>
     public const string ConditionalMaintenanceInputV1 = "conditionalMaintenanceInputV1";
+    public const string ConditionalInputFenceV1 = "conditionalInputFenceV1";
 
     /// <summary>
     /// CARD-0079: conditional compaction-continuation stop. Absence forbids the POST;

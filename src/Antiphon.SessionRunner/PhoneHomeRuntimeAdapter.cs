@@ -13,6 +13,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         RunnerCapabilityFeatures.SessionGenerationV1,
         PhoneHomeEventWindowOptions.Capability,
         RunnerCapabilityFeatures.ConditionalMaintenanceInputV1,
+        RunnerCapabilityFeatures.ConditionalInputFenceV1,
         ProviderDialogObservation.Capability,
         RunnerCapabilityFeatures.CompactionContinuationStopV1,
         RunnerCapabilityFeatures.TerminalSeatReleaseV1,
@@ -178,6 +179,10 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
     public Task<RunnerConditionalInputResult> SendConditionalInputAsync(
         Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct) =>
         _runtime.SendConditionalInputAsync(sessionId, request, ct);
+
+    public Task<RunnerConditionalInputFenceResult> FenceConditionalInputAsync(
+        RunnerConditionalInputFenceRequest request, CancellationToken ct) =>
+        _runtime.FenceConditionalInputAsync(request.SessionId, request, ct);
     public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) =>
         _runtime.ClearLiveBufferAsync(sessionId, ct);
     public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) =>

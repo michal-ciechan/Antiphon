@@ -163,6 +163,9 @@ public enum PhoneHomeOperation
     ReadCodexQuota = 51,
     TaskTranscriptRanges = 52,
     TaskTranscriptRange = 53,
+
+    /// <summary>CARD-2292. Revoke pre-fence conditional writes and observe interrupted arm custody.</summary>
+    ConditionalInputFence = 54,
 }
 
 /// <summary>Exactly one prepare or verify payload; unknown versions fail closed.</summary>

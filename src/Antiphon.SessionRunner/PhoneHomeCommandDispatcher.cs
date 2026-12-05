@@ -76,6 +76,9 @@ public interface IPhoneHomeRuntimeSurface
     Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
         Task.FromResult<RunnerTranscriptRangePage?>(null);
     Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct);
+    Task<RunnerConditionalInputFenceResult> FenceConditionalInputAsync(
+        RunnerConditionalInputFenceRequest request, CancellationToken ct) =>
+        throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
     Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct);
     Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct);
     Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct);
@@ -558,6 +561,9 @@ public sealed class PhoneHomeCommandDispatcher
                     return Result(request, await Workspace().RemoveVerificationAsync(body, ct));
                 }),
                 PhoneHomeOperation.ConditionalInput => await ConditionalInputAsync(request, ct),
+                PhoneHomeOperation.ConditionalInputFence => Result(request, await _runtime.FenceConditionalInputAsync(
+                    request.Payload?.Deserialize<RunnerConditionalInputFenceRequest>(PhoneHomeFraming.Json)
+                    ?? throw new ArgumentException("Conditional input fence body is required."), ct)),
                 PhoneHomeOperation.ClearBuffer => await MutateAsync(request, async () =>
                 {
                     await _runtime.ClearLiveBufferAsync(ReadSessionId(request), ct);

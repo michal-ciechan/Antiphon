@@ -356,7 +356,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
             if (Volatile.Read(ref _inFlight) >= _settings.Limits.MaxInFlightRequests
                 && frame.Operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained or PhoneHomeOperation.Input
-                    or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ClearBuffer
+                    or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ConditionalInputFence or PhoneHomeOperation.ClearBuffer
                     or PhoneHomeOperation.Resize or PhoneHomeOperation.KillGeneration)
             {
                 await SendRequestLimitAsync(writer, epoch, frame, ct);
@@ -537,6 +537,6 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
     private static bool IsMutation(PhoneHomeOperation? operation) =>
         operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained or PhoneHomeOperation.Input
-            or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ClearBuffer
+            or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ConditionalInputFence or PhoneHomeOperation.ClearBuffer
             or PhoneHomeOperation.Resize or PhoneHomeOperation.KillGeneration or PhoneHomeOperation.SetCapacity;
 }

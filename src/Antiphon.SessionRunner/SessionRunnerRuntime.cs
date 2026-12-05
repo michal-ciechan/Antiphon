@@ -972,7 +972,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// <see cref="IHerdrRunnerBackend.PaneReadTimeout"/>; a pty-host snapshot stays the same in-memory read.
     /// </summary>
     public Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(Guid sessionId, string? ifNoneMatch, CancellationToken ct) =>
-        GetSession(sessionId).ReadSnapshotAsync(_labelClock, _herdr.PaneReadTimeout, ct, _terminalSeatEpoch, ifNoneMatch);
+        GetSession(sessionId).ReadSnapshotAsync(_labelClock, _herdr.PaneReadTimeout, ct, ifNoneMatch);
 
     public async Task<RunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct)
     {
@@ -1513,7 +1513,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     public async Task<RunnerConditionalInputResult> SendConditionalInputAsync(
         Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(request.Input))
+        if (string.IsNullOrEmpty(request.Input) && request.AutomaticArm is null)
             return new RunnerConditionalInputResult(sessionId, ConditionalInputOutcomes.Written, null, null);
 
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
@@ -1568,7 +1568,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     : session.HasExited ? ConditionalInputOutcomes.Exited
                     : session.TerminalReleaseInProgress ? ReleaseInProgressInputOutcome
                     : session.LastSequence != request.ExpectedLastSequence ? ConditionalInputOutcomes.StaleObservation
-                    : request.RequireClaudeDialogClear ? session.CheckDialogInput(request, _terminalSeatEpoch) : null;
+                    : session.CheckConditionalInput(request);
                 if (refusal is not null) throw new DialogInputRefusedException(refusal);
             }
             InputAuthorization authorization;
@@ -1579,6 +1579,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 {
                     Fence();
                     if (request.TaskLaunch is { } task) session.RecordTaskHandoff(task);
+                    if (request.AutomaticArm is { } arm) session.RecordAutomaticArmWrite(arm, request.Input);
                 });
             }
             catch (DialogInputRefusedException refusal)
@@ -1595,12 +1596,6 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         }
         finally { gate.Release(); }
     }
-
-    public Task<RunnerConditionalInputFenceResult> FenceConditionalInputAsync(
-        Guid sessionId, RunnerConditionalInputFenceRequest request, CancellationToken ct) =>
-        Task.FromResult(new RunnerConditionalInputFenceResult(request.Version, request.SessionId,
-            SessionGeneration.Normalize(request.AcceptedStartedAt), request.RuntimeEpoch, request.ArmId,
-            request.ClaimInputRevision, ConditionalInputFenceOutcomes.Unsupported, "unsupported-version"));
 
     private sealed class DialogInputRefusedException(string outcome) : InvalidOperationException(outcome)
     {
