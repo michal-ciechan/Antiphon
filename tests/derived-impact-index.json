@@ -233,9 +233,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 95,
+      "classes": 96,
       "reason": "cap",
-      "owed": 70,
+      "owed": 71,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandCheckpointMatrixTests",
@@ -316,6 +316,7 @@
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
         "WorktreeGuardedCleanupTests",
+        "WorktreeManagerGitIntegrationTests",
         "WorktreeResidueRecoveryTests"
       ]
     },
@@ -951,9 +952,9 @@
     },
     {
       "path": "README.md",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1080,6 +1081,7 @@
         "WorkflowOutputTests",
         "WorktreeDefaultAdmissionTests",
         "WorktreeDefaultContinuationTests",
+        "WorktreeManagerFilterChildTests",
         "WorktreeManagerStartRefLocalOnlyTests",
         "WorktreeResidueSweepTests",
         "WorktreeRetirementRaceTests",
@@ -8349,18 +8351,18 @@
     },
     {
       "path": "server/Application/Settings/GitSettings.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
-        "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests",
         "AdvisoryChangePolicyTests",
         "AgentReportStoreBudgetTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
-        "AgentTaskCheckSweepTests"
+        "AgentTaskCheckSweepTests",
+        "AgentTaskDispatchFailureTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -8466,10 +8468,11 @@
         "WindowsPathSettingsValidationTests",
         "WorkflowEngineTests",
         "WorktreeLockDiagnosticsTests",
+        "WorktreeManagerFilterChildTests",
+        "WorktreeManagerGitIntegrationTests",
         "WorktreeManagerStartRefLocalOnlyTests",
         "WorktreeRemovalAuthorityTests",
         "WorktreeResidueCandidateRowTests",
-        "WorktreeResidueRecoveryTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -14241,16 +14244,30 @@
       ]
     },
     {
-      "path": "server/Infrastructure/Git/WorktreeManager.cs",
-      "classes": 27,
+      "path": "server/Infrastructure/Git/WorktreeManager.Discovery.cs",
+      "classes": 26,
       "reason": "cap",
-      "owed": 2,
+      "owed": 1,
       "first": [
+        "PostLandMutationWorktreeTests"
+      ],
+      "owedClasses": [
+        "PostLandMutationWorktreeTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Git/WorktreeManager.cs",
+      "classes": 28,
+      "reason": "cap",
+      "owed": 3,
+      "first": [
+        "PostLandMutationWorktreeTests",
         "ImpactedClassesSelectorTests",
         "ServerGitProcessTests"
       ],
       "owedClasses": [
         "ImpactedClassesSelectorTests",
+        "PostLandMutationWorktreeTests",
         "ServerGitProcessTests"
       ]
     },
@@ -17238,9 +17255,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -17377,6 +17394,7 @@
         "VerificationRoundSettlementTests",
         "WorktreeDefaultAdmissionTests",
         "WorktreeDefaultContinuationTests",
+        "WorktreeManagerGitIntegrationTests",
         "WorktreeManagerStartRefLocalOnlyTests",
         "WorktreeResidueSweepTests",
         "WorktreeStartRefDispatchTests"
@@ -17384,9 +17402,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 656,
+      "classes": 657,
       "reason": "cap",
-      "owed": 631,
+      "owed": 632,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -18022,6 +18040,7 @@
         "WorktreeDefaultCallerTests",
         "WorktreeHealthServiceTests",
         "WorktreeLockDiagnosticsTests",
+        "WorktreeManagerFilterChildTests",
         "WorktreeManagerGitIntegrationTests",
         "WorktreeManagerStartRefLocalOnlyTests",
         "WorktreeRemovalAuthorityTests",
@@ -19562,7 +19581,7 @@
         "SessionRunnerGrokLineEndingContractTests",
         "ShellFixtureLineEndingContractTests",
         "SlowTestRegistryMergeTests",
-        "WorktreeManagerGitIntegrationTests"
+        "WorktreeManagerFilterChildTests"
       ]
     },
     {
@@ -31888,7 +31907,7 @@
         "ServerImagePushCredentialTests",
         "WorktreeBaseSelectionTests",
         "WorktreeDefaultCallerTests",
-        "WorktreeManagerGitIntegrationTests",
+        "WorktreeResidueRecoveryTests",
         "WorktreeResidueSweepTests"
       ]
     },
@@ -37270,9 +37289,9 @@
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
-        "PostLandMutationWorktreeTests",
         "SessionTerminationSourcePersistenceTests",
         "WorktreeBaseSelectionTests",
+        "WorktreeManagerFilterChildTests",
         "WorktreeManagerGitIntegrationTests",
         "WorktreeManagerSafetyTests",
         "WorktreeManagerStartRefLocalOnlyTests",
@@ -37300,9 +37319,9 @@
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
-        "PostLandMutationWorktreeTests",
         "SessionTerminationSourcePersistenceTests",
         "WorktreeBaseSelectionTests",
+        "WorktreeManagerFilterChildTests",
         "WorktreeManagerGitIntegrationTests",
         "WorktreeManagerSafetyTests",
         "WorktreeManagerStartRefLocalOnlyTests",
@@ -49973,6 +49992,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/InterruptedWorktreeCreation.cs",
       "classes": [
         "DelegationWorktreeTests",
+        "WorktreeManagerFilterChildTests",
         "WorktreeManagerGitIntegrationTests"
       ]
     },
