@@ -1,11 +1,14 @@
 using Antiphon.Server.Application.Interfaces;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -27,6 +30,9 @@ public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, st
 {
     /// <summary>GitHub #117: the rationale the bot approval carried, from needs-human-approval.</summary>
     public string? Rationale { get; init; }
+    public Guid? GateId { get; init; }
+    [JsonInclude]
+    internal ApprovalPublication? Publication { get; init; }
 }
 
 public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
@@ -425,20 +431,37 @@ public static class ReviewDecideSteps
     /// <summary>The executor's side effect of a gate's approve decision: <c>antiphon/approval</c> success at the head, once.</summary>
     public static async Task ApplyGateApprovalAsync(ReviewWalk walk, ReviewNodeExecution execution, CancellationToken ct)
     {
-        if (ReviewWalk.Output<ApprovalRecord>(execution) is { ApprovedSha.Length: > 0 })
+        var approval = ReviewWalk.Output<ApprovalRecord>(execution);
+        var publication = approval?.Publication;
+        if (approval is not { ApprovedSha.Length: > 0 })
+        {
+            var gate = await walk.Db.ReviewGates.AsNoTracking()
+                .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve)
+                .OrderByDescending(g => g.DecidedAt).FirstOrDefaultAsync(ct);
+            var by = gate?.DecidedBy ?? "a human";
+            var approvedSha = walk.HeadSha;
+            walk.Run.UpdatedAt = walk.Now();
+            await walk.SaveOwnedAsync(async token =>
+            {
+                // GitHub #133: an approval made through a BYOA key says so on the code host too.
+                publication = await ApprovalPublication.StageAsync(walk.Db, walk.Run.Id, approvedSha,
+                    CodeHostStatusState.Success, $"Approved by {by}{ReviewViewer.Via(gate?.DecidedViaByoaKeyId)}", token);
+                execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(approvedSha, walk.Iteration.BaseSha, by, [])
+                {
+                    GateId = gate?.Id,
+                    Publication = publication,
+                });
+            }, ct);
+        }
+        else if (publication is null)
+        {
+            // Approval records written before publication was sequenced were stored after the post.
             return;
-        var gate = await walk.Db.ReviewGates.AsNoTracking()
-            .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve)
-            .OrderByDescending(g => g.DecidedAt).FirstOrDefaultAsync(ct);
-        var by = gate?.DecidedBy ?? "a human";
-        var approvedSha = walk.HeadSha;
-        walk.Run.UpdatedAt = walk.Now();
-        await walk.SaveOwnedAsync(ct);
-        // GitHub #133: an approval made through a BYOA key says so on the code host too.
-        await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success,
-            $"Approved by {by}{ReviewViewer.Via(gate?.DecidedViaByoaKeyId)}", ct, sha: approvedSha);
+        }
+
+        await publication!.PublishAsync(walk.Db, walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>(), token =>
+            walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, publication.State, publication.Description, token, sha: publication.Sha), ct);
         walk.Run.Status = ReviewRunStatus.Approved;
-        execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(approvedSha, walk.Iteration.BaseSha, by, []));
     }
 
     private static IReadOnlyList<string> GateReasons(ReviewWalk walk, ReviewNodeExecution execution)
@@ -452,5 +475,77 @@ public static class ReviewDecideSteps
         if (reasons.Count == 0)
             reasons.Add("the workflow routes here");
         return reasons.Distinct().ToList();
+    }
+}
+
+/// <summary>Orders status writes for one run and head, including publication by a replacement executor.</summary>
+internal sealed record ApprovalPublication(Guid LedgerId, string Sha, long Sequence, long LastPublishedSeq,
+    CodeHostStatusState State, string Description)
+{
+    // Iteration zero is outside the executable graph. The ledger uses the existing JSON column and
+    // has no workflow or Kafka transition of its own.
+    internal const string LedgerNode = "review-approval-publication";
+
+    private sealed record LedgerRow(Guid Id, string OutputJson);
+
+    // Called with the run row locked to serialize creation. The ledger lock orders intent changes
+    // against a post while leaving the run row available to unrelated operations during publication.
+    internal static async Task<ApprovalPublication> StageAsync(AppDbContext db, Guid runId, string sha,
+        CodeHostStatusState state, string description, CancellationToken ct)
+    {
+        sha = sha.ToLowerInvariant();
+        var row = await db.Database.SqlQuery<LedgerRow>($"""
+            SELECT "Id", "OutputJson"::text AS "OutputJson"
+            FROM "ReviewNodeExecutions"
+            WHERE "RunId" = {runId} AND "Iteration" = 0 AND "NodeId" = {LedgerNode} AND "ItemKey" = {sha}
+            FOR NO KEY UPDATE
+            """).SingleOrDefaultAsync(ct);
+        var prior = row is null ? null : JsonSerializer.Deserialize<ApprovalPublication>(row.OutputJson, ReviewWalk.Json);
+        var publication = new ApprovalPublication(row?.Id ?? Guid.NewGuid(), sha, checked((prior?.Sequence ?? 0) + 1),
+            prior?.LastPublishedSeq ?? 0, state, description);
+        var json = ReviewWalk.ToJson(publication);
+        if (row is null)
+        {
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = publication.LedgerId,
+                RunId = runId,
+                Iteration = 0,
+                NodeId = LedgerNode,
+                ItemKey = sha,
+                Kind = ReviewNodeKind.Completion,
+                Status = ReviewNodeStatus.NotReached,
+                OutputJson = json,
+            });
+        }
+        else
+        {
+            await db.ReviewNodeExecutions.Where(node => node.Id == row.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(node => node.OutputJson, json), ct);
+        }
+        return publication;
+    }
+
+    internal async Task PublishAsync(AppDbContext db, ILogger? logger, Func<CancellationToken, Task<bool>> post, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var won = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "ReviewNodeExecutions"
+            SET "OutputJson" = jsonb_set("OutputJson", ARRAY['lastPublishedSeq'], to_jsonb({Sequence}::bigint))
+            WHERE "Id" = {LedgerId}
+              AND ("OutputJson"->>'sequence')::bigint = {Sequence}
+              AND ("OutputJson"->>'lastPublishedSeq')::bigint < {Sequence}
+            """, ct);
+        if (won == 0)
+        {
+            logger?.LogInformation(
+                "Skipped approval publication {PublicationId}/{Sequence}: already published or superseded", LedgerId, Sequence);
+            return;
+        }
+
+        // Hold the ledger row through the existing bounded code-host status call. A withdrawal
+        // either supersedes this attempt before the CAS, or publishes after the in-flight post.
+        if (await post(ct))
+            await tx.CommitAsync(ct);
     }
 }

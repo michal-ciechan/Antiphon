@@ -583,6 +583,7 @@ public sealed class ReviewService(
         var pr = snapshot.PullRequest;
         if (pr.State is not CodeHostPullRequestState.Open)
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
+        ApprovalPublication? withdrawal = null;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
             if (!await LockObservedIterationAsync(runId, current.Id, run.Status, parked?.Id, ct))
@@ -618,11 +619,14 @@ public sealed class ReviewService(
             run.Stage = ReviewStage.Intake;
             run.WaitingOn = ReviewWaitingOn.Bot;
             run.UpdatedAt = now;
+            if (approved && !run.DryRun && run.Subject.Host == ReviewHost.GitHub && pr.HeadSha.Length > 0)
+                withdrawal = await ApprovalPublication.StageAsync(db, run.Id, pr.HeadSha, CodeHostStatusState.Pending,
+                    $"Re-review requested by {who}", ct);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
-        if (approved)
-            await WithdrawApprovalAsync(run, who, ct);
+        if (withdrawal is not null)
+            await WithdrawApprovalAsync(run, withdrawal, ct);
         await PublishAsync(run.Id, ct);
         executor.Wake();
         return await GetRunAsync(run.Id, ct);
@@ -1235,19 +1239,21 @@ public sealed class ReviewService(
     /// at the head. Best effort; the new round sets it again. A posted approving review stays on the
     /// code host (there is no dismissal yet).
     /// </summary>
-    private async Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct)
+    private async Task WithdrawApprovalAsync(ReviewRun run, ApprovalPublication withdrawal, CancellationToken ct)
     {
-        if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
-            return;
         try
         {
-            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
+            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, withdrawal.Sha);
             if (!binding.Host.Capabilities.SupportsCommitStatuses)
                 return;
             // The run link Publish posts (GH-59): an absent or invalid base posts no link.
             var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-            await binding.Host.SetCommitStatusAsync(binding.Target, run.Subject.HeadSha,
-                new CodeHostCommitStatus(Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, $"Re-review requested by {who}", link), ct);
+            await withdrawal.PublishAsync(db, logger, async token =>
+            {
+                await binding.Host.SetCommitStatusAsync(binding.Target, withdrawal.Sha,
+                    new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, withdrawal.State, withdrawal.Description, link), token);
+                return true;
+            }, ct);
         }
         catch (CodeHostException)
         {
@@ -2168,7 +2174,8 @@ public sealed class ReviewService(
             PendingWorkflowRevisionId = run.PendingWorkflowRevisionId,
             Iterations = run.Iterations.OrderBy(i => i.Iteration)
                 .Select(i => new ReviewIterationDto(i.Iteration, i.Round, i.Trigger, i.StartedAt, i.BaseSha, i.HeadSha)).ToList(),
-            Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
+            Nodes = run.Nodes.Where(n => n.Iteration != 0 || n.NodeId != ApprovalPublication.LedgerNode)
+                .OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
                 .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
                 .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList(),
             Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),

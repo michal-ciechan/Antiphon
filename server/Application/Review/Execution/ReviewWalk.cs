@@ -169,12 +169,15 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     internal static Task LockIterationWriteImmediatelyAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE NOWAIT", ct);
 
-    internal Task SaveOwnedAsync(CancellationToken ct) => SaveOwnedAsync(null, null, ct);
+    internal Task SaveOwnedAsync(CancellationToken ct) => SaveOwnedAsync(null, null, null, ct);
+
+    internal Task SaveOwnedAsync(Func<CancellationToken, Task> stage, CancellationToken ct) => SaveOwnedAsync(null, null, stage, ct);
 
     internal Task ParkAdmissionAsync(ReviewNodeExecution parent, ReviewNodeExecution child, CancellationToken ct) =>
-        SaveOwnedAsync(parent, child, ct);
+        SaveOwnedAsync(parent, child, null, ct);
 
-    private async Task SaveOwnedAsync(ReviewNodeExecution? parent, ReviewNodeExecution? admissionChild, CancellationToken ct)
+    private async Task SaveOwnedAsync(ReviewNodeExecution? parent, ReviewNodeExecution? admissionChild,
+        Func<CancellationToken, Task>? stage, CancellationToken ct)
     {
         await using var transaction = await Db.Database.BeginTransactionAsync(ct);
         await LockIterationWriteAsync(Db, Run.Id, ct);
@@ -191,6 +194,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             if (taskId is { } existing)
                 ReviewReviewSteps.WaitForReviewer(admissionChild, output, existing.ToString("D"));
         }
+
+        if (stage is not null)
+            await stage(ct);
 
         var renewed = Claim;
         var iterationWritten = Db.Entry(Iteration).State is EntityState.Added or EntityState.Modified;
