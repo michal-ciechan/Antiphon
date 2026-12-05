@@ -586,10 +586,11 @@ public sealed class C0824WorkspaceSlotServerTests
         var scanComplete = true;
         var slotClock = incompleteScan ? new FakeTimeProvider(DateTimeOffset.UtcNow) : null;
         var releaseLog = new RecordingLogger<WorkspaceSlotReleaseService>();
+        // The scratch slot has no holders. Keep the transport and Git checks independent of the host-wide census.
+        // The incomplete-scan row controls that input explicitly, and the Linux quarantine row uses the native probe.
         await using var world = await C0824SlotTransportWorld.StartAsync(
             configure: services => services.AddSingleton<ILogger<WorkspaceSlotReleaseService>>(releaseLog),
-            slotProcesses: incompleteScan
-                ? new WindowsWorkspaceSlotProcessProbe(_ => new HolderScan(Volatile.Read(ref scanComplete), [])) : null,
+            slotProcesses: new WindowsWorkspaceSlotProcessProbe(_ => new HolderScan(Volatile.Read(ref scanComplete), [])),
             slotClock: slotClock);
         var taskId = await world.SeedAsync();
         await world.Rig.TickAsync().WaitAsync(Bound);
@@ -622,16 +623,37 @@ public sealed class C0824WorkspaceSlotServerTests
             world.Pool.Ledger().Slot(leased.Id)!.State.ShouldBe(WorkspaceSlotStates.Free, "the runner did release");
         }
         if (incompleteScan)
+        {
             Volatile.Write(ref scanComplete, false);
+            await AssertReconciledAsync(0);
+            ReleaseReply(replies.Single().Frame).ShouldNotBeNull().Outcome.ShouldBe("deferred");
+            var pending = await world.Rig.ReadTaskAsync(taskId);
+            pending.RemoteWorktreePath.ShouldBe(leased.Path);
+            pending.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+            var deferred = world.Pool.Ledger().Slot(leased.Id)!;
+            deferred.State.ShouldBe(WorkspaceSlotStates.Leased);
+            deferred.ReleaseRequested.ShouldBeTrue();
+            deferred.LingerAttempts.ShouldBe(1);
+            deferred.Detail.ShouldBe("scan incomplete");
+            var retryDelay = TimeSpan.FromMinutes(1);
+            deferred.NextLingerAt.ShouldBe(slotClock!.GetUtcNow() + retryDelay);
+            Volatile.Write(ref scanComplete, true);
+            slotClock.Advance(retryDelay);
+        }
 
         var idle = world.Pool.Ledger().Slot(leased.Id)!.IdleSince;
         await AssertReconciledAsync(1);
         var free = world.Pool.Ledger().Slot(leased.Id)!;
         free.State.ShouldBe(WorkspaceSlotStates.Free);
         free.LastTaskId.ShouldBe(taskId);
+        free.Path.ShouldBe(leased.Path, "the clean slot was reset in place");
         if (mode == "reply-lost")
+        {
             free.IdleSince.ShouldBe(idle, "the resend did not reset the slot a second time");
+            replies.Select(item => ReleaseReply(item.Frame)?.Outcome).ShouldBe(["released", "already_free"]);
+        }
         C0824SlotTransportWorld.RevParseHead(free.Path).ShouldBe(world.Base);
+        Should.Throw<InvalidOperationException>(() => C0824SlotTransportWorld.SymbolicRefHead(free.Path), "HEAD is detached");
         var task = await world.Rig.ReadTaskAsync(taskId);
         task.RemoteWorktreePath.ShouldBeNull();
         task.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull();
@@ -649,8 +671,7 @@ public sealed class C0824WorkspaceSlotServerTests
                     var attempted = world.Rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease);
                     var runnerReplies = replies.TakeLast(2).Select(item =>
                     {
-                        var response = item.Frame.Kind == PhoneHomeFrameKind.Result
-                            ? item.Frame.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseResponse>(PhoneHomeFraming.Json) : null;
+                        var response = ReleaseReply(item.Frame);
                         return $"{item.At:O} {item.Frame.Kind} {response?.Outcome ?? item.Frame.ErrorCode} "
                             + BriefReleaseDetail(response?.Detail ?? item.Frame.ErrorDetail);
                     });
@@ -673,6 +694,10 @@ public sealed class C0824WorkspaceSlotServerTests
             count.ShouldBe(expected, diagnostic);
         }
     }
+
+    private static PhoneHomeWorkspaceSlotReleaseResponse? ReleaseReply(PhoneHomeFrame frame) =>
+        frame.Kind == PhoneHomeFrameKind.Result
+            ? frame.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseResponse>(PhoneHomeFraming.Json) : null;
 
     private static string BriefReleaseDetail(string? detail) => detail is null
         ? "none" : new string(detail.Take(240).Select(character => char.IsControl(character) ? ' ' : character).ToArray());
