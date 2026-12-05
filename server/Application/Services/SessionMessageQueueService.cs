@@ -2276,9 +2276,7 @@ public sealed partial class SessionMessageQueueService
             .Where(m => m.AgentSessionId == sessionId
                 && m.Status == QueuedMessageStatus.Pending
                 && m.Origin == QueuedMessageOrigin.Supervision
-                && m.SourceTaskSupervisionNoticeId == null
-                // Submitted arms need generation reconciliation to preserve their uncertainty.
-                && (m.MaintenanceKind != RemoteControlMaintenanceKind.AutomaticArm || m.SubmissionStartedAt == null))
+                && m.SourceTaskSupervisionNoticeId == null)
             .ToListAsync(ct);
         if (pending.Count == 0)
             return;

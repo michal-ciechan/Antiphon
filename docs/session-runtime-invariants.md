@@ -1402,6 +1402,12 @@ isolates each item and reports errors after processing the remaining batch.
   An ordinary resume of that generation can reconstruct the same delta before
   restamping it.
 
+  Every Pending queue row blocks policy refresh, including untouched queued input
+  and interrupted automatic remote-control arms. The sweep skips a stopped policy
+  session while these rows are pending, and Refresh now returns HTTP 409
+  `session_working`. The relaunch can retry once the blocking rows clear.
+  CARD-2292 tracks queue and arm recovery.
+
   The launch registration and its input bodies still live in server memory until
   the worker enqueues input. A crash after commit can lose that body, including after
   the worker publishes Running and before it writes the initial WhenIdle message.

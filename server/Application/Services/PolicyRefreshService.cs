@@ -506,12 +506,7 @@ public sealed class PolicyRefreshService
         }
 
         var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
-        var queueBusy = await HasBlockingQueueRowAsync(db, sessionId, stoppedForRefresh, ct);
-        if (queueBusy && scope.ServiceProvider.GetService<RemoteControlRecoveryService>() is { } recovery
-            && await recovery.ReconcileEndedArmSubmissionsAsync(sessionId, ct))
-        {
-            queueBusy = await HasBlockingQueueRowAsync(db, sessionId, stoppedForRefresh, ct);
-        }
+        var queueBusy = await HasBlockingQueueRowAsync(db, sessionId, ct);
         var idleTooRecent = !force && !stoppedForRefresh && !await HasBeenIdleLongEnoughAsync(db, sessionId, ct);
         var cooldown = !force
             && (RecentlyAttempted(agent.Id, UtcNow())
@@ -527,25 +522,16 @@ public sealed class PolicyRefreshService
         return false;
     }
 
-    private static Task<bool> HasBlockingQueueRowAsync(
-        AppDbContext db, Guid sessionId, bool stoppedForRefresh, CancellationToken ct)
+    private static async Task<bool> HasBlockingQueueRowAsync(
+        AppDbContext db, Guid sessionId, CancellationToken ct)
     {
-        var rows = db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Status != QueuedMessageStatus.Canceled);
-        if (stoppedForRefresh)
-        {
-            // Untouched input can be delivered after resuming this same conversation.
-            // Automatic arms persist submission intent before the first possible write.
-            rows = rows.Where(m => m.Status != QueuedMessageStatus.Pending
-                || m.SubmissionStartedAt != null || m.DeliveryAttempts != 0
-                || m.LastDeliveryStartedAt != null || m.LastDeliveryGeneration != null
-                || m.LastDeliveryBaselineSequence != null || m.DeliveryVerdict != null || m.DeliveryVerdictAt != null
-                || m.SentAt != null || m.CanceledAt != null || m.ChannelReplySettledAt != null);
-        }
-
-        return rows.AnyAsync(m => m.Status == QueuedMessageStatus.Pending
-            || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null)
-            || (m.Origin == QueuedMessageOrigin.Channel && m.ChannelReplySettledAt == null), ct);
+        return await db.SessionQueuedMessages.AsNoTracking()
+            .AnyAsync(m => m.AgentSessionId == sessionId
+                && m.Status != QueuedMessageStatus.Canceled
+                && (m.Status == QueuedMessageStatus.Pending
+                    || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null)
+                    || (m.Origin == QueuedMessageOrigin.Channel && m.ChannelReplySettledAt == null)),
+                ct);
     }
 
     private async Task<bool> HasBeenIdleLongEnoughAsync(

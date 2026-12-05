@@ -4,6 +4,43 @@ Base `9187b163ad460880cb72ba5b93b95f4c77e39376`. Restart designation is server.
 
 The interactive launch queue owns the session until workspace cleanup settles. A Start carrying a nonblank prompt or policy refresh note must receive a retryable conflict if it encounters ownership of the terminal session. The same conflict applies to explicit same-conversation Resume and Retry after repair when the session is Failed. The caller can submit the same request after the registration is released. The error path does not accept a generation or write a queue message. Preserve idempotent Start for live sessions, ordinary Start without launch input or explicit recovery intent, and promptless Resume of an operator-stopped generation while its revoked worker settles.
 
+## Round 6 subtractive scope
+
+Retain the Start ownership and retry fixes and the round 2 policy cleanup refusal
+contract. A refused policy relaunch returns `pending: true` and keeps the stopped
+generation's stamps. A later sweep or Refresh now can retry the delta without a
+second kill once the gates clear. Restore master's queue predicate for both
+running and stopped policy sessions. Every Pending row, including untouched input
+or an interrupted automatic arm, blocks refresh until the row clears. The sweep
+skips the session and Refresh now returns HTTP 409 `session_working`. CARD-2292
+owns the queued-input exemption, submission-intent guard and automatic arm recovery
+(historical V-9, V-11 through V-13 and R-7).
+
+V-1 through V-6, V-8 and V-10 run at CP-34. The policy witness covers the retained
+delta and verifies the restored queue gate on the stopped generation. V-7 and R-5
+retain the earlier client and API contract evidence because this round keeps those
+paths unchanged. R-1, R-2 and R-4 are source inspections. R-3 and R-6 use the named
+guards at CP-35 and CP-36. Earlier selections and costs below are historical.
+RC owns the broader impact rosters.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-34 | Round 6 | `tests/Antiphon.Tests -> bin-c2248-r6-integrations/` | start-and-policy-retry | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\\|(PolicyRefreshServiceTests*)\\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1 through V-6, V-8, V-10 | all three classes execute, 0 failed | 166 | 14 |
+| CP-35 | Round 6 | CP-34 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\\|(PlanCheckpointClassSelectionGuardTests*)\\|(LiveLaneGateScanInvariantTests*)\\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | each guard class executes, 0 failed | 4 | 5 |
+| CP-36 | Round 6 | `tests/Antiphon.Tests.Invariants -> bin-c2248-r6-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
+
+CP-34 shares one PostgreSQL fixture. CP-35 reuses the same source-qualified build
+and CP-36 builds the server-free invariant project. The table bounds every
+selection by class. Estimates retain the earlier provisional budgets. The retained
+changes and the reverted queue behavior sit above OS-specific launch and terminal
+I/O. The slice needs no separate native witness.
+
+The [unbound controls](../mutations/2026-12-04-card-2248-unbound.md) give the
+current SourceLanding Mutation scope. No new red witness is required for the
+rollback to master's queue predicate.
+
 ### Ordinary verification
 
 | ID | Acceptance | Evidence |
@@ -19,7 +56,7 @@ The interactive launch queue owns the session until workspace cleanup settles. A
 
 The witness reuses the launch failure class and its shared PostgreSQL fixture. A barrier in the existing journal write holds just the failed release, with a `finally` that releases it and joins the launch queue. The 10-second test budget matches the adjacent readiness retry witness. Estimates are provisional, based on the CARD-0311 S7 build and class budget and historical `AttentionServiceTests` rows of 70–84 seconds. CP-3 reuses CP-2's build. CP-4 builds the server-free invariant project. Checkpoint receipts record actual build, test and slot time. The whole Unit lane, derived readers and unmatched guards are nightly/rc. Every selected class is named in the table.
 
-### Checkpoints
+### Historical checkpoints (rounds 1–5)
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|

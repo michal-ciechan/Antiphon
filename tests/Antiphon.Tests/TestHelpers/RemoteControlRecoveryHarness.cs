@@ -327,7 +327,6 @@ internal sealed class ScriptedRcRunner : ISessionRunnerClient
     public List<(Guid SessionId, string Input)> RawInputs { get; } = [];
     public int? Pid { get; set; } = RemoteControlRecoveryHarness.ChildPid;
     public Func<Guid, Task<SessionRunnerSnapshotDto>>? SnapshotOverride { get; set; }
-    public Func<Guid, CancellationToken, Task<SessionRunnerTranscriptDto>>? TranscriptPull { get; set; }
     public Dictionary<Guid, FakeAgentProtocolAdapter> ExtraAdapters { get; } = [];
     public List<SessionRunnerSessionDto>? ExtraSessions { get; set; }
 
@@ -385,7 +384,7 @@ internal sealed class ScriptedRcRunner : ISessionRunnerClient
     }
 
     public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
-        TranscriptPull?.Invoke(sessionId, ct) ?? Task.FromResult(new SessionRunnerTranscriptDto(sessionId, [], 0));
+        Task.FromResult(new SessionRunnerTranscriptDto(sessionId, [], 0));
 
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
     {
@@ -436,6 +435,6 @@ internal sealed class ScriptedRcRunner : ISessionRunnerClient
     }
 
     private SessionRunnerSessionDto SessionDto(Guid sessionId) =>
-        new(sessionId, Pid, AcceptedStartedAt, Adapter?.Killed == true ? "Exited" : "Running", null, AgentExitReason.Unknown,
+        new(sessionId, Pid, AcceptedStartedAt, "Running", null, AgentExitReason.Unknown,
             LastSequence, AcceptedStartedAt: AcceptedStartedAt, TranscriptBound: true);
 }

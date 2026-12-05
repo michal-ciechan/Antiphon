@@ -186,49 +186,6 @@ public sealed class RemoteControlRecoveryService
         await db.SaveChangesAsync(ct);
     }
 
-    internal async Task<bool> ReconcileEndedArmSubmissionsAsync(Guid sessionId, CancellationToken ct)
-    {
-        var gate = _queue.GetLock(sessionId);
-        if (!await gate.WaitAsync(0, ct))
-            return false;
-
-        try
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var now = UtcNow();
-            // Recheck the generation in the write. Also settle rows superseded by older executors
-            // that closed the slot while leaving the ordinary delivery verdict empty.
-            var ended = await db.SessionQueuedMessages
-                .Where(m => m.AgentSessionId == sessionId
-                    && m.MaintenanceKind == RemoteControlMaintenanceKind.AutomaticArm
-                    && m.SubmissionStartedAt != null && m.DeliveryVerdict == null
-                    && ((m.Status == QueuedMessageStatus.Sent
-                            && m.MaintenanceResult == RemoteControlArmResult.SupersededGeneration)
-                        || (m.Status == QueuedMessageStatus.Pending
-                            && db.AgentSessions.Any(s => s.Id == sessionId
-                                && (s.Status == SessionStatus.Stopped
-                                    || (m.MaintenanceAcceptedStartedAt != null
-                                        && s.StartedAt != m.MaintenanceAcceptedStartedAt))))))
-                .ExecuteUpdateAsync(set => set
-                    .SetProperty(m => m.Status, QueuedMessageStatus.Sent)
-                    .SetProperty(m => m.SentAt, m => m.SentAt ?? now)
-                    .SetProperty(m => m.DeliveryVerdict, DeliveryVerdict.Uncertain)
-                    .SetProperty(m => m.DeliveryVerdictAt, now)
-                    .SetProperty(m => m.MaintenanceSlotActive, false)
-                    .SetProperty(m => m.MaintenanceResult, RemoteControlArmResult.SupersededGeneration)
-                    .SetProperty(m => m.MaintenanceResultAt, m => m.Status == QueuedMessageStatus.Sent
-                        ? m.MaintenanceResultAt ?? now : now)
-                    .SetProperty(m => m.MaintenanceEvidence, m => m.Status == QueuedMessageStatus.Sent
-                        ? m.MaintenanceEvidence : "submission-generation-ended"), ct);
-            return ended > 0;
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
     public async Task ReconcileLegacyRemoteControlRowsAsync(CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -358,29 +315,18 @@ public sealed class RemoteControlRecoveryService
         var row = await db.SessionQueuedMessages.FirstOrDefaultAsync(m => m.Id == requestId, ct);
         if (row is null || row.AgentSessionId != sessionId)
             return RemoteControlArmResult.WithheldUnknown;
-        if (row.Status != QueuedMessageStatus.Pending)
-            return row.MaintenanceResult ?? RemoteControlArmResult.WithheldUnknown;
 
         var session = await db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
         if (session is null)
             return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldUnknown, "missing-session", ct);
 
+        if (!RemoteControlPolicy.Permits(session.AgentKind))
+            return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldCapability, "kind-not-capable", ct);
+
         var currentGeneration = SessionGeneration.Normalize(session.StartedAt);
         if (row.MaintenanceAcceptedStartedAt is not { } stamped
             || !SessionGeneration.Equal(stamped, currentGeneration))
             return await FinishArmAsync(db, row, RemoteControlArmResult.SupersededGeneration, "generation-mismatch", ct);
-
-        // A durable submission intent can outlive the executor. The current generation may
-        // still have received the command, so another executor must never write it again.
-        if (row.SubmissionStartedAt is not null)
-        {
-            if (session.Status == SessionStatus.Stopped)
-                return await FinishArmAsync(db, row, RemoteControlArmResult.SupersededGeneration, "submission-generation-ended", ct);
-            return RemoteControlArmResult.SubmissionStarted;
-        }
-
-        if (!RemoteControlPolicy.Permits(session.AgentKind))
-            return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldCapability, "kind-not-capable", ct);
 
         if (session.Status == SessionStatus.Stopping)
             return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldStopping, "stopping", ct);
@@ -771,9 +717,8 @@ public sealed class RemoteControlRecoveryService
         if (await BeforePersistInvoke("arm-result", ct))
             return row.MaintenanceResult ?? RemoteControlArmResult.Requested;
 
-        var now = UtcNow();
         row.MaintenanceResult = unconfirmed ? RemoteControlArmResult.ArmUnconfirmed : result;
-        row.MaintenanceResultAt = now;
+        row.MaintenanceResultAt = UtcNow();
         row.MaintenanceEvidence = Truncate(evidence, 500);
         if (closeSlot)
             row.MaintenanceSlotActive = false;
@@ -787,12 +732,7 @@ public sealed class RemoteControlRecoveryService
             or RemoteControlArmResult.ArmUnconfirmed)
         {
             row.Status = QueuedMessageStatus.Sent;
-            row.SentAt ??= now;
-        }
-        if (row.MaintenanceResult == RemoteControlArmResult.SupersededGeneration && row.SubmissionStartedAt is not null)
-        {
-            row.DeliveryVerdict = DeliveryVerdict.Uncertain;
-            row.DeliveryVerdictAt = now;
+            row.SentAt ??= UtcNow();
         }
 
         await db.SaveChangesAsync(ct);

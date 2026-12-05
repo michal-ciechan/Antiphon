@@ -207,7 +207,6 @@ public class PolicyRefreshServiceTests
     [Test]
     public async Task Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep()
     {
-        const string queuedPrompt = "Keep this pending until the policy session resumes.\nDeliver the complete second line.";
         await using var h = await CreateHarnessAsync();
         await SeedRelaunchReadyAsync(h);
         var queue = h.Provider.GetRequiredService<AgentSessionLaunchQueue>();
@@ -240,13 +239,8 @@ public class PolicyRefreshServiceTests
             stopped.Status.ShouldBe(SessionStatus.Stopped);
             stopped.TerminationSource.ShouldBe(SessionTerminationSource.PolicyRefresh);
             stopped.StartedAt.ShouldBe(original.StartedAt);
+            stopped.ComposedBundleStamp.ShouldBe(original.ComposedBundleStamp);
             stopped.InstructionFileStamp.ShouldBe(original.InstructionFileStamp);
-            await h.Queue.EnqueueAsync(h.SessionId, queuedPrompt, MessageSendMode.WhenIdle, CancellationToken.None);
-            var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == h.SessionId);
-            pending.Body.ShouldBe(queuedPrompt);
-            pending.Status.ShouldBe(QueuedMessageStatus.Pending);
-            pending.DeliveryAttempts.ShouldBe(0);
-            (await control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None)).Pending.ShouldBeTrue();
             (await db.AgentIncidents.AnyAsync(i => i.AgentId == h.AgentId
                 && (i.Kind == AgentIncidentKind.PolicyRefreshed
                     || i.Kind == AgentIncidentKind.PolicyDriftNotified
@@ -258,7 +252,7 @@ public class PolicyRefreshServiceTests
             queue.Unregister(h.SessionId);
         }
 
-        var attempted = await h.SeedPendingMessageAsync("Await the uncertain delivery verdict.", deliveryAttempts: 1);
+        var pendingId = await h.SeedPendingMessageAsync("Keep the untouched prompt queued.");
         (await SweepAsync(h)).ShouldBe(0);
         await using (var scope = h.Provider.CreateAsyncScope())
         {
@@ -268,11 +262,13 @@ public class PolicyRefreshServiceTests
             conflict.StatusCode.ShouldBe(409);
             conflict.Code.ShouldBe(PolicyRefreshService.SessionWorkingCode);
         }
-        await h.Queue.CancelAsync(h.SessionId, attempted, CancellationToken.None);
+        var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == pendingId);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.DeliveryAttempts.ShouldBe(0);
+        await h.Queue.CancelAsync(h.SessionId, pendingId, CancellationToken.None);
 
-        (await SweepAsync(h)).ShouldBe(1, "releasing the cleanup owner must make the stopped policy relaunch retryable");
+        (await SweepAsync(h)).ShouldBe(1, "once cleanup and the queue are clear, the stopped policy generation can relaunch");
         await WaitForLaunchAsync(h);
-        await h.Queue.OnTurnEndAsync(h.SessionId, CancellationToken.None);
         (await SweepAsync(h)).ShouldBe(0);
         h.Adapter.KillCount.ShouldBe(1);
         var adapter = Factory(h).Created.ShouldHaveSingleItem();
@@ -281,166 +277,15 @@ public class PolicyRefreshServiceTests
         var resumed = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
         resumed.StartedAt.ShouldBeGreaterThan(original.StartedAt);
         resumed.Status.ShouldBe(SessionStatus.Running);
-        var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
-            && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync();
-        prompts.Count.ShouldBe(2);
-        var policyPrompt = prompts.Where(text => text != queuedPrompt).ShouldHaveSingleItem();
+        var prompt = (await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
+            && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync()).ShouldHaveSingleItem();
         var boardApi = InstructionBundles.All[InstructionBundles.BoardApi];
         var expected = ChannelPreamble.WithSessionTag(
             "[resume-receipt] " + ChannelPreamble.PolicyRefreshResumeBody($"board-api added v{boardApi.Version}; AGENTS.md changed"),
             h.SessionId);
-        Regex.Replace(policyPrompt!, @"\[resume-receipt:[0-9a-f]{32}\]", "[resume-receipt]").ShouldBe(expected);
+        Regex.Replace(prompt.ShouldNotBeNull(), @"\[resume-receipt:[0-9a-f]{32}\]", "[resume-receipt]").ShouldBe(expected);
         (await db.AgentIncidents.CountAsync(i => i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.PolicyRefreshed))
             .ShouldBe(1);
-    }
-
-    [Test]
-    [Arguments("stopped")]
-    [Arguments("resumed")]
-    [Arguments("legacy-superseded")]
-    public async Task Policy_refresh_releases_interrupted_remote_control_arm_after_generation_ends(string recovery)
-    {
-        var supervisorResumes = recovery != "stopped";
-        await using var rc = await CreateRemoteControlHarnessAsync();
-        var h = rc.Inner;
-        await SeedRelaunchReadyAsync(h);
-        var generation = rc.Generation;
-        var armId = (await rc.ReserveAsync()).ShouldNotBeNull();
-        rc.Recovery.HoldDuringIo = () => throw new OperationCanceledException("arm executor stopped after commit");
-        await Should.ThrowAsync<OperationCanceledException>(() => rc.ExecuteAsync(armId));
-        rc.Recovery.HoldDuringIo = null;
-
-        await using var db = CreateContext();
-        var submitted = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == armId);
-        submitted.Status.ShouldBe(QueuedMessageStatus.Pending);
-        submitted.MaintenanceResult.ShouldBe(RemoteControlArmResult.SubmissionStarted);
-        submitted.SubmissionStartedAt.ShouldNotBeNull();
-        submitted.MaintenanceSlotActive.ShouldBeTrue();
-
-        await using (var scope = h.Provider.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<AgentSessionService>().KillAsync(
-                h.SessionId, supervisorResumes ? SessionTerminationSource.ProcessExit : SessionTerminationSource.PolicyRefresh,
-                CancellationToken.None);
-        }
-        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId)).Status.ShouldBe(SessionStatus.Stopped);
-
-        if (supervisorResumes)
-        {
-            await db.AgentSupervisionStates.Where(s => s.AgentId == h.AgentId)
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.NextRestartAt, DateTime.UtcNow.AddMinutes(-1)));
-            await using (var scope = h.Provider.CreateAsyncScope())
-                (await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().TickAsync(default)).ShouldBe(1);
-            await WaitForLaunchAsync(h);
-            var resumed = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
-            resumed.Status.ShouldBe(SessionStatus.Running);
-            resumed.StartedAt.ShouldBeGreaterThan(generation);
-            var adapter = Factory(h).Created.ShouldHaveSingleItem();
-            adapter.StartedArgs.ShouldContain("--resume");
-            rc.Runner.Bind(h.SessionId, adapter, resumed.StartedAt);
-            h.Runtime.SetTestTranscriptBound(h.SessionId, true);
-            await h.Queue.FlushSessionAsync(h.SessionId, default);
-            var recovered = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == armId);
-            recovered.Status.ShouldBe(QueuedMessageStatus.Sent);
-            recovered.MaintenanceSlotActive.ShouldBeFalse();
-            recovered.DeliveryVerdict.ShouldBe(DeliveryVerdict.Uncertain);
-            if (recovery == "legacy-superseded")
-            {
-                // Model the receipt saved by the prior executor after it closed the slot.
-                await db.SessionQueuedMessages.Where(m => m.Id == armId)
-                    .ExecuteUpdateAsync(set => set
-                        .SetProperty(m => m.DeliveryVerdict, (DeliveryVerdict?)null)
-                        .SetProperty(m => m.DeliveryVerdictAt, (DateTime?)null));
-            }
-            await File.WriteAllTextAsync(Path.Combine(h.TempRoot, "workspace", "AGENTS.md"), "floor v3\n");
-        }
-
-        await using var refreshScope = h.Provider.CreateAsyncScope();
-        var control = refreshScope.ServiceProvider.GetRequiredService<AgentControlService>();
-        try
-        {
-            var refreshed = await control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None);
-            refreshed.Refreshed.ShouldBeTrue();
-        }
-        finally
-        {
-            await WaitForLaunchAsync(h);
-        }
-
-        var settled = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == armId);
-        settled.Status.ShouldBe(QueuedMessageStatus.Sent);
-        settled.MaintenanceResult.ShouldBe(RemoteControlArmResult.SupersededGeneration);
-        settled.MaintenanceSlotActive.ShouldBeFalse();
-        settled.SubmissionStartedAt.ShouldBe(submitted.SubmissionStartedAt);
-        settled.DeliveryVerdict.ShouldBe(DeliveryVerdict.Uncertain);
-        settled.DeliveryVerdictAt.ShouldNotBeNull();
-        settled.DeliveryAttempts.ShouldBe(0);
-        rc.Runner.ConditionalCalls.ShouldBeEmpty();
-        rc.Runner.RawInputs.ShouldBeEmpty();
-        h.Adapter.SubmittedBodies.ShouldBeEmpty();
-        Factory(h).Created.Count.ShouldBe(supervisorResumes ? 2 : 1);
-
-        var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
-            && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync();
-        var policyPrompt = prompts.ShouldHaveSingleItem();
-        var delta = supervisorResumes
-            ? "AGENTS.md changed"
-            : $"board-api added v{InstructionBundles.All[InstructionBundles.BoardApi].Version}; AGENTS.md changed";
-        var expected = ChannelPreamble.WithSessionTag(
-            "[resume-receipt] " + ChannelPreamble.PolicyRefreshResumeBody(delta), h.SessionId);
-        Regex.Replace(policyPrompt!, @"\[resume-receipt:[0-9a-f]{32}\]", "[resume-receipt]").ShouldBe(expected);
-    }
-
-    [Test]
-    public async Task Policy_refresh_blocks_live_remote_control_submission_on_current_generation()
-    {
-        await using var rc = await CreateRemoteControlHarnessAsync();
-        var h = rc.Inner;
-        await SeedRelaunchReadyAsync(h);
-        var generation = rc.Generation;
-        var armId = (await rc.ReserveAsync()).ShouldNotBeNull();
-        var submissionCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseArm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        rc.Recovery.HoldDuringIo = async () =>
-        {
-            submissionCommitted.SetResult();
-            await releaseArm.Task;
-            throw new OperationCanceledException("end the live arm witness");
-        };
-        var arm = rc.ExecuteAsync(armId);
-        try
-        {
-            await submissionCommitted.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            (await SweepAsync(h)).ShouldBe(0);
-            await using var scope = h.Provider.CreateAsyncScope();
-            var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
-            var conflict = await Should.ThrowAsync<ConflictException>(
-                () => control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None));
-            conflict.StatusCode.ShouldBe(409);
-            conflict.Code.ShouldBe(PolicyRefreshService.SessionWorkingCode);
-        }
-        finally
-        {
-            releaseArm.SetResult();
-            await Should.ThrowAsync<OperationCanceledException>(() => arm);
-            await WaitForLaunchAsync(h);
-        }
-
-        rc.Recovery.HoldDuringIo = null;
-        (await rc.ExecuteAsync(armId)).ShouldBe(RemoteControlArmResult.SubmissionStarted);
-        rc.Runner.ConditionalCalls.ShouldBeEmpty();
-        await using var db = CreateContext();
-        var live = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
-        live.Status.ShouldBe(SessionStatus.Running);
-        live.StartedAt.ShouldBe(generation);
-        h.Adapter.Killed.ShouldBeFalse();
-        Factory(h).Created.ShouldBeEmpty();
-        var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == armId);
-        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
-        pending.MaintenanceResult.ShouldBe(RemoteControlArmResult.SubmissionStarted);
-        pending.SubmissionStartedAt.ShouldNotBeNull();
-        pending.MaintenanceSlotActive.ShouldBeTrue();
-        pending.DeliveryVerdict.ShouldBeNull();
     }
 
     [Test]
@@ -863,44 +708,27 @@ public class PolicyRefreshServiceTests
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
-            ConfigureServices = services => ConfigureLaunch(services, kind),
-        });
-
-    private static async Task<RemoteControlRecoveryHarness> CreateRemoteControlHarnessAsync()
-    {
-        var h = await RemoteControlRecoveryHarness.CreateAsync(
-            extraServices: services => ConfigureLaunch(services, "ClaudeCode"));
-        h.Runner.TranscriptPull = async (id, ct) =>
-        {
-            await using var db = CreateContext();
-            var generation = await db.AgentSessions.Where(s => s.Id == id)
-                .Select(s => s.StartedAt).SingleAsync(ct);
-            return new(id, [], 0, AcceptedStartedAt: generation,
-                Readiness: new("Ready", "policy-refresh-arm-recovery", 0, 0));
-        };
-        return h;
-    }
-
-    private static void ConfigureLaunch(IServiceCollection services, string kind)
-    {
-        services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
-            new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new AgentRegistrySettings
+            ConfigureServices = services =>
             {
-                DefaultDefinition = "fake",
-                Definitions =
-                {
-                    ["fake"] = new AgentDefinition
+                services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
+                    new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new AgentRegistrySettings
                     {
-                        Kind = kind,
-                        Exe = OperatingSystem.IsWindows()
-                            ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
-                            : "/bin/sh",
-                    },
-                },
-            }));
-        services.AddSingleton<IAgentProtocolAdapterFactory>(sp =>
-            new RegisteringAdapterFactory(sp.GetRequiredService<AgentSessionRuntime>()));
-    }
+                        DefaultDefinition = "fake",
+                        Definitions =
+                        {
+                            ["fake"] = new AgentDefinition
+                            {
+                                Kind = kind,
+                                Exe = OperatingSystem.IsWindows()
+                                    ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
+                                    : "/bin/sh",
+                            },
+                        },
+                    }));
+                services.AddSingleton<IAgentProtocolAdapterFactory>(sp =>
+                    new RegisteringAdapterFactory(sp.GetRequiredService<AgentSessionRuntime>()));
+            },
+        });
 
     private static RegisteringAdapterFactory Factory(BridgeQueueHarness h) =>
         (RegisteringAdapterFactory)h.Provider.GetRequiredService<IAgentProtocolAdapterFactory>();
