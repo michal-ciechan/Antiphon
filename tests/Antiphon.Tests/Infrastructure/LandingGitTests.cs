@@ -927,17 +927,33 @@ public sealed class LandingGitTests
         catch (ArgumentException) { return false; }
     }
 
-    private static void KillHolder(string pidFile)
+    private static void KillHolder(string pidFile) =>
+        KillHolder(pidFile, static pid => new HolderProcess(Process.GetProcessById(pid)));
+
+    internal static void KillHolder(string pidFile, Func<int, IHolderProcess> openProcess)
     {
         try
         {
             if (!File.Exists(pidFile)) return;
             if (!int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid) || pid <= 0) return;
-            using var process = Process.GetProcessById(pid);
+            using var process = openProcess(pid);
             if (!process.HasExited) process.Kill(entireProcessTree: true);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { }
+    }
+
+    internal interface IHolderProcess : IDisposable
+    {
+        bool HasExited { get; }
+        void Kill(bool entireProcessTree);
+    }
+
+    private sealed class HolderProcess(Process process) : IHolderProcess
+    {
+        public bool HasExited => process.HasExited;
+        public void Kill(bool entireProcessTree) => process.Kill(entireProcessTree);
+        public void Dispose() => process.Dispose();
     }
 
     private static string[] JournalFiles(string children) =>
