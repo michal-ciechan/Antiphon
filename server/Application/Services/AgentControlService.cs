@@ -224,14 +224,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
             throw new ConflictException("Stop the current conversation before selecting another.", "standing_resume_current_active");
         if (!alreadyLive && herdrState.HerdrFailureHeldAt is not null)
             throw new ConflictException(_herdr.HeldMessage(agent.Name, herdrState), IHerdrLane.HeldCode);
-        var refuseDuringCleanup = !string.IsNullOrWhiteSpace(request.Prompt)
-            || !string.IsNullOrWhiteSpace(request.PolicyRefreshDelta)
-            || request.ResumeSessionId is not null || request.RetryContinuity;
+        var hasLaunchBody = !string.IsNullOrWhiteSpace(request.Prompt)
+            || !string.IsNullOrWhiteSpace(request.PolicyRefreshDelta);
         if (!alreadyLive && Guid.TryParse(agent.PersistentSessionId, out var pendingId) && _launchQueue.Owns(pendingId))
         {
             // A committed terminal row can be visible before the failed launch releases its workspace.
-            if (refuseDuringCleanup)
-                throw StartCleanupPending();
+            await RefuseStartDuringCleanupAsync(
+                pendingId, hasLaunchBody, request.ResumeSessionId is not null || request.RetryContinuity, ct);
             return await _agentService.GetByIdAsync(agent.Id, ct);
         }
 
@@ -349,7 +348,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         {
             sessionId = await StartInteractiveSessionAsync(
                 agent, remoteControlName, request.Fresh, launchEnvOverride, initialPrompt,
-                request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, refuseDuringCleanup,
+                request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, hasLaunchBody,
                 automatic || request.CapacityRecovery, ct,
                 compactionRecoveryId, supervisedFresh, capacityAdmission);
             agent.CurrentCardId = null;
@@ -437,7 +436,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         string? policyRefreshDelta,
         Guid? resumeSessionId,
         bool retryContinuity,
-        bool refuseDuringCleanup,
+        bool hasLaunchBody,
         bool automatic,
         CancellationToken ct,
         Guid? compactionRecoveryId = null,
@@ -601,12 +600,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
             var liveAtReservation = await HasLiveSessionAsync(agent, ct);
             if (liveAtReservation || involved.Any(id => _launchQueue.Owns(id)))
             {
-                if (!fresh && previous?.Id == sourceId)
+                if (!fresh && previous is not null && previous.Id == sourceId)
                 {
                     // A concurrent launch could have failed during preflight. Its cleanup still owns the seat.
-                    if (!liveAtReservation && refuseDuringCleanup)
-                        throw StartCleanupPending();
-                    return previous!.Id;
+                    if (!liveAtReservation)
+                        await RefuseStartDuringCleanupAsync(
+                            previous.Id, hasLaunchBody, resumeSessionId is not null || retryContinuity, ct);
+                    return previous.Id;
                 }
                 throw new ConflictException("A conversation launch already owns this agent.", "standing_resume_current_active");
             }
@@ -1580,8 +1580,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
         return state;
     }
 
-    private static ConflictException StartCleanupPending() =>
-        new("The previous launch is still cleaning up. Retry the same Start request.", "standing_start_cleanup_pending");
+    private async Task RefuseStartDuringCleanupAsync(Guid sessionId, bool hasLaunchBody, bool explicitRecovery, CancellationToken ct)
+    {
+        // A promptless resume of an operator-stopped launch still returns the current row while its worker settles.
+        if (hasLaunchBody || explicitRecovery && await _db.AgentSessions.AnyAsync(
+                s => s.Id == sessionId && s.Status == SessionStatus.Failed, ct))
+            throw new ConflictException(
+                "The previous launch is still cleaning up. Retry the same Start request.", "standing_start_cleanup_pending");
+    }
 
     private async Task<bool> HasLiveSessionAsync(Agent agent, CancellationToken ct)
     {
