@@ -928,7 +928,7 @@ public sealed class GitHubCodeHost(
         pr.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
             ? labels.EnumerateArray().Select(l => l.ValueKind == JsonValueKind.Object ? Text(l, "name") : null).OfType<string>().ToList()
             : [],
-        Time(pr, "updated_at") ?? DateTime.MinValue);
+        Time(pr, "updated_at") ?? DateTime.MinValue, Time(pr, "created_at"));
 
     /// <summary>A comment on a PR, or null for a comment on an issue.</summary>
     public static CodeHostConversationComment? ParseConversationComment(JsonElement comment)
@@ -985,7 +985,8 @@ public sealed class GitHubCodeHost(
             state,
             root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
             Labels: root.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
-                ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null);
+                ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null,
+            UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"));
     }
 
     public static CodeHostChangedFile ParseFile(JsonElement file) => new(

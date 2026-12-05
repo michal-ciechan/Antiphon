@@ -295,7 +295,10 @@ public sealed class ReviewService(
     /// waiting for intake is handed to the executor. A run never resolved through a code host (the
     /// demo data) or already finished is only re-announced.
     /// </summary>
-    public async Task RefreshAsync(Guid id, CancellationToken ct)
+    public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct);
+
+    internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
+        Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -321,7 +324,12 @@ public sealed class ReviewService(
         run.UpdatedAt = now;
 
         // GitHub #64: the PR's review threads (replies, resolved state, other reviewers' comments), before any terminal state.
-        await SyncThreadsAsync(run, now, ct);
+        var sync = await SyncThreadsAsync(run, now, ct);
+        void ReportSync()
+        {
+            if (sync is not null)
+                onSync?.Invoke(pr, now, sync);
+        }
 
         // Merged or closed on the code host: the run ends wherever it stands (design 8.5).
         if (pr.State is CodeHostPullRequestState.Merged or CodeHostPullRequestState.Closed)
@@ -336,9 +344,13 @@ public sealed class ReviewService(
             // CARD-2220: claim, then act. The finish saves only while the run is still unfinished under its write lock, so an
             // overlapping Refresh (the Kafka close event, the poller, a click) that read the same open run saves and posts
             // nothing; the finish comment goes out after the commit, never before the save.
-            if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct)
-                && !run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
-                await FinishCommentAsync(run, finished, ct);
+            if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct))
+            {
+                ReportSync();
+                onChange?.Invoke(pr);
+                if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
+                    await FinishCommentAsync(run, finished, ct);
+            }
             await PublishAsync(id, ct);
             return;
         }
@@ -381,12 +393,16 @@ public sealed class ReviewService(
                 await db.SaveChangesAsync(ct);
                 await PublishAsync(id, ct);
                 executor.Wake();
+                ReportSync();
+                if (moved)
+                    onChange?.Invoke(pr);
                 return;
             }
 
             if (!moved)
             {
                 await db.SaveChangesAsync(ct);
+                ReportSync();
                 await PublishAsync(id, ct);
                 return;
             }
@@ -437,6 +453,9 @@ public sealed class ReviewService(
         await db.SaveChangesAsync(ct);
         if (iterationWrite is not null)
             await iterationWrite.CommitAsync(ct);
+        ReportSync();
+        if (moved)
+            onChange?.Invoke(pr);
         await PublishAsync(id, ct);
         if (trigger is not null)
         {
@@ -1484,17 +1503,18 @@ public sealed class ReviewService(
     }
 
     /// <summary>GitHub #64: a thread sync on its own, for a polling pass that finds nothing else to refresh; saves only on change.</summary>
-    public async Task<int> SyncRunThreadsAsync(Guid id, CancellationToken ct)
+    internal async Task<ReviewThreadSyncResult?> SyncRunThreadsAsync(Guid id, CancellationToken ct)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         var result = await SyncThreadsAsync(run, Now(), ct);
-        if (!db.ChangeTracker.HasChanges())
-            return 0;
-        run.UpdatedAt = Now();
-        await db.SaveChangesAsync(ct);
-        await PublishAsync(id, ct);
-        return (result?.Imported ?? 0) + (result?.Replies ?? 0) + (result?.Resolved ?? 0);
+        if (db.ChangeTracker.HasChanges())
+        {
+            run.UpdatedAt = Now();
+            await db.SaveChangesAsync(ct);
+            await PublishAsync(id, ct);
+        }
+        return result;
     }
 
     /// <summary>

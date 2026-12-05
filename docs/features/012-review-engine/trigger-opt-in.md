@@ -176,6 +176,9 @@ above. It can be built now on the current consumer, dispatcher and poller.
 | `ignored` | Deliberately not used: an event type the engine has no use for (`star`, `fork`, ...), an action on a used type that is known to be irrelevant (for example `pull_request assigned`, `review_requested`, `locked`, `milestoned`, `auto_merge_enabled`), a repo outside scope, or a duplicate delivery. Counted only. |
 | `unrecognised` | One of: the message cannot be decoded; an event type the engine uses (`pull_request`, `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread`, `issue_comment`, `push`) arrives with an action on neither the handled nor the known-irrelevant list; or a field the mapping needs is missing (no PR number, no head SHA). |
 
+Redacted messages are deliberate ignores. If a recognised action throws before it can be applied,
+the existing failed-action counter records the execution error separately from coverage.
+
 An unrecognised event for an in-scope repo is **not dropped**: it triggers a **fallback poll** of that repo,
 coalesced to at most one per repo per 60 seconds. The note records whether the fallback poll then changed anything
 (started a run, refreshed one, handled a command). An unrecognised event whose fallback poll did change something

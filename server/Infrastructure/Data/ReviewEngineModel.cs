@@ -29,8 +29,28 @@ public partial class AppDbContext
 
     public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
 
+    public DbSet<ReviewTriggerCoverageEntry> ReviewTriggerCoverageNotes => Set<ReviewTriggerCoverageEntry>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewTriggerCoverageEntry>(e =>
+        {
+            e.ToTable("review_trigger_coverage_note");
+            e.HasKey(note => note.Id);
+            e.Property(note => note.Id).HasColumnName("id");
+            e.Property(note => note.CreatedAt).HasColumnName("created_at");
+            e.Property(note => note.Kind).HasColumnName("kind");
+            e.Property(note => note.EventType).HasColumnName("event_type");
+            e.Property(note => note.Action).HasColumnName("action");
+            e.Property(note => note.Repo).HasColumnName("repo");
+            e.Property(note => note.Pr).HasColumnName("pr");
+            e.Property(note => note.Reason).HasColumnName("reason");
+            e.Property(note => note.DeliveryId).HasColumnName("delivery_id");
+            e.Property(note => note.Details).HasColumnName("details").HasColumnType("jsonb");
+            e.HasIndex(note => note.CreatedAt);
+            e.HasIndex(note => new { note.Kind, note.EventType, note.Action });
+        });
+
         model.Entity<ReviewConfigObservation>(e =>
         {
             e.ToTable("ReviewConfigObservations");

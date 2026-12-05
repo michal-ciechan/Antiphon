@@ -11033,9 +11033,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 702,
+      "classes": 703,
       "reason": "cap",
-      "owed": 677,
+      "owed": 678,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -11595,6 +11595,7 @@
         "ReviewStoreTests",
         "ReviewTraceExportApiTests",
         "ReviewTranscriptTraceApiTests",
+        "ReviewTriggerCoverageStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -11728,9 +11729,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 701,
+      "classes": 702,
       "reason": "cap",
-      "owed": 676,
+      "owed": 677,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12289,6 +12290,7 @@
         "ReviewStoreTests",
         "ReviewTraceExportApiTests",
         "ReviewTranscriptTraceApiTests",
+        "ReviewTriggerCoverageStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -12724,9 +12726,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 701,
+      "classes": 702,
       "reason": "cap",
-      "owed": 676,
+      "owed": 677,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13285,6 +13287,7 @@
         "ReviewStoreTests",
         "ReviewTraceExportApiTests",
         "ReviewTranscriptTraceApiTests",
+        "ReviewTriggerCoverageStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -13463,9 +13466,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 702,
+      "classes": 703,
       "reason": "cap",
-      "owed": 677,
+      "owed": 678,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14025,6 +14028,7 @@
         "ReviewStoreTests",
         "ReviewTraceExportApiTests",
         "ReviewTranscriptTraceApiTests",
+        "ReviewTriggerCoverageStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -14432,10 +14436,11 @@
     },
     {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "TaskPlatformDispatchTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
@@ -14445,7 +14450,8 @@
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
-        "GrokRulesLiveMappedDispatchTests"
+        "GrokRulesLiveMappedDispatchTests",
+        "TaskPlatformDispatchTests"
       ]
     },
     {
@@ -17378,9 +17384,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 655,
+      "classes": 656,
       "reason": "cap",
-      "owed": 630,
+      "owed": 631,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -17871,6 +17877,7 @@
         "ReviewMirrorCheckoutTests",
         "ReviewModelCacheTests",
         "ReviewModelRoutingTests",
+        "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
@@ -18737,9 +18744,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 603,
+      "classes": 604,
       "reason": "cap",
-      "owed": 578,
+      "owed": 579,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -19215,6 +19222,7 @@
         "ReviewSignInApiTests",
         "ReviewSourcePinStoreTests",
         "ReviewStoreTests",
+        "ReviewTriggerCoverageStoreTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
@@ -24244,6 +24252,13 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewTriggerCoverageStore.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests",
+        "ReviewTriggerCoverageStoreTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewUnitSplitter.cs",
       "classes": [
         "TreeSitterReviewUnitSplitterTests"
@@ -24885,6 +24900,7 @@
         "C2272HistoricalLocalEvalTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
+        "ReviewKafkaTriggerTests",
         "ReviewOpenGateDtoTests",
         "ReviewPollingApiTests",
         "ReviewRunIntakeApiTests",
@@ -25287,8 +25303,24 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTriggerCoverage.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTriggerDispatcher.cs",
       "classes": [
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewTriggerLedger.cs",
+      "classes": [
+        "HostedPumpCancellationGuardTests",
+        "PromptSpanOutcomeTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests"
       ]
@@ -27291,10 +27323,8 @@
     {
       "path": "server/Application/Services/CardWorkTransitionService.cs",
       "classes": [
-        "CardCompletionAcceptanceUnitTests",
         "CardWorkTransitionServiceTests",
         "PipelineSpeedIntegrationTests",
-        "RcForcedFullTests",
         "ScheduleCardActionTests"
       ]
     },
@@ -32210,7 +32240,8 @@
       "path": "server/Application/Settings/ReviewKafkaEventSettings.cs",
       "classes": [
         "ReviewEventWireTests",
-        "ReviewOutboxNodeEffectsTests"
+        "ReviewOutboxNodeEffectsTests",
+        "ReviewPollingApiTests"
       ]
     },
     {
@@ -36405,6 +36436,22 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/ReviewTriggerCoverageStore.cs",
+      "classes": [
+        "BaselineComparerTests",
+        "CheckpointAdmissionBudgetTests",
+        "CheckpointAdmissionContractTests",
+        "CheckpointReceiptSafetyTests",
+        "CheckpointSlotExecutorTests",
+        "CheckpointTaskOwnershipTests",
+        "EvidenceFolderTests",
+        "PhaseJournalKillDiagnosticTests",
+        "ReportMergerTests",
+        "ReportWriterTests",
+        "ReviewTriggerCoverageStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/ReviewWorkflowEditorStore.cs",
       "classes": [
         "Phase9ReviewWorkflowEditorStoreTests"
@@ -39194,7 +39241,7 @@
         "KafkaInboundCommitTests",
         "ReviewEngineRouteDocumentationTests",
         "ReviewPackComparisonTests",
-        "TaskPlatformDispatchTests",
+        "ReviewPollingApiTests",
         "TrackerSyncNotifierTests"
       ]
     },
