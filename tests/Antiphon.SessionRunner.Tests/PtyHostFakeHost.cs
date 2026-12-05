@@ -27,17 +27,11 @@ internal static class PtyHostFakeHost
         var host = Path.Combine(source, "fakePtyHost.exe");
         File.Copy(sleep, host);
         var script = Path.Combine(source, PtyHostLauncher.HostExeName);
-        var pidPath = Path.Combine(root, "fake-host.pid");
         File.WriteAllText(script,
             "#!/bin/sh\n"
             + "\"$(dirname \"$0\")/fakePtyHost.exe\" 60 </dev/null >/dev/null 2>&1 &\n"
-            + "child=$!\n"
-            + $"if ! echo \"$child\" > '{pidPath}.tmp' || ! mv '{pidPath}.tmp' '{pidPath}'; then\n"
-            + "    kill \"$child\" 2>/dev/null\n"
-            + "    wait \"$child\" 2>/dev/null\n"
-            + "    exit 1\n"
-            + "fi\n"
-            + "echo \"$child\"\n"
+            + $"echo $! > '{Path.Combine(root, "fake-host.pid")}'\n"
+            + "echo $!\n"
             + "exit 0\n");
         File.WriteAllText(Path.Combine(source, "Antiphon.PtyHost.deps.json"), """{ "c1653": ["fakePtyHost.exe"] }""");
         const UnixFileMode executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute

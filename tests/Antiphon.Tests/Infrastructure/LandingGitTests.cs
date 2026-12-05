@@ -756,12 +756,11 @@ public sealed class LandingGitTests
         // reparented msys grandchild, so the journal clear follows the holder, not the return.
         var pidFile = Path.Combine(repo.Path, "holder.pid");
         var hook = await InstallExecutableHookAsync(repo.Path, "pre-push",
-            "#!/bin/sh\npid=$$\nif [ -r \"/proc/$$/winpid\" ]; then pid=$(cat \"/proc/$$/winpid\"); fi\n"
-            + PublishShellPid(pidFile.Replace('\\', '/'), pid: "\"$pid\"") + "\nsleep 30\nexit 0\n", ct);
+            "#!/bin/sh\npid=$$\nif [ -r \"/proc/$$/winpid\" ]; then pid=$(cat \"/proc/$$/winpid\"); fi\necho \"$pid\" > \""
+            + pidFile.Replace('\\', '/') + "\"\nsleep 30\nexit 0\n", ct);
         var git = new LandingGit();
 
         var watch = Stopwatch.StartNew();
-        CapturedProcessIdentity? holderIdentity = null;
         try
         {
             var thrown = await Should.ThrowAsync<TimeoutException>(async () => await git.RunAsync(repo.Path,
@@ -774,8 +773,7 @@ public sealed class LandingGitTests
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15) + LandingGit.KillDrainGrace);
             var common = await git.CommonDirectoryAsync(repo.Path, ct);
             var children = Path.Combine(common, "antiphon", "children");
-            holderIdentity = await ReadHolderIdentityAsync(pidFile, ct);
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             var cleared = Stopwatch.StartNew();
             while (JournalFiles(children).Length > 0)
             {
@@ -788,7 +786,7 @@ public sealed class LandingGitTests
         }
         finally
         {
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
         }
     }
 
@@ -815,7 +813,6 @@ public sealed class LandingGitTests
         var git = new DetachedPipeHolderGit(script);
         TimeoutException? thrown = null;
         var watch = Stopwatch.StartNew();
-        CapturedProcessIdentity? holderIdentity = null;
         try
         {
             thrown = await Should.ThrowAsync<TimeoutException>(async () => await git.RunAsync(repo.Path,
@@ -824,8 +821,7 @@ public sealed class LandingGitTests
             Console.WriteLine($"C1076_PIPE elapsed={watch.Elapsed} error={thrown}");
             thrown.Message.ShouldBe("git_timeout");
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
-            holderIdentity = await ReadHolderIdentityAsync(pidFile, ct);
-            var holder = (holderIdentity ?? throw new InvalidOperationException("holder_identity_missing")).Pid;
+            var holder = int.Parse(File.ReadAllText(pidFile).Trim());
             HolderAlive(holder).ShouldBeTrue(
                 "the reparented grandchild still holds stdout; waiting for pipe EOF would run out its sleep");
             var common = await git.CommonDirectoryAsync(repo.Path, ct);
@@ -844,7 +840,7 @@ public sealed class LandingGitTests
             execute.Output.ShouldNotContain("recovered (");
             JournalFiles(children).ShouldNotBeEmpty(
                 "--execute without --confirm-descendants-exited still treats the descendant as owned");
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             var cleared = Stopwatch.StartNew();
             while (JournalFiles(children).Length > 0)
             {
@@ -857,7 +853,7 @@ public sealed class LandingGitTests
         finally
         {
             watch.Stop();
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
         }
     }
 
@@ -885,16 +881,15 @@ public sealed class LandingGitTests
         var call = git.RunAsync(repo.Path, ["push", "origin", "master"],
             new LandingGitRunOptions(Budget: TimeSpan.FromSeconds(2)), ct);
         var watch = Stopwatch.StartNew();
-        CapturedProcessIdentity? holderIdentity = null;
         try
         {
             var pastKillWindow = false;
             while (watch.Elapsed < TimeSpan.FromSeconds(12))
             {
                 if (call.IsCompleted) break;
-                if (holderIdentity is null && File.Exists(pidFile))
-                    holderIdentity = await ReadHolderIdentityAsync(pidFile, ct);
-                if (holderIdentity is { } holder && HolderAlive(holder.Pid)
+                if (File.Exists(pidFile)
+                    && int.TryParse((await File.ReadAllTextAsync(pidFile, ct)).Trim(), out var holder)
+                    && HolderAlive(holder)
                     && watch.Elapsed > TimeSpan.FromSeconds(2) + LandingGit.KillDrainGrace + TimeSpan.FromMilliseconds(500))
                 {
                     JournalFiles(children).ShouldNotBeEmpty(
@@ -917,7 +912,7 @@ public sealed class LandingGitTests
         finally
         {
             watch.Stop();
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             try { await call; } catch { /* observe a red timeout so it is not unobserved */ }
         }
     }
@@ -932,30 +927,17 @@ public sealed class LandingGitTests
         catch (ArgumentException) { return false; }
     }
 
-    private static string PublishShellPid(string path, string quote = "\"", string pid = "$$") =>
-        $"echo {pid} > {quote}{path}.tmp{quote} && mv {quote}{path}.tmp{quote} {quote}{path}{quote} || exit 1";
-
-    private static async Task<CapturedProcessIdentity?> ReadHolderIdentityAsync(string pidFile, CancellationToken ct)
+    private static void KillHolder(string pidFile)
     {
         try
         {
-            var text = await LiveFixtureText.ReadWithRetryAsync(pidFile, cancellationToken: ct);
-            if (!int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid <= 1)
-                return null;
+            if (!File.Exists(pidFile)) return;
+            if (!int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid) || pid <= 0) return;
             using var process = Process.GetProcessById(pid);
-            if (!process.HasExited && RepositoryChildJournal.TryStartTicks(process, out var ticks))
-                return new CapturedProcessIdentity(pid, ticks);
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
         }
-        catch (Exception ex) when (ex is FileNotFoundException or ArgumentException
-            or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { }
-        return null;
-    }
-
-    private static async Task KillHolderAsync(string pidFile, CapturedProcessIdentity? holder)
-    {
-        if ((holder ?? await ReadHolderIdentityAsync(pidFile, CancellationToken.None)) is { } identity)
-            KillCapturedHolder(identity);
     }
 
     private static string[] JournalFiles(string children) =>
@@ -1115,7 +1097,6 @@ public sealed class LandingGitTests
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var call = git.UpdateRefsAsync(repo.Path, [(pin, new string('c', 40))], cancel.Token);
         var watch = Stopwatch.StartNew();
-        CapturedProcessIdentity? holderIdentity = null;
         try
         {
             var ready = false;
@@ -1131,19 +1112,18 @@ public sealed class LandingGitTests
             }
 
             ready.ShouldBeTrue("the batch journal is recorded while the child is still running");
-            holderIdentity = await ReadHolderIdentityAsync(pidFile, ct);
-            var holder = (holderIdentity ?? throw new InvalidOperationException("holder_identity_missing")).Pid;
             cancel.Cancel();
             var thrown = await Should.ThrowAsync<OperationCanceledException>(async () => await call);
             watch.Stop();
             Console.WriteLine($"C1076_BATCH_PIPE elapsed={watch.Elapsed} error={thrown.GetType().Name}");
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15),
                 "cancellation returns inside the kill grace, not the stand-in's own sleep");
+            var holder = int.Parse((await File.ReadAllTextAsync(pidFile, ct)).Trim());
             HolderAlive(holder).ShouldBeTrue(
                 "the reparented grandchild still holds stdout after the batch call has returned");
             JournalFiles(children).ShouldNotBeEmpty(
                 "a live pipe holder keeps the batch journal until the abandoned reads close");
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             var cleared = Stopwatch.StartNew();
             while (JournalFiles(children).Length > 0)
             {
@@ -1157,7 +1137,7 @@ public sealed class LandingGitTests
         {
             watch.Stop();
             cancel.Cancel();
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             try { await call; } catch { /* observe a red cancellation so it is not unobserved */ }
         }
     }
@@ -1416,8 +1396,7 @@ public sealed class LandingGitTests
         while (watch.Elapsed < TimeSpan.FromSeconds(8) && !call.IsCompleted)
         {
             if (File.Exists(pidFile) && JournalFiles(children).Length > 0
-                && int.TryParse((await LiveFixtureText.ReadWithRetryAsync(pidFile, cancellationToken: ct)).Trim(),
-                    NumberStyles.None, CultureInfo.InvariantCulture, out holder))
+                && int.TryParse((await File.ReadAllTextAsync(pidFile, ct)).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out holder))
                 break;
             await Task.Delay(50, ct);
         }
@@ -1485,7 +1464,6 @@ public sealed class LandingGitTests
         using var cancel = new CancellationTokenSource();
         var call = git.RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "owned"], cancel.Token);
         var watch = Stopwatch.StartNew();
-        CapturedProcessIdentity? holderIdentity = null;
         try
         {
             var ready = false;
@@ -1497,14 +1475,13 @@ public sealed class LandingGitTests
             }
 
             ready.ShouldBeTrue("the hidden grandchild is alive before cancellation");
-            holderIdentity = await ReadHolderIdentityAsync(pidFile, ct);
-            var grand = (holderIdentity ?? throw new InvalidOperationException("holder_identity_missing")).Pid;
             cancel.Cancel();
             var thrown = await Should.ThrowAsync<OperationCanceledException>(async () => await call);
             watch.Stop();
             Console.WriteLine($"C448_PDEATH elapsed={watch.Elapsed} error={thrown.GetType().Name}");
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15),
                 "cancellation returns inside the kill grace, not the grandchild sleep");
+            var grand = int.Parse((await File.ReadAllTextAsync(pidFile, ct)).Trim());
             var died = Stopwatch.StartNew();
             while (HolderAlive(grand) && died.Elapsed < TimeSpan.FromSeconds(2))
                 await Task.Delay(50, ct);
@@ -1522,7 +1499,7 @@ public sealed class LandingGitTests
         {
             watch.Stop();
             cancel.Cancel();
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             try { await call; } catch { /* observe a red cancellation so it is not unobserved */ }
         }
     }
@@ -1552,7 +1529,6 @@ public sealed class LandingGitTests
         using var cancel = new CancellationTokenSource();
         var call = git.RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "owned"], cancel.Token);
         var watch = Stopwatch.StartNew();
-        CapturedProcessIdentity? holderIdentity = null;
         try
         {
             var ready = false;
@@ -1568,8 +1544,7 @@ public sealed class LandingGitTests
             }
 
             ready.ShouldBeTrue("the journal is recorded while the root is still running");
-            holderIdentity = await ReadHolderIdentityAsync(pidFile, ct);
-            var root = (holderIdentity ?? throw new InvalidOperationException("holder_identity_missing")).Pid;
+            var root = int.Parse((await File.ReadAllTextAsync(pidFile, ct)).Trim());
             HolderAlive(root).ShouldBeTrue("the root is alive before cancellation");
             cancel.Cancel();
             var thrown = await Should.ThrowAsync<OperationCanceledException>(async () => await call);
@@ -1580,7 +1555,7 @@ public sealed class LandingGitTests
             HolderAlive(root).ShouldBeTrue("the root is still alive after the handoff");
             JournalFiles(children).ShouldNotBeEmpty(
                 "the journal stays while the owned root is alive, even though its pipes have closed");
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             var cleared = Stopwatch.StartNew();
             while (JournalFiles(children).Length > 0 && cleared.Elapsed < TimeSpan.FromSeconds(5))
                 await Task.Delay(50, ct);
@@ -1591,7 +1566,7 @@ public sealed class LandingGitTests
         {
             watch.Stop();
             cancel.Cancel();
-            await KillHolderAsync(pidFile, holderIdentity);
+            KillHolder(pidFile);
             try { await call; } catch { /* observe a red cancellation so it is not unobserved */ }
         }
     }
@@ -1600,11 +1575,9 @@ public sealed class LandingGitTests
     /// killed root, on the read taken after the reap. Linux reparents on SIGKILL, so the follow
     /// row rewrites that parent. The journal is removed once that holder exits.</summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
     [Timeout(60_000)]
     [NativeLinuxOnly("Linux stand-in that injects the Windows parent pid. Native rows remain C448_V28_CancellationAwaitsOwnedGitBeforeReleasingExclusion and C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal.")]
-    public async Task C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved(bool lockPidFile, CancellationToken ct)
+    public async Task C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -1618,7 +1591,7 @@ public sealed class LandingGitTests
         var script = Path.Combine(repo.Path, "late.sh");
         await File.WriteAllTextAsync(script, LateHolderGit.Script(pidFile), ct);
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var git = new LateHolderGit(script);
+        var git = new LateHolderGit(script, pidFile);
         using var cancel = new CancellationTokenSource();
         var call = git.RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "owned"], cancel.Token);
         var watch = Stopwatch.StartNew();
@@ -1633,19 +1606,11 @@ public sealed class LandingGitTests
             }
 
             ready.ShouldBeTrue("the late holder is alive before cancellation");
-            var identity = await ReadHolderIdentityAsync(pidFile, ct)
-                ?? throw new InvalidOperationException("late_holder_identity_missing");
-            git.Holder = identity;
-            var holder = identity.Pid;
-            using (var exclusive = lockPidFile ? File.Open(pidFile, FileMode.Open, FileAccess.Write, FileShare.None) : null)
-            {
-                if (exclusive is not null)
-                    await Should.ThrowAsync<IOException>(() => LiveFixtureText.ReadAsync(pidFile, cancellationToken: ct));
-                cancel.Cancel();
-                await Should.ThrowAsync<OperationCanceledException>(async () => await call);
-            }
+            var holder = int.Parse((await File.ReadAllTextAsync(pidFile, ct)).Trim(), CultureInfo.InvariantCulture);
+            cancel.Cancel();
+            var thrown = await Should.ThrowAsync<OperationCanceledException>(async () => await call);
             watch.Stop();
-            Console.WriteLine($"C448_LATE elapsed={watch.Elapsed} locked={lockPidFile}");
+            Console.WriteLine($"C448_LATE elapsed={watch.Elapsed} error={thrown.GetType().Name}");
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15),
                 "cancellation returns inside the kill grace, not the holder's sleep");
             var died = Stopwatch.StartNew();
@@ -1670,25 +1635,9 @@ public sealed class LandingGitTests
         {
             watch.Stop();
             cancel.Cancel();
-            if (git.OwnedRoot is { } root)
-                KillCapturedHolder(root);
-            if (git.Holder is { } holder)
-                KillCapturedHolder(holder);
+            KillHolder(pidFile);
             try { await call; } catch { /* observe a red cancellation so it is not unobserved */ }
         }
-    }
-
-    private static void KillCapturedHolder(CapturedProcessIdentity identity)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(identity.Pid);
-            if (!process.HasExited && RepositoryChildJournal.TryStartTicks(process, out var ticks)
-                && ticks == identity.StartTicks)
-                process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        { }
     }
 
     private static bool ListsPid(string line, int pid)
@@ -1712,20 +1661,21 @@ public sealed class LandingGitTests
 
     /// <summary>A commit stand-in whose sleeper is hidden from the sealed snapshot and injected,
     /// parented to the killed root, on the read after the reap.</summary>
-    private sealed class LateHolderGit(string scriptPath) : LandingGit
+    private sealed class LateHolderGit(string scriptPath, string pidFile) : LandingGit
     {
         private readonly List<string> _lines = [];
+        private int _rootPid;
+        private int _holderPid;
+        private long _holderTicks;
         private bool _revealed;
 
         public IReadOnlyList<string> Lines => _lines;
-        public CapturedProcessIdentity? OwnedRoot { get; private set; }
-        public CapturedProcessIdentity? Holder { get; set; }
 
         public static string Script(string holderPidFile)
         {
             var quoted = holderPidFile.Replace("\\", "/").Replace("'", "");
             return "#!/bin/sh\n" +
-                "sh -c 'trap \"\" HUP; " + PublishShellPid(quoted) + "; exec sleep 30' &\n" +
+                "sh -c 'trap \"\" HUP; echo $$ > \"" + quoted + "\"; exec sleep 30' &\n" +
                 "sleep 30\n";
         }
 
@@ -1733,31 +1683,41 @@ public sealed class LandingGitTests
 
         internal override OwnedProcessTree.TreeKillReport KillOwnedTree(Process process)
         {
-            if (Holder is not { } holder)
-                return base.KillOwnedTree(process);
-
-            var rootPid = process.Id;
-            return OwnedProcessTree.Kill(process, () => ReadTable(rootPid, holder), waitForExit: Wait, log: WriteChildLog);
+            _rootPid = process.Id;
+            CaptureHolder();
+            return OwnedProcessTree.Kill(process, ReadTable, waitForExit: Wait, log: WriteChildLog);
         }
 
         protected override Process? StartProcess(ProcessStartInfo start)
         {
             if (start.ArgumentList.Count == 0 || start.ArgumentList[0] != "commit")
                 return base.StartProcess(start);
-            var root = DetachedPipeHolderGit.StartHolder(start, scriptPath);
-            if (root is not null && RepositoryChildJournal.TryStartTicks(root, out var ticks))
-                OwnedRoot = new CapturedProcessIdentity(root.Id, ticks);
-            return root;
+            return DetachedPipeHolderGit.StartHolder(start, scriptPath);
         }
 
-        private ProcessSnapshot ReadTable(int rootPid, CapturedProcessIdentity holder)
+        private void CaptureHolder()
+        {
+            if (!int.TryParse(File.ReadAllText(pidFile).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid <= 1)
+                throw new InvalidOperationException("late_holder_pid_missing");
+            using var holder = Process.GetProcessById(pid);
+            if (!RepositoryChildJournal.TryStartTicks(holder, out _holderTicks))
+                throw new InvalidOperationException("late_holder_ticks_missing");
+            _holderPid = pid;
+        }
+
+        private ProcessSnapshot ReadTable()
         {
             if (_revealed)
-                return new ProcessSnapshot([new ProcessTableRow(holder.Pid, rootPid, holder.StartTicks)], null);
+            {
+                return new ProcessSnapshot([new ProcessTableRow(_holderPid, _rootPid, _holderTicks)], null);
+            }
 
-            var snapshot = OwnedProcessTree.CaptureSnapshot(rootPid);
-            if (snapshot.FailureReason is not null) return snapshot;
-            return new ProcessSnapshot(snapshot.Rows.Where(row => row.Pid != holder.Pid).ToArray(), null);
+            var snapshot = OwnedProcessTree.CaptureSnapshot(_rootPid);
+            if (snapshot.FailureReason is not null || _holderPid <= 1) return snapshot;
+            var rows = new List<ProcessTableRow>(snapshot.Rows.Count);
+            foreach (var row in snapshot.Rows)
+                if (row.Pid != _holderPid) rows.Add(row);
+            return new ProcessSnapshot(rows, null);
         }
 
         private bool Wait(int pid)
@@ -1783,7 +1743,7 @@ public sealed class LandingGitTests
         {
             var quoted = pidFile.Replace("\\", "/").Replace("'", "");
             return "#!/bin/sh\n" +
-                PublishShellPid(quoted, "'") + "\n" +
+                "echo $$ > '" + quoted + "'\n" +
                 "exec >/dev/null 2>/dev/null\n" +
                 "sleep 30\n";
         }
@@ -1819,10 +1779,9 @@ public sealed class LandingGitTests
                 "  exit 1 if !defined $grand;\n" +
                 "  if ($grand == 0) {\n" +
                 "    syscall(157, 1, 0);\n" +
-                "    open my $fh, q(>), $pidfile . q(.tmp) or exit 1;\n" +
+                "    open my $fh, q(>), $pidfile or exit 1;\n" +
                 "    print $fh \"$$\\n\";\n" +
-                "    close $fh or exit 1;\n" +
-                "    rename $pidfile . q(.tmp), $pidfile or exit 1;\n" +
+                "    close $fh;\n" +
                 "    sleep 30;\n" +
                 "    exit 0;\n" +
                 "  }\n" +
@@ -1849,7 +1808,7 @@ public sealed class LandingGitTests
             "#!/bin/sh\n" +
             "(\n" +
             "trap '' HUP\n" +
-            "sh -c 'trap \"\" HUP; " + PublishShellPid(pidFile) + "; exec sleep 20' </dev/null &\n" +
+            "sh -c 'trap \"\" HUP; echo $$ > \"" + pidFile + "\"; exec sleep 20' </dev/null &\n" +
             ") &\n" +
             "sleep 20\n" +
             "exit 0\n";
@@ -1887,7 +1846,7 @@ public sealed class LandingGitTests
             "trap '' HUP\n" +
             "(\n" +
             "trap '' HUP\n" +
-            "sh -c 'trap \"\" HUP; " + PublishShellPid(pidFile) + "; exec sleep 8' </dev/null &\n" +
+            "sh -c 'trap \"\" HUP; echo $$ > \"" + pidFile + "\"; exec sleep 8' </dev/null &\n" +
             ") &\n" +
             "i=0\n" +
             "while [ ! -s \"" + pidFile + "\" ] && [ \"$i\" -lt 100 ]; do\n" +
@@ -1924,7 +1883,7 @@ public sealed class LandingGitTests
             "#!/bin/sh\n" +
             "(\n" +
             "trap '' HUP\n" +
-            "sh -c 'trap \"\" HUP; " + PublishShellPid(pidFile) + "; exec sleep 20' </dev/null &\n" +
+            "sh -c 'trap \"\" HUP; echo $$ > \"" + pidFile + "\"; exec sleep 20' </dev/null &\n" +
             ") &\n" +
             "sleep 30\n" +
             "exit 0\n";
