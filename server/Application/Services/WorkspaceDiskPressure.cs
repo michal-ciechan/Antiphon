@@ -51,10 +51,10 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
         if (paths is null && !RunnerRequestIntent.IsDesktopAlias(runnerId)
             && settings.Runners.TryGetValue(runnerId, out var root) && !string.IsNullOrWhiteSpace(root))
             paths = [root, .. knownPaths.Where(path => path != root && LegacyVolume(settings, runnerId, path))];
+        if (failure is not null && (RunnerRequestIntent.IsDesktopAlias(runnerId) || paths is { Count: > 0 }))
+            return $"probe status: {failure}";
         if (paths is not { Count: > 0 })
             return null;
-        if (failure is not null)
-            return $"probe status: {failure}";
 
         var missing = paths.Where(path => !disks.Any(sample => string.Equals(sample.Disk.Path, path, StringComparison.Ordinal))).ToArray();
         return missing.Length == 0 ? null : $"missing or stale readings for {string.Join(", ", missing)}";

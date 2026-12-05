@@ -7,6 +7,7 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Server.Domain.Enums;
+using System.Text.Json;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
@@ -24,11 +25,12 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
-    private sealed class DiskThresholdState
-    {
-        public AlertSeverity? PreviousSeverity { get; set; }
-        public bool WasAtWarningPercent { get; set; }
-    }
+    private readonly string? _diskAlertStatePath;
+    private bool _diskAlertStateLoaded;
+    private bool _diskAlertStateDirty;
+    private sealed record DiskThresholdState(AlertSeverity? Severity, bool AtWarningPercent);
+    private sealed record DiskVolumeState(string Runner, string Volume, DiskThresholdState Threshold);
+    private sealed record DiskAlertState(Dictionary<Guid, AlertRaise> Pending, DiskVolumeState[] Volumes, string[] Outages);
 
     private readonly Dictionary<(string Runner, string Volume), DiskThresholdState> _diskAlerts = [];
     private readonly Dictionary<Guid, AlertRaise> _pendingDiskAlerts = [];
@@ -38,7 +40,8 @@ public sealed class HostStatsPollService : BackgroundService
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
         TimeProvider time, ILogger<HostStatsPollService> logger,
         IOptions<DelegationSettings>? delegation = null, HostLoadCounterCache? historyCounters = null,
-        WorkspaceDiskPressure? diskPressure = null, IServiceScopeFactory? scopes = null)
+        WorkspaceDiskPressure? diskPressure = null, IServiceScopeFactory? scopes = null,
+        IOptions<AgentSessionSettings>? sessions = null)
     {
         _directory = directory;
         _cache = cache;
@@ -51,6 +54,8 @@ public sealed class HostStatsPollService : BackgroundService
         _historyCounters = historyCounters;
         _diskPressure = diskPressure;
         _scopes = scopes;
+        if (sessions is not null)
+            _diskAlertStatePath = Path.Combine(sessions.Value.SessionLogPath, "workspace-disk-alerts.json");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -134,7 +139,7 @@ public sealed class HostStatsPollService : BackgroundService
 
     private async Task PublishDiskAlertsAsync(IEnumerable<string> ids, CancellationToken ct)
     {
-        if (_diskPressure is null || _scopes is null)
+        if (_diskPressure is null || _scopes is null || !await LoadDiskAlertStateAsync(ct))
             return;
         foreach (var id in ids)
         {
@@ -143,13 +148,71 @@ public sealed class HostStatsPollService : BackgroundService
                 ObserveDiskThresholds(id, reading);
         }
 
+        // Preserve the crossing before sending it to alert storage, which may be down.
+        await SaveDiskAlertStateAsync(ct);
         // Each pending crossing keeps its own payload and ID, even after recovery or a
         // new crossing of the same threshold. Intake can persist before acknowledging.
         foreach (var (crossing, alert) in _pendingDiskAlerts.OrderByDescending(entry => entry.Value.Severity).ToArray())
         {
             await using var scope = _scopes.CreateAsyncScope();
             if (await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(crossing, alert, ct))
+            {
                 _pendingDiskAlerts.Remove(crossing);
+                _diskAlertStateDirty = true;
+            }
+        }
+        await SaveDiskAlertStateAsync(ct);
+    }
+
+    private async Task<bool> LoadDiskAlertStateAsync(CancellationToken ct)
+    {
+        if (_diskAlertStateLoaded || _diskAlertStatePath is null)
+            return true;
+        try
+        {
+            await using var file = File.OpenRead(_diskAlertStatePath);
+            var state = await JsonSerializer.DeserializeAsync<DiskAlertState>(file, cancellationToken: ct);
+            if (state is not { Pending: not null, Volumes: not null, Outages: not null })
+                throw new JsonException("Incomplete workspace disk alert state.");
+            foreach (var (id, raise) in state.Pending)
+                _pendingDiskAlerts.Add(id, raise);
+            foreach (var volume in state.Volumes)
+                _diskAlerts.Add((volume.Runner, volume.Volume), volume.Threshold);
+            _diskTelemetryOutages.UnionWith(state.Outages);
+        }
+        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger.LogWarning(ex, "Workspace disk alert state could not be read");
+            return false;
+        }
+        _diskAlertStateLoaded = true;
+        return true;
+    }
+
+    private async Task SaveDiskAlertStateAsync(CancellationToken ct)
+    {
+        if (!_diskAlertStateDirty || _diskAlertStatePath is null)
+            return;
+        var temporary = _diskAlertStatePath + ".tmp";
+        try
+        {
+            var state = new DiskAlertState(_pendingDiskAlerts,
+                _diskAlerts.Select(entry => new DiskVolumeState(entry.Key.Runner, entry.Key.Volume, entry.Value)).ToArray(),
+                _diskTelemetryOutages.ToArray());
+            Directory.CreateDirectory(Path.GetDirectoryName(_diskAlertStatePath)!);
+            await using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None,
+                4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await JsonSerializer.SerializeAsync(file, state, cancellationToken: ct);
+                await file.FlushAsync(ct);
+            }
+            File.Move(temporary, _diskAlertStatePath, overwrite: true);
+            _diskAlertStateDirty = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Workspace disk alert state could not be saved");
         }
     }
 
@@ -157,11 +220,12 @@ public sealed class HostStatsPollService : BackgroundService
     {
         if (warning is null)
         {
-            _diskTelemetryOutages.Remove(id);
+            _diskAlertStateDirty |= _diskTelemetryOutages.Remove(id);
             return;
         }
         if (!_diskTelemetryOutages.Add(id))
             return;
+        _diskAlertStateDirty = true;
         _logger.LogWarning("Runner {RunnerId} disk telemetry unavailable for admission ({Reason})", id, warning);
         _pendingDiskAlerts.Add(Guid.NewGuid(), new AlertRaise(
             AlertSeverity.Warning, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk telemetry is unavailable",
@@ -175,25 +239,24 @@ public sealed class HostStatsPollService : BackgroundService
         var volume = (id, disk.Path);
         AlertSeverity? severity = reading.CriticalPercent ? AlertSeverity.Critical
             : reading.Emergency ? AlertSeverity.Error : reading.Warn ? AlertSeverity.Warning : null;
-        if (!_diskAlerts.TryGetValue(volume, out var alerts))
-        {
-            if (severity is null)
-                return;
-            _diskAlerts.Add(volume, alerts = new DiskThresholdState());
-        }
+        _diskAlerts.TryGetValue(volume, out var previous);
+        var current = severity is null ? null : new DiskThresholdState(severity, reading.WarningPercent);
+        if (current == previous)
+            return;
+        _diskAlertStateDirty = true;
+        if (current is null)
+            _diskAlerts.Remove(volume);
+        else
+            _diskAlerts[volume] = current;
 
-        var crossedWarning = reading.WarningPercent && !alerts.WasAtWarningPercent;
-        var escalated = severity > alerts.PreviousSeverity || alerts.PreviousSeverity is null && severity is not null;
-        alerts.PreviousSeverity = severity;
-        alerts.WasAtWarningPercent = reading.WarningPercent;
+        var crossedWarning = reading.WarningPercent && previous?.AtWarningPercent != true;
+        var escalated = severity > previous?.Severity || previous?.Severity is null && severity is not null;
 
         if (escalated && severity is { } raised)
             QueueAlert(raised);
         // The legacy absolute Error can already be active when the percentage crosses 15%.
         if (crossedWarning && (!escalated || severity != AlertSeverity.Warning))
             QueueAlert(AlertSeverity.Warning);
-        if (severity is null)
-            _diskAlerts.Remove(volume);
 
         void QueueAlert(AlertSeverity level)
         {
