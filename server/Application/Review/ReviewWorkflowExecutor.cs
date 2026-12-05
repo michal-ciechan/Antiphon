@@ -170,6 +170,7 @@ public sealed class ReviewWorkflowExecutor(
                 var parent = nodes[park.Parent.Id];
                 parent.Status = ReviewNodeStatus.Waiting;
                 parent.Summary = park.Parent.Summary;
+                parent.OutputJson = park.Parent.OutputJson;
                 ReviewReviewSteps.WaitForReviewer(nodes[park.Child.Id], output, taskId?.ToString("D"));
                 status = ReviewRunStatus.Queued;
                 waitingOn = ReviewWaitingOn.Bot;
@@ -235,7 +236,9 @@ public sealed class ReviewWorkflowExecutor(
                 .Where(n => n.ItemKey == null && !r.Iterations.Any(i => i.Iteration > n.Iteration))
                 .OrderByDescending(n => n.Sequence)
                 .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
-                .Select(n => n.Kind == ReviewNodeKind.FanOut && n.Status == ReviewNodeStatus.Waiting)
+                .Select(n => n.Kind == ReviewNodeKind.FanOut && (n.Status == ReviewNodeStatus.Waiting
+                    || n.Status == ReviewNodeStatus.Pending && n.OutputJson != null
+                        && EF.Functions.JsonExists(n.OutputJson, ReviewOutboxCapture.ReviewerPollKey)))
                 .FirstOrDefault(),
         }).SingleAsync(ct);
         if (!claim.ResumingPoll)
@@ -342,7 +345,12 @@ public sealed class ReviewWorkflowExecutor(
         var now = Now();
         execution.Kind = node.Kind;
         execution.StartedAt ??= now;
-        if (execution.Status != ReviewNodeStatus.Waiting)
+        if (execution.Status == ReviewNodeStatus.Waiting)
+        {
+            if (execution.Kind == ReviewNodeKind.FanOut)
+                execution.OutputJson = ReviewOutboxCapture.ReviewerPollOutput;
+        }
+        else
         {
             execution.CompletedAt = null;
             execution.Outcome = null;
@@ -457,6 +465,7 @@ public sealed class ReviewWorkflowExecutor(
                 break;
             case NodeResultKind.Polling:
                 execution.Status = ReviewNodeStatus.Waiting;
+                execution.OutputJson = ReviewOutboxCapture.ReviewerPollOutput;
                 walk.Run.Status = ReviewRunStatus.Queued;
                 walk.Run.WaitingOn = ReviewWaitingOn.Bot;
                 break;

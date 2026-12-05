@@ -9,6 +9,8 @@ namespace Antiphon.Server.Infrastructure.Data;
 internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChangesInterceptor
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal const string ReviewerPollKey = "reviewerPoll";
+    internal const string ReviewerPollOutput = "{\"" + ReviewerPollKey + "\": true}";
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -47,8 +49,10 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                         && Equals(entry.OriginalValues[nameof(run.Status)], ReviewRunStatus.Running)
                         && !Changed(nameof(run.Round))
                         && entries.Any(nodeEntry => nodeEntry.Entity is ReviewNodeExecution
-                            { Kind: ReviewNodeKind.FanOut, Status: ReviewNodeStatus.Waiting, ItemKey: null } fanOut
+                            { Kind: ReviewNodeKind.FanOut, ItemKey: null } fanOut
                             && fanOut.RunId == run.Id
+                            && fanOut.Status is ReviewNodeStatus.Waiting or ReviewNodeStatus.Pending
+                            && fanOut.OutputJson == ReviewerPollOutput
                             && nodeEntry.Property(nameof(fanOut.Status)).IsModified
                             && Equals(nodeEntry.OriginalValues[nameof(fanOut.Status)], ReviewNodeStatus.Running));
                     if (Changed(nameof(run.Stage)) || (Changed(nameof(run.Status)) && !pollingRequeue))
