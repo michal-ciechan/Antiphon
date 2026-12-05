@@ -10,6 +10,7 @@ using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Orchestration;
 using Antiphon.Server.Infrastructure.Supervision;
@@ -278,7 +279,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             await ReachCutAsync(cut.ParkCommitting.Task, pass, "park commit", ct);
             (await TryCreateGateAsync(probe, ct)).ShouldBeTrue("create rollback must release the shared gate before park commits");
             await using var tryWorkspace = new NpgsqlCommand("SELECT pg_try_advisory_xact_lock(1017, 459)", probe);
-            (await tryWorkspace.ExecuteScalarAsync(ct)).ShouldBe(false, "workspace admission must still be held");
+            Equals(await tryWorkspace.ExecuteScalarAsync(ct), false).ShouldBeTrue("workspace admission must still be held");
             cut.ContinuePark.TrySetResult();
             (await pass.WaitAsync(ct)).ShouldBe(1);
 

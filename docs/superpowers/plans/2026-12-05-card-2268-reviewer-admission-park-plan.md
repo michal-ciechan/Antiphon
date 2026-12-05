@@ -63,13 +63,20 @@ Use the real `AgentTaskReviewGateway`, `AgentTaskService`, journal and PostgreSQ
 
 Use data rows for A-2 through A-8, independent DB scopes, and existing interceptor cuts rather than production test hooks. Inspect persisted child-attempt JSON, iteration/claim ownership, deterministic task IDs and any outbox transition from outside the executor scope. Run both boundary orders where the table specifies two. Keep barrier synchronization independent of wall time, including duplicate claim, restart and clock expiry. Tally related tasks and journal rows by persisted identity rather than scanning a global count. Snapshot/restore or reset per case, and dispose open DB transactions, task scopes and HTTP requests even on red.
 
-### Planned checkpoints
+### Checkpoints
 
-This is the closed Code selection pending TestDesign's exact counts and witness implementation. Activate the rows under `### Checkpoints` when the corresponding witnesses are committed. CP-1 runs on the pre-fix witness commit and CP-2 on the fix. Review may read the diff and rerun at most the primary direct class. Both placement GETs returned 200. The global default at revision 2 had no kind overrides and was eligible and accepting new work. Dispatch using current effective placement and omit `--runner` and `--platform` for this portable lane. The two source classes have no prefix/suffix collision in the current test roster. CP-1 uses an exact method and CP-2 uses the CARD-0403 class OR.
+CP-1 selects the committed pre-fix witness.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | U3 red witness | `tests/Antiphon.Tests -> bin-c2268-review-red/` | portable server Review integration | `/*/Antiphon.Tests.Review/ReviewDelegationRunnerApiTests/Real_gateway_parks_when_workspace_admission_is_busy` | A-1 | 1 executed, 1 named assertion red, 0 skipped | 1 | 10 |
+
+### Planned checkpoints
+
+CP-2 is the full green selection. Activate it when the green table methods exist. Review may read the diff and rerun at most the primary direct class. Both placement GETs returned 200. The global default at revision 2 had no kind overrides and was eligible and accepting new work. Dispatch using current effective placement and omit `--runner` and `--platform` for this portable lane. CP-2 uses the CARD-0403 class OR.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---:|---:|
 | CP-2 | U1–U3 | `tests/Antiphon.Tests -> bin-c2268-review-green/` | portable server Review integration | `/*/Antiphon.Tests.Review/(ReviewDelegationRunnerApiTests*)\|(ReviewPackDispatchApiTests*)/*` | A-1–A-8 and direct delivery | Both classes, 0 failed/skipped and every table case represented | 14 | 13 |
 
 Use `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2268-reviewer-admission-park-plan.md --rows <CP-id> --expected-source-sha <full-committed-sha> --row-timeout <budget>`. Await the final receipt and record fresh TRX method/case names, exit, counts and unedited CHECKPOINT lines. Fourteen is the current combined roster floor; raise it to the exact final count after TestDesign materializes the table. The Plan-stage class-selection guard is a one-off plan validation.
