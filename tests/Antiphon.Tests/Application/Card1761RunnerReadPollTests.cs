@@ -357,10 +357,8 @@ public class Card1761RunnerReadPollTests
         var occupiedId = Guid.NewGuid();
         var client = new CountingRunner { Screen = " \t", Ansi = "Press Enter to continue" };
         var runtime = Runtime(client);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=127.0.0.1;Port=1;Database=c1766_never_opened;Username=c1766;Password=c1766").Options);
         var service = new WatchdogService(
-            db, runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), new MockEventBus(),
+            new Antiphon.Tests.TestHelpers.Ports.InMemoryWatchdogStore(), runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), new MockEventBus(),
             Options.Create(new WatchdogSettings()), TimeProvider.System, NullLogger<WatchdogService>.Instance);
         var started = DateTime.UtcNow;
 

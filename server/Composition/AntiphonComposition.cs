@@ -873,6 +873,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentMentionRouter>();
         builder.Services.AddSingleton<WatchdogMatcher>();
         builder.Services.AddSingleton<WatchdogCooldownStore>();
+        builder.Services.AddScoped<IWatchdogStore, WatchdogStore>();
         builder.Services.AddScoped<WatchdogService>();
         builder.Services.AddScoped<ISessionReconciliationStore, SessionReconciliationStore>();
         builder.Services.AddScoped<SessionReconciliationService>();

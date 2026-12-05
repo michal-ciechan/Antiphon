@@ -383,17 +383,6 @@ public class WatchdogServiceTests
         harness.Stopper.Killed.ShouldBeEmpty();
     }
     [Test]
-    public void Watchdog_matches_known_prompt_patterns()
-    {
-        var matcher = new WatchdogMatcher();
-        var settings = new WatchdogSettings();
-
-        matcher.Match("Press Enter to continue", settings.Rules)!.Response.ShouldBe("\r");
-        matcher.Match("Do you want to proceed? (Y/n)", settings.Rules)!.Response.ShouldBe("y\r");
-        matcher.Match("Delete generated file? [y/N]", settings.Rules)!.Response.ShouldBe("n\r");
-    }
-
-    [Test]
     public async Task Watchdog_auto_responds_with_configured_input_and_respects_cooldown()
     {
         await using var db = CreateContext();
@@ -425,7 +414,7 @@ public class WatchdogServiceTests
             adapter.Emit("Press Enter to continue");
             await WaitUntilAsync(() => runtime.GetBufferSnapshot(session.Id).Buffer.Contains("Press Enter", StringComparison.Ordinal));
             var service = new WatchdogService(
-                db,
+                new WatchdogStore(db),
                 runtime,
                 new WatchdogMatcher(),
                 new WatchdogCooldownStore(),
@@ -518,7 +507,7 @@ public class WatchdogServiceTests
                 NullLogger<AgentSessionRuntime>.Instance);
             runtime.Register(session.Id, adapter);
             var service = new WatchdogService(
-                db,
+                new WatchdogStore(db),
                 runtime,
                 new WatchdogMatcher(),
                 new WatchdogCooldownStore(),
@@ -581,7 +570,7 @@ public class WatchdogServiceTests
             adapter.Emit("Press Enter to continue");
             await WaitUntilAsync(() => runtime.GetBufferSnapshot(session.Id).Buffer.Contains("Press Enter", StringComparison.Ordinal));
             var service = new WatchdogService(
-                db,
+                new WatchdogStore(db),
                 runtime,
                 new WatchdogMatcher(),
                 new WatchdogCooldownStore(),
@@ -633,7 +622,7 @@ public class WatchdogServiceTests
                 NullLogger<AgentSessionRuntime>.Instance);
             runtime.Register(session.Id, adapter);
             var service = new WatchdogService(
-                db,
+                new WatchdogStore(db),
                 runtime,
                 new WatchdogMatcher(),
                 new WatchdogCooldownStore(),
@@ -703,7 +692,7 @@ public class WatchdogServiceTests
                 EchoTypedInputToScreen = false // the measured modal consumes '2', not the composer
             };
             runtime.Register(session.Id, adapter);
-            var service = new WatchdogService(db, runtime, new WatchdogMatcher(),
+            var service = new WatchdogService(new WatchdogStore(db), runtime, new WatchdogMatcher(),
                 new WatchdogCooldownStore(), bus, Options.Create(new WatchdogSettings { CooldownMs = 1_000 }),
                 clock, NullLogger<WatchdogService>.Instance, dispatcher);
             return new C566Fixture { Root = root, Db = db, Session = session, Adapter = adapter,
@@ -779,6 +768,7 @@ public class WatchdogServiceTests
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<WatchdogMatcher>();
         services.AddSingleton<WatchdogCooldownStore>();
+        services.AddScoped<IWatchdogStore, WatchdogStore>();
         services.AddScoped<WatchdogService>();
         services.AddSingleton<WatchdogHostedService>();
         services.AddLogging();

@@ -111,7 +111,7 @@ public class ClaudeDialogDeliveryTests
         var health = new SessionHealthActions(h.Queue, h.Provider.GetRequiredService<AgentSessionService>(), h.Runner,
             h.Runtime, h.Provider.GetRequiredService<IServiceScopeFactory>());
         await Should.ThrowAsync<ConflictException>(() => health.SendRawInputAsync(f.SessionId, "maintenance", CancellationToken.None));
-        var watchdog = new WatchdogService(db, h.Runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), h.EventBus,
+        var watchdog = new WatchdogService(new Antiphon.Server.Infrastructure.Data.WatchdogStore(db), h.Runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), h.EventBus,
             Options.Create(new WatchdogSettings { Enabled = true, Rules = [new() { Name = "fixture", Pattern = "Which option?", Response = "\r" }] }),
             TimeProvider.System, NullLogger<WatchdogService>.Instance);
         (await watchdog.ScanAsync(CancellationToken.None)).ShouldBe(0);

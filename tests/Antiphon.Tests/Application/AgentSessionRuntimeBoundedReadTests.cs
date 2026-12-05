@@ -21,9 +21,8 @@ namespace Antiphon.Tests.Application;
 /// CARD-1362 S1 witnesses. V-1: a runner that never answers the List does not hold the only
 /// continuation thread while a watchdog scan awaits it. V-2a/V-2b: the runtime's live-read
 /// deadline runs on the injected clock and keeps each read's outcome class (the list family
-/// throws, <c>TryGet*</c> reads as unavailable, caller cancellation rethrows). No store, no
-/// process: the <see cref="AppDbContext"/> below is never opened because an empty live list
-/// returns before the first query.
+/// throws, <c>TryGet*</c> reads as unavailable, caller cancellation rethrows). No database, no
+/// process: the watchdog reads an in-memory store, which an empty live list never reaches.
 /// </summary>
 [Category("Unit")]
 public sealed class AgentSessionRuntimeBoundedReadTests
@@ -43,10 +42,9 @@ public sealed class AgentSessionRuntimeBoundedReadTests
             Options.Create(new AgentSessionSettings { SessionLogPath = Path.Combine(tempRoot, "session-logs") }),
             provider.GetRequiredService<IServiceScopeFactory>(),
             time, NullLogger<AgentSessionRuntime>.Instance);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=127.0.0.1;Port=1;Database=c1362_never_opened;Username=c1362;Password=c1362").Options);
+        var store = new Antiphon.Tests.TestHelpers.Ports.InMemoryWatchdogStore();
         var service = new WatchdogService(
-            db, runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), bus,
+            store, runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), bus,
             Options.Create(new WatchdogSettings()), time, NullLogger<WatchdogService>.Instance);
 
         await using var pump = new SingleThreadContinuationPump();
@@ -63,6 +61,7 @@ public sealed class AgentSessionRuntimeBoundedReadTests
             runner.ReleaseList([]);
         }
         (await scan.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(0);
+        store.ActiveSessionReads.ShouldBe(0, "an empty live list returns before the store read");
     }
 
     [Test]

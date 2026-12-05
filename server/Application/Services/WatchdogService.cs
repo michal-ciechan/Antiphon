@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -10,9 +8,7 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class WatchdogService
 {
-    private static readonly SessionStatus[] ActiveStatuses = [SessionStatus.Starting, SessionStatus.Running];
-
-    private readonly AppDbContext _db;
+    private readonly IWatchdogStore _store;
     private readonly AgentSessionRuntime _runtime;
     private readonly WatchdogMatcher _matcher;
     private readonly WatchdogCooldownStore _cooldowns;
@@ -23,7 +19,7 @@ public sealed class WatchdogService
     private readonly AgentTaskDispatcher? _dispatcher;
 
     public WatchdogService(
-        AppDbContext db,
+        IWatchdogStore store,
         AgentSessionRuntime runtime,
         WatchdogMatcher matcher,
         WatchdogCooldownStore cooldowns,
@@ -33,7 +29,7 @@ public sealed class WatchdogService
         ILogger<WatchdogService> logger,
         AgentTaskDispatcher? dispatcher = null)
     {
-        _db = db;
+        _store = store;
         _runtime = runtime;
         _matcher = matcher;
         _cooldowns = cooldowns;
@@ -53,14 +49,9 @@ public sealed class WatchdogService
         if (liveSessionIds.Count == 0)
             return 0;
 
-        var rows = await _db.AgentSessions
-            .AsNoTracking()
-            .Where(s => liveSessionIds.Contains(s.Id) && ActiveStatuses.Contains(s.Status))
-            .Select(s => new { s.Id, s.AgentKind, s.StartedAt })
-            .ToListAsync(ct);
+        var rows = await _store.ListActiveSessionsAsync(liveSessionIds, ct);
 
-        return await RespondAsync(
-            rows.Select(s => new WatchdogActiveSession(s.Id, s.AgentKind, s.StartedAt)).ToArray(), ct);
+        return await RespondAsync(rows, ct);
     }
 
     /// <summary>
@@ -102,10 +93,7 @@ public sealed class WatchdogService
                 if (!_cooldowns.TryRecord(sessionId, WatchdogMatcher.UnsafeRmRefusalRule, now, cooldown))
                     continue;
 
-                var boundTaskIds = await _db.AgentTasks.AsNoTracking()
-                    .Where(t => t.AgentSessionId == sessionId
-                        && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
-                    .Select(t => t.Id).Take(2).ToListAsync(ct);
+                var boundTaskIds = await _store.ListBoundWorkingTaskIdsAsync(sessionId, ct);
                 try
                 {
                     // The measured Claude modal consumes one ASCII '2'. Enter would be a second
@@ -175,6 +163,3 @@ public sealed class WatchdogService
         return responded;
     }
 }
-
-/// <summary>One live session row the watchdog scan answers. The store query projects this.</summary>
-internal readonly record struct WatchdogActiveSession(Guid Id, AgentKind AgentKind, DateTime StartedAt);
