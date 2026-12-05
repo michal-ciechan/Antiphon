@@ -42418,7 +42418,8 @@
       "path": "src/Antiphon.SessionRunner/WindowsWorkspaceSlotProcessProbe.cs",
       "classes": [
         "C0824WindowsSlotHolderTests",
-        "C0824WorkspaceSlotRoleGateTests"
+        "C0824WorkspaceSlotRoleGateTests",
+        "C0824WorkspaceSlotServerTests"
       ]
     },
     {
@@ -42434,6 +42435,7 @@
         "C0824WorkspaceSlotCustodyTests",
         "C0824WorkspaceSlotProcessScanTests",
         "C0824WorkspaceSlotRoleGateTests",
+        "C0824WorkspaceSlotServerTests",
         "C1677RetentionEngineTests",
         "C1677RetentionNativeProcessTests",
         "C1677TempSweepNativeTests",
