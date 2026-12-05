@@ -1,52 +1,32 @@
-using Antiphon.Resilience;
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Infrastructure.Resilience;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using YamlDotNet.RepresentationModel;
 
 namespace Antiphon.Server.Application.Services;
 
 public class WorkflowTemplateService
 {
-    private readonly AppDbContext _db;
-    private readonly DatabaseResilienceExecutor _reads;
+    private readonly IWorkflowTemplateStore _store;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public WorkflowTemplateService(AppDbContext db, DatabaseResilienceExecutor reads)
+    public WorkflowTemplateService(IWorkflowTemplateStore store, IUnitOfWork unitOfWork)
     {
-        _db = db;
-        _reads = reads;
+        _store = store;
+        _unitOfWork = unitOfWork;
     }
 
-    public Task<List<WorkflowTemplateDto>> GetAllAsync(CancellationToken cancellationToken) =>
-        _reads.ExecuteReadAsync(
-            ResilienceOperations.WorkflowTemplatesList,
-            async (db, ct) =>
-            {
-                var templates = await db.WorkflowTemplates
-                    .AsNoTracking()
-                    .Include(t => t.TemplateGroup)
-                    .OrderBy(t => t.Name)
-                    .ToListAsync(ct);
-                return templates.Select(ToDto).ToList();
-            },
-            cancellationToken);
+    // Both reads go through the store's admitted resilient read path (WorkflowTemplatesList and
+    // WorkflowTemplatesGet): a fresh, untracked context per attempt.
+    public async Task<List<WorkflowTemplateDto>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        var templates = await _store.ListAsync(cancellationToken);
+        return templates.Select(ToDto).ToList();
+    }
 
-    public Task<WorkflowTemplateDto> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
-        _reads.ExecuteReadAsync(
-            ResilienceOperations.WorkflowTemplatesGet,
-            async (db, ct) =>
-            {
-                var template = await db.WorkflowTemplates
-                    .AsNoTracking()
-                    .Include(t => t.TemplateGroup)
-                    .FirstOrDefaultAsync(t => t.Id == id, ct)
-                    ?? throw new NotFoundException(nameof(WorkflowTemplate), id);
-                return ToDto(template);
-            },
-            cancellationToken);
+    public async Task<WorkflowTemplateDto> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
+        ToDto(await _store.GetAsync(id, cancellationToken));
 
     public async Task<WorkflowTemplateDto> CreateAsync(
         CreateWorkflowTemplateRequest request, CancellationToken cancellationToken)
@@ -65,11 +45,11 @@ public class WorkflowTemplateService
             UpdatedAt = DateTime.UtcNow
         };
 
-        _db.WorkflowTemplates.Add(template);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.Add(template);
+        await _unitOfWork.SaveAsync(cancellationToken);
 
         // Reload with group nav prop so the DTO can include group name
-        await _db.Entry(template).Reference(t => t.TemplateGroup).LoadAsync(cancellationToken);
+        await _store.LoadGroupAsync(template, cancellationToken);
 
         return ToDto(template);
     }
@@ -77,9 +57,7 @@ public class WorkflowTemplateService
     public async Task<WorkflowTemplateDto> UpdateAsync(
         Guid id, UpdateWorkflowTemplateRequest request, CancellationToken cancellationToken)
     {
-        var template = await _db.WorkflowTemplates
-            .Include(t => t.TemplateGroup)
-            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+        var template = await _store.FindWithGroupAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(WorkflowTemplate), id);
 
         ValidateRequest(request.Name, request.YamlDefinition);
@@ -90,18 +68,17 @@ public class WorkflowTemplateService
         template.TemplateGroupId = request.TemplateGroupId;
         template.UpdatedAt = DateTime.UtcNow;
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
 
         // Refresh nav prop if group changed
-        await _db.Entry(template).Reference(t => t.TemplateGroup).LoadAsync(cancellationToken);
+        await _store.LoadGroupAsync(template, cancellationToken);
 
         return ToDto(template);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
-        var template = await _db.WorkflowTemplates
-            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+        var template = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(WorkflowTemplate), id);
 
         if (template.IsBuiltIn)
@@ -109,8 +86,8 @@ public class WorkflowTemplateService
             throw new ConflictException("Built-in templates cannot be deleted.");
         }
 
-        _db.WorkflowTemplates.Remove(template);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.Remove(template);
+        await _unitOfWork.SaveAsync(cancellationToken);
     }
 
     private static void ValidateRequest(string name, string yamlDefinition)

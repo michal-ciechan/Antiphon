@@ -585,6 +585,7 @@ internal static class AntiphonComposition
     public static void AddAntiphonApplication(this WebApplicationBuilder builder)
     {
         // Application services
+        builder.Services.AddScoped<IWorkflowTemplateStore, WorkflowTemplateStore>();
         builder.Services.AddScoped<WorkflowTemplateService>();
         builder.Services.AddScoped<WorkspaceHookService>();
         builder.Services.AddScoped<AgentSessionService>();

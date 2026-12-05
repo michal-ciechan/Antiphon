@@ -263,8 +263,10 @@ public class DatabaseReadResilienceTests
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<IOptionsMonitor<ResilienceSettings>>()));
         services.AddScoped(sp => new WorkflowTemplateService(
-            sp.GetRequiredService<AppDbContext>(),
-            sp.GetRequiredService<DatabaseResilienceExecutor>()));
+            new WorkflowTemplateStore(
+                sp.GetRequiredService<AppDbContext>(),
+                sp.GetRequiredService<DatabaseResilienceExecutor>()),
+            new EfUnitOfWork(sp.GetRequiredService<AppDbContext>())));
         return services.BuildServiceProvider();
     }
 
