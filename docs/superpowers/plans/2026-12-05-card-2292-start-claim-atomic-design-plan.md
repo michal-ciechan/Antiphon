@@ -117,20 +117,143 @@ One parameterized `StandingStartClaimInterleavingTests.Exercises_interleavings` 
 | V-27 (S2) | Policy source is stopped with an old interrupted arm. | Refresh reconciles ended-generation debt and resumes. | Old slot is closed, no arm replay, same conversation and one full policy UserPrompt. |
 | V-28 (S2) | Launch or policy stop was stamped before an RPC whose outcome is unreadable. | Recovery runs with unavailable runner evidence, then a matching authoritative observation. | No reissue or pointer movement during uncertainty. Resume the recorded action after affirmative evidence, with one prompt obligation. |
 
+### Inspection
+
+| Bodies read | Boundaries and cases |
+|---|---|
+| `RemoteControlRecoveryService.ReserveAutomaticArmUnderLockAsync`, `ExecuteAutomaticArmUnderLockAsync`, `FinishArmAsync`, and `CloseGenerationEndedAsync` | Active-slot lookup, submission commit, `HoldDuringIo`, conditional body and separate Enter, and the `arm-result` persistence boundary. V-01–V-05. |
+| `SessionMessageQueueService.EnqueueAsync`, `FlushSessionAsync`, `CancelPendingSupervisionLockedAsync`, `DeliverNextLockedAsync`, `LoadInterruptedSentRunAsync`, `Describe`, `CompletedDelivery`, and `QueueAttention.InterruptedSent` | Ordinary producer, boot cancellation, head reselection, Sent recovery, and outcome description. V-02–V-06. |
+| `RemoteControlRecoveryHarness`, `RemoteControlMaintenanceQueueTests`, `BridgeQueueHarness`, `ClaudeDialogFixture`, and `FakeAgentProtocolAdapter` | Real queue, recovery, EF and PostgreSQL. The terminal and bridge substitutes realize the selected interleavings. No CLI, PTY or live runner is spawned. |
+| Parked `a3ce19ccda919089cf91e0e4deddef2cde88278c` policy witnesses, `fd1856808b32d42504a5145576c43699e34ddc64` commit-gap fixture and `03793cca9ac37fcef9c73704b18a9ee2bc76c7fc` receipt fix | Reuse independent EF readback, arm interruption and timestamped recipient transcript insertion. HTTP admission and policy refresh belong to S2. |
+| `SessionRunnerRuntime.SendConditionalInputAsync`, `ReadSnapshotAsync`, `InspectTerminalSeatAsync`, and `RunnerSession.ObserveDialog`/`WriteAsync` | A write holds the launch gate. An ordinary snapshot can read the screen during I/O. The dialog observation's `InputHistoryKnown` omits `_terminalInputWriters`. Terminal-seat observation takes the gate for transcript qualification but cannot revoke a delayed request. G-8 requires Plan resolution. |
+
+### Delivery inventory
+
+| Producer → destination | Persistence and recovery | Observable receipt and substitute |
+|---|---|---|
+| Boot System or health Supervision arm → current Claude TUI | Reserve by row ID, session and generation. Write the submission stamp before body and Enter. An interrupted owner leaves the same ID for recovery. V-01 and V-03–V-05 exercise recovery, including a legacy slot. V-02 races a live executor, another executor, and a flush. | The terminal substitute records one body and one separate Enter. The bridge substitute reports armed after those writes, and readback of that row ID shows `ArmedObserved`. The local TUI command has no ordinary `UserPrompt`. `ArmUnconfirmed` records an unresolved outcome. |
+| Real `WhenIdle` enqueue → same Claude conversation | Capture the inserted queue ID via `onCreated`. The selector charges its attempt and transcript baseline after the arm settles. V-03 starts with eligible input and loses the arm result after Enter. V-04 tests busy, then dirty and generation-unbound frames, then an eligible recipient. V-06 tests terminal maintenance with a Sent/null-verdict shape. | The terminal callback runs on ordinary Enter and persists the full submitted body. An independent transcript read requires one exact multiline `UserPrompt` after the original queue row's baseline, with LF/bracketed paste and separate Enter on the wire. Enqueue, Sent and a transport acknowledgment alone cannot prove receipt. Ordinary enqueue rollback is unchanged by S1. |
+| Old arm RPC outlives a server executor → surviving runner | The local substitute has completed its write before either interruption. A delayed remote request or an in-flight write can outlive a clean snapshot. The live contract lacks an operation-correlated close or fence that rules out both. | Bind a runner-side variant after Plan chooses the evidence. Keep the earlier operation pending despite a new clean frame, require zero new input and retained custody, then resolve the operation and require the full ordinary receipt. V-03/V-04 demonstrate the server queue behavior with a completed terminal write. |
+
+### Proves it works now
+
+`StandingStartClaimInterleavingTests.Exercises_interleavings` has one argument per S1 row. CP-2 selects the six arguments after the fix. The recipient and relational oracles below refer to that fixed source.
+
+| ID | Recipe and variant | Layer, reachability and oracle |
+|---|---|---|
+| V-01 | Stop the executor after its commit. Promote and bind G′, invoke generation close and reserve. | Recovery/EF. Verify the old stamp before promotion. The old ID settles ArmUnconfirmed with stamp retained and inactive slot, and writes zero bytes. The fresh row is fenced to G′. |
+| V-02 | Pause the owner in `HoldDuringIo`, start duplicate execution on that ID and try a zero-wait flush. After the owner observes armed, make the probe report unarmed before the duplicate follows. | Queue/recovery. Independent readback checks the stamp, active slot and Pending ordinary ID mid-race. Join both actors. Require one body/Enter, preserved `ArmedObserved`, then the complete ordinary receipt. |
+| V-03 | Reserve a System arm and enqueue two lines. Write the arm body and Enter, inhibit only result persistence and flush using the same generation. | Queue/recovery behavioral red. Pin two writes and the stamped Pending row before the flush. Require one arm body total, stable row ID, ArmUnconfirmed, the complete ordinary receipt and same-generation reservation suppression. |
+| V-04 | Stop the executor once the draft reaches the composer. Flush busy, then idle with the draft, then after clearing with an unbound frame, then with a bound clear frame. | Queue/recovery. The first three passes leave the arm protected and charge no ordinary attempt. The last pass closes the same arm and yields one ordinary receipt without repeating an arm byte. |
+| V-05 | Cancel an untouched health arm via the real boot flush. Restore its legacy active flag, replace G, and release boot and health contenders onto the queue gate. | Queue/EF. Capture CanceledAt and released slot from live cleanup. Both contenders return the same new Requested ID. The old ID stays Canceled and inactive. No terminal input is sent. |
+| V-06 | Finish a simulated lost write as ArmUnconfirmed. Add Sent-recovery timing on that maintenance row, then flush ordinary input. Invoke `Describe` with Delivered and an undefined enum value. | Queue/formatter. Require maintenance uncertainty, neutral ordinary unknown wording and one complete ordinary receipt past the seeded row. The formatter probe binds the private method by name on the pre-fix source. |
+
+### Guards the regression
+
+- R-S1-1 covers ended and duplicate ownership. V-01 verifies terminal uncertainty with zero input, and V-02 verifies the exact winner's writes and result.
+- R-S1-2 covers replay and a stranded ordinary head. V-03 verifies one arm body and one complete ordinary UserPrompt. V-04 verifies zero writes on busy, dirty and generation-unbound passes, then the complete receipt.
+- R-S1-3 covers live and legacy slot leaks. V-05 verifies the old inactive slot and both producers receiving the fresh ID.
+- R-S1-4 covers terminal debt and false delivery descriptions. V-06 verifies the ordinary receipt past the terminal row and neutral unknown text.
+
+### Guard inventory
+
+| Guard | Automatic-arm/D-1/D-4/D-7 invariant | Control |
+|---|---|---|
+| G-1 | Commit the active current row's submission stamp before I/O. | PC-1 |
+| G-2 | Only the submit winner holds body/Enter authority for the original ID. | PC-2 |
+| G-3 | A competing flush preserves custody and ordinary work while the executor is live. | PC-3 |
+| G-4 | Proven ended generation closes the original stamped row and releases the slot. | PC-4 |
+| G-5 | Interrupted current-generation handling never repeats an arm write even when unarmed. | PC-5 |
+| G-6 | A dirty composer retains authority with the existing arm. | PC-6 |
+| G-7 | Evidence must match the generation and frame. | PC-7 |
+| G-8 | Outstanding conditional I/O retains custody even on a readable empty composer. | PC-8 |
+| G-9 | Failed result persistence preserves the submission stamp and active debt. | PC-9 |
+| G-10 | Slot release reselects the ordinary head or reliably wakes it, with its original ID. | PC-10 |
+| G-11 | Terminal uncertainty suppresses a new same-generation reservation. | PC-11 |
+| G-12 | CanceledAt and slot release are one untouched-arm cancellation transition. | PC-12 |
+| G-13 | Repair a legacy Canceled/active row before new-generation reserve. | PC-13 |
+| G-14 | Boot and health agree on the same fresh active reservation. | PC-14 |
+| G-15 | Terminal maintenance is excluded from ordinary interrupted-Sent handling. | PC-15 |
+| G-16 | Unknown ordinary outcomes retain neutral wording and classification. | PC-16 |
+| G-17 | Preserve the runner's frame check at the write boundary. | PC-17 |
+| G-18 | Only a complete post-baseline UserPrompt confirms the charged ordinary row. | PC-18 |
+| G-19 | An active modal/remnant keeps the interrupted arm's protection. | PC-19 |
+| G-20 | Supervision-origin housekeeping preserves an already-started arm until it can be reconciled. | PC-20 |
+| G-21 | The conditional runner write refuses another accepted generation. | PC-21 |
+| G-22 | A fresh dialog read must preserve the arm's pinned input revision. | PC-22 |
+| G-23 | A conditional write must match the runner runtime epoch. | PC-23 |
+
+### Positive controls
+
+Bind the mutation payloads after Code. For PC-1–PC-16 and PC-19–PC-20 use `StandingStartClaimInterleavingTests.Exercises_interleavings` and the argument named below. Mutate compiling source, require the named assertion red in fresh TRX, restore and run the same method green. Code runs V/R. Review judges these recipes before land. Execute every PC only in the separately requested post-land Mutation stage.
+
+| Control | Compiling change to bind | Decisive red outcome |
+|---|---|---|
+| PC-1 | Move submission persistence below the executor's I/O hold point. | V-02 `AssertSubmitting` fails at the live barrier. |
+| PC-2 | Accept the same finished ID again in the submit election. | V-02 fails the one body/Enter sequence after both actors join. |
+| PC-3 | Allow a live-owner competitor to reach ordinary delivery while the owner is paused. Preserve reachability through the final production gate when binding. | V-02 fails the Pending-row or zero-writes assertion at the live barrier. |
+| PC-4 | Leave the old stamped row Pending after authoritative generation replacement. | V-01 `AssertUnconfirmed` fails on result or active slot. |
+| PC-5 | Route live interrupted Pending maintenance back into arm execution. | V-03 fails `arm body count == 1` after the flush. |
+| PC-6 | Treat the dirty composer as clear while preserving the generation and ownership checks. | V-04 fails `AssertHeldAsync` after the idle dirty pass. |
+| PC-7 | Accept an otherwise clean frame whose generation is absent. | V-04 fails `AssertHeldAsync` after the generation-unbound pass. |
+| PC-8 | Let a clean frame release the slot while the previous runner write remains outstanding. Bind to the delayed real runner operation in the inventory. | The pending-operation pass fails its retained-slot/zero-new-writes assertion, before the complete receipt becomes eligible. |
+| PC-9 | Clear the slot despite the failed terminal result save. | V-03 `AssertSubmitting` fails before flush. |
+| PC-10 | Return after settlement without reselecting ordinary debt or issuing its guaranteed wake. | V-03 `AssertOrdinaryReceiptAsync` fails at the expected ordinary writes. |
+| PC-11 | Permit a fresh ID after ArmUnconfirmed on that generation. | V-03 fails the final health reserve's null assertion. |
+| PC-12 | Omit slot release from the live untouched-arm cancellation. | V-05 fails the captured live cancellation's inactive-slot assertion. |
+| PC-13 | Skip legacy Canceled/active row repair. | V-05 fails `active.Id.ShouldNotBe(old.Id)`. |
+| PC-14 | Return null to the same-generation reserve loser instead of the existing fresh ID. | V-05 fails the identical reservation IDs. |
+| PC-15 | Include terminal maintenance in the ordinary unresolved-Sent selector. | V-06 `AssertOrdinaryReceiptAsync` fails the ordinary write sequence while the terminal row stays first. |
+| PC-16 | Restore the ordinary `Describe` catch-all to "delivered". | V-06 fails `unknown.ShouldNotContain("delivered")`. |
+| PC-17 | Give the conditional input path a matching-frame result for an intentionally stale sequence at each sequence comparison. | `RemoteControlConditionalInputTests.C514_Stale_sequence_refuses_with_zero_backend_bytes` fails its `StaleObservation`/zero-backend-writes oracle. |
+| PC-18 | Let a clipped transcript entry confirm the charged ordinary row. | `SessionMessageQueueDeliveryVerificationTests.A_clipped_prefix_parks_as_truncated_not_sent` fails its parked/truncated classification assertion. |
+| PC-19 | Omit recovery's modal/remnant veto while keeping a readable composer and identical generation. Add the V-04 modal/remnant pass at the real decision point before the clean pass. | V-04 must fail the held-slot/zero-new-writes oracle during the modal/remnant pass. |
+| PC-20 | Apply untouched-arm housekeeping to a stamped Supervision-origin row. Bind a System/Supervision parity variant to the actual boot cancellation boundary. | The Supervision variant fails the stamped active-slot oracle before safe evidence exists. |
+| PC-21 | Treat a mismatched accepted generation as matching throughout the conditional input path. | `RemoteControlConditionalInputTests.C514_Input_uses_microsecond_accepted_generation` fails the exact `GenerationMismatch`/zero-refused-bytes assertions. |
+| PC-22 | Drop the requested input revision comparison when refreshing dialog custody for a server conditional write. | `RemoteControlMaintenanceQueueTests.C514_Pinned_arm_input_custody_cannot_be_replaced_by_a_fresh_dialog_read` fails the `StaleObservation` and zero-conditional-writes oracle after the operator draft. |
+| PC-23 | Ignore the epoch comparison in the runner's dialog input check. | `ClaudeDialogInputGuardTests.C680_EveryWriteRechecksTheCurrentDialog` fails `StaleObservation` for the wrong-epoch request. |
+
+Guards 23, mapped 23, missing mappings 0, duplicate mappings 0. PC-3 needs reachability confirmation against the final lock placement. PC-8 requires the Plan transport decision. PC-19 and PC-20 require binding modal/remnant and Supervision parity variants to the final recovery decision. No PC ran in TestDesign.
+
+### S1 red evidence and cost
+
+Source `403046e311e79bc6d1143b4b5fc20c34adeaa6b1` had byte-identical `server/` and `src/` to fetched master `e95fc43857411b2411f12e02f527d3d44bdc8ce6`. A single slot-leased `dotnet build tests/Antiphon.Tests -p:UseAppHost=false -p:RunAnalyzers=false` had zero errors. A single slot-leased `dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -p:RunAnalyzers=false -- --treenode-filter '/*/*/(StandingStartClaimInterleavingTests*)|(TestLaneCategoryGuardTests*)/*' --report-trx --report-trx-filename run.trx --results-directory <evidence-root>` executed six matrix arguments and both lane guards. The fresh TRX contains eight executed, six behavioral failures, two passed, and zero skips. The direct run establishes red provenance for the six CP-1 arguments. CP-1 itself specifies the isolated checkpoint selection and output.
+
+| Case | Red assertion on master product code | TRX duration |
+|---|---|---:|
+| V-01 | Expected ArmUnconfirmed after generation replacement, observed SubmissionStarted. | 5.453 s |
+| V-02 | Expected one body/Enter pair after both executors, observed two. | 1.750 s |
+| V-03 | `h.Adapter.Inputs.Count(input => input == ArmCommand) should be 1 but was 2`. The arm had already written Enter before the result-save boundary. | 2.167 s |
+| V-04 | Busy flush changed the stamped arm's result to WithheldNotIdle instead of preserving SubmissionStarted. | 0.384 s |
+| V-05 | The active slot still identified the legacy canceled row. | 0.528 s |
+| V-06 | The unknown enum value was described as `delivered`. | 0.304 s |
+
+Run `c2292-s1-red-403046e3` on server2/Linux had a 310.45 s leased build and 64.19 s leased test invocation, each with zero slot wait. TRX execution wall was 60.21 s. Assembly phases recorded PostgreSQL start at 3.76 s and migration at 16.22 s. Model warmup was 6.32 s and overlapped PostgreSQL. The initial case recorded 108 ms for the measured clone. Case database drops took 29–58 ms. The six test-method durations sum to 10.59 s. The lane census took 26.12 s and overlapped the matrix. Roughly 18.1 s of invocation wall remains outside the recorded shared DB sections and the longest overlapping test window. Standalone discovery/bootstrap, readiness outside startup, runner I/O and assembly teardown remain unattributed. Retain the fresh TRX, build/run logs, selected roster and phase JSONL under the ignored `.antiphon/c2292-s1-red/` results root.
+
+The class-cost refresh and roster export produced a scratch Linux entry of six results and 10.6 s. A fresh canonical export matched the tracked 774-class roster byte for byte. The Windows catalogue has no measured row for the new class. The Linux red sample neither represents fixed-code execution nor replaces Windows pricing. The canonical cost and roster files need no manual edit. Runner defaults revision 2 selects `server2`, and both server2/Linux and desktop/Windows were eligible at readback.
+
+A single red run with six different cases cannot estimate a stable p95. CP-1 budgets 13 min, about twice the 6 min 15 s build/run sample. CP-2 budgets 14 min provisionally to allow the receipt and teardown paths that a failing case bypasses. Keep the nearest fixture's 30 s cancellable case bound until Code has the unwitnessed clean-path measurements, then calibrate toward 2× a comparable p95. The manifest row timeout currently derives `max(15, 3 × EstimatedMinutes)`. The selected S1 combined default budget is `max(30, 2 × 27 + 10) = 64` min, or 36 and 38 min when rows are grouped by commit. The unmodified S2 estimates contribute 27 min, yielding a 118 min derived total if all six rows were selected together. Actual dispatches use per-slice groups.
+
+- Ordinary V/R floor is 27 min estimated across CP-1 and CP-2. This includes both isolated builds and shared setup. The recorded direct red observation cost 6.24 min measured, and the fixed Code run still owes CP-2.
+- Mutation floor is 483 min estimated for 23 separate controls using only `StandingStartClaimInterleavingTests.Exercises_interleavings`, `RemoteControlConditionalInputTests.C514_Stale_sequence_refuses_with_zero_backend_bytes`, `RemoteControlConditionalInputTests.C514_Input_uses_microsecond_accepted_generation`, `SessionMessageQueueDeliveryVerificationTests.A_clipped_prefix_parks_as_truncated_not_sent`, `RemoteControlMaintenanceQueueTests.C514_Pinned_arm_input_custody_cannot_be_replaced_by_a_fresh_dialog_read`, and `ClaudeDialogInputGuardTests.C680_EveryWriteRechecksTheCurrentDialog`. Budget three 7 min phases per control for baseline, red and restored green, with the build and fixture included in each phase. Actual Plan binding may change that estimate. Schedule method-scoped cycles separately and measure before any batching.
+- Combined S1 verification floor is 510 min estimated, including build/setup, ordinary V/R and PC baseline/red/restore/green. Combining the six arguments saves five builds per checkpoint compared with one build per case, about 51.7 min across both rows at the measured build duration. There is no additional PC batching credit because the main controls share the method and lifecycle bodies.
+
+S1 changes no migrations, public DTO/routes, operation labels, remote functions or statement budgets. `RemoteControlMaintenanceQueueTests`, `RemoteControlRecoveryTests`, `RemoteControlRecoveryPtyIntegrationTests`, `PolicyRefreshServiceTests` and `SessionMessageQueueDeliveryVerificationTests` remain the nearest existing coverage, with only the listed methods reused for post-land controls. The S1 ordinary scope excludes their unchanged classes, S2 cases, provider launches and native runner tests. Any runner change chosen by Plan must add its own affected classes and checkpoint before implementation handoff.
+
 ### Checkpoints
 
-Lane is portable server integration with fixture PostgreSQL, plus portable persistence and browserless client checks in S2. Read the live runner defaults (revision 2) and runner catalogue. None of the rows needs OS-specific behavior. Use eligible default placement without `--runner` or `--platform`. The importer reads only the first checkpoint section, so use this one closed table grouped by slice. Each red commit introduces one case. S2 red additionally runs the six already landed S1 arguments from the same method. Require the expected assertion failure and verify the fresh TRX argument IDs and counts.
+Lane is portable server integration with fixture PostgreSQL, plus portable persistence and browserless client checks in S2. Read the live runner defaults (revision 2) and runner catalogue. Use eligible default placement without `--runner` or `--platform`. The importer reads only the first checkpoint section, so use this one closed table grouped by slice. S1 committed the V-03 witness first, then the full six-case matrix for its single red run. S2 red additionally runs the six already landed S1 arguments from the same method. Require the named assertion failures and verify the fresh TRX argument IDs and counts.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1Red | `tests/Antiphon.Tests -> bin-c2292-arm-red/` | portable-arm-red | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` | V-03 | 1 executed, 1 expected assertion failure | 1 | 7 | true |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2292-arm/` | portable-arm-green | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/*` | V-01–V-06 | 6 passed, 0 skipped | 6 | 7 | true |
+| CP-1 | S1Red | `tests/Antiphon.Tests -> bin-c2292-arm-red/` | portable-arm-red | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` | V-01–V-06 red | 6 executed, 6 expected assertion failures, 0 skipped | 6 | 13 | true |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2292-arm/` | portable-arm-green | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/*` | V-01–V-06, R-S1-1–R-S1-4 | 6 passed, 0 skipped | 6 | 14 | true |
 | CP-3 | S2Red | `tests/Antiphon.Tests -> bin-c2292-claim-red/` | portable-claim-red | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` | V-11 | 7 executed, 6 passed, 1 expected assertion failure | 7 | 7 | true |
 | CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2292-claim/` | portable-claim-green | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/*` | V-01–V-28 | 28 passed, 0 skipped | 28 | 8 | true |
 | CP-5 | S2 | `tests/Antiphon.Migrations.Tests -> bin-c2292-migration/` | portable-claim-migration | `/*/Antiphon.Migrations.Tests/StandingStartClaimMigrationTests/*` | R-1 | 1 passed, 0 skipped | 1 | 8 | true |
 | CP-6 | S2 | n/a | portable-policy-client | `scripts/antiphon test-client AgentBundleAttachments.test.tsx` | R-2 | typecheck/lint and 11 tests passed in one file | n/a | 4 | true |
 
-Each TUnit row has one isolated build and one exact method or class. The two proposed names have no existing matches or suffix collisions. If a union becomes necessary, use `(NameA*)|(NameB*)` and escape each pipe as `\|` in the Markdown table. Confirm the roster in the fresh TRX. CP-6 is a command row with its own slot grant, the canonical isolated worktree client typecheck/lint and one exact Vitest file. The file has ten pinned cases. Add one case that sees a stopped pending badge, invokes Refresh now and displays the pending response. TestDesign should confirm the client dependencies and cold cost on the chosen lane.
+Each TUnit row has one isolated build and one exact method or class. The S1 run confirmed the six argument IDs and no class collisions. If a union becomes necessary, use `(NameA*)|(NameB*)` and escape each pipe as `\|` in the Markdown table. Confirm the roster in the fresh TRX. CP-6 is a command row with its own slot grant, the canonical isolated worktree client typecheck/lint and one exact Vitest file. The file has ten pinned cases. Add one case that sees a stopped pending badge, invokes Refresh now and displays the pending response. S2 TestDesign should confirm the client dependencies and cold cost on the chosen lane.
 
 Run each committed group through the checkpoint tool in head mode with `--expected-source-sha` equal to committed HEAD and its own results root. Wait for the terminal receipts and retain unedited CHECKPOINT lines. A red row needs a real assertion failure, not a fixture/compile failure or zero execution. The dispatched scope has no mutant or wider verification rows.
 
@@ -160,15 +283,15 @@ Card-bound prompts/task briefs, Notify semantics, operator-directed continuity r
 
 ## Performance budget
 
-Apply [performance standards](../../testing-and-build.md#performance-standards). Plan ran no product builds or tests. Existing historical server rebuilds of 115–231 seconds warm and 491 seconds colder are a sizing input. This selection has no measured p95. The parked plan's green counts and Attention-class durations do not measure these cases. See [development loop measurements](../../investigations/2026-11-30-dev-loop-speed.md).
+Apply [performance standards](../../testing-and-build.md#performance-standards). Plan ran no product builds or tests. The S1 TestDesign measurement and budget are recorded above. Historical server rebuilds of 115–231 seconds warm and 491 seconds colder remain sizing inputs for S2. The parked plan's green counts and Attention-class durations apply to their original selections. See [development loop measurements](../../investigations/2026-11-30-dev-loop-speed.md).
 
 | Lane | Provisional phase budget | Provisional wall and execution budget |
 |---|---|---|
-| Server integration | Warm-slot build 2–5 min, shared container/readiness/schema 15–90 s. Per-case clone/seed 1–4 s, test body 1–4 s, teardown 1–2 s. Use cancellation for DB, runner-fake and transcript waits. | About 7 min per red row, 7 min S1 green and 8 min S2 green. Initial execution bounds about 16 min per row and 15 s per case. |
+| S2 server integration | Warm-slot build 2–5 min, shared container/readiness/schema 15–90 s. Per-case clone/seed 1–4 s, test body 1–4 s, teardown 1–2 s. Use cancellation for DB, runner-fake and transcript waits. | About 7 min red and 8 min green, pending S2 measurements. Initial execution bounds about 16 min per row and 15 s per additional case. |
 | Persistence | Build 2–5 min, predecessor replay/template 1–3 min once, then clone/test/teardown about 30 s. Migration timing is part of the subject. | About 8 min wall and 16 min initial row limit. |
 | Client | Existing typecheck/lint and one Vitest file about 2–4 min with provisioned dependencies. Record install separately when necessary. | About 4 min wall and 8 min initial execution limit. Preserve the existing suite test timeout. |
 
-Checkpoint wall totals are about 14 min across both S1 commits and 27 min across both S2 commits (7 min red, 20 min green). Count finite slot admission separately. Refine the provisional limits via per-group row timeouts or the supported manifest timeout pin for the shorter command. The import default floor is a transport budget, not a measurement. If any selection, batch or run is expected or observed beyond 30 minutes, hand off Debug with filter, timing, SHA, host load and run identity.
+Checkpoint estimates total 27 min across both S1 rows and 27 min across both S2 commits (7 min red, 20 min green). Count finite slot admission separately. Refine provisional execution limits from comparable samples. Keep the importer timeout separate from observed wall time. If any selection, batch or run is expected or observed beyond 30 minutes, hand off Debug with filter, timing, SHA, host load and run identity.
 
 Use one `TestDbFixture` PostgreSQL process and migrated template per server run, disposable per-case clones and independent scopes. Migrations share predecessor/template setup. If the matrix needs HTTP, use one in-process host with isolated test requests. Use named barriers and a fake clock. Spawn no provider CLI, shell or PTY per parameter. Bound, release and join all barriers on failure. Keep the server integration, persistence and browserless client categories with their owning project graph.
 
@@ -177,5 +300,7 @@ Retain slot wait, compile, discovery, run wall, per-case durations and phase JSO
 ## Risks and decisions for the orchestrator
 
 TestDesign must pin which established generation/process observations can resolve a lost external reply and which existing attention path owns unresolved evidence. Confirm the recoverable boot handoff can progress without repeating completed effects. Return to Plan if the required evidence boundary is absent. Keep indexing, current-generation checks and retention review focused on the new claim and its queue correlation.
+
+S1 needs a Plan revision for G-8 before Code can implement live interrupted recovery safely. Choose the runner evidence and fence that exclude both an active backend write and an earlier request still arriving after the observation. Specify which peers can provide it and how unsupported or ambiguous peers retain custody. Bind the delayed old-operation variant to that boundary before accepting CP-2 as complete. TestDesign's post-Enter failure proves the replay on master after a completed write and leaves the lost-runner-reply boundary open.
 
 D-7 and D-8 are the proposed operating defaults. If the required contract includes replayable ephemeral overrides, an upgrade with two active API writers, or an atomic guarantee against independently controlled native keystrokes, the orchestrator must commission the corresponding secure-recipe or runner-fence design. The card and parked evidence do not establish those requirements. S1 and the enumerated S2 paths can proceed to TestDesign under these defaults.
