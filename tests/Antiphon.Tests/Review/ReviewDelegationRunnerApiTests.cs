@@ -851,7 +851,11 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         await using (var held = await world.HoldWorkspaceAsync())
             (await world.Pass("prepare")).ShouldBe(1, id);
         var parked = await world.ReadAsync();
-        parked.AssertParked(parked, null, id);
+        parked.Status.ShouldBe(ReviewRunStatus.Queued, id);
+        parked.Parent!.Status.ShouldBe(ReviewNodeStatus.Waiting, id);
+        parked.Child!.Status.ShouldBe(ReviewNodeStatus.Waiting, id);
+        parked.Handle.ShouldBeNull(id);
+        parked.TaskCount.ShouldBe(0, id);
         var requeue = world.Cuts.Arm("resume-fault", "park-commit");
         var fallback = world.Cuts.Arm("resume-fault", "recovery-lock");
         var pass = world.Pass("resume-fault");

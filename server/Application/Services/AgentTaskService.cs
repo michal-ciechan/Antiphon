@@ -1865,7 +1865,7 @@ public sealed class AgentTaskService
             if (pack.Claim is not { } claim || claim.RunId != pack.RunId || claim.Iteration != pack.Iteration)
                 throw new ReviewClaimLostException();
             var reviewer = await ReviewIterationClaimQuery.ReadReviewerAsync(_db, claim, pack.NodeId,
-                pack.Group, pack.Attempt, id, parking: false, ct);
+                pack.Group, pack.Attempt, id, parking: false, handleBearing: false, ct);
             if (reviewer is null || ReviewWalk.ReviewerAttempt(reviewer.OutputJson) != pack.Attempt
                 || id != ReviewPackTaskIdentity.ForAttempt(pack.RunId, pack.Iteration, pack.Group, pack.NodeId, pack.Attempt))
                 throw new ReviewClaimLostException();

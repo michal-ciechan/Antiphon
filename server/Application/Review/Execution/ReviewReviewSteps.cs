@@ -238,8 +238,17 @@ public static class ReviewReviewSteps
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
         if (children.FirstOrDefault(c => c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
             return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}");
-        if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
-            return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
+        var waiting = children.Where(c => c.Child.Status == ReviewNodeStatus.Waiting).ToList();
+        if (waiting.Count > 0)
+        {
+            // If a real task is already durable, a requeue failure needs the same custody recovery as a busy park.
+            var bound = waiting.Select(c => c.Child).FirstOrDefault(child =>
+                ReviewWalk.Output<ReviewerOutput>(child) is { Handle: { } handle } output
+                && Guid.TryParse(handle, out var taskId)
+                && taskId == ReviewPackTaskIdentity.ForAttempt(walk.Run.Id, walk.Iteration.Iteration, child.ItemKey!, child.Id, output.Attempts));
+            return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done")
+                with { AdmissionChild = bound };
+        }
         return NodeResult.Ok(null, $"{children.Count} reviewers done: "
             + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")));
     }

@@ -164,7 +164,7 @@ public sealed class ReviewWorkflowExecutor(
             if (abortedPark is { } park)
             {
                 var output = ReviewWalk.Output<ReviewerOutput>(park.Child)!;
-                var taskId = await ReviewWalk.RequireAdmissionParkAsync(db, claim, park.Parent.Id, park.Child, output.Attempts, ct);
+                var taskId = await ReviewWalk.RequireAdmissionParkAsync(db, claim, park.Parent.Id, park.Child, output, ct);
                 var nodes = await db.ReviewNodeExecutions.Where(n => n.Id == park.Parent.Id || n.Id == park.Child.Id)
                     .ToDictionaryAsync(n => n.Id, ct);
                 var parent = nodes[park.Parent.Id];
