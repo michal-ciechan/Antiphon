@@ -55,9 +55,20 @@ public sealed class TempRootSweepAnchoredDeleteTests
         {
             var root = Candidate(sandbox);
             var fifo = Path.Combine(root, "fifo");
-            var socketPath = Path.Combine(root, "sock");
+            const string socketName = "sock";
+            var socketPath = Path.Combine(root, socketName);
             MkFifo(fifo, 0x1B6).ShouldBe(0, "mkfifo errno " + Marshal.GetLastPInvokeError());
-            BindSocket(socketPath).ShouldBe(0, "socket bind errno " + Marshal.GetLastPInvokeError());
+
+            // Keep the bind address within sun_path even when the candidate's full path is long.
+            var directoryFd = Open(root, 0x10000 | 0x80000); // O_DIRECTORY | O_CLOEXEC
+            directoryFd.ShouldBeGreaterThanOrEqualTo(0, "open directory errno " + Marshal.GetLastPInvokeError());
+            try
+            {
+                BindSocket($"/proc/self/fd/{directoryFd}/{socketName}")
+                    .ShouldBe(0, "socket bind errno " + Marshal.GetLastPInvokeError());
+            }
+            finally { _ = Close(directoryFd); }
+
             Kind(fifo).ShouldBe(0x1000);
             Kind(socketPath).ShouldBe(0xC000);
             var receipt = Sweep(sandbox).SweepOnce();
@@ -505,6 +516,8 @@ public sealed class TempRootSweepAnchoredDeleteTests
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     private static extern int MkFifo(string path, int mode);
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int Open(string path, int flags);
     [DllImport("libc", EntryPoint = "socket", SetLastError = true)]
     private static extern int Socket(int domain, int type, int protocol);
     [DllImport("libc", EntryPoint = "bind", SetLastError = true)]
