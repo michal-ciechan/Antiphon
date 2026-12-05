@@ -60,6 +60,35 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
     {
         var owner = new LaunchOwner(SessionGeneration.Normalize(acceptedGeneration));
         if (!_owned.TryAdd(sessionId, owner)) return;
+        StartInteractiveWorker(sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt, owner);
+    }
+
+    internal async Task<bool> TryEnqueueInteractiveSessionAfterCommitAsync(
+        Guid sessionId, Guid agentId, DateTime acceptedGeneration, AgentLaunchSpec spec, string? remoteControlName,
+        bool resume, LaunchNotes? notes, string? initialPrompt, Func<Task> commit)
+    {
+        var owner = new LaunchOwner(SessionGeneration.Normalize(acceptedGeneration));
+        if (!_owned.TryAdd(sessionId, owner))
+            return false;
+        var handedOff = false;
+        try
+        {
+            await commit();
+            StartInteractiveWorker(sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt, owner);
+            handedOff = true;
+            return true;
+        }
+        finally
+        {
+            if (!handedOff)
+                Unregister(sessionId, owner);
+        }
+    }
+
+    private void StartInteractiveWorker(
+        Guid sessionId, Guid agentId, DateTime acceptedGeneration, AgentLaunchSpec spec, string? remoteControlName,
+        bool resume, LaunchNotes? notes, string? initialPrompt, LaunchOwner owner)
+    {
         var launch = Task.Run(() => LaunchInteractiveSessionAsync(
             sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt, owner));
         TrackLaunch(launch, sessionId, agentId, owner, interactive: true);

@@ -26,6 +26,7 @@ internal sealed record CapacityStartAdmission(Guid WaitId, string ActionKey, Age
 /// </summary>
 public sealed class AgentControlService : ICompactionContinuationResume
 {
+    internal const string StandingStartCleanupPendingCode = "standing_start_cleanup_pending";
     private static readonly SessionStatus[] LiveSessionStatuses =
         [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
@@ -598,16 +599,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (previous is not null && previous.Id != sourceId && _launchQueue.Owns(previous.Id))
                 throw new ConflictException("A launch still owns the selected conversation.", "standing_resume_target_active");
             var liveAtReservation = await HasLiveSessionAsync(agent, ct);
+            if (!fresh && !liveAtReservation && sourceId is Guid ownedSource
+                && (resumeSessionId is null || resumeSessionId == ownedSource) && _launchQueue.Owns(ownedSource))
+                await RefuseStartDuringCleanupAsync(ownedSource, hasLaunchBody, resumeSessionId is not null || retryContinuity, ct);
             if (liveAtReservation || involved.Any(id => _launchQueue.Owns(id)))
             {
                 if (!fresh && previous is not null && previous.Id == sourceId)
-                {
-                    // A concurrent launch could have failed during preflight. Its cleanup still owns the seat.
-                    if (!liveAtReservation)
-                        await RefuseStartDuringCleanupAsync(
-                            previous.Id, hasLaunchBody, resumeSessionId is not null || retryContinuity, ct);
                     return previous.Id;
-                }
                 throw new ConflictException("A conversation launch already owns this agent.", "standing_resume_current_active");
             }
             if (agent.UpdatedAt != expectedAgentVersion)
@@ -884,6 +882,24 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
             async Task CommitOrEnqueueAsync(AgentSession accepted, DateTime acceptedGeneration, bool resume)
             {
+                if (hasLaunchBody)
+                {
+                    // Hold launch ownership before publishing the generation. Recovery can
+                    // claim a session independently of the delivery locks and database reservation.
+                    if (!await _launchQueue.TryEnqueueInteractiveSessionAfterCommitAsync(
+                            accepted.Id, agent.Id, acceptedGeneration, spec, remoteControlName, resume, notes,
+                            initialPrompt, () => CommitAsync(accepted.Id, acceptedGeneration)))
+                        throw StartCleanupPending();
+                    return;
+                }
+
+                await CommitAsync(accepted.Id, acceptedGeneration);
+                _launchQueue.EnqueueInteractiveSession(
+                    accepted.Id, agent.Id, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt);
+            }
+
+            async Task CommitAsync(Guid acceptedId, DateTime acceptedGeneration)
+            {
                 try
                 {
                     await reservation.CommitAsync(ct);
@@ -892,15 +908,12 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 {
                     // An ungated start has no consume to reconcile. A throw after its commit
                     // still counts as a failed admission, which the streak pin requires.
-                    await RecoverLostCommitAsync(commitEx, accepted, acceptedGeneration, resume);
-                    return;
+                    await RecoverLostCommitAsync(commitEx, acceptedId, acceptedGeneration);
                 }
-
-                EnqueueAccepted(accepted.Id, acceptedGeneration, resume);
             }
 
             async Task RecoverLostCommitAsync(
-                Exception commitEx, AgentSession accepted, DateTime acceptedGeneration, bool resume)
+                Exception commitEx, Guid acceptedId, DateTime acceptedGeneration)
             {
                 // Release the reservation's agent lock before the reread takes it, or the
                 // in-doubt stand-in and this read deadlock on the same row.
@@ -912,7 +925,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 {
                     _logger.LogWarning(disposeEx,
                         "Supervisor start reservation dispose failed after a lost commit acknowledgement for session {SessionId}",
-                        accepted.Id);
+                        acceptedId);
                 }
 
                 _db.ChangeTracker.Clear();
@@ -928,29 +941,20 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 bool committed;
                 try
                 {
-                    committed = await RereadCommittedStartAsync(agent.Id, accepted.Id, acceptedGeneration, ct);
+                    committed = await RereadCommittedStartAsync(agent.Id, acceptedId, acceptedGeneration, ct);
                 }
                 catch (Exception rereadEx)
                 {
                     _logger.LogWarning(rereadEx,
                         "Supervisor start commit reread failed for agent {AgentId} session {SessionId}",
-                        agent.Id, accepted.Id);
+                        agent.Id, acceptedId);
                     ExceptionDispatchInfo.Capture(commitEx).Throw();
                     return;
                 }
 
                 if (!committed)
-                {
                     ExceptionDispatchInfo.Capture(commitEx).Throw();
-                    return;
-                }
-                EnqueueAccepted(accepted.Id, acceptedGeneration, resume);
             }
-
-            void EnqueueAccepted(Guid sessionId, DateTime acceptedGeneration, bool resume) =>
-                _launchQueue.EnqueueInteractiveSession(
-                    sessionId, agent.Id, acceptedGeneration, spec, remoteControlName, resume: resume, notes: notes,
-                    initialPrompt: initialPrompt);
 
             async Task AcceptAsync(AgentSession accepted)
             {
@@ -1585,9 +1589,11 @@ public sealed class AgentControlService : ICompactionContinuationResume
         // A promptless resume of an operator-stopped launch still returns the current row while its worker settles.
         if (hasLaunchBody || explicitRecovery && await _db.AgentSessions.AnyAsync(
                 s => s.Id == sessionId && s.Status == SessionStatus.Failed, ct))
-            throw new ConflictException(
-                "The previous launch is still cleaning up. Retry the same Start request.", "standing_start_cleanup_pending");
+            throw StartCleanupPending();
     }
+
+    private static ConflictException StartCleanupPending() => new(
+        "The previous launch is still cleaning up. Retry the same Start request.", StandingStartCleanupPendingCode);
 
     private async Task<bool> HasLiveSessionAsync(Agent agent, CancellationToken ct)
     {
