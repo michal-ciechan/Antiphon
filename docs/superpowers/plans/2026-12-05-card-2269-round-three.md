@@ -42,6 +42,7 @@ qualification obligation.
 | CP-22 | RoundThree | `tests/Antiphon.Agents.Pty.Tests -> bin-c2269-r3-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-4 | all selected methods pass | 1 | 4 | true |
 | CP-23 | AlertDetail | `tests/Antiphon.Tests -> bin-c2269-r3-alert-final/` | durable-alert-detail | `/*/*/(AlertRoutingTests*)\|(HostStatsPollServiceTests*)/*` | V-3, V-11, V-13, V-16–V-18, R-2, R-12 | both classes pass | 20 | 10 | true |
 | CP-24 | AlertDetail | `CP-23` | exact-rechecks | `/*/*/(PhoneHomeTaskDispatchProjectionTests*)\|(SessionQueueAbandonTests*)/(Refused_runner_task_leaves_no_pushed_branch_or_mirror*)\|(Current_unconfirmed_listings_are_bounded_and_every_row_is_reachable*)` | R-12 | all three cases pass | 3 | 2 | true |
+| CP-25 | AlertFixture | `tests/Antiphon.Tests -> bin-c2269-r3-alert-fixture/` | alert-threshold-fixture | `/*/*/AlertRoutingTests/*` | V-17, R-12 | the complete class passes with a Warning sample before the Critical crossing | 5 | 9 | true |
 
 The [unbound candidate controls](../mutations/2026-12-04-card-2269-disk-admission-candidate.md)
 remain pending for SourceLanding Mutation.

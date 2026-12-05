@@ -183,6 +183,8 @@ public class AlertRoutingTests
                 bus, Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: provider.GetRequiredService<IServiceScopeFactory>());
             const long giB = 1L << 30;
+            // The first sample crosses 15% free, so the next sample crosses only the Critical threshold.
+            const long totalBytes = 400 * giB;
             var freeGiB = 50;
             peer.Reply = frame =>
             {
@@ -191,7 +193,7 @@ public class AlertRoutingTests
                 var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
                 return HostStatsPollServiceTests.Reply(frame, sample with
                 {
-                    Current = sample.Current! with { Disks = [new(volume, freeGiB * giB, 200 * giB)] }
+                    Current = sample.Current! with { Disks = [new(volume, freeGiB * giB, totalBytes)] }
                 });
             };
 
