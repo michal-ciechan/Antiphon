@@ -27,10 +27,12 @@ internal sealed class C0824SlotTransportWorld : IAsyncDisposable
 {
     private readonly object _sync = new();
     private readonly IWorkspaceSlotProcessProbe? _slotProcesses;
+    private readonly TimeProvider? _slotClock;
 
-    private C0824SlotTransportWorld(string root, IWorkspaceSlotProcessProbe? slotProcesses)
+    private C0824SlotTransportWorld(string root, IWorkspaceSlotProcessProbe? slotProcesses, TimeProvider? slotClock)
     {
         _slotProcesses = slotProcesses;
+        _slotClock = slotClock;
         Root = root;
         Origin = Path.Combine(root, "origin");
         Clone = Path.Combine(root, "repo");
@@ -59,10 +61,10 @@ internal sealed class C0824SlotTransportWorld : IAsyncDisposable
     public static async Task<C0824SlotTransportWorld> StartAsync(
         Action<DelegationSettings>? tweak = null, Action<IServiceCollection>? configure = null,
         Action<PhoneHomeRunnerSettings>? runnerSettings = null, Action<IServiceCollection>? configureHost = null,
-        IWorkspaceSlotProcessProbe? slotProcesses = null)
+        IWorkspaceSlotProcessProbe? slotProcesses = null, TimeProvider? slotClock = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "c0824-transport-" + Guid.NewGuid().ToString("N"));
-        var world = new C0824SlotTransportWorld(root, slotProcesses);
+        var world = new C0824SlotTransportWorld(root, slotProcesses, slotClock);
         world.BuildRepository();
         var git = new ScratchLandingGit(world);
         world.Rig = await Rig.StartAsync(settings =>
@@ -114,7 +116,7 @@ internal sealed class C0824SlotTransportWorld : IAsyncDisposable
                 ["GIT_CONFIG_NOSYSTEM"] = "1", ["GIT_CONFIG_GLOBAL"] = emptyConfig, ["GIT_TERMINAL_PROMPT"] = "0",
             },
         };
-        var pool = new RunnerWorkspaceSlotPool(service, settings.WorkspaceSlots, settings.Capacity, processes: _slotProcesses);
+        var pool = new RunnerWorkspaceSlotPool(service, settings.WorkspaceSlots, settings.Capacity, _slotClock, processes: _slotProcesses);
         service.SlotPool = pool;
         var runner = new PhoneHomeCommandDispatcher(new RuntimeStub(Rig.Host.StoreId), settings);
         runner.UseWorkspace(service);
