@@ -193,6 +193,9 @@ public sealed class C2272HistoricalLocalEvalTests
 
             AssertScore(live, eval.EvalId, run.Id, captured.State);
             AssertScore(replay, eval.EvalId, run.Id, captured.State);
+            var zeroCostScore = replay with { CostUsd = 0m, Cases = [replay.Cases[0] with { CostUsd = 0m }] };
+            var zeroCostState = captured.State with { CostUsd = 0m };
+            Should.Throw<ShouldAssertException>(() => AssertScore(zeroCostScore, eval.EvalId, run.Id, zeroCostState));
             replay.Cases[0].Checks.ShouldBe(live.Cases[0].Checks);
             live.CostUsd.ShouldBe(run.CostActualUsd);
             run.CostEstimatedUsd.ShouldBe(run.Nodes.Single(node => node.NodeId == "reviewer").CostUsd);
