@@ -226,7 +226,7 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
     }
 
     public async Task<List<ReviewerSessionTranscript>> ReviewerSessionsAsync(ReviewRunScope scope, Guid runId, int maxTasks,
-        int maxRowsPerSession, CancellationToken ct)
+        int maxRowsPerSession, CancellationToken ct, bool includeText = false)
     {
         // The same grant as the run read: the run must pass the scope filter inside the statement.
         var runIds = RunIds(scope);
@@ -260,7 +260,7 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
                     t.Text == null ? 0 : t.Text.Length,
                     t.Kind == TranscriptKinds.CompactBoundary ? t.Text : null,
                     t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
-                    t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus))
+                    t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus, includeText ? t.Text : null))
                 .ToListAsync(ct);
             var truncated = rows.Count > rowCap;
             if (truncated)
