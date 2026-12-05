@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -24,20 +22,23 @@ public sealed class WorktreeHealthService
         AgentTaskStatus.Working,
     ];
 
-    private readonly AppDbContext _db;
+    private readonly IWorktreeHealthStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IWorktreeManager _worktrees;
     private readonly DelegationSettings _delegation;
     private readonly TimeProvider _clock;
     private readonly ILogger<WorktreeHealthService> _logger;
 
     public WorktreeHealthService(
-        AppDbContext db,
+        IWorktreeHealthStore store,
+        IUnitOfWork unitOfWork,
         IWorktreeManager worktrees,
         IOptions<DelegationSettings> delegation,
         TimeProvider clock,
         ILogger<WorktreeHealthService> logger)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _worktrees = worktrees;
         _delegation = delegation.Value;
         _clock = clock;
@@ -47,11 +48,10 @@ public sealed class WorktreeHealthService
     public async Task<WorktreeHealthReportDto> SweepAsync(CancellationToken ct)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
-        var tasks = await _db.AgentTasks
-            .AsNoTracking()
+        var tasks = (await _store.LoadTasksAsync(ct))
             .Select(t => new TaskRow(t.Id, t.Status, t.RepoPath, t.WorktreePath, t.WorktreeBranch)
             { DesktopWorkspaceKind = t.DesktopWorkspaceKind, TaskRefWorkspaceBindingId = t.TaskRefWorkspaceBindingId })
-            .ToListAsync(ct);
+            .ToList();
         var byShort = tasks
             .GroupBy(t => DelegationReportFormatter.Short(t.Id), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -82,9 +82,7 @@ public sealed class WorktreeHealthService
             }
         }
 
-        var uncleared = await _db.WorktreeHealthFindings
-            .Where(f => f.ClearedAt == null)
-            .ToListAsync(ct);
+        var uncleared = await _store.LoadUnclearedAsync(ct);
         foreach (var row in uncleared)
         {
             if (!scannedRepos.Contains(row.RepoPath))
@@ -94,13 +92,9 @@ public sealed class WorktreeHealthService
             row.ClearedAt = now;
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
-        var live = await _db.WorktreeHealthFindings
-            .AsNoTracking()
-            .Where(f => f.ClearedAt == null)
-            .OrderBy(f => f.FirstSeenAt)
-            .ToListAsync(ct);
+        var live = await _store.LoadLiveAsync(ct);
 
         return new WorktreeHealthReportDto(
             live.Count,
@@ -205,18 +199,13 @@ public sealed class WorktreeHealthService
 
     private async Task UpsertAsync(ClassifiedFinding classified, DateTime now, CancellationToken ct)
     {
-        var existing = await _db.WorktreeHealthFindings.FirstOrDefaultAsync(
-            f => f.RepoPath == classified.RepoPath
-                 && f.Branch == classified.Branch
-                 && f.Shape == classified.Shape
-                 && f.ClearedAt == null,
-            ct);
+        var existing = await _store.FindOpenAsync(classified.RepoPath, classified.Branch, classified.Shape, ct);
 
         var detail = Truncate(classified.Detail, WorktreeHealthFinding.DetailMaxLength);
         var path = Truncate(classified.Path, WorktreeHealthFinding.PathMaxLength);
         if (existing is null)
         {
-            _db.WorktreeHealthFindings.Add(new WorktreeHealthFinding
+            _store.Add(new WorktreeHealthFinding
             {
                 Id = Guid.NewGuid(),
                 RepoPath = Truncate(classified.RepoPath, WorktreeHealthFinding.RepoPathMaxLength),

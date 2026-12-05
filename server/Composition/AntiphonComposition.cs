@@ -614,6 +614,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<DispatchBaseWarningIntentService>();
         builder.Services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
         builder.Services.AddScoped<DelegationOpenGate>();
+        builder.Services.AddScoped<IWorktreeHealthStore, WorktreeHealthStore>();
         builder.Services.AddScoped<WorktreeHealthService>();
         builder.Services.AddScoped<IInterimVerificationStore, InterimVerificationStore>();
         builder.Services.AddScoped<InterimVerificationPolicy>();

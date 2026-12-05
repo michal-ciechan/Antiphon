@@ -21,131 +21,7 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class WorktreeHealthServiceTests
 {
-
-    [Test]
-    public async Task C1213_SweepBothFormsPreservesIdentity()
-    {
-        // legacy-only DTO parser -> orphan-short-id null for modern branch.
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        using var repo = new TempRepo();
-        var manager = new RecordingWorktreeManager { KnownRepos = [repo.Path] };
-        foreach (var branch in new[] { "feat/card-task-deadbeef", "feat/card-1213-code-deadbeef" })
-            manager.Scan.Add(new(repo.Path, "", branch, "deadbeef", false, false, null, false, false));
-        var known = Guid.Parse("cafebabe-0000-0000-0000-000000000001");
-        db.AgentTasks.Add(new AgentTask { Id = known, RootTaskId = known, Goal = "healthy", Status = AgentTaskStatus.Working, Workspace = WorkspaceMode.Worktree, RepoPath = repo.Path, WorkingDirectory = repo.Path, WorktreePath = repo.Path, WorktreeBranch = "feat/card-1213-code-cafebabe", CreatedAt = DateTime.UtcNow });
-        manager.Scan.Add(new(repo.Path, repo.Path, "feat/card-1213-code-cafebabe", "cafebabe", true, false, null, true, true));
-        await db.SaveChangesAsync();
-        var report = await CreateService(db, manager).SweepAsync(default);
-        report.Findings.Count.ShouldBe(2);
-        report.Findings.ShouldAllBe(x => x.TaskId == null && x.ShortId == "deadbeef", "orphan-short-id");
-        report.Findings.ShouldNotContain(x => x.TaskId == known, "known-healthy");
-        manager.RemoveCalls.ShouldBe(0); manager.PruneCalls.ShouldBe(0);
-    }
-
-    [Test]
-    public void classify_locked_missing_open_task_emits_locked_and_unhealthy()
-    {
-        var id = Guid.Parse("aabbccdd-0000-0000-0000-000000000001");
-        var shortId = DelegationReportFormatter.Short(id);
-        var byShort = new Dictionary<string, WorktreeHealthService.TaskRow>(StringComparer.OrdinalIgnoreCase)
-        {
-            [shortId] = new(id, AgentTaskStatus.Working, @"C:\repo", @"C:\trees\gone", $"feat/card-task-{shortId}"),
-        };
-        var scan = new[]
-        {
-            new DelegateWorktreeScanEntry(
-                @"C:\repo",
-                @"C:\trees\gone",
-                $"feat/card-task-{shortId}",
-                shortId,
-                Registered: true,
-                Locked: true,
-                LockReason: "initializing",
-                DirectoryExists: false,
-                GitFileExists: false),
-        };
-
-        var classified = WorktreeHealthService.Classify(scan, byShort).ToList();
-        classified.Select(c => c.Shape).OrderBy(s => s)
-            .ShouldBe([WorktreeHealthShape.LockedMissing, WorktreeHealthShape.OpenTaskUnhealthy]);
-        classified.ShouldAllBe(c => c.TaskId == id);
-        classified.ShouldAllBe(c => c.Detail.Contains("locked initializing", StringComparison.OrdinalIgnoreCase)
-            || c.Detail.Contains("still Working", StringComparison.Ordinal));
-    }
-
-    [Test]
-    public void classify_registered_with_no_task_is_registered_no_task()
-    {
-        var scan = new[]
-        {
-            new DelegateWorktreeScanEntry(
-                @"C:\repo",
-                @"C:\trees\orphan",
-                "feat/card-task-deadbeef",
-                "deadbeef",
-                Registered: true,
-                Locked: false,
-                LockReason: null,
-                DirectoryExists: true,
-                GitFileExists: true),
-        };
-
-        var classified = WorktreeHealthService.Classify(scan, new Dictionary<string, WorktreeHealthService.TaskRow>())
-            .ToList();
-        classified.ShouldHaveSingleItem();
-        classified[0].Shape.ShouldBe(WorktreeHealthShape.RegisteredNoTask);
-        classified[0].TaskId.ShouldBeNull();
-    }
-
-    [Test]
-    public void classify_dangling_branch_with_no_task_is_warning_shape()
-    {
-        var scan = new[]
-        {
-            new DelegateWorktreeScanEntry(
-                @"C:\repo",
-                Path: "",
-                Branch: "feat/card-task-cafebabe",
-                ShortId: "cafebabe",
-                Registered: false,
-                Locked: false,
-                LockReason: null,
-                DirectoryExists: false,
-                GitFileExists: false),
-        };
-
-        var classified = WorktreeHealthService.Classify(scan, new Dictionary<string, WorktreeHealthService.TaskRow>())
-            .ToList();
-        classified.ShouldHaveSingleItem();
-        classified[0].Shape.ShouldBe(WorktreeHealthShape.DanglingBranchNoTask);
-    }
-
-    [Test]
-    public void classify_healthy_registered_open_task_emits_nothing()
-    {
-        var id = Guid.Parse("11111111-0000-0000-0000-000000000001");
-        var shortId = DelegationReportFormatter.Short(id);
-        var byShort = new Dictionary<string, WorktreeHealthService.TaskRow>(StringComparer.OrdinalIgnoreCase)
-        {
-            [shortId] = new(id, AgentTaskStatus.Working, @"C:\repo", @"C:\trees\live", $"feat/card-task-{shortId}"),
-        };
-        var scan = new[]
-        {
-            new DelegateWorktreeScanEntry(
-                @"C:\repo",
-                @"C:\trees\live",
-                $"feat/card-task-{shortId}",
-                shortId,
-                Registered: true,
-                Locked: false,
-                LockReason: null,
-                DirectoryExists: true,
-                GitFileExists: true),
-        };
-
-        WorktreeHealthService.Classify(scan, byShort).ShouldBeEmpty();
-    }
+    // The classification cases and the sweep cases that need no PostgreSQL moved to WorktreeHealthServiceUnitTests (CARD-1729 Phase 9).
 
     [Test]
     public async Task sweep_upserts_then_clears_when_the_shape_is_gone_and_never_prunes()
@@ -225,43 +101,18 @@ public sealed class WorktreeHealthServiceTests
         manager.PruneCalls.ShouldBe(0, "the sweep is detection only");
     }
 
-    [Test]
-    public async Task sweep_does_not_clear_findings_for_a_repo_it_did_not_scan()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        using var repo = new TempRepo();
-        db.WorktreeHealthFindings.Add(new WorktreeHealthFinding
-        {
-            Id = Guid.NewGuid(),
-            RepoPath = @"C:\other-repo",
-            Branch = "feat/card-task-aaaaaaaa",
-            Path = @"C:\other-repo\gone",
-            Shape = WorktreeHealthShape.RegisteredNoTask,
-            Detail = "registered with no AgentTask row",
-            FirstSeenAt = DateTime.UtcNow,
-            LastSeenAt = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var manager = new RecordingWorktreeManager { KnownRepos = [repo.Path], Scan = [] };
-        var report = await CreateService(db, manager).SweepAsync(CancellationToken.None);
-        report.FindingCount.ShouldBe(1);
-        (await db.WorktreeHealthFindings.SingleAsync()).ClearedAt.ShouldBeNull();
-    }
-
     private static WorktreeHealthService CreateService(
         AppDbContext db,
         RecordingWorktreeManager manager,
         TimeProvider? clock = null) =>
         new(
-            db,
+            new WorktreeHealthStore(db), new EfUnitOfWork(db),
             manager,
             Options.Create(new DelegationSettings { AllowedRoots = [] }),
             clock ?? TimeProvider.System,
             NullLogger<WorktreeHealthService>.Instance);
 
-    private sealed class RecordingWorktreeManager : IWorktreeManager
+    internal sealed class RecordingWorktreeManager : IWorktreeManager
     {
         public List<DelegateWorktreeScanEntry> Scan { get; set; } = [];
         public List<string> KnownRepos { get; init; } = [];
@@ -304,7 +155,7 @@ public sealed class WorktreeHealthServiceTests
         public void Advance(TimeSpan delta) => _utcNow += delta;
     }
 
-    private sealed class TempRepo : IDisposable
+    internal sealed class TempRepo : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("antiphon-c0147-health").FullName;
 
