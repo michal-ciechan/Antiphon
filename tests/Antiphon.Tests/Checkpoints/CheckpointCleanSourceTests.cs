@@ -30,6 +30,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         File.WriteAllText(outside, "external bytes");
         var alias = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", "bin-earlier")).FullName, "payload");
         CreateHardLink(outside, alias);
+        var originalOutside = NativeHardLink.Observe(outside);
+        var originalAlias = NativeHardLink.Observe(alias);
+        originalAlias.ShouldBe(originalOutside);
+        originalOutside.Links.ShouldBe(2u);
         var stamped = new List<string>();
         var driver = new ProcessDriver
         {
@@ -49,8 +53,13 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Report.Source.Start.DirtyFiles.ShouldBe(0);
         ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
         Directory.GetFiles(cache).Length.ShouldBe(2048);
+        // Red witness: replace only the test fixture's alias, preserving its bytes.
+        File.Delete(alias);
+        File.Copy(outside, alias);
         File.ReadAllText(alias).ShouldBe("external bytes");
         File.ReadAllText(outside).ShouldBe("external bytes");
+        NativeHardLink.Observe(alias).ShouldBe(originalAlias, "the earlier output alias must retain its identity and link count");
+        NativeHardLink.Observe(outside).ShouldBe(originalOutside, "the external file must retain its identity and link count");
     }
 
     [Test]
