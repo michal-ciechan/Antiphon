@@ -1964,18 +1964,22 @@ public class AgentSessionLaunchFailureTests
         var workspaceRelease = new PauseBarrier();
         var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var failed = new FakeAgentProtocolAdapter { ReadyHold = ready };
-        await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed]), services =>
+        await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed]), extraServices: services =>
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
-            services.AddSingleton(Options.Create(new SessionRunnerSettings { VerifyExecutablesOnServer = false }));
+            services.AddSingleton(Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings
+            {
+                VerifyExecutablesOnServer = false,
+            }));
             services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
                 new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new()
                 {
                     DefaultDefinition = "fake",
                     Definitions = { ["fake"] = new AgentDefinition { Kind = "Codex", Exe = "fake" } },
                 }));
-        }, db => db.AddInterceptors(new FirstStartLivenessRead(firstLivenessRead), new SessionWorkspaceReleasePause(workspaceRelease)));
+        }, configureDb: db => db.AddInterceptors(
+            new FirstStartLivenessRead(firstLivenessRead), new SessionWorkspaceReleasePause(workspaceRelease)));
 
         await using var db = fixture.CreateObserverContext();
         var sessions = db.AgentSessions.Where(s => s.Id == fixture.SessionId);
