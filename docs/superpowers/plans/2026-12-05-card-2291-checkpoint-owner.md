@@ -36,6 +36,7 @@ requires the server route, including support for standing session credentials.
 | CP-7 | Repair | `tests/Antiphon.Tests.Invariants -> bin-c2291-green-invariants/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | fixture cleanup guard passes | 1 | 3 | true |
 | CP-8 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2291-green-runner/` | runner-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | runner spawn limiter roster passes | 1 | 3 | true |
 | CP-9 | Repair | `tests/Antiphon.Agents.Pty.Tests -> bin-c2291-green-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Pty spawn limiter roster passes | 1 | 3 | true |
+| CP-4.r2 | FixtureRepair | `tests/Antiphon.Tests -> bin-c2291-green-server-r2/` | warm-pool-retry | `/*/*/AgentTaskPoolTests/*` | V-1 | rerun CP-4 with the checkpoint assembly staged | 1 | 9 | true |
 
 ## Performance budget
 

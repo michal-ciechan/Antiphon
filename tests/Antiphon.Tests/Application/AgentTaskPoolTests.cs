@@ -124,7 +124,7 @@ public class AgentTaskPoolTests
         environment["ANTIPHON_TASK_ID"].ShouldBe(prior.Id.ToString("D"));
 
         var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
-        File.WriteAllText(Path.Combine(tool, "sentinel.txt"), "checkpoint tool");
+        File.Copy(typeof(CheckpointTool.CheckpointApp).Assembly.Location, Path.Combine(tool, "Antiphon.Checkpoints.dll"));
         var reads = new List<Guid>();
         var assignmentReads = 0;
         using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
