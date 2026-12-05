@@ -499,10 +499,11 @@ public sealed class BuildSlotScriptTests
         var stderr = process.StandardError.ReadToEndAsync();
         try
         {
-            var until = DateTime.UtcNow.AddSeconds(30);
-            while (!File.Exists(pidFile) && DateTime.UtcNow < until) await Task.Delay(100);
+            var marker = await LiveFixtureText.WaitForTextAsync(pidFile,
+                static text => text.EndsWith('\n') && int.TryParse(text.Trim(), out var pid) && pid > 1,
+                TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(100));
             await Task.Delay(200);
-            var child = int.Parse(File.ReadAllText(pidFile).Trim());
+            var child = int.Parse(marker.Trim());
             Kill(process.Id, 2).ShouldBe(0);
             var quick = process.WaitForExit(5000);
             var clock = Stopwatch.StartNew();

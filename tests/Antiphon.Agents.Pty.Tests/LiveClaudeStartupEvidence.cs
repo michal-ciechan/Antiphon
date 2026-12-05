@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.TestSupport.LiveClaude;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Agents.Pty.Tests;
 
@@ -128,7 +129,8 @@ internal static class LiveClaudeStartupEvidence
     {
         try
         {
-            var markers = File.ReadAllLines(markerFile).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s =>
+            var lines = LiveFixtureText.ReadCompleteLinesWithRetryAsync(markerFile).GetAwaiter().GetResult();
+            var markers = lines.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s =>
             {
                 using var doc = JsonDocument.Parse(s); var r = doc.RootElement;
                 return new StartupMarker(r.GetProperty("source").GetString()!, r.GetProperty("session").GetString()!, r.GetProperty("retained").GetString()!);

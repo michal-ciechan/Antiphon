@@ -125,7 +125,7 @@ public class CardFileGitFailureAcceptanceTests
             await Task.Delay(300);
             cancel.Cancel();
             await Should.ThrowAsync<OperationCanceledException>(() => task);
-            var pid = int.Parse((await File.ReadAllTextAsync(Path.Combine(repo.Path, "hook-pid"))).Trim());
+            var pid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(Path.Combine(repo.Path, "hook-pid"))).Trim());
             var gone = Stopwatch.StartNew();
             while (HookAlive(pid) && gone.Elapsed < TimeSpan.FromSeconds(15))
                 await Task.Delay(50);
@@ -139,7 +139,8 @@ public class CardFileGitFailureAcceptanceTests
 
     // MSYS sh puts its own pid in $$, not the Windows pid; /proc/$$/winpid holds the Windows one.
     private const string HookPidLine =
-        "if [ -r /proc/$$/winpid ]; then cat /proc/$$/winpid > hook-pid; else echo $$ > hook-pid; fi\n";
+        "if [ -r /proc/$$/winpid ]; then cat /proc/$$/winpid > hook-pid.tmp; else echo $$ > hook-pid.tmp; fi"
+        + " && mv hook-pid.tmp hook-pid || exit 1\n";
 
     [Test]
     [Arguments("missing")] [Arguments("reappeared")]
@@ -184,7 +185,7 @@ public class CardFileGitFailureAcceptanceTests
         var ended = Path.Combine(root, "hook-ended");
         File.Exists(ended).ShouldBeFalse();
         File.Exists(Path.Combine(root, "hook-wait-failed")).ShouldBeFalse();
-        var pid = int.Parse((await File.ReadAllTextAsync(Path.Combine(root, "hook-pid"))).Trim());
+        var pid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(Path.Combine(root, "hook-pid"))).Trim());
         var waited = Stopwatch.StartNew();
         while (HookAlive(pid) && waited.Elapsed < TimeSpan.FromSeconds(15))
             await Task.Delay(50);

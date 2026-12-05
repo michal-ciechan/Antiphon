@@ -1476,6 +1476,10 @@ public sealed class RunnerProcessProbeTests
         File.WriteAllText(path, """
             $ErrorActionPreference = 'Stop'
             $mode = $args[0]
+            function PublishPidMarker([string]$path, [string]$text) {
+                [IO.File]::WriteAllText($path + '.tmp', $text)
+                [IO.File]::Move($path + '.tmp', $path)
+            }
             if ($mode -eq 'environment') {
                 [Console]::Out.WriteLine(('host=' + [bool](Test-Path ('Env:' + $args[1]))))
                 [Console]::Out.WriteLine(('declared=' + ([Environment]::GetEnvironmentVariable($args[2]) -eq 'ordinary')))
@@ -1539,7 +1543,7 @@ public sealed class RunnerProcessProbeTests
             if ($mode -eq 'tree' -or $mode -eq 'tree-with-secret') {
                 $pwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
                 $child = Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 60') -PassThru
-                [IO.File]::WriteAllText($args[1], ($PID.ToString() + ',' + $child.Id.ToString()))
+                PublishPidMarker $args[1] ($PID.ToString() + ',' + $child.Id.ToString())
                 if ($mode -eq 'tree-with-secret') {
                     [Console]::Out.WriteLine($args[2])
                     [Console]::Error.WriteLine(('token=' + $args[2]))
@@ -1548,7 +1552,7 @@ public sealed class RunnerProcessProbeTests
                 exit 0
             }
             if ($mode -eq 'stdin-close') {
-                [IO.File]::WriteAllText($args[1], $PID.ToString())
+                PublishPidMarker $args[1] ($PID.ToString())
                 [void][Console]::In.ReadLine()
                 exit 0
             }
@@ -1568,7 +1572,7 @@ public sealed class RunnerProcessProbeTests
     private static async Task<int[]> ReadPidsAsync(string path)
     {
         await WaitForFileAsync(path);
-        return (await File.ReadAllTextAsync(path))
+        return (await LiveFixtureText.ReadWithRetryAsync(path))
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(int.Parse)
             .ToArray();

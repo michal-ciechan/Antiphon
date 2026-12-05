@@ -20,7 +20,11 @@ internal static class TestShell
             throw new PlatformNotSupportedException();
         Directory.CreateDirectory(root);
         var path = System.IO.Path.Combine(root, "owned-argv-child.sh");
-        File.WriteAllText(path, "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$ANTIPHON_TEST_ARGV\"\nwhile :; do sleep 1; done\n");
+        File.WriteAllText(path, "#!/bin/sh\n"
+            + "if [ -n \"$ANTIPHON_TEST_ARGV\" ]; then\n"
+            + "  printf '%s\\0' \"$@\" > \"${ANTIPHON_TEST_ARGV}.tmp\""
+            + " && mv \"${ANTIPHON_TEST_ARGV}.tmp\" \"$ANTIPHON_TEST_ARGV\" || exit 1\n"
+            + "fi\nwhile :; do sleep 1; done\n");
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return path;
     }

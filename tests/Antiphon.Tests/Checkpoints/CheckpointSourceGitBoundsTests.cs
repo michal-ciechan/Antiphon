@@ -66,7 +66,8 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
             stat=${stat##*) }
             set -- $stat
             shift 19
-            printf '%s:%s:%s\n' "$$" "$1" "$C1233_NONCE" > "$C1233_ROOT/holder.identity"
+            printf '%s:%s:%s\n' "$$" "$1" "$C1233_NONCE" > "$C1233_ROOT/holder.identity.tmp"
+            mv "$C1233_ROOT/holder.identity.tmp" "$C1233_ROOT/holder.identity"
             exec /bin/cat "$C1233_ROOT/gate" >/dev/null
             """);
         CheckpointBoundedProbe.Executable(Path.Combine(shims, "git"), """
@@ -91,7 +92,8 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
                   stat=${stat##*) }
                   set -- $stat
                   shift 19
-                  printf '%s:%s:%s\n' "$$" "$1" "$C1233_NONCE" > "$C1233_ROOT/parent.identity"
+                  printf '%s:%s:%s\n' "$$" "$1" "$C1233_NONCE" > "$C1233_ROOT/parent.identity.tmp"
+                  mv "$C1233_ROOT/parent.identity.tmp" "$C1233_ROOT/parent.identity"
                   "$C1233_ROOT/holder" &
                   exit 0
                 fi

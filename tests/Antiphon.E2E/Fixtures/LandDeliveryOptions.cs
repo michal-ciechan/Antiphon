@@ -289,8 +289,11 @@ internal sealed record LandDeliveryOptions(
                 var delays = JsonSerializer.Deserialize<Dictionary<string, int>>(await File.ReadAllTextAsync(slowLaunch, ct)) ?? new();
                 if (delays.TryGetValue(boundary, out var seconds) && seconds > 0)
                 {
-                    await File.WriteAllTextAsync(Path.Combine(options.Root, $"slow-launch-{boundary}-{Guid.NewGuid():N}.observation.json"),
+                    var observation = Path.Combine(options.Root, $"slow-launch-{boundary}-{Guid.NewGuid():N}.observation.json");
+                    var observationDraft = observation + ".tmp";
+                    await File.WriteAllTextAsync(observationDraft,
                         JsonSerializer.Serialize(new { boundary, taskId, identity, seconds, at = DateTime.UtcNow, pid = Environment.ProcessId }), ct);
+                    File.Move(observationDraft, observation);
                     await Task.Delay(TimeSpan.FromSeconds(seconds), ct);
                 }
             }

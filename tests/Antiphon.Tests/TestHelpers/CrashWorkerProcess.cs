@@ -148,9 +148,11 @@ internal static class CrashWorkerProcess
             process.EnableRaisingEvents = true;
             while (true)
             {
-                var captured = await ReadReadyFileAsync(readyPath, cancellationToken);
+                // Sample terminal signals first. If one arrives during the read, recheck
+                // so a marker published just before exit can still win the decision.
                 var exited = SafeExited(process);
                 var cycle = cycleEnded?.IsCompleted == true;
+                var captured = await ReadReadyFileAsync(readyPath, cancellationToken);
                 var view = Decide(exited, exited ? SafeExitCode(process) : null,
                     captured, requestedCut, process.Id, cycle);
                 if (view.Outcome != "pending")

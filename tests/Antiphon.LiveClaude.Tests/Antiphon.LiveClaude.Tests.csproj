@@ -39,6 +39,7 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\DirectSessionRunnerClient.cs" Link="Linked\Antiphon.Tests\DirectSessionRunnerClient.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestOwnedPtyHost.cs" Link="Linked\Antiphon.Tests\TestOwnedPtyHost.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProductionRunnerGuard.cs" Link="Linked\Antiphon.Tests\ProductionRunnerGuard.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\LiveFixtureText.cs" Link="Linked\Antiphon.Tests\LiveFixtureText.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\PtyBackendEnvGuard.cs" Link="Linked\Antiphon.Tests\PtyBackendEnvGuard.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\RequestedModelAliasSchema.cs" Link="Linked\Antiphon.Tests\RequestedModelAliasSchema.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\SharedStoreWarmup.cs" Link="Linked\Antiphon.Tests\SharedStoreWarmup.cs" />

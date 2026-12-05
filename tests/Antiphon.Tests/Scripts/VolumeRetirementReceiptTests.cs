@@ -993,12 +993,12 @@ public sealed class VolumeRetirementReceiptTests
         var module = await WriteFenceModule(f, hooks);
         var renderedBeforeControl = false;
         var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module),
-            beforeControl: () =>
+            beforeControl: async () =>
             {
-                renderedBeforeControl = File.Exists(trace) && File.ReadAllLines(trace).Last().StartsWith("done ", StringComparison.Ordinal);
+                var snapshot = File.Exists(trace) ? await LiveFixtureText.ReadCompleteLinesWithRetryAsync(trace) : [];
+                renderedBeforeControl = snapshot.LastOrDefault()?.StartsWith("done ", StringComparison.Ordinal) == true;
                 File.Exists(Path.Combine(f.Root, "server/retirement", VolumeRetirementFixture.Operation, "receipt.json"))
                     .ShouldBeFalse("staging never installs Ready before fresh live control");
-                return Task.CompletedTask;
             });
         f.ControlRequests.ShouldBe(1, "real live-origin control must succeed for this witness");
         (await File.ReadAllTextAsync(Path.Combine(f.Root, "coordinator.log"))).ShouldContain("C1609_CONTROL_REQUEST ");
