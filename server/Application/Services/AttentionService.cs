@@ -3053,7 +3053,6 @@ public sealed partial class AttentionService
                     || _db.ScheduleFires.Any(f =>
                         f.ScheduleId == s.Id
                         && f.Outcome == ScheduleFireOutcome.Claimed
-                        && f.CompletedAt == null
                         && f.ClaimedAt <= stuckBefore)))
             .ToListAsync(ct);
 
@@ -3063,7 +3062,6 @@ public sealed partial class AttentionService
             var stuck = await _db.ScheduleFires.AsNoTracking()
                 .Where(f => f.ScheduleId == schedule.Id
                     && f.Outcome == ScheduleFireOutcome.Claimed
-                    && f.CompletedAt == null
                     && f.ClaimedAt <= stuckBefore)
                 .OrderByDescending(f => f.FireNumber)
                 .FirstOrDefaultAsync(ct);

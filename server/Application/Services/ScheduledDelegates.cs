@@ -12,7 +12,9 @@ namespace Antiphon.Server.Application.Services;
 public interface IScheduledDelegates
 {
     /// <summary>Creates the task as <c>POST /api/agent-tasks</c> does for a manual caller; a refusal throws as it would there.</summary>
-    Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct);
+    Task<Guid> CreateAsync(Guid fireId, CreateAgentTaskRequest request, CancellationToken ct);
+
+    Task<bool> WasCreatedAsync(Guid fireId, CancellationToken ct);
 
     /// <summary>Whether the task is neither Succeeded, Failed nor Canceled.</summary>
     Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct);
@@ -32,12 +34,25 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, AppDbContext
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
+    public async Task<Guid> CreateAsync(Guid fireId, CreateAgentTaskRequest request, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
-        return (await tasks.CreateAsync(request, new AgentTaskService.Caller(null, null, string.Empty), ct)).Id;
+        try
+        {
+            return (await tasks.CreateScheduledTaskAsync(request, fireId, ct)).Id;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Another retry may have won, or the save may have committed before an error reached us.
+            if (await WasCreatedAsync(fireId, ct))
+                return fireId;
+            throw;
+        }
     }
+
+    public Task<bool> WasCreatedAsync(Guid fireId, CancellationToken ct) =>
+        db.AgentTasks.AnyAsync(t => t.Id == fireId, ct);
 
     public Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.AnyAsync(t => t.Id == taskId

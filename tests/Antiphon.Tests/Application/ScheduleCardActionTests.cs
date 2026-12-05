@@ -429,15 +429,17 @@ public class ScheduleCardActionTests
         public HashSet<Guid> OpenTasks { get; } = [];
         public Exception? Refusal { get; set; }
 
-        public Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
+        public Task<Guid> CreateAsync(Guid fireId, CreateAgentTaskRequest request, CancellationToken ct)
         {
             if (Refusal is not null)
                 throw Refusal;
-            var id = Guid.NewGuid();
-            Created.Add((id, request));
-            OpenTasks.Add(id);
-            return Task.FromResult(id);
+            Created.Add((fireId, request));
+            OpenTasks.Add(fireId);
+            return Task.FromResult(fireId);
         }
+
+        public Task<bool> WasCreatedAsync(Guid fireId, CancellationToken ct) =>
+            Task.FromResult(Created.Any(task => task.Id == fireId));
 
         public Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct) => Task.FromResult(OpenTasks.Contains(taskId));
     }

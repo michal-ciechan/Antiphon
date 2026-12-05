@@ -327,6 +327,12 @@ public sealed class AgentTaskService
         CreateCoreAsync(request, caller, null, ct, WorkspaceAdmissionWaitPolicy.Background,
             reviewerBinding: new ReviewPackTaskBinding(location.RunId, location.Iteration, "", location.ExecutionId, attempt));
 
+    // The fire and its task share an identity. The task primary key makes a retried create idempotent.
+    internal Task<AgentTaskCreatedDto> CreateScheduledTaskAsync(
+        CreateAgentTaskRequest request, Guid fireId, CancellationToken ct) =>
+        CreateCoreAsync(request, new Caller(null, null, string.Empty), null, ct,
+            WorkspaceAdmissionWaitPolicy.Background, reservedTaskId: fireId);
+
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false, Guid? reservedTaskId = null,

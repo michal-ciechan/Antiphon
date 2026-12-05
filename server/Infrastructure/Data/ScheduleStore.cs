@@ -11,28 +11,39 @@ public sealed class ScheduleStore(AppDbContext db) : IScheduleStore
     public Task<List<Schedule>> ListDueAsync(DateTime now, CancellationToken ct) =>
         db.Schedules.AsNoTracking()
             .Where(s => s.Enabled && s.NextFireAt != null && s.NextFireAt <= now
-                && !s.Fires.Any(f => f.Outcome == ScheduleFireOutcome.DeferredForDisk))
+                && !s.Fires.Any(f => f.Outcome == ScheduleFireOutcome.DeferredForDisk
+                    || (f.Outcome == ScheduleFireOutcome.Claimed && f.CompletedAt != null)))
             .OrderBy(s => s.NextFireAt)
             .ToListAsync(ct);
 
-    public Task<List<ScheduleFire>> ListDiskDeferredAsync(DateTime cutoff, CancellationToken ct) =>
+    public Task<List<ScheduleFire>> ListDiskRetriesAsync(DateTime deferredBefore, DateTime staleBefore, CancellationToken ct) =>
         db.ScheduleFires.AsNoTracking()
-            .Where(f => f.Outcome == ScheduleFireOutcome.DeferredForDisk && f.CompletedAt <= cutoff && f.Schedule.Enabled)
+            .Where(f => f.Schedule.Enabled
+                && ((f.Outcome == ScheduleFireOutcome.DeferredForDisk && f.CompletedAt <= deferredBefore)
+                    || (f.Outcome == ScheduleFireOutcome.Claimed && f.CompletedAt <= staleBefore && f.ClaimedAt <= staleBefore)))
             .OrderBy(f => f.CompletedAt)
             .ToListAsync(ct);
 
-    public async Task<bool> TryClaimDiskDeferredAsync(Guid scheduleId, int number, DateTime deferredAt, CancellationToken ct)
+    public async Task<bool> TryClaimDiskRetryAsync(ScheduleFire observed, DateTime leaseAt, CancellationToken ct)
     {
-        var updated = await db.ScheduleFires.Where(f => f.ScheduleId == scheduleId && f.FireNumber == number
-                && f.Outcome == ScheduleFireOutcome.DeferredForDisk && f.CompletedAt == deferredAt && f.Schedule.Enabled)
-            .ExecuteUpdateAsync(update => update.SetProperty(f => f.Outcome, ScheduleFireOutcome.Claimed), ct);
+        var updated = await db.ScheduleFires.Where(f => f.Id == observed.Id && f.Outcome == observed.Outcome
+                && f.CompletedAt == observed.CompletedAt && f.ClaimedAt == observed.ClaimedAt && f.Schedule.Enabled)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(f => f.Outcome, ScheduleFireOutcome.Claimed)
+                .SetProperty(f => f.ClaimedAt, leaseAt), ct);
         if (updated == 0)
             return false;
-        var tracked = db.ScheduleFires.Local.FirstOrDefault(f => f.ScheduleId == scheduleId && f.FireNumber == number);
+        var tracked = db.ScheduleFires.Local.FirstOrDefault(f => f.Id == observed.Id);
         if (tracked is not null)
             db.Entry(tracked).State = EntityState.Detached;
         return true;
     }
+
+    // The conditional update locks this lease until the outcome and schedule summary commit.
+    public async Task<bool> LockDiskRetryAsync(Guid scheduleId, int number, DateTime leaseAt, CancellationToken ct) =>
+        await db.ScheduleFires.Where(f => f.ScheduleId == scheduleId && f.FireNumber == number
+                && f.Outcome == ScheduleFireOutcome.Claimed && f.ClaimedAt == leaseAt)
+            .ExecuteUpdateAsync(update => update.SetProperty(f => f.ClaimedAt, leaseAt), ct) == 1;
 
     public Task<Schedule?> FindDetachedAsync(Guid id, CancellationToken ct) =>
         db.Schedules.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
@@ -42,7 +53,8 @@ public sealed class ScheduleStore(AppDbContext db) : IScheduleStore
         var update = db.Schedules.Where(s => s.Id == id && s.FireCount == seenCount);
         if (!manual)
             update = update.Where(s => s.NextFireAt == seenNext && s.Enabled
-                && !s.Fires.Any(f => f.Outcome == ScheduleFireOutcome.DeferredForDisk));
+                && !s.Fires.Any(f => f.Outcome == ScheduleFireOutcome.DeferredForDisk
+                    || (f.Outcome == ScheduleFireOutcome.Claimed && f.CompletedAt != null)));
 
         return manual
             ? await update.ExecuteUpdateAsync(

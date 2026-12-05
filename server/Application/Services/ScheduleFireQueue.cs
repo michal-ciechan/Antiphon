@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -19,7 +20,7 @@ public sealed class ScheduleFireQueue
     public bool TryEnqueue(FireClaim claim)
     {
         var key = (claim.ScheduleId, claim.FireNumber);
-        if (claim.DeferredAt is not null && !_diskRetries.TryAdd(key, 0))
+        if (claim.DiskRetry is not null && !_diskRetries.TryAdd(key, 0))
             return false;
         if (_channel.Writer.TryWrite(claim))
             return true;
@@ -48,7 +49,7 @@ public sealed class ScheduleFireQueue
 
     private void RemovePendingRetry(FireClaim claim)
     {
-        if (claim.DeferredAt is not null)
+        if (claim.DiskRetry is not null)
             _diskRetries.TryRemove((claim.ScheduleId, claim.FireNumber), out _);
     }
 }
@@ -57,5 +58,6 @@ public sealed class ScheduleFireQueue
 /// <param name="Manual">fire-now: bypasses grace and does not advance recurrence.</param>
 public sealed record FireClaim(Guid ScheduleId, DateTime DueAt, int FireNumber, bool Manual = false)
 {
-    public DateTime? DeferredAt { get; init; }
+    internal ScheduleFire? DiskRetry { get; init; }
+    internal DateTime? RetryLeaseAt { get; init; }
 }

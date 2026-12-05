@@ -23,6 +23,7 @@ public sealed class ScheduleService
 
     internal const string SchedulerActor = CardService.SchedulerActor;
     private static readonly TimeSpan DiskDeferralBackoff = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan DiskRetryLease = TimeSpan.FromMinutes(5);
 
     private static readonly CardStatus[] CardActionTargets =
         [CardStatus.Backlog, CardStatus.InProgress, CardStatus.Review];
@@ -112,10 +113,10 @@ public sealed class ScheduleService
                 claimed++;
         }
 
-        foreach (var fire in await _store.ListDiskDeferredAsync(now - DiskDeferralBackoff, ct))
+        foreach (var fire in await _store.ListDiskRetriesAsync(now - DiskDeferralBackoff, now - DiskRetryLease, ct))
         {
             _queue.TryEnqueue(new FireClaim(fire.ScheduleId, fire.DueAt, fire.FireNumber, fire.Manual)
-                { DeferredAt = fire.CompletedAt });
+                { DiskRetry = fire });
         }
 
         return claimed;
@@ -178,9 +179,15 @@ public sealed class ScheduleService
 
     public async Task FireAsync(FireClaim claim, CancellationToken ct)
     {
-        if (claim.DeferredAt is DateTime deferredAt
-            && !await _store.TryClaimDiskDeferredAsync(claim.ScheduleId, claim.FireNumber, deferredAt, ct))
-            return;
+        if (claim.DiskRetry is { } observed)
+        {
+            var now = UtcNow();
+            // PostgreSQL timestamps have microsecond precision. Retain the exact lease value for the completion fence.
+            var leaseAt = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+            if (!await _store.TryClaimDiskRetryAsync(observed, leaseAt, ct))
+                return;
+            claim = claim with { RetryLeaseAt = leaseAt };
+        }
 
         try
         {
@@ -189,6 +196,9 @@ public sealed class ScheduleService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Schedule fire {ScheduleId} #{FireNumber} failed", claim.ScheduleId, claim.FireNumber);
+            // Task creation may already have committed. Leave an interrupted disk retry for the sweep.
+            if (claim.RetryLeaseAt is not null)
+                return;
             await CompleteFireAsync(
                 claim.ScheduleId,
                 claim.FireNumber,
@@ -207,7 +217,7 @@ public sealed class ScheduleService
             return;
 
         var now = UtcNow();
-        if (claim.DeferredAt is null && !claim.Manual && schedule.MissedGraceMinutes is int grace)
+        if (claim.DiskRetry is null && !claim.Manual && schedule.MissedGraceMinutes is int grace)
         {
             var late = now - claim.DueAt;
             if (late > TimeSpan.FromMinutes(grace))
@@ -467,7 +477,16 @@ public sealed class ScheduleService
         if (_delegates is null || DelegateRequestOf(schedule) is not { } request)
         {
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Failed,
-                "the schedule has no delegate task request", null, null, ct);
+                "the schedule has no delegate task request", null, null, ct, retryLeaseAt: claim.RetryLeaseAt);
+            return;
+        }
+
+        var fire = await _store.FindFireAsync(schedule.Id, claim.FireNumber, ct);
+        if (fire is null)
+            return;
+        if (claim.DiskRetry is not null && await _delegates.WasCreatedAsync(fire.Id, ct))
+        {
+            await RecordCreatedAsync(fire.Id);
             return;
         }
 
@@ -477,28 +496,33 @@ public sealed class ScheduleService
             if (previous?.TargetId is Guid open && await _delegates.IsOpenAsync(open, ct))
             {
                 await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
-                    $"task {open:D} from fire #{previous.FireNumber} is still open", null, null, ct);
+                    $"task {open:D} from fire #{previous.FireNumber} is still open", null, null, ct,
+                    retryLeaseAt: claim.RetryLeaseAt);
                 return;
             }
         }
 
         try
         {
-            var taskId = await _delegates.CreateAsync(request, ct);
-            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Delegated,
-                $"created {request.Role} task {taskId:D}", null, null, ct, createdTaskId: taskId);
+            var taskId = await _delegates.CreateAsync(fire.Id, request, ct);
+            await RecordCreatedAsync(taskId);
         }
         catch (HttpException ex) when (ex.StatusCode == 409 && ex.Code == RunnerDiskFloor.Code)
         {
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.DeferredForDisk,
-                ex.Message, null, null, ct);
+                ex.Message, null, null, ct, retryLeaseAt: claim.RetryLeaseAt);
         }
         catch (HttpException ex) when (ex.StatusCode is 409 or 422 or 403)
         {
             // Caps, quota, model holds and validation are refusals: recorded, never retried here, never rerouted.
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Refused,
-                $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct);
+                $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct, retryLeaseAt: claim.RetryLeaseAt);
         }
+
+        Task RecordCreatedAsync(Guid taskId) =>
+            CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Delegated,
+                $"created {request.Role} task {taskId:D}", null, null, ct, createdTaskId: taskId,
+                retryLeaseAt: claim.RetryLeaseAt);
     }
 
     /// <summary>
@@ -650,9 +674,14 @@ public sealed class ScheduleService
         Guid? spawnedSessionId,
         CancellationToken ct,
         Guid? createdTaskId = null,
-        Guid? createdReviewRunId = null)
+        Guid? createdReviewRunId = null,
+        DateTime? retryLeaseAt = null)
     {
         var now = UtcNow();
+        await using var transaction = retryLeaseAt.HasValue ? await _unitOfWork.BeginAsync(ct) : null;
+        if (retryLeaseAt is DateTime leaseAt && !await _store.LockDiskRetryAsync(scheduleId, fireNumber, leaseAt, ct))
+            return;
+
         var fire = await _store.FindFireAsync(scheduleId, fireNumber, ct);
         if (fire is not null)
         {
@@ -674,6 +703,8 @@ public sealed class ScheduleService
         }
 
         await _unitOfWork.SaveAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         if (schedule is not null)
         {
             try

@@ -102,8 +102,10 @@ public sealed class SchedulePolicyTests
 
     private sealed class UnusedDelegates : IScheduledDelegates
     {
-        public Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct) =>
+        public Task<Guid> CreateAsync(Guid fireId, CreateAgentTaskRequest request, CancellationToken ct) =>
             throw new NotSupportedException();
+
+        public Task<bool> WasCreatedAsync(Guid fireId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct) =>
             throw new NotSupportedException();
@@ -135,9 +137,14 @@ public sealed class SchedulePolicyTests
 
         public Task<List<Schedule>> ListDueAsync(DateTime now, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<List<ScheduleFire>> ListDiskDeferredAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<ScheduleFire>> ListDiskRetriesAsync(DateTime deferredBefore, DateTime staleBefore, CancellationToken ct) =>
+            throw new NotSupportedException();
 
-        public Task<bool> TryClaimDiskDeferredAsync(Guid scheduleId, int number, DateTime deferredAt, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryClaimDiskRetryAsync(ScheduleFire observed, DateTime leaseAt, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<bool> LockDiskRetryAsync(Guid scheduleId, int number, DateTime leaseAt, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<Schedule?> FindDetachedAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 
