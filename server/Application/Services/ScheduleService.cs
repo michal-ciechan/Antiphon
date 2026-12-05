@@ -502,26 +502,34 @@ public sealed class ScheduleService
             }
         }
 
+        Guid taskId;
         try
         {
-            var taskId = await _delegates.CreateAsync(fire.Id, request, ct);
-            await RecordCreatedAsync(taskId);
+            taskId = await _delegates.CreateAsync(fire.Id, request, ct);
         }
         catch (HttpException ex) when (ex.StatusCode == 409 && ex.Code == RunnerDiskFloor.Code)
         {
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.DeferredForDisk,
                 ex.Message, null, null, ct, retryLeaseAt: claim.RetryLeaseAt);
+            return;
         }
-        catch (HttpException ex) when (ex.StatusCode is 409 or 422 or 403)
+        catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
         {
-            // Caps, quota, model holds and validation are refusals: recorded, never retried here, never rerouted.
-            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Refused,
-                $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct, retryLeaseAt: claim.RetryLeaseAt);
+            // The create adapter has already reconciled by fire ID. A definitive rejection
+            // must finish this occurrence under its current lease.
+            var failed = ex.StatusCode is 400 or 404;
+            await CompleteFireAsync(schedule.Id, claim.FireNumber,
+                failed ? ScheduleFireOutcome.Failed : ScheduleFireOutcome.Refused,
+                failed ? ex.Message : $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct,
+                retryLeaseAt: claim.RetryLeaseAt);
+            return;
         }
 
-        Task RecordCreatedAsync(Guid taskId) =>
+        await RecordCreatedAsync(taskId);
+
+        Task RecordCreatedAsync(Guid createdId) =>
             CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Delegated,
-                $"created {request.Role} task {taskId:D}", null, null, ct, createdTaskId: taskId,
+                $"created {request.Role} task {createdId:D}", null, null, ct, createdTaskId: createdId,
                 retryLeaseAt: claim.RetryLeaseAt);
     }
 
