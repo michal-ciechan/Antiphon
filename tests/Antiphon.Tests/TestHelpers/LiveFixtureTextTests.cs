@@ -21,8 +21,7 @@ public sealed class LiveFixtureTextTests
             SessionQueueTranscriptPump.RunAsync(path, Guid.NewGuid(), deadline.Token));
 
         error.ShouldNotBeOfType<FileNotFoundException>();
-        error.HResult.ShouldNotBe(unchecked((int)0x80070020));
-        error.HResult.ShouldNotBe(unchecked((int)0x80070021));
+        LiveFixtureText.IsTransientReadError(error).ShouldBeFalse();
         deadline.IsCancellationRequested.ShouldBeFalse();
     }
 
