@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -59,14 +60,17 @@ public sealed class DelegationReviewAgentRunner(
         Guid taskId;
         try
         {
-            var binding = new ReviewPackTaskBinding(request.RunId, request.Iteration, request.GroupKey, nodeId, request.Attempt);
+            var binding = new ReviewPackTaskBinding(request.RunId, request.Iteration, request.GroupKey, nodeId, request.Attempt)
+            {
+                Claim = request.Claim,
+            };
             taskId = await tasks.CreatePackReviewerAsync(create, project.Id, repoPath, expectedTaskId, binding, ct);
         }
         catch (WorkspaceAdmissionBusyException)
         {
             return ReviewAgentResult.Retry();
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or ReviewAgentRunnerException))
+        catch (Exception ex) when (ex is not (OperationCanceledException or ReviewAgentRunnerException or ReviewClaimLostException))
         {
             throw new ReviewAgentRunnerException($"The reviewer task for group {request.GroupKey} could not be created in project " +
                 $"'{project.Name}' ({repoPath}): {ex.Message}");

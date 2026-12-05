@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
@@ -303,20 +304,14 @@ public sealed class AgentTaskService
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background) =>
         CreateCoreAsync(request, caller, null, ct, admissionWait);
 
-    internal async Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
+    internal Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
         CreateAgentTaskRequest request, Caller caller, Guid taskId, ReviewPackTaskBinding binding,
-        WorkspaceAdmissionWaitPolicy admissionWait, CancellationToken ct)
+        ReviewWorkflowService workflows, WorkspaceAdmissionWaitPolicy admissionWait, CancellationToken ct)
     {
-        if (taskId != ReviewPackTaskIdentity.ForAttempt(binding.RunId, binding.Iteration, binding.Group, binding.NodeId, binding.Attempt)
-            || !await _db.ReviewNodeExecutions.AnyAsync(node => node.Id == binding.NodeId && node.RunId == binding.RunId
-                && node.Iteration == binding.Iteration && node.ItemKey == binding.Group && node.Kind == ReviewNodeKind.Agent
-                && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting)
-                && _db.ReviewRuns.Any(run => run.Id == node.RunId
-                    && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
-                    && node.Iteration == run.Iterations.Max(iteration => (int?)iteration.Iteration)), ct))
-            throw new ConflictException("The reviewer task requires a current review execution.", "review_reviewer_closed");
-
-        return await CreateCoreAsync(request, caller, null, ct, admissionWait, reservedTaskId: taskId, reviewerBinding: binding);
+        if (_db.Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("Pack reviewer creation must own its transaction.");
+        return CreateCoreAsync(request, caller, null, ct, admissionWait, reservedTaskId: taskId,
+            reviewerBinding: binding, reviewWorkflows: workflows);
     }
 
     internal Task<AgentTaskCreatedDto> CreateReviewModelCallTaskAsync(CreateAgentTaskRequest request, Caller caller,
@@ -327,7 +322,7 @@ public sealed class AgentTaskService
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false, Guid? reservedTaskId = null,
-        ReviewPackTaskBinding? reviewerBinding = null)
+        ReviewPackTaskBinding? reviewerBinding = null, ReviewWorkflowService? reviewWorkflows = null)
     {
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
@@ -1736,7 +1731,7 @@ public sealed class AgentTaskService
         CardWorktreeBaseSelection? basePreview = prepareBeforeLocks
             ? await PrepareWorktreeBaseAsync(task, request, now, ct, fetchUnreadable: true) : null;
         PipelineHandoffAction? handoff = null;
-        if (gateCreate || task.SourceLandingOperationId is not null || verificationAdmission is not null
+        if (gateCreate || reviewWorkflows is not null || task.SourceLandingOperationId is not null || verificationAdmission is not null
             || task.CardId is not null || handoffActionId is not null)
         {
             gateTx = _db.Database.CurrentTransaction is null
@@ -1853,6 +1848,30 @@ public sealed class AgentTaskService
             if (verificationAdmission is not null)
                 await _interimPolicy!.LatchOwnerLockedAsync(verificationAdmission.SubjectTaskId, ct);
 
+        if (reviewWorkflows is not null)
+        {
+            // Pack creation takes the shared create gate before the review row. The row
+            // remains locked through the immediate journal attempt and the task commit.
+            var pack = reviewerBinding!;
+            await ReviewWalk.LockIterationWriteAsync(_db, pack.RunId, ct);
+            if (pack.Claim is not { } claim || claim.RunId != pack.RunId || claim.Iteration != pack.Iteration)
+                throw new ReviewClaimLostException();
+            var reviewer = await ReviewIterationClaimQuery.ReadReviewerAsync(_db, claim, pack.NodeId,
+                pack.Group, pack.Attempt, id, parking: false, ct);
+            if (reviewer is null || ReviewWalk.ReviewerAttempt(reviewer.OutputJson) != pack.Attempt
+                || id != ReviewPackTaskIdentity.ForAttempt(pack.RunId, pack.Iteration, pack.Group, pack.NodeId, pack.Attempt))
+                throw new ReviewClaimLostException();
+            var graph = await reviewWorkflows.LoadPinnedAsync(_db, reviewer.WorkflowRevisionId, ct);
+            var parent = graph.Node(reviewer.ParentKey);
+            if (parent?.Kind != ReviewNodeKind.FanOut || (parent.StringParam("node") ?? "reviewer") != reviewer.ChildKey)
+                throw new ReviewClaimLostException();
+            if (reviewer.ExistingTask is { } existing)
+            {
+                await gateTx!.CommitAsync(ct);
+                return new AgentTaskCreatedDto(existing.Id, DelegationReportFormatter.Short(existing.Id),
+                    existing.Status, existing.ModelLevel, null, existing.AgentKind);
+            }
+        }
         await AdmitWorkspaceAsync(task, ct, admissionWait);
         _db.AgentTasks.Add(task);
         _db.AgentTaskEvents.Add(new AgentTaskEvent

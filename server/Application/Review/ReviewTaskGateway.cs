@@ -1,5 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -50,7 +52,10 @@ public sealed record ReviewTaskState(
 }
 
 /// <summary>Coordinates of a reviewer task, derived by the server from a persisted execution.</summary>
-public sealed record ReviewPackTaskBinding(Guid RunId, int Iteration, string Group, Guid NodeId, int Attempt);
+public sealed record ReviewPackTaskBinding(Guid RunId, int Iteration, string Group, Guid NodeId, int Attempt)
+{
+    internal ReviewIterationClaim? Claim { get; init; }
+}
 
 /// <summary>
 /// The review engine's door into delegation: make a commit reachable for a worktree, create a task as
@@ -126,15 +131,20 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         var caller = new AgentTaskService.Caller(null, null, callerDirectory, ProjectId: projectId);
         try
         {
-            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, binding,
-                WorkspaceAdmissionWaitPolicy.Background, ct);
+            var workflows = scope.ServiceProvider.GetRequiredService<ReviewWorkflowService>();
+            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, binding, workflows,
+                WorkspaceAdmissionWaitPolicy.Immediate, ct);
             return created.Id;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or ReviewClaimLostException or WorkspaceAdmissionBusyException))
         {
             // A concurrent insert or a lost reply may follow a committed task. Read the durable row
             // in a fresh scope before deciding whether there is any work left to create.
-            if (await ReadAsync(taskId, ct) is not null)
+            await using var read = scopes.CreateAsyncScope();
+            var durable = read.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (await durable.AgentTasks.AsNoTracking().AnyAsync(task => task.Id == taskId
+                    && task.ReviewerRunId == binding.RunId && task.ReviewerNodeId == binding.NodeId
+                    && task.ReviewerAttempt == binding.Attempt, ct))
                 return taskId;
             throw;
         }

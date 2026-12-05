@@ -80,10 +80,20 @@ public sealed class ReviewPackDispatchApiTests
                     .SelectMany(run => run.Iterations).OrderByDescending(row => row.Iteration).FirstAsync(ct);
                 runId = current.RunId;
                 iteration = current.Iteration;
+                var run = await db.ReviewRuns.SingleAsync(row => row.Id == runId, ct);
+                run.Status = ReviewRunStatus.Queued;
+                run.WaitingOn = ReviewWaitingOn.Bot;
+                current.HeadSha = head;
+                var sequence = await db.ReviewNodeExecutions.Where(row => row.RunId == runId).MaxAsync(row => row.Sequence, ct);
+                db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, NodeId = "review",
+                    Kind = ReviewNodeKind.FanOut, Status = ReviewNodeStatus.Running, Sequence = sequence + 1,
+                });
                 var node = new ReviewNodeExecution
                 {
                     Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
-                    Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
+                    Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow, Sequence = sequence + 2,
                 };
                 db.ReviewNodeExecutions.Add(node);
                 db.ReviewContextPacks.Add(new ReviewContextPack
@@ -98,8 +108,11 @@ public sealed class ReviewPackDispatchApiTests
                 await db.SaveChangesAsync(ct);
 
                 var runner = create.ServiceProvider.GetRequiredService<DelegationReviewAgentRunner>();
+                var executor = host.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
+                var claim = (await executor.ClaimAsync(db, runId, emitEvents: false, ct)).ShouldNotBeNull();
                 var made = await runner.RunAsync(new ReviewAgentRequest(runId, iteration, current.Round, group, content, digest, ["SEED-0001"],
-                    "acme/billing", null, head, 1, Host: ReviewHost.Local, LocalPath: repo.Path, NodeExecutionId: node.Id), ct);
+                    "acme/billing", null, head, 1, Host: ReviewHost.Local, LocalPath: repo.Path, NodeExecutionId: node.Id)
+                    { Claim = claim }, ct);
                 made.Status.ShouldBe(ReviewAgentStatus.Pending);
                 taskId = Guid.Parse(made.Handle!);
                 var task = await db.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == taskId, ct);
@@ -170,6 +183,14 @@ public sealed class ReviewPackDispatchApiTests
                 await messageQueue.FlushIfIdleAsync(sessionId, ct);
             }
 
+            await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+            {
+                var prompts = await db.TranscriptEntries.AsNoTracking().Where(row => row.AgentSessionId == sessionId
+                    && row.Kind == TranscriptKinds.UserPrompt && row.Text != null && row.Text.Contains(marker)).ToListAsync(ct);
+                prompts.Count.ShouldBe(1, "the reviewer session must persist exactly one task-correlated UserPrompt");
+                var brief = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == taskId, ct);
+                PromptSubmissionMatch.IsCompleteIn(brief.Body, prompts[0].Text!).ShouldBeTrue();
+            }
             var submitted = freshAdapter.SubmittedBodies.Where(body => body.Contains(marker, StringComparison.Ordinal)).ToArray();
             submitted.ShouldHaveSingleItem();
             cut.Fired.ShouldBe(mode is "enqueue-recovery" or "confirmation-recovery");

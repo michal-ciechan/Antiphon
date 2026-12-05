@@ -2,6 +2,8 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+internal sealed record ReviewIterationClaim(Guid RunId, Guid IterationId, int Iteration, string Version);
+
 /// <summary>
 /// Runs one reviewer group (review engine design 4.7): a read-only agent session that reviews its
 /// context pack and answers with an ABF <c>review-findings/1</c> document, returned as raw text for
@@ -44,7 +46,10 @@ public sealed record ReviewAgentRequest(
     string? CliProfile = null,
     DateTime? NodeStartedAt = null,
     ReviewArtifactLocation? ArtifactLocation = null,
-    IReadOnlyList<ReviewPromptSpan>? PackSpans = null);
+    IReadOnlyList<ReviewPromptSpan>? PackSpans = null)
+{
+    internal ReviewIterationClaim? Claim { get; init; }
+}
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 

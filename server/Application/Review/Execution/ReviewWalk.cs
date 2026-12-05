@@ -62,7 +62,11 @@ public sealed record NodeResult(NodeResultKind Kind, string? Outcome, string Sum
         Ok(outcome, summary, output) with { FinalStatus = status };
 
     public static NodeResult Poll(string summary) => new(NodeResultKind.Polling, null, summary);
+
+    internal ReviewNodeExecution? AdmissionChild { get; init; }
 }
+
+internal sealed class ReviewClaimLostException : Exception;
 
 /// <summary>
 /// What a model-backed node records: the first entry that answered (provider, resolved model,
@@ -157,45 +161,61 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public AppDbContext Db { get; } = db;
     public ReviewRun Run { get; } = run;
     public ReviewIteration Iteration { get; private set; } = iteration;
+    internal ReviewIterationClaim Claim { get; set; } = null!;
 
     internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
 
-    internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
+    internal Task SaveOwnedAsync(CancellationToken ct) => SaveOwnedAsync(null, null, ct);
+
+    internal Task ParkAdmissionAsync(ReviewNodeExecution parent, ReviewNodeExecution child, CancellationToken ct) =>
+        SaveOwnedAsync(parent, child, ct);
+
+    private async Task SaveOwnedAsync(ReviewNodeExecution? parent, ReviewNodeExecution? admissionChild, CancellationToken ct)
     {
         await using var transaction = await Db.Database.BeginTransactionAsync(ct);
         await LockIterationWriteAsync(Db, Run.Id, ct);
-        var current = await Db.ReviewRuns.AsNoTracking().AnyAsync(row => row.Id == Run.Id
-            && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
-            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
-        if (!current)
-            return false;
-        await Db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return true;
-    }
 
-    /// <summary>
-    /// Saves the walk's changes unless the run was closed or merged under it (GH-56 D-6). The status is
-    /// re-read under the run's write lock, so a close that committed first is never overwritten: the
-    /// walk's changes are discarded and false is returned. A close after this commit waits on the lock.
-    /// </summary>
-    internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
-    {
-        await using var transaction = Db.Database.CurrentTransaction is null ? await Db.Database.BeginTransactionAsync(ct) : null;
-        await LockIterationWriteAsync(Db, Run.Id, ct);
-        var status = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id).Select(row => row.Status).SingleAsync(ct);
-        if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        if (admissionChild is null)
         {
-            Db.ChangeTracker.Clear();
-            return false;
+            if (await ReviewIterationClaimQuery.ReadOwnedAsync(Db, Claim, allowApproved: true, ct) is null)
+                DiscardClaim();
+        }
+        else
+        {
+            var output = Output<ReviewerOutput>(admissionChild)!;
+            var taskId = ReviewPackTaskIdentity.ForAttempt(Run.Id, Claim.Iteration, admissionChild.ItemKey!, admissionChild.Id, output.Attempts);
+            var decision = await ReviewIterationClaimQuery.ReadReviewerAsync(Db, Claim, admissionChild.Id,
+                admissionChild.ItemKey!, output.Attempts, taskId, parking: true, ct);
+            if (decision is null || decision.ParentId != parent!.Id || ReviewerAttempt(decision.OutputJson) != output.Attempts)
+                DiscardClaim();
+            if (decision.ExistingTask is { } task)
+            {
+                var handle = task.Id.ToString("D");
+                admissionChild.OutputJson = ToJson(output with { Handle = handle });
+                admissionChild.Summary = $"reviewer running ({handle})";
+            }
         }
 
+        var renewed = Claim;
+        var iterationWritten = Db.Entry(Iteration).State is EntityState.Added or EntityState.Modified;
         await Db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
-        return true;
+        if (iterationWritten)
+            renewed = (await ReviewIterationClaimQuery.Current(Db, Run.Id).SingleAsync(ct)).Claim(Run.Id);
+        await transaction.CommitAsync(ct);
+        Claim = renewed;
     }
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private void DiscardClaim()
+    {
+        Db.ChangeTracker.Clear();
+        throw new ReviewClaimLostException();
+    }
+
+    internal static int ReviewerAttempt(string? json) =>
+        json is { Length: > 0 } ? JsonSerializer.Deserialize<ReviewerOutput>(json, Json)?.Attempts ?? 1 : 1;
+
     public WorkflowDefinition Workflow { get; } = workflow;
     public ReviewPolicySettings Policy => Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
 

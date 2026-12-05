@@ -122,17 +122,9 @@ public sealed class ReviewWorkflowExecutor(
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
             var claimed = await ClaimAsync(db, runId, emitEvents, ct);
-            if (claimed != 1)
+            if (claimed is null)
                 continue;
-            try
-            {
-                await WalkAsync(scope.ServiceProvider, runId, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
-                await FailRunAsync(runId, $"Executor error: {ex.Message}", ct);
-            }
+            await WalkAsync(scope.ServiceProvider, claimed, ct);
 
             walked++;
         }
@@ -155,8 +147,9 @@ public sealed class ReviewWorkflowExecutor(
     /// An error outside a node's own handling (a broken graph, a database failure): the running node
     /// and the run are marked Failed from a fresh scope, so the lease does not retry it forever.
     /// </summary>
-    private async Task FailRunAsync(Guid runId, string reason, CancellationToken ct)
+    private async Task FailRunAsync(ReviewIterationClaim claim, string reason, CancellationToken ct)
     {
+        var runId = claim.RunId;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -165,18 +158,17 @@ public sealed class ReviewWorkflowExecutor(
             var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
-            var running = db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Status == ReviewNodeStatus.Running);
+            if (await ReviewIterationClaimQuery.ReadOwnedAsync(db, claim, allowApproved: true, ct) is null)
+                return;
+            var running = db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Iteration == claim.Iteration
+                && n.Status == ReviewNodeStatus.Running);
             await ReviewOutboxCapture.UpdateNodesAsync(db, running, emitEvents,
                 nodes => nodes.ExecuteUpdateAsync(update => update.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
                     .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct), ct);
-            var run = await db.ReviewRuns.SingleOrDefaultAsync(r => r.Id == runId
-                && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged, ct);
-            if (run is not null)
-            {
-                run.Status = ReviewRunStatus.Failed;
-                run.WaitingOn = null;
-                run.UpdatedAt = now;
-            }
+            var run = await db.ReviewRuns.SingleAsync(r => r.Id == runId, ct);
+            run.Status = ReviewRunStatus.Failed;
+            run.WaitingOn = null;
+            run.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             await scope.ServiceProvider.GetRequiredService<IEventBus>()
@@ -192,25 +184,26 @@ public sealed class ReviewWorkflowExecutor(
     private static IQueryable<ReviewRun> Claimable(IQueryable<ReviewRun> runs, DateTime staleBefore) =>
         runs.Where(r => r.Status == ReviewRunStatus.Queued || (r.Status == ReviewRunStatus.Running && r.UpdatedAt < staleBefore));
 
-    private async Task<int> ClaimAsync(AppDbContext db, Guid runId, bool emitEvents, CancellationToken ct)
+    internal async Task<ReviewIterationClaim?> ClaimAsync(AppDbContext db, Guid runId, bool emitEvents, CancellationToken ct)
     {
         var now = Now();
         var claimable = Claimable(db.ReviewRuns, now - Lease).Where(r => r.Id == runId);
-        if (!emitEvents)
-            return await claimable.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running)
-                .SetProperty(r => r.UpdatedAt, now), ct);
-
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var queued = await claimable.Where(r => r.Status == ReviewRunStatus.Queued)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
-        if (queued == 0)
-        {
-            var reclaimed = await claimable.Where(r => r.Status == ReviewRunStatus.Running)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UpdatedAt, now), ct);
-            await transaction.CommitAsync(ct);
-            return reclaimed;
-        }
+        if (queued == 0 && await claimable.Where(r => r.Status == ReviewRunStatus.Running)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UpdatedAt, now), ct) == 0)
+            return null;
 
+        var ownership = await ReviewIterationClaimQuery.AdvanceAsync(db, runId, ct);
+        if (queued != 0 && emitEvents)
+            await CaptureClaimAsync(db, runId, ct);
+        await transaction.CommitAsync(ct);
+        return ownership;
+    }
+
+    private static async Task CaptureClaimAsync(AppDbContext db, Guid runId, CancellationToken ct)
+    {
         var claim = await db.ReviewRuns.Where(r => r.Id == runId).Select(r => new
         {
             r.Status, r.Stage, r.Round, r.DryRun,
@@ -228,33 +221,46 @@ public sealed class ReviewWorkflowExecutor(
                 new { status = claim.Status.ToString(), stage = claim.Stage.ToString(), claim.Round, claim.DryRun });
             await db.SaveChangesAsync(ct);
         }
-        await transaction.CommitAsync(ct);
-        return queued;
     }
 
-    private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
+    private async Task WalkAsync(IServiceProvider services, ReviewIterationClaim claim, CancellationToken ct)
     {
-        var db = services.GetRequiredService<AppDbContext>();
-        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
-            .AsSplitQuery().SingleAsync(r => r.Id == runId, ct);
-        var iteration = run.Iterations.MaxBy(i => i.Iteration)
-            ?? throw new InvalidOperationException($"Review run {runId} has no iteration.");
-        var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-        var calls = _extensionCalls.GetOrCreate((runId, iteration.Iteration), entry =>
-        {
-            entry.Size = 1;
-            entry.SlidingExpiration = TimeSpan.FromMinutes(30);
-            return new ReviewExtensionCallCache();
-        });
-        var walk = new ReviewWalk(services, db, run, iteration, workflow, time) { ExtensionCalls = calls!, PinTemplates = true };
-
+        var runId = claim.RunId;
+        ReviewWalk? walk = null;
         try
         {
+            var db = services.GetRequiredService<AppDbContext>();
+            var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
+                .AsSplitQuery().SingleAsync(r => r.Id == runId, ct);
+            var iteration = run.Iterations.Single(i => i.Id == claim.IterationId);
+            var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+            var calls = _extensionCalls.GetOrCreate((runId, claim.Iteration), entry =>
+            {
+                entry.Size = 1;
+                entry.SlidingExpiration = TimeSpan.FromMinutes(30);
+                return new ReviewExtensionCallCache();
+            });
+            walk = new ReviewWalk(services, db, run, iteration, workflow, time)
+            {
+                Claim = claim,
+                ExtensionCalls = calls!,
+                PinTemplates = true,
+            };
             await WalkStepsAsync(walk, workflow, runId, ct);
         }
-        catch (RunFinishedUnderWalkException)
+        catch (ReviewClaimLostException)
         {
-            logger.LogInformation("Review run {RunId} was closed or merged during its walk; the walk's changes were discarded.", runId);
+            logger.LogInformation("Review run {RunId} changed ownership during its walk; the walk's changes were discarded.", runId);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await ReleaseAsync(walk?.Claim ?? claim);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
+            await FailRunAsync(walk?.Claim ?? claim, $"Executor error: {ex.Message}", ct);
         }
     }
 
@@ -263,8 +269,6 @@ public sealed class ReviewWorkflowExecutor(
         for (var step = 0; step < MaxStepsPerWalk; step++)
         {
             if (walk.GraphSwitched)
-                return;
-            if (await SupersededAsync(walk, ct))
                 return;
 
             var frontier = walk.Frontier();
@@ -347,12 +351,7 @@ public sealed class ReviewWorkflowExecutor(
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            await ReleaseAsync(walk, execution);
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ReviewClaimLostException && (ex is not OperationCanceledException || !ct.IsCancellationRequested))
         {
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);
@@ -374,9 +373,6 @@ public sealed class ReviewWorkflowExecutor(
             execution.CacheKey = cached.Key;
             execution.CacheSavedUsd = cached.SavedUsd;
         }
-
-        if (await SupersededAsync(walk, ct))
-            return false;
 
         if (walk.TemplateRender is { } render && walk.Services.GetService<IReviewArtifactStore>() is { Enabled: true } artifactStore
             && walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText != true)
@@ -455,14 +451,25 @@ public sealed class ReviewWorkflowExecutor(
                 walk.Run.Status = ReviewRunStatus.Failed;
                 walk.Run.WaitingOn = null;
                 logger.LogWarning("Review run {RunId} failed at {NodeId}: {Reason}", walk.Run.Id, node.Id, result.Summary);
-                await ReportFailureAsync(walk, node, result.Summary, ct);
+                if (walk.Run.DryRun)
+                    await ReportFailureAsync(walk, node, result.Summary, ct);
                 break;
         }
 
         if (walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true)
             CaptureNodeEffects(walk.Db, execution, result.Output);
 
-        await SaveAndPublishAsync(walk, ct);
+        if (result.AdmissionChild is { } child)
+        {
+            await walk.ParkAdmissionAsync(execution, child, ct);
+            await PublishAsync(walk, ct);
+        }
+        else
+        {
+            await SaveAndPublishAsync(walk, ct);
+        }
+        if (execution.Status == ReviewNodeStatus.Failed && !walk.Run.DryRun)
+            await ReportFailureAsync(walk, node, result.Summary, ct);
         return proceed;
     }
 
@@ -664,61 +671,35 @@ public sealed class ReviewWorkflowExecutor(
         run.UpdatedAt = now;
     }
 
-    /// <summary>
-    /// True when the run moved on under this walk: a newer iteration (a Refresh saw a push) or a
-    /// status this executor did not set. The running node is marked Skipped and the walk ends.
-    /// </summary>
-    private async Task<bool> SupersededAsync(ReviewWalk walk, CancellationToken ct)
-    {
-        var current = await walk.Db.ReviewRuns.AsNoTracking().Where(r => r.Id == walk.Run.Id)
-            .Select(r => new { r.Status, Latest = r.Iterations.Max(i => i.Iteration) })
-            .SingleAsync(ct);
-        if (current.Latest <= walk.Iteration.Iteration && current.Status is ReviewRunStatus.Running or ReviewRunStatus.Approved)
-            return false;
-
-        var advanced = current.Latest > walk.Iteration.Iteration;
-        var summary = advanced ? $"superseded by iteration {current.Latest}" : $"stopped: the run is {current.Status}";
-        var now = Now();
-        // Use the persisted status so a stale executor cannot replace a refresh's retirement.
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewWalk.LockIterationWriteAsync(db, walk.Run.Id, ct);
-        var retiring = db.ReviewNodeExecutions
-            .Where(node => node.RunId == walk.Run.Id && node.Iteration == walk.Iteration.Iteration
-                && (node.Status == ReviewNodeStatus.Running
-                    || advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
-                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)));
-        var updated = await ReviewOutboxCapture.UpdateNodesAsync(db, retiring, emitEvents,
-            nodes => nodes.ExecuteUpdateAsync(update => update
-                .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
-                .SetProperty(node => node.Outcome, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
-                    ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
-                .SetProperty(node => node.CompletedAt, now)
-                .SetProperty(node => node.Summary, summary), ct), ct);
-        if (emitEvents && updated > 0)
-            await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        if (updated > 0)
-            await PublishAsync(walk, ct);
-
-        return true;
-    }
-
-    /// <summary>On shutdown, hands the node and run back (Pending, Queued) so the next start resumes at once.</summary>
-    private async Task ReleaseAsync(ReviewWalk walk, ReviewNodeExecution execution)
+    /// <summary>On shutdown, returns only the persisted state of the owned claim to the queue.</summary>
+    private async Task ReleaseAsync(ReviewIterationClaim claim)
     {
         try
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            execution.Status = ReviewNodeStatus.Pending;
-            walk.Run.Status = ReviewRunStatus.Queued;
-            await walk.SaveIfOpenAsync(budget.Token);
+            var ct = budget.Token;
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await ReviewWalk.LockIterationWriteAsync(db, claim.RunId, ct);
+            if (await ReviewIterationClaimQuery.ReadOwnedAsync(db, claim, allowApproved: true, ct) is null)
+                return;
+
+            var frontier = await db.ReviewNodeExecutions
+                .Where(n => n.RunId == claim.RunId && n.Iteration == claim.Iteration && n.ItemKey == null)
+                .OrderByDescending(n => n.Sequence).ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
+                .FirstOrDefaultAsync(ct);
+            if (frontier?.Status == ReviewNodeStatus.Running)
+                frontier.Status = ReviewNodeStatus.Pending;
+            var run = await db.ReviewRuns.SingleAsync(row => row.Id == claim.RunId, ct);
+            run.Status = ReviewRunStatus.Queued;
+            run.WaitingOn = ReviewWaitingOn.Bot;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Review run {RunId} was not released on shutdown; its lease will lapse", walk.Run.Id);
+            logger.LogDebug(ex, "Review run {RunId} was not released on shutdown; its lease will lapse", claim.RunId);
         }
     }
 
@@ -738,15 +719,9 @@ public sealed class ReviewWorkflowExecutor(
         _ => current,
     };
 
-    /// <summary>
-    /// Saves and publishes a transition. A run closed or merged under the walk keeps that status: its
-    /// changes are discarded and the walk stops (GH-56 D-6), so no further node, and no code host
-    /// write, starts after a close.
-    /// </summary>
     private static async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct)
     {
-        if (!await walk.SaveIfOpenAsync(ct))
-            throw new RunFinishedUnderWalkException();
+        await walk.SaveOwnedAsync(ct);
         await CaptureEvalStateAsync(walk, ct);
         await PublishAsync(walk, ct);
     }
@@ -781,9 +756,6 @@ public sealed class ReviewWorkflowExecutor(
                 "Could not retain eval state for {RunId}: {ErrorType}", run.Id, ex.GetType().Name);
         }
     }
-
-    /// <summary>The run was closed or merged while this walk ran; the walk ends without saving.</summary>
-    private sealed class RunFinishedUnderWalkException : Exception;
 
     private static Task PublishAsync(ReviewWalk walk, CancellationToken ct) =>
         walk.Services.GetRequiredService<IEventBus>()

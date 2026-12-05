@@ -539,8 +539,12 @@ Reply leaves the question answerable. For a released-seat answer, retry with the
 the server can continue the durable acceptance. A session waiting for an answer keeps its seat
 under the default parking configuration.
 
-The dispatch claim, launches, reviewer and other helper creation, settlement, park
-publication, residue sweep and cleanup all use background admission. A durable complete
+The dispatch claim, launches, generic helper creation, settlement, session park
+publication, residue sweep and cleanup all use background admission. Delegated pack reviewer
+creation tries admission once. If the workspace key is busy, the task create transaction
+rolls back and releases the shared create gate. The review executor then commits the reviewer,
+fan-out and queued run together under its current iteration claim. The ordinary review poll
+retries the same answer attempt. A durable complete
 removal record lets a later sweep finish retirement without issuing another removal.
 
 Settlement starts one workspace admission and repository lease wait budget per task attempt.
@@ -559,6 +563,7 @@ attempt's workspace reservation.
 | Path reaching `(1017,459)` | Lock order |
 |---|---|
 | Card-bound Create | `Cards FOR NO KEY UPDATE` → optional handoff or verification-owner row locks → advisory lock in a separate journal transaction. |
+| Pack reviewer Create | Optional shared delegate-create gate → `ReviewRuns FOR NO KEY UPDATE` and current iteration claim check → immediate advisory attempt in a separate journal transaction. The run row stays locked through the task insert and commit. Review park, close and refresh take the run row and release it before task reconciliation. |
 | Dispatch claim | Optional capacity and owner locks → `AgentTasks FOR UPDATE` → advisory lock in the journal transaction. |
 | Desktop CardDone intent | `Cards FOR UPDATE` → `AgentTasks FOR UPDATE` → advisory lock → retirement, reservation, target and endpoint writes. |
 | Mirror CardDone intent | `Cards FOR UPDATE` → cleanup endpoint `FOR UPDATE` → `AgentTasks FOR UPDATE` → advisory lock → fence and intent writes. Recorded-intent replay bypasses admission. |

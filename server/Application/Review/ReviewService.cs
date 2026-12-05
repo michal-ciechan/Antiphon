@@ -315,6 +315,7 @@ public sealed class ReviewService(
         var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct));
         var pr = snapshot.PullRequest;
         var now = Now();
+        var observedStatus = run.Status;
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
         run.UpdatedAt = now;
@@ -335,9 +336,11 @@ public sealed class ReviewService(
             // CARD-2220: claim, then act. The finish saves only while the run is still unfinished under its write lock, so an
             // overlapping Refresh (the Kafka close event, the poller, a click) that read the same open run saves and posts
             // nothing; the finish comment goes out after the commit, never before the save.
-            if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct)
-                && !run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
+            if (!await SaveClaimedAsync(run.Id, requireUnfinished: true, ct, current.Id))
+                return;
+            if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
                 await FinishCommentAsync(run, finished, ct);
+            await reviewTasks.ReconcileSupersededAsync(id, ct);
             await PublishAsync(id, ct);
             return;
         }
@@ -374,10 +377,14 @@ public sealed class ReviewService(
 
             if (evt is not null)
             {
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                if (!await LockObservedIterationAsync(run.Id, current.Id, observedStatus, wait.Id, ct))
+                    return;
                 Complete(wait, evt, detail!, now);
                 run.Status = ReviewRunStatus.Queued;
                 run.WaitingOn = ReviewWaitingOn.Bot;
                 await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 await PublishAsync(id, ct);
                 executor.Wake();
                 return;
@@ -395,8 +402,8 @@ public sealed class ReviewService(
         await using var iterationWrite = trigger is null ? null : await db.Database.BeginTransactionAsync(ct);
         if (trigger is not null)
         {
-            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
-            if (await db.ReviewIterations.AnyAsync(iteration => iteration.RunId == id && iteration.Iteration > current.Iteration, ct))
+            // A push can supersede either the live reviewer or its committed poll park.
+            if (!await LockObservedIterationAsync(id, current.Id, moved ? null : observedStatus, null, ct))
                 return;
 
             if (moved)
@@ -405,23 +412,18 @@ public sealed class ReviewService(
                 await SupersedeGatesAsync(run, $"a push moved the head to {ReviewIntake.Short(pr.HeadSha)}", now, ct);
             }
 
-            var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
+            var number = current.Iteration + 1;
             var retiring = db.ReviewNodeExecutions.Where(node => node.RunId == id && node.Iteration < number
-                    && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                     && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Running
                         || node.Status == ReviewNodeStatus.Waiting));
-            await ReviewOutboxCapture.UpdateNodesAsync(db, retiring, kafkaEvents?.Value.Enabled == true,
-                nodes => nodes.ExecuteUpdateAsync(update => update
-                    .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
-                    .SetProperty(node => node.Outcome, ReviewNodeExecution.SupersededOutcome)
-                    .SetProperty(node => node.CompletedAt, now)
-                    .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct), ct);
+            await RetireNodesAsync(retiring, $"superseded by iteration {number}", now, ct);
 
             // GH-62 S4: only a push starts the next round here; a failed run's recheck is the same round and keeps its graph.
             if (moved)
                 await SwitchToPendingRevisionAsync(run, ct);
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
-            var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
+            var sequence = await db.ReviewNodeExecutions.Where(n => n.RunId == id).MaxAsync(n => (int?)n.Sequence, ct) ?? 0;
+            var intakeNode = PendingIntake(run.Id, number, sequence + 1);
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
                 moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : "recheck after a failure");
             run.BaseTipSha = pr.BaseSha;
@@ -442,6 +444,27 @@ public sealed class ReviewService(
             executor.Wake();
             await reviewTasks.ReconcileSupersededAsync(id, ct);
         }
+    }
+
+    private Task<int> RetireNodesAsync(IQueryable<ReviewNodeExecution> retiring, string summary, DateTime now, CancellationToken ct) =>
+        ReviewOutboxCapture.UpdateNodesAsync(db, retiring, kafkaEvents?.Value.Enabled == true,
+            nodes => nodes.ExecuteUpdateAsync(update => update
+                .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
+                .SetProperty(node => node.Outcome, node => node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
+                .SetProperty(node => node.CompletedAt, now)
+                .SetProperty(node => node.Summary, summary), ct), ct);
+
+    private async Task<bool> LockObservedIterationAsync(Guid runId, Guid iterationId, ReviewRunStatus? expected,
+        Guid? waitingNodeId, CancellationToken ct)
+    {
+        await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
+        var current = await ReviewIterationClaimQuery.Current(db, runId).SingleOrDefaultAsync(ct);
+        if (current?.Id != iterationId || current.Status is nameof(ReviewRunStatus.Closed) or nameof(ReviewRunStatus.Merged)
+            || expected is not null && current.Status != expected.ToString())
+            return false;
+        return waitingNodeId is null || await db.ReviewNodeExecutions.AsNoTracking()
+            .AnyAsync(node => node.Id == waitingNodeId && node.Status == ReviewNodeStatus.Waiting, ct);
     }
 
     /// <summary>The current iteration's parked execution: its latest top-level one, when it is Waiting.</summary>
@@ -523,14 +546,20 @@ public sealed class ReviewService(
             : [];
         if (parked is not null && awaits.Contains("recheck"))
         {
+            await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+            {
+                if (!await LockObservedIterationAsync(runId, current.Id, run.Status, parked.Id, ct))
+                    return await GetRunAsync(runId, ct);
             // The executor follows the wait's recheck edge into a new iteration of the same round.
-            Complete(parked, "recheck", source, now);
-            run.SteerPrompt = steer;
-            run.BotOnlyRounds = 0;
-            run.Status = ReviewRunStatus.Queued;
-            run.WaitingOn = ReviewWaitingOn.Bot;
-            run.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
+                Complete(parked, "recheck", source, now);
+                run.SteerPrompt = steer;
+                run.BotOnlyRounds = 0;
+                run.Status = ReviewRunStatus.Queued;
+                run.WaitingOn = ReviewWaitingOn.Bot;
+                run.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            }
             await PublishAsync(run.Id, ct);
             executor.Wake();
             return await GetRunAsync(run.Id, ct);
@@ -546,6 +575,10 @@ public sealed class ReviewService(
         var pr = snapshot.PullRequest;
         if (pr.State is not CodeHostPullRequestState.Open)
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+        if (!await LockObservedIterationAsync(runId, current.Id, run.Status, parked?.Id, ct))
+            return await GetRunAsync(runId, ct);
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
@@ -578,6 +611,8 @@ public sealed class ReviewService(
         run.WaitingOn = ReviewWaitingOn.Bot;
         run.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        }
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);
         await PublishAsync(run.Id, ct);
@@ -869,19 +904,23 @@ public sealed class ReviewService(
     /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
     /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
     /// </summary>
-    private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct)
+    private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct, Guid? observedIteration = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
         if (requireUnfinished)
         {
-            var status = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == runId).Select(row => row.Status).SingleAsync(ct);
-            if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            if (!await LockObservedIterationAsync(runId, observedIteration!.Value, null, null, ct))
             {
                 db.ChangeTracker.Clear();
                 return false;
             }
+            var retiring = db.ReviewNodeExecutions.Where(node => node.RunId == runId
+                && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Running
+                    || node.Status == ReviewNodeStatus.Waiting));
+            await RetireNodesAsync(retiring, "stopped: the pull request was closed or merged", Now(), ct);
         }
+        else
+            await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
 
         await DropRepeatedBotEventsAsync(ct);
         await db.SaveChangesAsync(ct);

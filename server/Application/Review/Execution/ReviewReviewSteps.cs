@@ -133,8 +133,7 @@ public static class ReviewReviewSteps
 
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
-            if (!await walk.SaveReviewerIfCurrentAsync(ct))
-                return NodeResult.Poll("The reviewer iteration ended.");
+            await walk.SaveOwnedAsync(ct);
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
@@ -147,18 +146,20 @@ public static class ReviewReviewSteps
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
-                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans), ct);
+                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans)
+                    {
+                        Claim = walk.Claim,
+                    }, ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
                     {
-                        const string retrySummary = "reviewer creation waiting for workspace admission";
-                        unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
-                        child.Summary = retrySummary;
+                        child.Summary = "reviewer creation waiting for workspace admission";
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
-                        break;
+                        var doneBeforePark = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
+                        return NodeResult.Poll($"{doneBeforePark}/{groups.Count} reviewers done") with { AdmissionChild = child };
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
                     {
@@ -183,6 +184,8 @@ public static class ReviewReviewSteps
                                 walk.Run.Id, group.Key, errors);
                             attempt++;
                             previous = null;
+                            child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
+                            await walk.SaveOwnedAsync(ct);
                             continue;
                         }
 
@@ -213,8 +216,7 @@ public static class ReviewReviewSteps
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
                 await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
 
-            if (!await walk.SaveReviewerIfCurrentAsync(ct))
-                return NodeResult.Poll("The reviewer iteration ended.");
+            await walk.SaveOwnedAsync(ct);
             if (unchanged)
                 continue;
             var done = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
