@@ -48,6 +48,7 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-23 | Round 4 repairs | CP-22 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | each class executes, 0 failed | 4 | 5 |
 | CP-24 | Round 4 repairs | `tests/Antiphon.Tests.Invariants -> bin-c2248-r4-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
 | CP-25 | Round 4 repairs | CP-22 (-NoBuild) | input-delivery-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)/*` | R-3 | each class executes, 0 failed | 9 | 7 |
+| CP-26 | Round 5 witness | `tests/Antiphon.Tests -> bin-c2248-r5-red/` | interrupted-arm-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Policy_refresh_releases_interrupted_remote_control_arm_after_generation_ends` | V-12 | both cases fail because Refresh now refuses the ended arm | 2 | 11 |
 
 ### Pending positive control
 
