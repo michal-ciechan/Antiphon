@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -60,6 +61,86 @@ public partial class ReviewEndToEndApiTests
         {
             policy.Approval = null;
         }
+    }
+
+    [Test]
+    [Arguments(22781, new[] { "reviews.dryrun" }, false, false, "reviews.write")]
+    [Arguments(22782, new[] { "reviews.write" }, false, true, "reviews.approve")]
+    [Arguments(22783, new[] { "reviews.read", "reviews.dryrun", "reviews.write" }, true, true, "reviews.approve")]
+    public async Task An_underscoped_byoa_key_cannot_publish_or_approve_a_dry_run(
+        int number, string[] scopes, bool oneOff, bool approve, string missingScope)
+    {
+        using var client = factory.CreateClient();
+        var (id, pr) = await PreparePublishableDryRunAsync(client, number);
+        var key = await CreatePublicationKeyAsync(client, scopes, oneOff);
+
+        using var response = await PublishWithKeyAsync(client, id, key, approve);
+
+        (response.StatusCode, PublicationWrites(pr)).ShouldBe((HttpStatusCode.Forbidden, (0, 0, 0, 0, 0)));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("code").GetString().ShouldBe("byoa_scope_required");
+        problem.GetProperty("detail").GetString().ShouldContain(missingScope);
+    }
+
+    [Test]
+    [Arguments(22784, new[] { "reviews.write" }, false)]
+    [Arguments(22785, new[] { "reviews.write", "reviews.approve" }, true)]
+    public async Task A_byoa_key_with_the_required_scopes_publishes_once(int number, string[] scopes, bool approve)
+    {
+        using var client = factory.CreateClient();
+        var (id, pr) = await PreparePublishableDryRunAsync(client, number);
+        var key = await CreatePublicationKeyAsync(client, scopes, oneOff: false);
+        var expectedWrites = (1, approve ? 1 : 0, 0, 0, 0);
+
+        using var response = await PublishWithKeyAsync(client, id, key, approve);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        PublicationWrites(pr).ShouldBe(expectedWrites);
+        pr.Read(p => p.Reviews.Single().Comments.Count).ShouldBe(1);
+        if (approve)
+            pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha]);
+
+        using var repeat = await PublishWithKeyAsync(client, id, key, approve);
+        repeat.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        PublicationWrites(pr).ShouldBe(expectedWrites);
+    }
+
+    private async Task<(string Id, ScriptedPr Pr)> PreparePublishableDryRunAsync(HttpClient client, int number)
+    {
+        var pr = OpenMinorPr(number);
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var originalApproval = policy.Approval;
+        try
+        {
+            policy.Approval = new() { BlockAtLeast = "major" };
+            var id = await StartDryRunAsync(client, "acme/widgets", number);
+            var run = await WaitForAsync(client, id, "Closed");
+            WriteKinds(run).ShouldBe(["review", "approve"], ignoreOrder: true);
+            PublicationWrites(pr).ShouldBe((0, 0, 0, 0, 0));
+            return (id, pr);
+        }
+        finally
+        {
+            policy.Approval = originalApproval;
+        }
+    }
+
+    private static (int Reviews, int Approvals, int Statuses, int Updates, int Merges) PublicationWrites(ScriptedPr pr) =>
+        pr.Read(p => (p.Reviews.Count, p.Approvals.Count, p.Statuses.Count, p.BranchUpdates.Count, p.Merges.Count));
+
+    private static async Task<string> CreatePublicationKeyAsync(HttpClient client, string[] scopes, bool oneOff)
+    {
+        using var created = await client.PostAsJsonAsync("/api/byoa/keys", new { name = "publication test", scopes, oneOff });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created);
+        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("secret").GetString()!;
+    }
+
+    private static async Task<HttpResponseMessage> PublishWithKeyAsync(HttpClient client, string id, string key, bool approve)
+    {
+        var path = $"/api/review-runs/{id}/publish-dry-run";
+        using var request = new HttpRequestMessage(HttpMethod.Post, approve ? path + "?approve=true" : path);
+        request.Headers.Add(ByoaAuth.HeaderName, key);
+        return await client.SendAsync(request);
     }
 
     [Test]

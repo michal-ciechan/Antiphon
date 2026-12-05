@@ -62,7 +62,7 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/findings/dropped", "reviews.read")]
     [Arguments("GET", "/api/review-runs", "reviews.read")]
     [Arguments("POST", "/api/review-runs", "reviews.dryrun")]
-    [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/publish-dry-run", "reviews.dryrun")]
+    [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/publish-dry-run", "reviews.write")]
     [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/rounds", "reviews.write")]
     [Arguments("POST", "/api/review-gates/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/decision", "reviews.approve")]
     [Arguments("GET", "/api/review-evals/suites", "experiments.read")]
