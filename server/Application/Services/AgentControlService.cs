@@ -620,12 +620,15 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (previous is not null && previous.Id != sourceId && _launchQueue.Owns(previous.Id))
                 throw new ConflictException("A launch still owns the selected conversation.", "standing_resume_target_active");
             var liveAtReservation = await HasLiveSessionAsync(agent, ct);
-            if (!fresh && !liveAtReservation && sourceId is Guid ownedSource
-                && (resumeSessionId is null || resumeSessionId == ownedSource) && _launchQueue.Owns(ownedSource))
-                await RefuseStartDuringCleanupAsync(ownedSource, hasLaunchBody, resumeSessionId is not null || retryContinuity, ct);
             if (!liveAtReservation && sourceId is Guid reservationSource && _landBoundary is not null)
                 await _landBoundary.ReachedAsync("standing-start-reservation-ownership", agent.Id, reservationSource, ct);
-            if (liveAtReservation || involved.Any(id => _launchQueue.Owns(id)))
+            // Use the same ownership observation for cleanup refusal and the idempotent return.
+            Guid? cleanupOwner = !liveAtReservation && sourceId is Guid currentSource && _launchQueue.Owns(currentSource)
+                ? currentSource : null;
+            if (!fresh && cleanupOwner is Guid ownedSource && (resumeSessionId is null || resumeSessionId == ownedSource))
+                await RefuseStartDuringCleanupAsync(ownedSource, hasLaunchBody, resumeSessionId is not null || retryContinuity, ct);
+            if (liveAtReservation || cleanupOwner is not null
+                || (chosenSessionId != sourceId && _launchQueue.Owns(chosenSessionId)))
             {
                 if (!fresh && previous is not null && previous.Id == sourceId)
                     return previous.Id;
