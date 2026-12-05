@@ -1859,7 +1859,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         }
 
         // CARD-0160: herdr adoption arm AFTER claims. Sidecar present + pane/pid/read evidence →
-        // re-adopt; restored-but-empty or unknown pane → Exited(HerdrRestartPresumedDead);
+        // re-adopt; restored-but-empty or unknown pane → retire only when the child is gone;
         // herdr unreachable + OS-alive → Pending (S3); unreachable + OS-dead → ChildGone.
         using (var herdr = _startup.Begin("herdr"))
         {
@@ -2118,7 +2118,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
     internal static bool KillPidBestEffort(int pid, ProcessStopIntentStore? intents, Guid sessionId,
         DateTime generation, ProcessStopTarget target, DateTime? expectedStart,
-        LinuxProcessIdentity? linuxIdentity = null, ILogger? logger = null)
+        LinuxProcessIdentity? linuxIdentity = null, ILogger? logger = null, bool requireExitObservation = false)
     {
         try
         {
@@ -2136,8 +2136,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 if (intent.Outcome != ProcessStopOutcome.Issued) return false;
             }
             else process.Kill(entireProcessTree: true);
-            // A successful syscall is not immediate death: at most one second of exit observation.
-            return !OperatingSystem.IsLinux() || process.WaitForExit(1000);
+            if (requireExitObservation || OperatingSystem.IsLinux())
+                return process.WaitForExit(1000);
+            return true;
         }
         catch { return false; /* already gone; never manufacture observed child exit */ }
     }

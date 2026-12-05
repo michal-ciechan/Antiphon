@@ -151,7 +151,7 @@ public class HerdrAdoptionSweepTests
             var probe = new StubProbe(alive: true,
                 aliveAfterFirstCheck: childState == UnlistedChildState.DeadAfterFailedStop ? false : null);
             var retained = childState == UnlistedChildState.AliveAfterFailedStop;
-            await using (var first = BuildRuntime(settings, fake, platformIsWindows: true))
+            await using (var first = BuildRuntime(settings, fake))
             {
                 await first.AdoptOrphanedHostsAsync(probe, CancellationToken.None);
                 var session = first.Get(sidecar.SessionId);
@@ -171,7 +171,7 @@ public class HerdrAdoptionSweepTests
             if (retained)
                 fake.SetPaneProcessInfo(sidecar.PaneId, shellPid: 1, (childPid!.Value, "claude.exe"));
 
-            await using var second = BuildRuntime(settings, fake, platformIsWindows: true);
+            await using var second = BuildRuntime(settings, fake);
             await second.AdoptOrphanedHostsAsync(probe, CancellationToken.None);
             if (retained)
             {
@@ -912,16 +912,12 @@ public class HerdrAdoptionSweepTests
     private static SessionRunnerRuntime BuildRuntime(
         SessionRunnerSettings settings,
         FakeHerdrServer fake,
-        IProcessLivenessProbe? probe = null,
-        bool? platformIsWindows = null) =>
+        IProcessLivenessProbe? probe = null) =>
         new(
             Options.Create(settings),
             NullLogger<SessionRunnerRuntime>.Instance,
             new HerdrClient(new HerdrSettings { Enabled = true, Session = fake.Session, SocketPath = fake.EndpointPath }),
-            probe ?? new PowershellProcessProbe())
-        {
-            BackendPlatformIsWindows = platformIsWindows ?? OperatingSystem.IsWindows(),
-        };
+            probe ?? new PowershellProcessProbe());
 
     private static SessionRunnerSettings BuildSettings() => new()
     {

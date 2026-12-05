@@ -440,7 +440,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
                         HerdrSessionState.Pending(sidecar, _placement), HerdrPendingReasons.Unreachable);
                     sessions.TryAdd(sidecar.SessionId, pending);
                     _logger.LogWarning(
-                        "Herdr unreachable while adopting session {SessionId}; registered Pending ({Reason}); sidecar retained",
+                        "Herdr adoption unconfirmed for session {SessionId}; registered Pending ({Reason}); sidecar retained",
                         sidecar.SessionId, HerdrPendingReasons.Unreachable);
                     break;
             }
@@ -452,7 +452,7 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
 
     /// <summary>
     /// CARD-0186 §5 bar. Socket, pane.get, ChildPid listed, then OS before any death verdict.
-    /// Orphan kills (R3/R5) run as a side effect of RestartPresumedDead.
+    /// Orphan stops (R3/R5) retain custody while the recorded child may still be alive.
     /// </summary>
     private async Task<HerdrBarVerdict> EvaluateHerdrBarAsync(
         HerdrPaneSidecar sidecar, IProcessLivenessProbe probe, CancellationToken ct)
@@ -466,11 +466,8 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
             }
             catch (HerdrApiException)
             {
-                // R4/R5: unknown pane. OS-alive → orphan kill (R5); then RestartPresumedDead.
-                var killed = TryKillOrphanedChild(sidecar, probe);
-                return _runtime.RetainsUnconfirmedOrphanStops && !killed && IsOsAlive(sidecar, probe)
-                    && !string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase)
-                    ? HerdrBarVerdict.Unreachable : HerdrBarVerdict.RestartPresumedDead;
+                // R4/R5: unknown pane. Check whether we still own a live child.
+                return ResolveOrphanedChild(sidecar, probe);
             }
 
             var proc = await _herdrClient.PaneProcessInfoAsync(sidecar.PaneId, ct);
@@ -478,11 +475,8 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
                 && proc.ForegroundProcesses?.Any(p => p.Pid == child) == true;
             if (!childPresent)
             {
-                // R2/R3: restored-but-empty (P7) or orphan. OS-alive → kill by pid (R3).
-                var killed = TryKillOrphanedChild(sidecar, probe);
-                return _runtime.RetainsUnconfirmedOrphanStops && !killed && IsOsAlive(sidecar, probe)
-                    && !string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase)
-                    ? HerdrBarVerdict.Unreachable : HerdrBarVerdict.RestartPresumedDead;
+                // R2/R3: restored-but-empty (P7) or orphan.
+                return ResolveOrphanedChild(sidecar, probe);
             }
 
             // R1: pid present — also require pane.read to answer.
@@ -497,12 +491,9 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Herdr adoption bar failed for session {SessionId}; treating as RestartPresumedDead",
+                "Herdr adoption bar failed for session {SessionId}; checking the recorded child",
                 sidecar.SessionId);
-            var killed = TryKillOrphanedChild(sidecar, probe);
-            return _runtime.RetainsUnconfirmedOrphanStops && !killed && IsOsAlive(sidecar, probe)
-                && !string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase)
-                ? HerdrBarVerdict.Unreachable : HerdrBarVerdict.RestartPresumedDead;
+            return ResolveOrphanedChild(sidecar, probe);
         }
     }
 
@@ -575,30 +566,29 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
     }
 
     /// <summary>
-    /// CARD-0186 R3/R5: kill our named child by pid only on positive identity (pid + start time).
-    /// P7 never hit this live (Claude dies with herdr); the arm is defensive.
+    /// CARD-0186 R3/R5: try to stop the recorded child of a launched pane. Keep the session
+    /// pending until the stop observes exit or the liveness probe reports the child gone.
     /// </summary>
-    private bool TryKillOrphanedChild(HerdrPaneSidecar sidecar, IProcessLivenessProbe probe)
+    private HerdrBarVerdict ResolveOrphanedChild(HerdrPaneSidecar sidecar, IProcessLivenessProbe probe)
     {
-        if (sidecar.ChildPid is not int pid)
-            return false;
-        if (!probe.IsAlive(pid, sidecar.LaunchedAtUtc))
-            return false;
+        if (sidecar.ChildPid is not int pid || !IsOsAlive(sidecar, probe))
+            return HerdrBarVerdict.RestartPresumedDead;
         if (string.Equals(sidecar.Origin, HerdrPaneOrigins.Attached, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning(
                 "HerdrOrphanNotOurs: pane {PaneId} session {SessionId} pid {Pid} was OS-alive but the sidecar is attached-origin; dropping sidecar, not killing",
                 sidecar.PaneId, sidecar.SessionId, pid);
-            return false;
+            return HerdrBarVerdict.RestartPresumedDead;
         }
 
-        var killed = _runtime.KillPidBestEffort(pid, sidecar.SessionId, sidecar.AcceptedStartedAt ?? DateTime.MinValue,
+        var exitObserved = _runtime.KillPidBestEffort(pid, sidecar.SessionId, sidecar.AcceptedStartedAt ?? DateTime.MinValue,
             ProcessStopTarget.Child, sidecar.ChildStartedAtUtc, sidecar.ChildLinuxIdentity);
-        _logger.LogWarning(killed
+        _logger.LogWarning(exitObserved
             ? "HerdrOrphanedChildKilled: pane {PaneId} session {SessionId} pid {Pid}; kill issued and exit observed"
             : "HerdrOrphanedChildStopUnconfirmed: pane {PaneId} session {SessionId} pid {Pid}; stop refused, failed or exit unobserved",
             sidecar.PaneId, sidecar.SessionId, pid);
-        return killed;
+        return exitObserved || !IsOsAlive(sidecar, probe)
+            ? HerdrBarVerdict.RestartPresumedDead : HerdrBarVerdict.Unreachable;
     }
 
     /// <summary>

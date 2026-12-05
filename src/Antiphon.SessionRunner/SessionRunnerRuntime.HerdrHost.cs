@@ -23,9 +23,6 @@ public sealed partial class SessionRunnerRuntime : IHerdrRunnerHost<SessionRunne
 
     RunnerStartupDiagnostics IHerdrRunnerHost<RunnerSession>.Startup => Startup;
 
-    bool IHerdrRunnerHost<RunnerSession>.RetainsUnconfirmedOrphanStops =>
-        OperatingSystem.IsLinux() && !BackendPlatformIsWindows;
-
     IRunnerWorkspaceOwnership? IHerdrRunnerHost<RunnerSession>.WorkspaceUseGate => WorkspaceUseGate;
 
     Func<Task>? IHerdrRunnerHost<RunnerSession>.BeforePendingHerdrPublicationAsync => BeforePendingHerdrPublicationAsync;
@@ -42,7 +39,8 @@ public sealed partial class SessionRunnerRuntime : IHerdrRunnerHost<SessionRunne
 
     bool IHerdrRunnerHost<RunnerSession>.KillPidBestEffort(int pid, Guid sessionId, DateTime generation, ProcessStopTarget target,
         DateTime? expectedStart, LinuxProcessIdentity? linuxIdentity) =>
-        KillPidBestEffort(pid, StopIntents, sessionId, generation, target, expectedStart, linuxIdentity, _logger);
+        KillPidBestEffort(pid, StopIntents, sessionId, generation, target, expectedStart, linuxIdentity, _logger,
+            requireExitObservation: true);
 
     void IHerdrRunnerHost<RunnerSession>.DeleteFileBestEffort(string path) => TryDeleteFile(path);
 }

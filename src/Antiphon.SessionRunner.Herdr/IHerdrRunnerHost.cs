@@ -58,8 +58,6 @@ internal interface IHerdrRunnerHost<TSession> : IHerdrRunnerHost
     /// <summary>Startup milestones.</summary>
     RunnerStartupDiagnostics Startup { get; }
 
-    bool RetainsUnconfirmedOrphanStops { get; }
-
     /// <summary>The workspace use gate, when installed.</summary>
     IRunnerWorkspaceOwnership? WorkspaceUseGate { get; }
 
@@ -84,7 +82,7 @@ internal interface IHerdrRunnerHost<TSession> : IHerdrRunnerHost
     /// <summary>CARD-1153: the creation marker for an adopted session.</summary>
     void RecordAdoptedAttempt(Guid sessionId, DateTime? acceptedStartedAt);
 
-    /// <summary>The runtime's best-effort owned-process stop (stop intents and logger are the runtime's).</summary>
+    /// <summary>Best-effort owned-process stop. Returns true only when exit was observed.</summary>
     bool KillPidBestEffort(int pid, Guid sessionId, DateTime generation, ProcessStopTarget target,
         DateTime? expectedStart, LinuxProcessIdentity? linuxIdentity);
 
