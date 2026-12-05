@@ -322,6 +322,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         await world.ReachAsync(park, pass);
         (await world.ReadAsync()).AssertSame(before, "A-2 admission release must not admit inline");
+        (await world.CanTakeCreateGateAsync()).ShouldBeTrue("A-2 park must not hold the create gate");
         world.Cuts.JournalCalls("old").ShouldBe(1, "A-2 one immediate admission attempt");
         park.Release();
         (await pass).ShouldBe(1);
@@ -432,7 +433,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     public async Task Only_one_poll_claims_a_queued_run_with_a_fixed_clock()
     {
         await using var world = await factory.RaceAsync("A-5a");
-        await world.CheckOneClaimAsync("A-5a");
+        await world.CheckOneWalkingClaimAsync();
     }
 
     [Test]
@@ -627,7 +628,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 (await world.ReadAsync()).TaskCount.ShouldBe(1, id);
                 ack.Release(new InvalidOperationException("simulated loss of committed task acknowledgment"));
             }
-            (await late).ShouldBe(before.TaskId, id);
+            (await late).ShouldBe(before.TaskId!.Value, id);
             park.Release();
             await pass;
             (await world.ReadAsync()).AssertParked(before, before.TaskId!.Value.ToString("D"), id);
@@ -966,15 +967,21 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         }
     }
 
-    internal sealed class RaceFactory(string checkout, bool kafka) : Factory
+    internal sealed class RaceFactory(string checkout, bool kafka, RaceFactory? prior = null) : Factory
     {
-        public RaceCuts Cuts { get; } = new();
+        public RaceCuts Cuts { get; } = prior?.Cuts ?? new();
         public ControlledTimeProvider Clock { get; } =
-            new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+            prior?.Clock ?? new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
         internal string Database => ConnectionString;
         internal string RepoCheckout => checkout;
+        public override ScriptedCodeHost Host => prior?.Host ?? base.Host;
+        public override ScriptedDecisions Decisions => prior?.Decisions ?? base.Decisions;
+        public override ScriptedCompletions Completions => prior?.Completions ?? base.Completions;
+        protected override string ConnectionString => prior?.Database ?? base.ConnectionString;
         protected override string Checkout => checkout;
         protected override bool UseScriptedGateway => false;
+
+        internal RaceFactory Restart() => new(checkout, kafka, this);
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
@@ -1077,8 +1084,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             var executor = _host.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
             if (!fresh)
                 return await executor.RunPendingAsync(ct ?? Token);
-            using var restarted = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(_host.Services);
-            return await restarted.RunPendingAsync(ct ?? Token);
+            await using var restarted = _host.Restart();
+            var freshExecutor = restarted.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
+            return await freshExecutor.RunPendingAsync(ct ?? Token);
         });
 
         private async Task<T> InDbAsync<T>(Func<AppDbContext, Task<T>> read)
@@ -1235,6 +1243,32 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             claimed.Owner.Version.ShouldNotBe(queued.Owner.Version, id);
             claimed.Status.ShouldBe(ReviewRunStatus.Running, id);
             claimed.UpdatedAt.ShouldBe(_host.Clock.GetUtcNow().UtcDateTime, id);
+        }
+
+        public async Task CheckOneWalkingClaimAsync()
+        {
+            var queued = await ReadAsync();
+            queued.Status.ShouldBe(ReviewRunStatus.Queued, _case);
+            var first = Cuts.Arm("first-claim", "claim-update");
+            var second = Cuts.Arm("second-claim", "claim-update");
+            var runner = Cuts.Arm("first-claim", "runner");
+            var one = Pass("first-claim");
+            var two = Pass("second-claim");
+            await ReachAsync(first, one);
+            await ReachAsync(second, two);
+            first.Release();
+            await ReachAsync(runner, one);
+            var claimed = await ReadAsync();
+            claimed.AssertRunning(_case);
+            claimed.Owner.Version.ShouldNotBe(queued.Owner.Version, _case);
+            claimed.Owner.ShouldBe(Cuts.Request("first-claim").Claim, _case);
+            second.Release();
+            (await two).ShouldBe(0, _case + " only one queued poll claims and runs the child");
+            Cuts.RunnerCalls("second-claim").ShouldBe(0, _case);
+            (await ReadAsync()).AssertSame(claimed, _case);
+            runner.Release();
+            (await one).ShouldBe(1, _case);
+            Cuts.RunnerCalls("first-claim").ShouldBe(1, _case);
         }
 
         public async Task ReplayParkAsync(ReviewIterationClaim ownership)
@@ -1597,9 +1631,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     {
         protected virtual string Checkout => RepoPath;
         protected virtual bool UseScriptedGateway => true;
-        public ScriptedCodeHost Host { get; } = new();
-        public ScriptedDecisions Decisions { get; } = new();
-        public ScriptedCompletions Completions { get; } = new();
+        public virtual ScriptedCodeHost Host { get; } = new();
+        public virtual ScriptedDecisions Decisions { get; } = new();
+        public virtual ScriptedCompletions Completions { get; } = new();
         public ScriptedTaskGateway Tasks { get; } = new();
         public Guid ProjectId { get; } = Guid.NewGuid();
 
