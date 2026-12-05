@@ -27,8 +27,8 @@ RC owns the broader impact rosters.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-34 | Round 6 | `tests/Antiphon.Tests -> bin-c2248-r6-integrations/` | start-and-policy-retry | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\\|(PolicyRefreshServiceTests*)\\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1 through V-6, V-8, V-10 | all three classes execute, 0 failed | 166 | 14 |
-| CP-35 | Round 6 | CP-34 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\\|(PlanCheckpointClassSelectionGuardTests*)\\|(LiveLaneGateScanInvariantTests*)\\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | each guard class executes, 0 failed | 4 | 5 |
+| CP-34 | Round 6 | `tests/Antiphon.Tests -> bin-c2248-r6-integrations/` | start-and-policy-retry | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1 through V-6, V-8, V-10 | all three classes execute, 0 failed | 166 | 14 |
+| CP-35 | Round 6 | CP-34 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | each guard class executes, 0 failed | 4 | 5 |
 | CP-36 | Round 6 | `tests/Antiphon.Tests.Invariants -> bin-c2248-r6-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
 
 CP-34 shares one PostgreSQL fixture. CP-35 reuses the same source-qualified build
