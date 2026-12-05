@@ -111,8 +111,8 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/BlockedSeatEscalationNotifier.cs` | open |
 | `server/Application/Services/BlockedTaskNotifier.cs` | open |
 | `server/Application/Services/BootPromptDeliveryHistory.cs` | open |
-| `server/Application/Services/BootReplyWatch.cs` | claimed: top d48 |
-| `server/Application/Services/BootReplyWatchdogService.cs` | claimed: top d48 |
+| `server/Application/Services/BootReplyWatch.cs` | done: b6c16412aa (top d48) |
+| `server/Application/Services/BootReplyWatchdogService.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/CapacityEvidence.cs` | open |
 | `server/Application/Services/CapacityRecoveryService.cs` | open |
 | `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | open |
@@ -214,7 +214,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/SessionMessageQueueService.Supervision.cs` | open |
 | `server/Application/Services/SessionOwnerLookup.cs` | open |
 | `server/Application/Services/SessionRunnerCatalogue.cs` | open |
-| `server/Application/Services/SessionStateDeletion.cs` | claimed: top d48 |
+| `server/Application/Services/SessionStateDeletion.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/SessionTranscriptTraceService.cs` | open |
 | `server/Application/Services/SlashCommandCatalogService.cs` | open |
 | `server/Application/Services/StaleWorkingTranscriptRecovery.cs` | open |
@@ -230,7 +230,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/TaskReportTurnSelector.cs` | open |
 | `server/Application/Services/TaskSupervisionNoticeService.cs` | open |
 | `server/Application/Services/TaskSupervisionNoticeWriter.cs` | open |
-| `server/Application/Services/TaskWorkspaceContext.cs` | claimed: top d48 |
+| `server/Application/Services/TaskWorkspaceContext.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/TerminalTaskResidue.cs` | open |
 | `server/Application/Services/TrackerBidirectionalSyncService.cs` | claimed: bottom z01 |
 | `server/Application/Services/TrackerCardStatePushService.cs` | claimed: bottom z01 |
@@ -241,5 +241,5 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/WorkflowTemplateService.cs` | claimed: bottom z01 |
 | `server/Application/Services/WorkspaceUseAdmission.cs` | claimed: bottom z01 |
 | `server/Application/Services/WorktreeHealthService.cs` | claimed: bottom z01 |
-| `server/Application/Services/WorktreeRemovalEvidence.cs` | claimed: top d48 |
+| `server/Application/Services/WorktreeRemovalEvidence.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/WorktreeResidueSweepService.cs` | claimed: bottom z01 |
