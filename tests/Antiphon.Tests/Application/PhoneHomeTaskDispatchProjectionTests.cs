@@ -208,7 +208,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
                 services.AddScoped<AgentTaskDispatcher>();
             },
         };
-        var first = await BridgeQueueHarness.CreateAsync(options);
+        var first = await ClaudeDialogFixture.CreateBridgeAsync(options);
         var sessionId = first.SessionId;
         var agentId = first.AgentId;
         var marker = DelegationReportFormatter.TaskMarker(taskId);
@@ -242,13 +242,15 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             (await db.TranscriptEntries.AnyAsync(t => t.Text != null && t.Text.Contains(marker), ct)).ShouldBeFalse();
         });
 
-        var restarted = await BridgeQueueHarness.CreateAsync(options with { AttachSessionId = sessionId, AttachAgentId = agentId });
+        var restarted = await ClaudeDialogFixture.CreateBridgeAsync(options with { AttachSessionId = sessionId, AttachAgentId = agentId });
         await BridgeQueueHarness.TempRootCleanup.FinishAsync(restarted.TempRoot, preserveDatabase: false, async () =>
         {
             await using var owned = restarted;
             await restarted.MarkIdleAsync(stopReason: "end_turn");
-            await restarted.Queue.FlushSessionAsync(sessionId, ct);
-            await restarted.Queue.FlushSessionAsync(sessionId, ct);
+            var observation = await restarted.Runtime.ObserveDialogAsync(sessionId, ct);
+            observation.ShouldNotBeNull().State.ShouldBe(ProviderDialogState.Clear);
+            (await restarted.Queue.FlushStrandedQueuesAsync(ct)).ShouldBe(1);
+            (await restarted.Queue.FlushStrandedQueuesAsync(ct)).ShouldBe(0);
 
             await using var db = restarted.CreateObserverContext();
             var sent = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == taskId, ct);
