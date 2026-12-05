@@ -796,10 +796,13 @@ public sealed class LandingGitTests
 
         async Task<(OwnedFixtureProcess Holder, TimeSpan Elapsed)> AdmitHolderAsync()
         {
-            var admitted = await owner.AcceptAsync(ct);
+            OwnedFixtureProcess? admitted = null;
+            try { admitted = await owner.AcceptAsync(ct); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            var process = admitted.ShouldNotBeNull("the real pre-push pipe holder must complete admission");
             var elapsed = watch.Elapsed;
-            Console.WriteLine($"C1076_HOLDER_ADMITTED elapsed={elapsed} backend={admitted.Backend} {admitted.Identity}");
-            return (admitted, elapsed);
+            Console.WriteLine($"C1076_HOLDER_ADMITTED elapsed={elapsed} backend={process.Backend} {process.Identity}");
+            return (process, elapsed);
         }
 
         async Task<(TimeoutException Error, TimeSpan Elapsed)> RunTimedPushAsync()
