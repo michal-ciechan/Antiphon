@@ -675,24 +675,6 @@ public sealed class WatchQualTests
         }
     }
 
-    public class ReadIntercept : System.Reflection.DispatchProxy
-    {
-        public object Target { get; set; } = null!;
-        public Func<string, object?[]?, object?, object?> After { get; set; } = null!;
-
-        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
-        {
-            object? result;
-            try { result = method!.Invoke(Target, args); }
-            catch (System.Reflection.TargetInvocationException error) when (error.InnerException != null)
-            {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error.InnerException);
-                throw;
-            }
-            return After(method!.Name, args, result);
-        }
-    }
-
     [Test]
     [Arguments("""outcome="Failed"><Counters total="2" executed="2" passed="2" failed="0" />""", "trx-summary-failed")]
     [Arguments("""outcome="Completed"><Counters total="2" executed="2" passed="2" failed="1" />""", "trx-summary-failed")]
@@ -1439,5 +1421,23 @@ public sealed class WatchQualTests
             File.ReadAllBytes(Repo(path.Split('/'))).Count(b => b > 127).ShouldBe(0, path + " is ASCII-only");
         foreach (var path in new[] { "scripts/qualification-eta.ps1", "scripts/orchestration/watch-qual.ps1" })
             File.Exists(Repo(path.Split('/'))).ShouldBeFalse(path + " is ported to C#");
+    }
+
+    public class ReadIntercept : System.Reflection.DispatchProxy
+    {
+        public object Target { get; set; } = null!;
+        public Func<string, object?[]?, object?, object?> After { get; set; } = null!;
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            object? result;
+            try { result = method!.Invoke(Target, args); }
+            catch (System.Reflection.TargetInvocationException error) when (error.InnerException != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error.InnerException);
+                throw;
+            }
+            return After(method!.Name, args, result);
+        }
     }
 }
