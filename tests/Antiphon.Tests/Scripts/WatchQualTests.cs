@@ -75,8 +75,9 @@ public sealed class WatchQualTests
     /// <summary>One watcher's world: the files, the clock, the writers and the sleeps it was asked for.</summary>
     private sealed class World
     {
-        public World()
+        public World(MockFileSystem? files = null)
         {
+            Files = files ?? new MockFileSystem();
             var temp = Files.Path.GetTempPath();
             Logs = Files.Path.Combine(temp, "logs");
             Files.Directory.CreateDirectory(Logs);
@@ -86,7 +87,7 @@ public sealed class WatchQualTests
             Heartbeat = Files.Path.Combine(scratch, "heartbeat.json");
         }
 
-        public MockFileSystem Files { get; } = new();
+        public MockFileSystem Files { get; }
 
         public FakeTimeProvider Clock { get; } = new(Start);
 
@@ -259,119 +260,375 @@ public sealed class WatchQualTests
 
     [Test]
     [NotInParallel("QualificationTimingTests")]
-    [Arguments(0)]
     [Arguments(1)]
-    public void FollowReportsClientExitWithJson(int clientExit)
+    [Arguments(2)]
+    [Arguments(3)]
+    [Arguments(4)]
+    [Arguments(5)]
+    [Arguments(6)]
+    [Arguments(7)]
+    [Arguments(8)]
+    [Arguments(9)]
+    [Arguments(10)]
+    [Arguments(11)]
+    [Arguments(12)]
+    [Arguments(13)]
+    [Arguments(14)]
+    [Arguments(15)]
+    [Arguments(16)]
+    [Arguments(17)]
+    [Arguments(18)]
+    [Arguments(19)]
+    [Arguments(20)]
+    [Arguments(21)]
+    [Arguments(22)]
+    [Arguments(23)]
+    [Arguments(24)]
+    [Arguments(25)]
+    [Arguments(26)]
+    [Arguments(27)]
+    [Arguments(28)]
+    public void FollowTerminalEvidenceIsAttemptBound(int scenario)
     {
+        if (scenario <= 12)
+            CheckChunkPublisher(scenario);
+        else if (scenario is 22 or 24 or 25 or 26)
+            CheckWrapperPublisher(scenario);
+        else
+            CheckLegacyInterleaving(scenario);
+    }
+
+    private static void CheckChunkPublisher(int scenario)
+    {
+        const string skipReason = "requires a different platform";
+        const string identity = "Ns.SampleClass.SampleMethod";
+        var label = $"I-{scenario:00}";
+        var client = scenario <= 3;
+        var allSkip = scenario is >= 4 and <= 8;
+        var suite = client ? "client" : "antiphon";
+        var chunk = suite + "-all";
+        var nativeExit = scenario switch { 2 or 9 or 12 => 1, 7 or 8 => 2, 5 or 6 => 8, _ => 0 };
+        var rows = allSkip
+            ? new[] { new NightlyTrxRow("uid-1", "Ns.SampleClass", "SampleMethod", "Skipped") }
+            : NightlyChunkWorld.Rows;
+        var fake = FakeTestHost.NativePass(rows, NightlyChunkWorld.Nodes);
+        WatchQualOptions options = null!;
+        (int Exit, string[] Lines)? early = null;
         using var world = new NightlyChunkWorld(launch =>
         {
-            var jsonPath = launch.Arguments.Last();
-            File.WriteAllText(jsonPath, JsonSerializer.Serialize(new
+            if (scenario == 10) throw new InvalidOperationException("synthetic launch refusal");
+            var directory = Path.GetDirectoryName(launch.LogPath)!;
+            var trx = Path.Combine(directory, chunk + ".trx");
+            if (scenario == 8)
             {
-                numPassedTests = clientExit == 0 ? 1 : 0, numFailedTests = clientExit == 0 ? 0 : 1,
-            }));
-            return new NightlyLaunchResult { ExitCode = clientExit, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
-        }, "watch-qual-client");
+                var diagnostics = launch.Arguments.ToList().IndexOf("--diagnostic-output-directory");
+                NightlyFixture.WriteExecution(Path.Combine(launch.Arguments[diagnostics + 1], "log.diag"),
+                    [new NightlyTestNode("uid-1", "SampleClass", "SampleMethod", "Ns", "Skipped", "Ns.SampleClass")]);
+            }
+            else if (scenario != 3)
+            {
+                fake(launch);
+                if (allSkip) File.WriteAllText(trx, AllSkipTrx(identity, skipReason));
+                if (scenario == 12) File.WriteAllText(trx, Trx());
+            }
+            if (scenario == 4) early = WatchChunkFollow(options);
+            return new NightlyLaunchResult
+            {
+                ExitCode = nativeExit, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog,
+                TimedOut = scenario == 9,
+                Owner = scenario == 9 ? new NativeProcessResult
+                {
+                    ExitCode = nativeExit, Pid = 2, TimedOut = true, CompletedButHung = true,
+                    ChildrenExited = true, OutputDrained = true
+                } : null,
+            };
+        }, "watch-qual-matrix");
         var state = world.Fixture.PathOf("follow.json");
-        var options = PrepareChunkFollow(world, "client")(state);
-        var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite("client", native: false), NightlyChunkWorld.Chunk());
-        outcome.OverallFailed.ShouldBe(clientExit != 0);
-        outcome.Row!["result"].ShouldBe(clientExit == 0 ? "pass" : "FAIL");
-        File.Exists(world.LogPath("client-all.json")).ShouldBeTrue();
+        var trxPath = world.LogPath(chunk + ".trx");
+        options = PrepareChunkFollow(world, suite)(state);
+        if (scenario == 8)
+        {
+            File.WriteAllText(trxPath, AllSkipTrx(identity, skipReason));
+            File.SetLastWriteTimeUtc(trxPath, DateTime.UtcNow.AddHours(-2));
+        }
+
+        var context = world.Context();
+        if (allSkip && scenario != 6)
+            context.ExpectedSkipRoster = new[] {ExpectedPlatformSkipRosterTests.Entry("windows", identity, skipReason) };
+        var outcome = NightlyChunkRunner.Run(context, world.Suite(suite, native: !client), NightlyChunkWorld.Chunk());
+        var passesQualification = scenario is 1 or 4 or 5 or 11;
+        outcome.OverallFailed.ShouldBe(!passesQualification, label + " qualification: " + string.Join(", ", outcome.Reasons));
+        if (scenario == 5) outcome.Row!["exitCode"].ShouldBe(8, label);
+
+        if (early is { } before)
+        {
+            before.Exit.ShouldBe(0, label);
+            before.Lines.ShouldContain("HEARTBEAT done=0 outstanding=1 running=none etaLowerBoundSeconds=0 unpriced=1", label);
+        }
+        if (scenario == 11)
+            File.WriteAllText(trxPath, Trx().Replace("WindowsInputFails", "ForeignTest", StringComparison.Ordinal));
 
         var (exit, lines) = WatchChunkFollow(options);
-
-        exit.ShouldBe(clientExit == 0 ? 0 : 1, string.Join("\n", lines));
-        if (clientExit != 0) lines.ShouldContain("FAIL chunk=client-all reason=client-failed");
-        else lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
-        using var saved = JsonDocument.Parse(File.ReadAllText(state));
-        saved.RootElement.GetProperty("chunks").GetProperty("client-all").GetProperty("status").GetString()
-            .ShouldBe(clientExit == 0 ? "completed" : "failed");
-    }
-
-    [Test]
-    [NotInParallel("QualificationTimingTests")]
-    [Arguments(0, true, true)]
-    [Arguments(2, true, false)]
-    [Arguments(8, true, true)]
-    [Arguments(8, false, false)]
-    public void FollowUsesTheNativeVerdictForZeroExecutedPlatformSkips(int nativeExit, bool rostered, bool approved)
-    {
-        const string reason = "requires a different platform";
-        const string identity = "Ns.SampleClass.SampleMethod";
-        const string chunk = "antiphon-all";
-        // TUnit reports Skipped in execution diagnostics and NotExecuted in the TRX.
-        var fake = FakeTestHost.NativePass(
-            [new NightlyTrxRow("uid-1", "Ns.SampleClass", "SampleMethod", "Skipped")], NightlyChunkWorld.Nodes);
-        WatchQualOptions options = null!;
-        (int Exit, string[] Lines) beforeVerdict = (2, []);
-        using var world = new NightlyChunkWorld(launch =>
+        var expected = scenario switch
         {
-            fake(launch);
-            File.WriteAllText(Path.Combine(Path.GetDirectoryName(launch.LogPath)!, chunk + ".trx"), AllSkipTrx(identity, reason));
-            beforeVerdict = WatchChunkFollow(options);
-            return new NightlyLaunchResult { ExitCode = nativeExit, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
-        }, "watch-qual-skip");
-        var followOptions = PrepareChunkFollow(world, "antiphon");
-        options = followOptions(world.Fixture.PathOf("follow.json"));
-        var context = world.Context();
-        context.ExpectedSkipRoster = rostered ? new[] { ExpectedPlatformSkipRosterTests.Entry("windows", identity, reason) } : Array.Empty<object>();
-        var outcome = NightlyChunkRunner.Run(context, world.Suite(), NightlyChunkWorld.Chunk());
-        outcome.OverallFailed.ShouldBe(!approved, string.Join(", ", outcome.Reasons));
-        outcome.Row!["result"].ShouldBe(approved ? "pass" : "FAIL");
-
-        // Re-arm after the producer has published its verdict with a fresh state path.
-        var afterState = world.Fixture.PathOf("after.json");
-        var (exit, lines) = WatchChunkFollow(followOptions(afterState));
-        if (approved)
+            1 or 4 or 5 => "completed",
+            11 => "unverified",
+            _ => "failed"
+        };
+        exit.ShouldBe(expected == "completed" ? 0 : 1, label + ": " + string.Join("\n", lines));
+        var reason = scenario switch
         {
-            lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
-            lines.ShouldContain("HEARTBEAT done=1 outstanding=0 running=none etaLowerBoundSeconds=0 unpriced=0");
+            2 => "client-failed", 3 => "missing-client-json", 9 => "completed-but-hung", 10 => "launch-failed", _ => null
+        };
+        if (reason != null) lines.ShouldContain($"FAIL chunk={chunk} reason={reason}", label);
+        if (expected == "failed") lines.ShouldContain(line => line.StartsWith($"FAIL chunk={chunk}", StringComparison.Ordinal), label);
+        if (scenario == 11)
+        {
+            lines.ShouldContain(line => line.StartsWith($"UNVERIFIED chunk={chunk}", StringComparison.Ordinal), label);
+            lines.ShouldNotContain(line => line.Contains("ForeignTest", StringComparison.Ordinal), label);
         }
-        else lines.ShouldContain($"FAIL chunk={chunk} reason=trx-summary-failed");
-        exit.ShouldBe(approved ? 0 : 1, string.Join("\n", lines));
-        using var saved = JsonDocument.Parse(File.ReadAllText(afterState));
-        saved.RootElement.GetProperty("chunks").GetProperty(chunk).GetProperty("status").GetString()
-            .ShouldBe(approved ? "completed" : "failed");
-        beforeVerdict.Exit.ShouldBe(0, string.Join("\n", beforeVerdict.Lines));
-        beforeVerdict.Lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
+        SavedStatus(File.ReadAllText(state), chunk).ShouldBe(expected, label);
 
-        if (!approved) return;
-        var sidecarPath = world.LogPath(chunk + ".timing.json");
-        var sidecar = JsonNode.Parse(File.ReadAllText(sidecarPath))!.AsObject();
-        sidecar["allSkipVerdict"]!["attempt"] = "foreign";
-        File.WriteAllText(sidecarPath, sidecar.ToJsonString());
-        var foreign = WatchChunkFollow(followOptions(world.Fixture.PathOf("foreign.json")));
-        foreign.Exit.ShouldBe(0);
-        foreign.Lines.ShouldContain("HEARTBEAT done=0 outstanding=1 running=none etaLowerBoundSeconds=0 unpriced=1");
+        if (scenario != 12) return;
+        var saved = File.ReadAllText(state);
+        using (File.Open(trxPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            WatchChunkFollow(options).Lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal), label);
+        WatchChunkFollow(options).Lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal)
+            || line.StartsWith("TEST ", StringComparison.Ordinal), label);
+        File.ReadAllText(state).ShouldBe(saved, label);
     }
 
-    [Test]
-    [Arguments(""" ,"attempt":"1" """, "", true)]
-    [Arguments(""" ,"selection":{"attempt":1} """, "", true)]
-    [Arguments("", """ ,"runId":"fixture","attempt":"1" """, true)]
-    [Arguments("", "", false)]
-    [Arguments(""" ,"selection":{"attempt":2} """, "", false)]
-    [Arguments(""" ,"selection":{"attempt":1} """, """ ,"runId":"fixture","attempt":"2" """, false)]
-    [Arguments(""" ,"selection":{"attempt":1} """, """ ,"runId":"foreign","attempt":"1" """, false)]
-    public void FollowRequiresAttemptEvidenceForLegacySkipApproval(string summaryFields, string rowFields, bool approved)
+    private static void CheckWrapperPublisher(int scenario)
     {
-        var world = new World();
-        var timing = world.PrepareFollow("one");
-        world.WriteTrx("server-one.trx", AllSkipTrx("Ns.SampleClass.SampleMethod", "requires a different platform"));
-        world.Files.File.WriteAllText(world.Files.Path.Combine(world.Logs, "summary.json"), $$"""
-            {"runId":"fixture","completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true{{summaryFields}},
-             "suites":[{"id":"server","chunk":"one","result":"pass","exitCode":8,"timedOut":false,"processExitTolerated":true{{rowFields}}}]}
-            """);
+        var label = $"I-{scenario:00}";
+        using var fixture = NightlyFixture.Create("watch-qual-wrapper");
+        var logs = fixture.PathOf("logs");
+        var task = fixture.PathOf("task");
+        var timing = fixture.PathOf("timing");
+        var state = fixture.PathOf("state");
+        foreach (var directory in new[] { logs, task, timing, state }) Directory.CreateDirectory(directory);
+        var heartbeat = fixture.PathOf("task", "supervisor-heartbeat.json");
+        var config = fixture.PathOf("task", "launch-record.json");
+        File.WriteAllText(heartbeat, """{"runId":"fixture","utc":"2026-11-10T12:00:00Z"}""");
+        File.WriteAllText(fixture.PathOf("task", "supervisor-identity.json"), """{"runId":"fixture"}""");
+        File.WriteAllText(fixture.PathOf("logs", "dispatch-schedule.json"),
+            """{"format":"antiphon-nightly-dispatch-v1","runId":"fixture","attempt":"1","preparationComplete":true,"entries":[]}""");
+        File.WriteAllText(fixture.PathOf("timing", "active-chunk.json"), """{"runId":"fixture","attempt":"1","state":"Idle"}""");
+        File.WriteAllText(fixture.PathOf("logs", "summary.json"), LegacySummary(""", "attempt":1"""));
+        File.WriteAllText(config, JsonSerializer.Serialize(new
+        {
+            checkoutRoot = fixture.Root, expectedSha = FakeGit.DefaultSha,
+            nightlyArguments = new[] { "-RunId", "fixture", "-StateRoot", state },
+        }));
+        var watch = WatchQualOptions.Parse(["--follow", "--once", "--log-dir", logs, "--timing-root", timing,
+            "--heartbeat", heartbeat, "--state-file", fixture.PathOf("follow.json")]);
+        var launch = QualificationLaunchOptions.Parse(["--config", config], "fixture", "pwsh-fake");
+        var host = fixture.Host();
+        var files = new FileSystem();
+        var wrapperExit = scenario == 24 ? 7 : 0;
+        var result = QualificationLaunch.Run(launch, host, files, (slot, _) =>
+        {
+            if (scenario == 22)
+            {
+                var claim = VerdictPath(files, task, "fixture", "1", "run", "", "", ".claim");
+                Directory.CreateDirectory(Path.GetDirectoryName(claim)!);
+                File.WriteAllText(claim + ".torn.tmp", "{");
+                QualificationLaunch.Run(launch, host, files, (loser, _) =>
+                {
+                    loser.Environment.TryGetValue("ANTIPHON_WATCH_QUAL_LAUNCH_NONCE", out var losingNonce);
+                    losingNonce.ShouldBeNullOrEmpty(label);
+                    return 99;
+                }).ShouldBe(99, label);
+                WatchChunkFollow(watch).Lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), label);
+            }
+            if (scenario == 24) File.WriteAllText(fixture.PathOf("task", "commission-exit.txt"), "0");
+            slot.Environment.TryGetValue("ANTIPHON_WATCH_QUAL_LAUNCH_NONCE", out var nonce);
+            if (scenario == 26) nonce = Guid.NewGuid().ToString("N");
+            File.WriteAllText(fixture.PathOf("state", "last-run.json"), JsonSerializer.Serialize(new
+            {
+                runId = scenario == 25 ? "foreign" : "fixture", attempt = 1, watchQualLaunchNonce = nonce,
+                completedAt = Start, exitCode = 0, testsPassed = true, coverageComplete = true, logDir = logs,
+            }));
+            return wrapperExit;
+        });
+        result.ShouldBe(wrapperExit, label + " qualification exit");
+        var (exit, lines) = WatchChunkFollow(watch);
+        exit.ShouldBe(scenario == 22 ? 0 : 1, label + ": " + string.Join("\n", lines));
+        if (scenario is 22 or 24)
+            lines.ShouldContain(line => line.StartsWith($"COMPLETED exit={wrapperExit} ", StringComparison.Ordinal), label);
+        else
+        {
+            lines.ShouldContain(line => line.StartsWith("UNVERIFIED scope=run", StringComparison.Ordinal), label);
+            lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), label);
+        }
+    }
 
-        var (exit, lines) = world.Follow(timing, "--once", "--until", "any-failure");
+    private static void CheckLegacyInterleaving(int scenario)
+    {
+        var label = $"I-{scenario:00}";
+        var intercept = new ReadInterceptFileSystem();
+        var world = new World(intercept);
+        var withChunk = scenario is not (16 or 17 or 21);
+        var timing = withChunk ? world.PrepareFollow("one") : world.PrepareFollow();
+        var summary = world.Files.Path.Combine(world.Logs, "summary.json");
+        var task = world.Files.Path.GetDirectoryName(world.Heartbeat)!;
+        var header = scenario switch
+        {
+            13 or 19 or 20 or 23 or 28 => """, "selection":{"attempt":1}""",
+            16 or 17 or 27 => """, "selection":{"attempt":2}""",
+            18 => """, "attempt":1,"selection":{"attempt":2}""",
+            21 => """, "attempt":null,"selection":{"attempt":1}""",
+            _ => "",
+        };
+        var row = scenario switch
+        {
+            14 => """, "runId":"fixture","attempt":"1" """,
+            19 => """, "attempt":"2" """,
+            20 => """, "runId":"foreign" """,
+            _ => "",
+        };
+        var skip = AllSkipTrx("Ns.SampleClass.SampleMethod", "requires a different platform");
+        if (withChunk)
+            world.WriteTrx("server-one.trx", skip);
 
-        exit.ShouldBe(approved ? 0 : 1, string.Join("\n", lines));
-        if (approved) lines.ShouldBe(["COMPLETED exit=0 testsPassed=true coverageComplete=true trx=1 scheduled=1"]);
-        else lines.ShouldContain("FAIL chunk=server-one reason=trx-summary-failed");
-        using var saved = JsonDocument.Parse(world.Files.File.ReadAllText(world.State));
-        saved.RootElement.GetProperty("chunks").GetProperty("server-one").GetProperty("status").GetString()
-            .ShouldBe(approved ? "completed" : "failed");
+        world.Files.File.WriteAllText(summary, LegacySummary(header, withChunk ? row : null));
+        if (scenario == 17)
+            world.OnSleep = _ => world.Files.File.WriteAllText(summary, LegacySummary(""", "attempt":1""", exit: 7));
+        if (scenario == 23)
+        {
+            WriteClaim(world.Files, world.Logs, "chunk", "server", "one");
+            WriteReceipt(world.Files, task, "run", disposition: "completed", logDir: world.Logs);
+        }
+        if (scenario == 27)
+        {
+            var trx = world.Files.Path.Combine(world.Logs, "server-one.trx");
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(world.Files.File.ReadAllBytes(trx)));
+            WriteReceipt(world.Files, world.Logs, "chunk", "server", "one", "approved-skip", digest: digest);
+            WriteReceipt(world.Files, task, "run", disposition: "completed", logDir: world.Logs);
+            world.Files.File.WriteAllText(world.Files.Path.Combine(world.Logs, "server-one.timing.json"),
+                """{"suite":"server","chunk":"one","runId":"fixture","attempt":"2","lastPhase":"timeout","why":"timeout"}""");
+        }
+        if (scenario == 28)
+            intercept.AfterOpen = path =>
+            {
+                if (path != summary) return;
+                intercept.AfterOpen = null;
+                world.Files.File.WriteAllText(summary, LegacySummary(""", "attempt":2""", ""));
+                WriteClaim(world.Files, world.Logs, "chunk", "server", "one");
+                WriteClaim(world.Files, task, "run");
+            };
+
+        var args = scenario is 16 or 17 ? new[] { "--until", "completed", "--timeout-minutes", "3" } : ["--once"];
+        var (exit, lines) = world.Follow(timing, args);
+        var expectedExit = scenario switch { 13 or 27 or 28 => 0, 16 => 124, _ => 1 };
+        exit.ShouldBe(expectedExit, label + ": " + string.Join("\n", lines));
+        if (scenario is 13 or 17 or 27)
+        {
+            var expected = scenario == 17 ? 7 : 0;
+            lines.Where(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal)).ShouldHaveSingleItem()
+                .ShouldStartWith($"COMPLETED exit={expected} ", label);
+        }
+        else lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), label);
+        if (scenario is not (13 or 27 or 28))
+            lines.ShouldContain(line => line.StartsWith("UNVERIFIED ", StringComparison.Ordinal), label);
+        if (scenario is 13 or 14 or 27)
+            SavedStatus(world.Files.File.ReadAllText(world.State), "server-one").ShouldBe("completed", label);
+        if (scenario is 19 or 20 or 23)
+            SavedStatus(world.Files.File.ReadAllText(world.State), "server-one").ShouldBe("unverified", label);
+        if (scenario == 28)
+        {
+            intercept.AfterOpen.ShouldBeNull(label + " the summary read was intercepted");
+            lines.ShouldContain("HEARTBEAT done=0 outstanding=1 running=none etaLowerBoundSeconds=0 unpriced=1", label);
+        }
+    }
+
+    private static string LegacySummary(string header, string? row = null, int exit = 0) =>
+        $$"""{"runId":"fixture","completedAt":"2026-11-10T12:00:00Z","exitCode":{{exit}},"testsPassed":true,"coverageComplete":true{{header}}"""
+        + (row == null ? "}" :
+            $$""","suites":[{"id":"server","chunk":"one","result":"pass","exitCode":8,"timedOut":false,"processExitTolerated":true{{row}}}]}""");
+
+    private static string? SavedStatus(string json, string chunk)
+    {
+        using var saved = JsonDocument.Parse(json);
+        return saved.RootElement.GetProperty("chunks").GetProperty(chunk).GetProperty("status").GetString();
+    }
+
+    private static string VerdictPath(IFileSystem files, string root, string run, string attempt, string scope,
+        string suite, string chunk, string extension)
+    {
+        var key = System.Text.Encoding.UTF8.GetBytes(string.Join('\0', run, attempt, scope, suite, chunk));
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(key)).ToLowerInvariant();
+        return files.Path.Combine(root, ".watch-qual-verdicts", digest + extension);
+    }
+
+    private static void WriteClaim(IFileSystem files, string root, string scope, string suite = "", string chunk = "")
+    {
+        var claim = VerdictPath(files, root, "fixture", "1", scope, suite, chunk, ".claim");
+        files.Directory.CreateDirectory(files.Path.GetDirectoryName(claim)!);
+        using var owned = files.FileStream.New(claim, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    private static void WriteReceipt(IFileSystem files, string root, string scope, string suite = "", string chunk = "",
+        string disposition = "passed", string? logDir = null, string? digest = null, int exit = 0, string? reason = null)
+    {
+        var receipt = VerdictPath(files, root, "fixture", "1", scope, suite, chunk, ".json");
+        files.Directory.CreateDirectory(files.Path.GetDirectoryName(receipt)!);
+        var body = new JsonObject
+        {
+            ["format"] = "antiphon-watch-qual-verdict-v1", ["runId"] = "fixture", ["attempt"] = "1", ["scope"] = scope,
+            ["nonce"] = "29ea0d17fca2427b930af3ddce678ca0", ["terminalAtUtc"] = Start.ToString("o"),
+            ["disposition"] = disposition, ["reason"] = reason ?? disposition, ["exitCode"] = exit,
+        };
+        if (scope == "run")
+        {
+            body["logDir"] = logDir;
+            body["wrapperExit"] = exit;
+            body["testsPassed"] = true;
+            body["coverageComplete"] = true;
+        }
+        else
+        {
+            body["suite"] = suite;
+            body["chunk"] = chunk;
+            if (digest != null) body["trxSha256"] = digest;
+        }
+        files.File.WriteAllText(receipt, body.ToJsonString());
+    }
+
+    private sealed class ReadInterceptFileSystem : MockFileSystem, IFileSystem
+    {
+        public Action<string>? AfterOpen { get; set; }
+
+        IFileStreamFactory IFileSystem.FileStream
+        {
+            get
+            {
+                var proxy = System.Reflection.DispatchProxy.Create<IFileStreamFactory, ReadIntercept>();
+                var intercept = (ReadIntercept)(object)proxy;
+                intercept.Factory = FileStream;
+                intercept.Callback = AfterOpen;
+                return proxy;
+            }
+        }
+    }
+
+    public class ReadIntercept : System.Reflection.DispatchProxy
+    {
+        public IFileStreamFactory Factory { get; set; } = null!;
+        public Action<string>? Callback { get; set; }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            object? result;
+            try { result = method!.Invoke(Factory, args); }
+            catch (System.Reflection.TargetInvocationException error) when (error.InnerException != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error.InnerException);
+                throw;
+            }
+            if (args is [string path, FileMode.Open, FileAccess.Read, ..]) Callback?.Invoke(path);
+            return result;
+        }
     }
 
     [Test]
