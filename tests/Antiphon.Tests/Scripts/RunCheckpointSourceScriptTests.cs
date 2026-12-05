@@ -80,13 +80,12 @@ public sealed class RunCheckpointSourceScriptTests
     [Test, ParallelLimiter<ScriptModelSpawnLimit>]
     public async Task C835_DiagnosticReceipts()
     {
-        // The tool's source reader, end to end: clean, tracked and untracked identities agree across the line and the
-        // report's source evidence.
-        using var fixture = new Fixture();
+        // Strict mode inventories both tracked and untracked changes in the line and the report.
+        using var fixture = new Fixture(strictSource: true);
         var clean = await fixture.RunAsync();
         clean.Exit.ShouldBe(0, clean.Output);
         clean.Source.GetProperty("state").GetString().ShouldBe("clean", "clean-receipt");
-        clean.Line.ShouldContain("dirty=0 source=" + fixture.Head + " sourceState=clean buildSource=verified");
+        clean.Line.ShouldContain($"dirty=0 source={fixture.Head} sourceState=clean buildSource=verified sourceMode=strict");
         clean.Source.GetProperty("start").GetProperty("commit").GetString().ShouldBe(fixture.Head);
         fixture.Write("tracked.txt", "edited");
         var tracked = await fixture.RunAsync();
@@ -102,6 +101,29 @@ public sealed class RunCheckpointSourceScriptTests
         var failed = await fixture.RunAsync(trx: "c585-failures.trx");
         failed.Exit.ShouldBe(1, failed.Output);
         failed.Line.ShouldContain("sourceState=dirty", Case.Sensitive, "dirty-test-failure-is-still-failure");
+    }
+
+    [Test, ParallelLimiter<ScriptModelSpawnLimit>]
+    public async Task C835_DefaultHeadModeReceipts()
+    {
+        using var fixture = new Fixture();
+        fixture.Write("new.txt", "untracked bytes");
+        var untracked = await fixture.RunAsync(expectedSha: fixture.Head);
+        untracked.Exit.ShouldBe(0, untracked.Output);
+        untracked.Source.GetProperty("sourceMode").GetString().ShouldBe("head");
+        untracked.Line.ShouldContain($"dirty=0 source={fixture.Head} sourceState=clean buildSource=verified sourceMode=head");
+        var valid = await fixture.ValidateAsync(untracked.Evidence);
+        valid.Exit.ShouldBe(0, valid.Output);
+
+        // A second edit to an already-dirty path leaves the tracked status unchanged. The row is diagnostic only.
+        fixture.Write("tracked.txt", "first dirty value");
+        var dirty = await fixture.RunAsync(driftPhase: "same-count-run");
+        dirty.Exit.ShouldBe(0, dirty.Output);
+        dirty.Source.GetProperty("state").GetString().ShouldBe("dirty");
+        dirty.Line.ShouldContain($"dirty=1 source={fixture.Head}+dirty:");
+        var refused = await fixture.ValidateAsync(dirty.Evidence);
+        refused.Exit.ShouldBe(2, refused.Output);
+        refused.Output.ShouldContain("CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=head");
     }
 
     [Test, ParallelLimiter<ScriptModelSpawnLimit>]
@@ -152,7 +174,7 @@ public sealed class RunCheckpointSourceScriptTests
     [Test, ParallelLimiter<ScriptModelSpawnLimit>]
     public async Task C835_DriftAndReuse()
     {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture(strictSource: true);
         var built = await fixture.RunAsync(expectedSha: fixture.Head);
         built.Exit.ShouldBe(0, built.Output);
         var reused = await fixture.RunAsync(expectedSha: fixture.Head, noBuild: true);
@@ -167,7 +189,7 @@ public sealed class RunCheckpointSourceScriptTests
         missing.Line.ShouldContain("reason=build_source_mismatch", Case.Sensitive, "missing-stamp-no-tests");
         fixture.Calls.ShouldBe(calls, "missing-stamp-no-tests");
 
-        using (var tampered = new Fixture())
+        using (var tampered = new Fixture(strictSource: true))
         {
             (await tampered.RunAsync(expectedSha: tampered.Head)).Exit.ShouldBe(0);
             var stamp = JsonNode.Parse(await File.ReadAllTextAsync(tampered.Stamp))!.AsObject();
@@ -185,7 +207,7 @@ public sealed class RunCheckpointSourceScriptTests
             tampered.Calls.ShouldBe(before);
         }
 
-        using (var failedRebuild = new Fixture())
+        using (var failedRebuild = new Fixture(strictSource: true))
         {
             (await failedRebuild.RunAsync(expectedSha: failedRebuild.Head)).Exit.ShouldBe(0);
             var failure = await failedRebuild.RunAsync(expectedSha: failedRebuild.Head, buildExit: 37);
@@ -197,12 +219,12 @@ public sealed class RunCheckpointSourceScriptTests
         }
 
         // Drift across the run's boundaries: during the build, during the run, HEAD moving, a dirty tree restored.
-        using var driftFixture = new Fixture();
+        using var driftFixture = new Fixture(strictSource: true);
         var drift = await driftFixture.RunAsync(driftPhase: "run");
         drift.Exit.ShouldBe(2, drift.Output);
         drift.Source.GetProperty("state").GetString().ShouldBe("changed", "driver-drift-is-changed");
         drift.Line.ShouldContain("executed=3 passed=3", Case.Sensitive, "driver-drift-retains-counts");
-        using var sameCountFixture = new Fixture();
+        using var sameCountFixture = new Fixture(strictSource: true);
         sameCountFixture.Write("tracked.txt", "first dirty value");
         var sameCount = await sameCountFixture.RunAsync(driftPhase: "same-count-run");
         sameCount.Exit.ShouldBe(2, sameCount.Output);
@@ -212,15 +234,15 @@ public sealed class RunCheckpointSourceScriptTests
             .ShouldNotBe(sameCount.Source.GetProperty("end").GetProperty("fingerprint").GetString(),
                 "same-count-content-change-has-new-fingerprint");
         sameCount.Source.GetProperty("state").GetString().ShouldBe("changed", "same-count-driver-drift-is-changed");
-        using var buildDriftFixture = new Fixture();
+        using var buildDriftFixture = new Fixture(strictSource: true);
         var buildDrift = await buildDriftFixture.RunAsync(driftPhase: "build");
         buildDrift.Exit.ShouldBe(2, buildDrift.Output);
         buildDrift.Source.GetProperty("state").GetString().ShouldBe("changed", "build-drift");
-        using var headDriftFixture = new Fixture();
+        using var headDriftFixture = new Fixture(strictSource: true);
         var headDrift = await headDriftFixture.RunAsync(driftPhase: "head-run");
         headDrift.Exit.ShouldBe(2, headDrift.Output);
         headDrift.Source.GetProperty("state").GetString().ShouldBe("changed", "head-movement");
-        using var restoreFixture = new Fixture();
+        using var restoreFixture = new Fixture(strictSource: true);
         restoreFixture.Write("tracked.txt", "dirty before driver");
         var restored = await restoreFixture.RunAsync(driftPhase: "restore-run");
         restored.Exit.ShouldBe(2, restored.Output);
@@ -260,7 +282,7 @@ public sealed class RunCheckpointSourceScriptTests
     [Test, ParallelLimiter<ScriptModelSpawnLimit>]
     public async Task C835_ReceiptValidation()
     {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture(strictSource: true);
         var clean = await fixture.RunAsync(expectedSha: fixture.Head);
         clean.Exit.ShouldBe(0, clean.Output);
         (await fixture.ValidateAsync(clean.Evidence)).Exit.ShouldBe(0, "the row's report qualifies");
@@ -299,7 +321,7 @@ public sealed class RunCheckpointSourceScriptTests
         var dirty = await fixture.RunAsync();
         dirty.Exit.ShouldBe(0, dirty.Output);
         var dirtyReport = await fixture.ValidateAsync(dirty.Evidence);
-        dirtyReport.Output.ShouldContain("reason=report_source_ineligible", Case.Sensitive, "dirty-report-ineligible");
+        dirtyReport.Output.ShouldContain("reason=report_source_ineligible sourceMode=strict", Case.Sensitive, "dirty-report-ineligible");
         dirtyReport.Exit.ShouldBe(2, "dirty-report-ineligible: " + dirtyReport.Output);
         var dirtyVerdict = await fixture.ValidateAsync(fixture.Envelope(dirty));
         dirtyVerdict.Output.ShouldContain("reason=source_ineligible", Case.Sensitive, "dirty-receipt-ineligible");
@@ -418,8 +440,12 @@ public sealed class RunCheckpointSourceScriptTests
         if (variant == "uncommitted-roster") fixture.Write("tests/Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs",
             File.ReadAllText(Path.Combine(fixture.Repo, "tests/Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs"))
                 .Replace(rosterMethod, "Unlisted_test", StringComparison.Ordinal));
-        var line = clean.Line[..clean.Line.IndexOf(" executed=", StringComparison.Ordinal)] +
-            $" executed={executed} passed={passed} failed={(variant == "failed-result" ? 1 : 0)} skipped={skipped} trx={trxPath} slot=granted waited=0s dirty=0 source={fixture.Head} sourceState=clean buildSource=verified";
+        // Substitute the placement counts and TRX, retaining the producer's source proof, including its mode.
+        var countsStart = clean.Line.IndexOf(" executed=", StringComparison.Ordinal);
+        var slotStart = clean.Line.IndexOf(" slot=", StringComparison.Ordinal);
+        var line = clean.Line[..countsStart] +
+            $" executed={executed} passed={passed} failed={(variant == "failed-result" ? 1 : 0)} skipped={skipped} trx={trxPath}" +
+            clean.Line[slotStart..];
         var row = report["rows"]![0]!.AsObject();
         row["executed"] = executed;
         row["passed"] = passed;
@@ -450,6 +476,7 @@ public sealed class RunCheckpointSourceScriptTests
         public string Repo { get; }
         public string External => Path.Combine(Root, "external");
         public string Head { get; }
+        private readonly bool _strictSource;
         private string _outputPath = "bin-c835/";
         public string Stamp => Path.Combine(Repo, "sample", _outputPath, "checkpoint-build-source.json");
         public int Calls { get; private set; }
@@ -568,8 +595,9 @@ public sealed class RunCheckpointSourceScriptTests
                 CopyTree(directory, Path.Combine(destination, Path.GetFileName(directory)));
         }
 
-        public Fixture(string seed = "seed", string repoName = "source")
+        public Fixture(string seed = "seed", string repoName = "source", bool strictSource = false)
         {
+            _strictSource = strictSource;
             Repo = Path.Combine(Root, repoName);
             // The seed first, so a failed seed leaves nothing under Root; any later failure removes Root.
             var seeded = Seed(seed);
@@ -633,6 +661,7 @@ public sealed class RunCheckpointSourceScriptTests
             };
             if (!useSlot) arguments.Add("--no-slot");
             if (expectedSha is not null) arguments.AddRange(["--expected-source-sha", expectedSha]);
+            if (_strictSource) arguments.Add("--strict-source");
             if (noBuild) arguments.Add("--no-build");
             var output = new StringWriter();
             var exit = await Antiphon.Checkpoints.Program.RunAsync(arguments.ToArray(), new CheckpointApp.Runtime
