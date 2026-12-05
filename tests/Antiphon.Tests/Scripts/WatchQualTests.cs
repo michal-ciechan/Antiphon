@@ -223,6 +223,7 @@ public sealed class WatchQualTests
     }
 
     [Test]
+    [NotInParallel("QualificationTimingTests")]
     [Arguments(true)]
     [Arguments(false)]
     public void FollowUsesTheNativeVerdictForZeroExecutedPlatformSkips(bool approved)
@@ -230,8 +231,9 @@ public sealed class WatchQualTests
         const string reason = "requires a different platform";
         const string identity = "Ns.SampleClass.SampleMethod";
         const string chunk = "antiphon-all";
+        // TUnit reports Skipped in execution diagnostics and NotExecuted in the TRX.
         var fake = FakeTestHost.NativePass(
-            [new NightlyTrxRow("uid-1", "Ns.SampleClass", "SampleMethod", "NotExecuted")], NightlyChunkWorld.Nodes);
+            [new NightlyTrxRow("uid-1", "Ns.SampleClass", "SampleMethod", "Skipped")], NightlyChunkWorld.Nodes);
         WatchQualOptions? options = null;
         (int Exit, string[] Lines) beforeVerdict = (2, []);
         using var world = new NightlyChunkWorld(launch =>
