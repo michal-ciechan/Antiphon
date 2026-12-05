@@ -2940,9 +2940,22 @@ public sealed class AgentTaskService
         return await query.OrderBy(t => t.CreatedAt).ToListAsync(ct);
     }
 
-    public async Task<AgentTaskWatchStatusDto> GetWatchStatusAsync(Guid id, CancellationToken ct)
+    public async Task<AgentTaskWatchStatusDto> GetWatchStatusAsync(string idOrShortId, Caller? caller, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct)
+        var tasks = _db.AgentTasks.AsNoTracking();
+        if (caller is not null)
+        {
+            tasks = caller switch
+            {
+                { Task.Id: var parentTaskId } => tasks.Where(t => t.ParentTaskId == parentTaskId),
+                { SessionId: Guid parentSessionId } => tasks.Where(t => t.ParentSessionId == parentSessionId),
+                { CapabilityId: not null } => tasks,
+                _ => throw new ForbiddenException("Watching with a delegation token requires a parent task or session."),
+            };
+        }
+
+        var id = await ResolveTaskIdAsync(idOrShortId, tasks, ct);
+        var task = await tasks.SingleOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException(nameof(AgentTask), id);
         var report = await ReadWatchSettlementAsync(task, ct);
         var summary = await SummaryOfAsync(task, ct);
@@ -4406,12 +4419,15 @@ public sealed class AgentTaskService
     /// board chip shows. The completion note says "[task 7f3a2b91 done]" — telling the caller to
     /// then produce a full guid it has never seen would make -Reply and -OnAgent unusable.
     /// </summary>
-    public async Task<Guid> ResolveTaskIdAsync(string idOrShortId, CancellationToken ct)
+    public Task<Guid> ResolveTaskIdAsync(string idOrShortId, CancellationToken ct) =>
+        ResolveTaskIdAsync(idOrShortId, _db.AgentTasks.AsNoTracking(), ct);
+
+    private static async Task<Guid> ResolveTaskIdAsync(string idOrShortId, IQueryable<AgentTask> tasks, CancellationToken ct)
     {
         var value = idOrShortId.Trim();
         if (Guid.TryParse(value, out var full))
         {
-            if (!await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == full, ct))
+            if (!await tasks.AnyAsync(t => t.Id == full, ct))
                 throw new NotFoundException(nameof(AgentTask), full);
             return full;
         }
@@ -4423,7 +4439,7 @@ public sealed class AgentTaskService
         // The short id is the first 8 hex digits — which are also the first 8 chars of the guid's
         // canonical text (the first dash falls at index 8), so a text prefix match finds it.
         var prefix = value.ToLowerInvariant();
-        var matches = await _db.AgentTasks.AsNoTracking()
+        var matches = await tasks
             .Where(t => t.Id.ToString().StartsWith(prefix))
             .Select(t => t.Id)
             .Take(2)

@@ -29,26 +29,35 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     [Test]
-    [Arguments("--ids-file", 2)]
-    [Arguments("--state-file", 5)]
-    public async Task Refuses_a_fifo_while_its_writer_is_still_open(string flag, int expectedExit)
+    [Arguments("--ids-file", 2, false)]
+    [Arguments("--state-file", 5, false)]
+    [Arguments("--state-file", 5, true)]
+    public async Task Refuses_a_fifo_while_its_writer_is_still_open(string flag, int expectedExit, bool replaceAtLockOpen)
     {
         if (!OperatingSystem.IsLinux())
             Skip.Test("The FIFO input witness requires Linux mkfifo.");
 
         using var watch = new Watch();
         // The known state path lets the state case exercise the ordinary lock and load path.
-        var fifo = flag == "--state-file" ? watch.StatePath : watch.PathOf("ids.fifo");
+        var fifo = flag == "--state-file" && !replaceAtLockOpen ? watch.StatePath : watch.PathOf("input.fifo");
         MkFifo(fifo, 0x180).ShouldBe(0, "mkfifo must create a private FIFO");
         using var writer = File.Open(fifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        IFileSystem files = new FileSystem();
+        if (replaceAtLockOpen)
+        {
+            File.WriteAllText(watch.StatePath, "{}");
+            // Replace the original regular state exactly when watch opens its lock, after the
+            // old pathname check and before either implementation would read the state.
+            files = new OnFirstStreamAccessFileSystem(() => File.Move(fifo, watch.StatePath, overwrite: true));
+        }
         var args = flag == "--state-file"
             ? new[] { First, "--timeout-minutes", "1" }
             : new[] { flag, fifo, "--timeout-minutes", "1" };
-        var run = Task.Run(() => watch.Run(_ => Detail(First, "Succeeded"), args));
+        var run = Task.Run(() => watch.Run(files, _ => Detail(First, "Succeeded"), args));
         try
         {
             var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(2)));
-            ReferenceEquals(finished, run).ShouldBeTrue(flag + " blocked on an open FIFO");
+            ReferenceEquals(finished, run).ShouldBeTrue(flag + " blocked on an open FIFO (replaceAtLockOpen=" + replaceAtLockOpen + ")");
             (await run).ShouldBe(expectedExit);
             watch.Requests.ShouldBeEmpty();
             (watch.Error + string.Join("\n", watch.Lines)).ShouldContain("regular file");
@@ -62,6 +71,20 @@ public sealed partial class DelegateWatchScriptTests
 
     [DllImport("libc", EntryPoint = "mkfifo")]
     private static extern int MkFifo(string path, uint mode);
+
+    private sealed class OnFirstStreamAccessFileSystem(Action beforeAccess) : FileSystem
+    {
+        private Action? _beforeAccess = beforeAccess;
+
+        public override IFileStreamFactory FileStream
+        {
+            get
+            {
+                Interlocked.Exchange(ref _beforeAccess, null)?.Invoke();
+                return base.FileStream;
+            }
+        }
+    }
 
     private sealed class RecordingWriter : StringWriter
     {
@@ -90,7 +113,10 @@ public sealed partial class DelegateWatchScriptTests
             return json.RootElement.GetProperty("tasks").Deserialize<Dictionary<string, string>>()!;
         }
 
-        public int Run(Func<string, NightlyReportHttpResponse> respond, params string[] args)
+        public int Run(Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
+            Run(new FileSystem(), respond, args);
+
+        public int Run(IFileSystem files, Func<string, NightlyReportHttpResponse> respond, params string[] args)
         {
             Requests.Clear();
             Delays.Clear();
@@ -119,7 +145,7 @@ public sealed partial class DelegateWatchScriptTests
             try
             {
                 var options = DelegateCliOptions.Parse(["watch", "--state-file", StatePath, .. args], env);
-                return DelegateCli.Run(options, host, new FileSystem(), http, http, null!);
+                return DelegateCli.Run(options, host, files, http, http, null!);
             }
             catch (NightlyUsageException error)
             {

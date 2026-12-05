@@ -242,6 +242,34 @@ public class AgentContextContractTests
     }
 
     [Test]
+    public void checkpoint_guidance_reports_a_verbatim_provisioning_paragraph_outside_its_section()
+    {
+        const string path = "docs/docker-stack.md";
+        var guide = $"""
+            # Self-contained Docker stack (CARD-0590)
+
+            ## Shared server2 runner caches (CARD-0849)
+
+            ### Runner checkout: lazy clone and deploy verification (CARD-0631)
+
+            {RunnerProvisioningParagraph}
+
+            ### Task checkpoints
+
+            {RunnerProvisioningParagraph}
+
+            ## Another verification section
+
+            ### Runner checkout: lazy clone and deploy verification (CARD-0631)
+
+            {RunnerProvisioningParagraph}
+            """;
+
+        FindCheckpointGuidanceViolations([path], _ => guide)
+            .ShouldBe([$"{path}:11: git clone", $"{path}:17: git clone"]);
+    }
+
+    [Test]
     public void checkpoint_guidance_keeps_exact_release_and_deprecation_exceptions()
     {
         const string guide = """
@@ -280,9 +308,9 @@ public class AgentContextContractTests
         foreach (var path in paths.Where(IsAgentGuidance).Order(StringComparer.Ordinal))
         {
             var text = readText(path).ReplaceLineEndings("\n");
-            var checkpointBlocks = path.EndsWith(".md", StringComparison.Ordinal)
-                ? CheckpointBlocks(Markdown.Parse(text), text, inheritedContext: false).ToArray()
-                : null;
+            var document = path.EndsWith(".md", StringComparison.Ordinal) ? Markdown.Parse(text) : null;
+            var checkpointBlocks = document is null ? null : CheckpointBlocks(document, text, inheritedContext: false).ToArray();
+            var provisioningStart = path == "docs/docker-stack.md" ? RunnerProvisioningStart(document!, text) : null;
             foreach (Match paragraph in Paragraph.Matches(text))
             {
                 var content = paragraph.Value;
@@ -300,7 +328,7 @@ public class AgentContextContractTests
 
                 foreach (var match in matches.OrderBy(match => match.Index))
                 {
-                    if (IsCheckpointGuidanceException(path, content, match))
+                    if (IsCheckpointGuidanceException(path, content, match, paragraph.Index == provisioningStart))
                         continue;
 
                     var line = 1 + text.AsSpan(0, paragraph.Index + match.Index).Count('\n');
@@ -348,9 +376,37 @@ public class AgentContextContractTests
     private static bool HasVerificationContext(Block block, string text) =>
         VerificationContext.IsMatch(text.AsSpan(block.Span.Start, block.Span.Length));
 
-    private static bool IsCheckpointGuidanceException(string path, string paragraph, Match match)
+    private static int? RunnerProvisioningStart(MarkdownDocument document, string text)
     {
-        if (path == "docs/docker-stack.md" && paragraph.TrimEnd('\n') == RunnerProvisioningParagraph)
+        string[] expectedHeadings =
+        [
+            "# Self-contained Docker stack (CARD-0590)",
+            "## Shared server2 runner caches (CARD-0849)",
+            "### Runner checkout: lazy clone and deploy verification (CARD-0631)",
+        ];
+        var headings = new Stack<HeadingBlock>();
+        foreach (var block in document)
+        {
+            if (block is HeadingBlock heading)
+            {
+                while (headings.TryPeek(out var previous) && previous.Level >= heading.Level)
+                    headings.Pop();
+                headings.Push(heading);
+            }
+            else if (block is ParagraphBlock
+                && text.AsSpan(block.Span.Start, block.Span.Length).SequenceEqual(RunnerProvisioningParagraph)
+                && headings.Reverse().Select(h => text.Substring(h.Span.Start, h.Span.Length)).SequenceEqual(expectedHeadings))
+            {
+                return block.Span.Start;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsCheckpointGuidanceException(string path, string paragraph, Match match, bool originalProvisioning)
+    {
+        if (originalProvisioning && paragraph.TrimEnd('\n') == RunnerProvisioningParagraph)
             return true;
 
         foreach (var entry in CheckpointGuidanceExceptions)

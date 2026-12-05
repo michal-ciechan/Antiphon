@@ -164,7 +164,7 @@ internal sealed class C544DeliveryRig : IAsyncDisposable
     }
 
     /// <summary>A running orchestrator whose session is the caller: its children share one root and one destination.</summary>
-    public async Task<AgentTask> RootOrchestratorAsync()
+    public async Task<AgentTask> RootOrchestratorAsync(Guid? sessionId = null)
     {
         await using var db = World.CreateContext();
         var id = Guid.NewGuid();
@@ -174,7 +174,7 @@ internal sealed class C544DeliveryRig : IAsyncDisposable
             Id = id, RootTaskId = id, Title = "CARD-0544 root", Goal = "Orchestrate the reviews.", Kind = AgentTaskKind.Orchestrator,
             Role = AgentTaskRole.Custom, AgentKind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.High,
             Workspace = WorkspaceMode.ReadOnly, WorkingDirectory = World.RepositoryPath, Status = AgentTaskStatus.Dispatched,
-            AgentSessionId = World.CallerSessionId, ReplyTo = AgentTaskReplyTo.None, CardId = World.Card.Id, ProjectId = World.Project.Id,
+            AgentSessionId = sessionId ?? World.CallerSessionId, ReplyTo = AgentTaskReplyTo.None, CardId = World.Card.Id, ProjectId = World.Project.Id,
             CreatedAt = now, DispatchedAt = now,
         };
         db.AgentTasks.Add(root);

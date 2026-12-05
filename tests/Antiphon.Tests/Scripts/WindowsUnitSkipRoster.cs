@@ -389,6 +389,9 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Infrastructure", "ZombieCensusPlatformTests", "Windows_registration_uses_the_wmi_census", 1, "CARD-1222: WMI process census registration requires Windows."),
         new("Antiphon.Tests.Scripts", "WindowsUnitPlatformAdmissionTests", "C1210_Windows_linux_only_outcomes_are_exact", 1, "CARD-1210: the child skip-roster audit requires Windows placement."),
         new("Antiphon.Tests.Scripts.Nightly", "AntiphonCliLauncherTests", "Kept_launchers_and_restart_entries_parse_and_are_ascii", 1, "CARD-2063: only the Windows PowerShell 5.1 argument requires Windows; the pwsh argument runs on Linux."),
+        new("Antiphon.Tests.Scripts.Nightly", "AntiphonCliLauncherTests", "Registered_task_actions_run_the_cli_command_and_return_its_exit_code", 1, "CARD-2282: registered task actions run the Windows antiphon.cmd entry."),
+        new("Antiphon.Tests.Scripts.Nightly", "AntiphonCliLauncherTests", "The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code", 1, "CARD-2282: the argument witness runs the Windows antiphon.exe entry through PowerShell 7."),
+        new("Antiphon.Tests.Scripts.Nightly", "AntiphonCliLauncherTests", "Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits", 1, "CARD-2282: the entry installation witness uses the Windows antiphon.exe entry."),
         new("Antiphon.Tests.Scripts", "ReleaseGateRunTests", "C599_CloneOwnership", 1, "CARD-2063: clone ownership uses the Windows canonical checkout and worktree paths."),
     ];
 
