@@ -321,9 +321,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 180,
+      "classes": 181,
       "reason": "cap",
-      "owed": 155,
+      "owed": 156,
       "first": [
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
@@ -376,6 +376,7 @@
         "C1708ReflogSalvageTests",
         "C1722GitTimeoutBudgetTests",
         "C1960QuarantineReleaseRouteTests",
+        "C2272HistoricalLocalEvalTests",
         "Card2060PlacementHandshakeTests",
         "CardFileBoardLookupTests",
         "CardFileBootstrapCheckTests",
@@ -5988,18 +5989,18 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.Discovery.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "SourceBundleManifestTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
-        "WorktreeDefaultCallerTests",
-        "DelegationTestServicesTests"
+        "WorktreeDefaultCallerTests"
       ],
       "owedClasses": [
         "AgentTaskInputSpillTests",
@@ -6007,6 +6008,7 @@
         "GitIgnorePreviewTests",
         "GitRepositoryProbeBoundaryTests",
         "GrokDelegateEndToEndTests",
+        "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
         "ReviewIntakeGitTests",
@@ -6020,18 +6022,18 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
+        "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "SourceBundleManifestTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
-        "WorktreeDefaultCallerTests",
-        "DelegationTestServicesTests"
+        "WorktreeDefaultCallerTests"
       ],
       "owedClasses": [
         "AgentTaskInputSpillTests",
@@ -6041,6 +6043,7 @@
         "GitRepositoryProbeBoundaryTests",
         "GrokDelegateEndToEndTests",
         "ImpactedClassesSelectorTests",
+        "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
         "ReviewIntakeGitTests",
@@ -8528,9 +8531,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "ReviewTraceSessionSpansTests",
         "ReviewVerifyUnitsTests",
@@ -8544,6 +8547,7 @@
       "owedClasses": [
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
+        "C2272HistoricalLocalEvalTests",
         "ClaudeCliLiveTests",
         "DelegateWatchDeliveryTests",
         "ReviewArtifactPrunerTests",
@@ -11004,9 +11008,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 696,
+      "classes": 697,
       "reason": "cap",
-      "owed": 671,
+      "owed": 672,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -11177,6 +11181,7 @@
         "C1767ReflessOverlapTests",
         "C1964RecoveryPumpStallTests",
         "C2074IncidentCapIntentTests",
+        "C2272HistoricalLocalEvalTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
         "CapacityRecoveryAttentionTests",
@@ -11693,9 +11698,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 695,
+      "classes": 696,
       "reason": "cap",
-      "owed": 670,
+      "owed": 671,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -11866,6 +11871,7 @@
         "C1767ReflessOverlapTests",
         "C1964RecoveryPumpStallTests",
         "C2074IncidentCapIntentTests",
+        "C2272HistoricalLocalEvalTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
         "CapacityRecoveryAttentionTests",
@@ -12675,9 +12681,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 695,
+      "classes": 696,
       "reason": "cap",
-      "owed": 670,
+      "owed": 671,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -12848,6 +12854,7 @@
         "C1767ReflessOverlapTests",
         "C1964RecoveryPumpStallTests",
         "C2074IncidentCapIntentTests",
+        "C2272HistoricalLocalEvalTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
         "CapacityRecoveryAttentionTests",
@@ -13408,9 +13415,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 696,
+      "classes": 697,
       "reason": "cap",
-      "owed": 671,
+      "owed": 672,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -13581,6 +13588,7 @@
         "C1767ReflessOverlapTests",
         "C1964RecoveryPumpStallTests",
         "C2074IncidentCapIntentTests",
+        "C2272HistoricalLocalEvalTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
         "CapacityRecoveryAttentionTests",
@@ -14371,15 +14379,17 @@
     },
     {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
         "GrokRulesLiveMappedDispatchTests"
       ],
       "owedClasses": [
+        "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
         "GrokRulesLiveMappedDispatchTests"
@@ -20879,6 +20889,13 @@
       ]
     },
     {
+      "path": "scripts/lib/Antiphon.Nightly/DelegateWatch.cs",
+      "classes": [
+        "C2272HistoricalLocalEvalTests",
+        "RcReleaseBaselineTests"
+      ]
+    },
+    {
       "path": "scripts/lib/Antiphon.Nightly/DeployLocal.cs",
       "classes": [
         "LinuxServerRestartGateTests"
@@ -24045,6 +24062,7 @@
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ClaudeCliTransportTests",
         "ReviewCliProfileTests",
         "ReviewDelegationRunnerApiTests",
@@ -24568,6 +24586,7 @@
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDiffWindowTests",
@@ -24597,6 +24616,7 @@
     {
       "path": "server/Application/Review/Execution/ReviewSelectionSteps.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewEndToEndApiTests",
         "ReviewModelRoutingTests",
         "ReviewPromptInputTests",
@@ -24628,6 +24648,7 @@
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
       "classes": [
         "ByoaKeyApiTests",
+        "C2272HistoricalLocalEvalTests",
         "NodeDecisionCallsTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCostSummaryTests",
@@ -24737,6 +24758,7 @@
     {
       "path": "server/Application/Review/ReviewDiffAnchors.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewProxyAnchorTests",
         "ReviewRoundsPolicyTests"
       ]
@@ -24758,6 +24780,7 @@
     {
       "path": "server/Application/Review/ReviewDtos.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewOpenGateDtoTests",
@@ -24770,6 +24793,7 @@
     {
       "path": "server/Application/Review/ReviewEvalArtifactReplay.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewEvalsTests",
         "ReviewPackComparisonTests",
         "ReviewVerifyUnitsTests"
@@ -24778,12 +24802,14 @@
     {
       "path": "server/Application/Review/ReviewEvalPackComparison.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewPackComparisonTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewEvalService.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewEvalsTests",
         "ReviewPackComparisonTests"
       ]
@@ -24791,6 +24817,7 @@
     {
       "path": "server/Application/Review/ReviewEvals.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewCliProfileTests",
         "ReviewEvalImportTests",
         "ReviewEvalsTests",
@@ -25204,6 +25231,7 @@
     {
       "path": "server/Application/Review/ReviewWorkflowService.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewWorkflowApiTests",
@@ -28292,6 +28320,7 @@
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
         "BoardServiceIntegrationTests",
+        "C2272HistoricalLocalEvalTests",
         "CardCorrectionIntegrationTests",
         "CardReviewServiceIntegrationTests",
         "CardTaskSettlementTests",
@@ -28303,6 +28332,7 @@
         "OrchestratorServiceIntegrationTests",
         "OrchestratorStateProjectionTests",
         "OrchestratorTrackerCadenceTests",
+        "RcReleaseBaselineTests",
         "RemoteExecutableLaunchTests",
         "ScheduleCardActionTests",
         "SessionHealthTests",
@@ -28335,6 +28365,7 @@
         "AgentTaskLandSweepTests",
         "C0824RefOnlyReadTests",
         "C0824WindowsSlotCheckoutTests",
+        "C2272HistoricalLocalEvalTests",
         "CardFileBoardLookupTests",
         "CardTaskFilePostgresTests",
         "CardTaskFileServiceTests",
@@ -28349,7 +28380,6 @@
         "InProcessGitCommandsTests",
         "PlanCatalogServiceTests",
         "ProjectReadinessCollationTests",
-        "ProjectReadinessTests",
         "ProjectSetupServiceTests",
         "TaskProgressPolicyFileArmTests",
         "WorkspaceInfoGitIntegrationTests"
@@ -28365,6 +28395,7 @@
         "AgentTaskLandSweepTests",
         "C0824RefOnlyReadTests",
         "C0824WindowsSlotCheckoutTests",
+        "C2272HistoricalLocalEvalTests",
         "CardFileBoardLookupTests",
         "CardTaskFilePostgresTests",
         "CardTaskFileServiceTests",
@@ -28379,7 +28410,6 @@
         "InProcessGitCommandsTests",
         "PlanCatalogServiceTests",
         "ProjectReadinessCollationTests",
-        "ProjectReadinessTests",
         "ProjectSetupServiceTests",
         "TaskProgressPolicyFileArmTests",
         "WorkspaceInfoGitIntegrationTests"
@@ -31952,6 +31982,7 @@
     {
       "path": "server/Application/Settings/ReviewArtifactSettings.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ClaudeCliTransportTests",
         "FileReviewArtifactStoreTests",
         "ReviewArtifactBlobSchemaTests",
@@ -31985,6 +32016,7 @@
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewCliFailureWorkflowTests",
@@ -36855,6 +36887,7 @@
     {
       "path": "server/Infrastructure/Git/LocalGitCodeHost.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewIntakeGitTests"
       ]
     },
@@ -37417,6 +37450,7 @@
     {
       "path": "server/Infrastructure/Review/FileReviewArtifactStore.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ClaudeCliTransportTests",
         "FileReviewArtifactStoreTests",
         "ReviewArtifactPrunerLinkTests",
@@ -38999,8 +39033,8 @@
         "AwayDigestNotifierTests",
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskNotifierTests",
+        "C2272HistoricalLocalEvalTests",
         "ChannelBridgeTests",
-        "ChannelFollowUpAttachmentTests",
         "ChannelOutboundCapturePolicyTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDeliveryPumpPolicyTests",
@@ -39424,6 +39458,12 @@
       "path": "src/Antiphon.NightlyWatchdog/WindmillHttpApi.cs",
       "classes": [
         "NightlyWatchdogCoreTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Observability/AntiphonTrace.cs",
+      "classes": [
+        "C2272HistoricalLocalEvalTests"
       ]
     },
     {
@@ -44298,6 +44338,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Invariants/AgentContextContractTests.cs",
+      "classes": [
+        "C2272HistoricalLocalEvalTests",
+        "RcReleaseBaselineTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -47433,6 +47480,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Review/C2272HistoricalLocalEvalTests.cs",
+      "classes": [
+        "RcReleaseBaselineTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Review/ReviewArtifactPrunerTests.cs",
       "classes": [
         "ReviewArtifactPrunerLinkTests"
@@ -47447,6 +47500,7 @@
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
       "classes": [
+        "C2272HistoricalLocalEvalTests",
         "ReviewCheckLayersTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
