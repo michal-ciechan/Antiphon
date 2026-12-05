@@ -11,7 +11,10 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-/// <summary>CARD-0166 S2: token_key resolves project-then-global; env-var fallback stays byte-compatible.</summary>
+/// <summary>
+/// CARD-0166 S2: token_key resolves project-then-global through the real key reader. The global fallback, missing
+/// key, env-var and unauthenticated paths run over the in-memory reader in <see cref="TrackerTokenResolverUnitTests"/>.
+/// </summary>
 [Category("Integration")]
 public class TrackerTokenResolverTests
 {
@@ -32,110 +35,10 @@ public class TrackerTokenResolverTests
         resolved!.ResolvedToken.ShouldBe("sk-project");
     }
 
-    [Test]
-    public async Task token_key_falls_back_to_global_when_project_has_none()
-    {
-        await using var db = NewDb();
-        var project = await AddProjectAsync(db);
-        var name = await AddKeyAsync(db, projectId: null, value: "sk-global");
-        var sut = NewResolver(db);
-
-        var resolved = await sut.ResolveAsync(
-            NewConfig() with { TokenKeyName = name },
-            project.Id,
-            CancellationToken.None);
-
-        resolved.ShouldNotBeNull();
-        resolved!.ResolvedToken.ShouldBe("sk-global");
-    }
-
-    [Test]
-    public async Task missing_token_key_returns_null_without_throwing()
-    {
-        await using var db = NewDb();
-        var sut = NewResolver(db);
-
-        var resolved = await sut.ResolveAsync(
-            NewConfig() with { TokenKeyName = "does-not-exist" },
-            projectId: null,
-            CancellationToken.None);
-
-        resolved.ShouldBeNull();
-    }
-
-    [Test]
-    public async Task api_key_env_fallback_reads_environment_variable()
-    {
-        await using var db = NewDb();
-        var envName = $"ANTIPHON_TEST_GH_TOKEN_{Guid.NewGuid():N}";
-        Environment.SetEnvironmentVariable(envName, "env-token-value");
-        try
-        {
-            var sut = NewResolver(db);
-            var resolved = await sut.ResolveAsync(
-                NewConfig() with { ApiKeyEnv = envName },
-                projectId: null,
-                CancellationToken.None);
-
-            resolved.ShouldNotBeNull();
-            resolved!.ResolvedToken.ShouldBe("env-token-value");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(envName, null);
-        }
-    }
-
-    [Test]
-    public async Task no_token_key_and_no_env_resolves_unauthenticated()
-    {
-        await using var db = NewDb();
-        var sut = NewResolver(db);
-
-        var resolved = await sut.ResolveAsync(NewConfig(), projectId: null, CancellationToken.None);
-
-        resolved.ShouldNotBeNull();
-        resolved!.ResolvedToken.ShouldBeNull();
-    }
-
-    [Test]
-    public void parser_reads_token_key_into_TokenKeyName()
-    {
-        var board = new Board
-        {
-            Id = Guid.NewGuid(),
-            TrackerKind = TrackerKind.GitHubIssues,
-            WorkflowDefinitions =
-            [
-                new BoardWorkflowDefinition
-                {
-                    Id = Guid.NewGuid(),
-                    IsActive = true,
-                    Version = 1,
-                    Name = "wf",
-                    Content = """
-                        ---
-                        tracker:
-                          kind: github
-                          repository: acme/app
-                          token_key: github-antiphon-sync
-                        ---
-                        Work.
-                        """,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                }
-            ]
-        };
-
-        IssueTrackerConfigParser.TryParse(board, out var config, out var error).ShouldBeTrue(error);
-        config!.TokenKeyName.ShouldBe("github-antiphon-sync");
-    }
-
     private static AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions());
 
     private static TrackerTokenResolver NewResolver(AppDbContext db) =>
-        new(db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+        new(new ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
 
     private static IssueTrackerConfig NewConfig() =>
         new(

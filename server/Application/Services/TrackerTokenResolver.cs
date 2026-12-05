@@ -1,7 +1,5 @@
 using System.Security.Cryptography;
 using Antiphon.Server.Application.Interfaces;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -13,16 +11,16 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class TrackerTokenResolver
 {
-    private readonly AppDbContext _db;
+    private readonly IApiKeyEnvironmentReader _keys;
     private readonly IApiKeyProtector _protector;
     private readonly ILogger<TrackerTokenResolver> _logger;
 
     public TrackerTokenResolver(
-        AppDbContext db,
+        IApiKeyEnvironmentReader keys,
         IApiKeyProtector protector,
         ILogger<TrackerTokenResolver> logger)
     {
-        _db = db;
+        _keys = keys;
         _protector = protector;
         _logger = logger;
     }
@@ -60,12 +58,9 @@ public sealed class TrackerTokenResolver
         Guid? projectId,
         CancellationToken ct)
     {
-        var candidates = await _db.ApiKeys
-            .AsNoTracking()
-            .Where(k => (k.ProjectId == null || k.ProjectId == projectId)
-                        && k.Name == keyName)
-            .Select(k => new { k.Id, k.Name, k.ProjectId, k.Ciphertext })
-            .ToListAsync(ct);
+        // The global keys and this project's keys with this name, untracked: the same rows a launch's
+        // {{key:NAME}} placeholder reads, through the same reader.
+        var candidates = await _keys.KeysAsync(projectId, [keyName], ct);
 
         var match = candidates.FirstOrDefault(
                         k => k.ProjectId == projectId && projectId is not null
