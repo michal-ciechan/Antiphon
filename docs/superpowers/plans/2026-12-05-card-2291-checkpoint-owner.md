@@ -37,6 +37,8 @@ requires the server route, including support for standing session credentials.
 | CP-8 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2291-green-runner/` | runner-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | runner spawn limiter roster passes | 1 | 3 | true |
 | CP-9 | Repair | `tests/Antiphon.Agents.Pty.Tests -> bin-c2291-green-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Pty spawn limiter roster passes | 1 | 3 | true |
 | CP-4.r2 | FixtureRepair | `tests/Antiphon.Tests -> bin-c2291-green-server-r2/` | warm-pool-retry | `/*/*/AgentTaskPoolTests/*` | V-1 | rerun CP-4 with the checkpoint assembly staged | 1 | 9 | true |
+| CP-10 | EndpointWitnesses | `tests/Antiphon.Tests -> bin-c2291-endpoint-red/` | endpoint-red | `/*/*/AgentTaskAssignmentEndpointTests/*` | V-1, V-4–V-6 | guarded endpoint assertions fail on the predecessor | 6 | 9 | true |
+| CP-11 | EndpointWitnesses | `tests/Antiphon.Server.Core.Tests -> bin-c2291-scope-red/` | scope-red | `/*/*/ByoaScopeTests/Resolve_keeps_keys_secrets_and_settings_out_of_reach_whatever_the_scopes*` | R-3 | new delegation-only route rule fails on the predecessor | 1 | 3 | true |
 
 ## Performance budget
 
