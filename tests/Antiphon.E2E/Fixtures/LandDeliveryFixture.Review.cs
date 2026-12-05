@@ -240,7 +240,7 @@ public sealed partial class LandDeliveryFixture
         }, "busy caller has the review completion queued and untyped", 180);
     }
 
-    public async Task AssertReviewHeldAsync(string cut)
+    public async Task AssertReviewHeldAsync(string cut, int seconds = 180)
     {
         var barrier = cut switch
         {
@@ -254,7 +254,7 @@ public sealed partial class LandDeliveryFixture
             "settlement-committed-before-enqueue" => "settlement-saved",
             _ => throw new ArgumentOutOfRangeException(nameof(cut)),
         };
-        await UntilAsync(() => Task.FromResult(File.Exists(Path.Combine(Root, barrier + ".barrier.json"))), barrier, 180);
+        await UntilAsync(() => Task.FromResult(File.Exists(Path.Combine(Root, barrier + ".barrier.json"))), barrier, seconds);
         await using var db = CreateContext();
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == ReviewTaskId);
         if (cut is "settlement-before-save" or "settlement-before-commit")

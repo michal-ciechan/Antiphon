@@ -23,6 +23,34 @@ namespace Antiphon.E2E;
 public class LandDeliveryFixtureProbeTests
 {
     [Test]
+    public async Task Missing_review_wakeup_barrier_reports_pre_crash_state()
+    {
+        await using var f = new LandDeliveryFixture();
+        Directory.CreateDirectory(f.Root);
+        const string privatePayload = "fixture-private-review-payload";
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(f.Root, "review-report-hold.release"), privatePayload);
+            await File.WriteAllTextAsync(Path.Combine(f.Root, "notification-scan-probe.observation.json"), privatePayload);
+            await File.WriteAllTextAsync(Path.Combine(f.Root, "queue-existing-key-probe.observation.json"), privatePayload);
+
+            var timeout = await Should.ThrowAsync<TimeoutException>(() =>
+                f.AssertReviewHeldAsync("queue-committed-before-wakeup", seconds: 0));
+
+            timeout.Message.ShouldStartWith("queue-committed-before-wakeup");
+            timeout.Message.ShouldContain("evidenceRoot=" + f.Root);
+            timeout.Message.ShouldContain("\"barrierPresent\":false");
+            timeout.Message.ShouldContain("\"reportReleased\":true");
+            timeout.Message.ShouldContain("\"notificationScanCount\":1");
+            timeout.Message.ShouldContain("\"queueRelinkCount\":1");
+            timeout.Message.ShouldContain("\"review\":null");
+            timeout.Message.ShouldNotContain(privatePayload);
+            timeout.InnerException.ShouldBeOfType<TimeoutException>().Message.ShouldBe("queue-committed-before-wakeup");
+        }
+        finally { Directory.Delete(f.Root, recursive: true); }
+    }
+
+    [Test]
     public async Task Owned_land_host_reports_checkout_sha_and_real_capabilities()
     {
         var root = AntiphonAppFixture.FindRepositoryRoot();
