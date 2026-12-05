@@ -49,3 +49,16 @@ Code task `4b850e45` extends the pending controls at the round-two source. The o
 | PC-35 | `ReviewReviewSteps.FanOutAsync` | Decide whether admission is resuming from the child's Waiting status. | `/*/*/ReviewDelegationRunnerApiTests/Park_visibility_and_notification_follow_commit` A-8e · exact event-ID comparison detects the extra intent and status outcome. |
 | PC-36 | `ReviewDecideSteps.ApplyGateApprovalAsync` | Omit the ownership save before writing the captured approval SHA. | `/*/*/ReviewDelegationRunnerApiTests/A_push_after_claim_cannot_post_an_old_gate_approval_on_the_new_head` A-9 · the code host receives approval for the pushed head. |
 | PC-37 | `ReviewWorkflowExecutor.SaveAndPublishAsync` | Write the retained template render before the claim-fenced step save. | `/*/*/ReviewDelegationRunnerApiTests/Reclaimed_template_render_survives_the_losing_executor` A-10 · the old render overwrites the winning persisted render. |
+
+## Round three
+
+Code task `629dc52f` extends the pending controls. The round-two PC-37 defect no longer exposes stale evidence on its own because each claim has a separate artifact name. Bind PC-37 to the replacement guard below and retain its historical wording above.
+
+| ID | Production guard | Deliberate defect | Method and expected red |
+|---|---|---|---|
+| PC-37 | `ReviewExecutionArtifactReadService.ReadTemplateRenderAsync` | Resolve the bare execution artifact when the stored identity's bytes are absent. | `/*/*/ReviewDelegationRunnerApiTests/Reclaimed_template_render_survives_the_losing_executor` A-10 · the reader returns the seeded older bytes at the post-commit cut. |
+| PC-38 | `ApprovalPublication.PublishAsync` | Post even when the sequence compare-and-swap updates no row. | `/*/*/ReviewDelegationRunnerApiTests/A_delayed_gate_approval_cannot_reverse_a_same_head_withdrawal` A-9b · the last status on the unchanged SHA is Success instead of Pending. |
+| PC-39 | `ReviewReviewSteps.FanOutAsync` | Drop the bound child from the handle-bearing requeue result. | `/*/*/ReviewDelegationRunnerApiTests/Failed_resume_requeue_preserves_the_admitted_reviewer` A-8g · the real fallback leaves the run Failed despite the queued task and active reservation. |
+| PC-40 | `ReviewOutboxCapture.Capture` | Suppress a parked Waiting fan-out but emit for the marked Pending fan-out on graceful release. | `/*/*/ReviewDelegationRunnerApiTests/Park_visibility_and_notification_follow_commit` A-8h · the exact post-restart outbox ID list has an extra release event. |
+| PC-41 | `ReviewWorkflowExecutor.CaptureClaimAsync` | Recognize poll resumption only for a Waiting frontier. | `/*/*/ReviewDelegationRunnerApiTests/Park_visibility_and_notification_follow_commit` A-8h · the exact post-restart outbox ID list has an extra claim event. |
+| PC-42 | `ReviewExecutionArtifactReadService.ReadTemplateRenderAsync` | Return the bytes under the stored name even when their digest differs. | `/*/*/ReviewDelegationRunnerApiTests/Reclaimed_template_render_survives_the_losing_executor` A-10 · the reader returns the different bytes written under the winning name. |
