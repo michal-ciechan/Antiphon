@@ -688,49 +688,6 @@ public class WorktreeManagerGitIntegrationTests
     }
 
     [Test]
-    public async Task WorktreeManager_raw_remove_cannot_use_local_ancestry_as_authority()
-    {
-        await GitTestEnvironment.SkipIfGitUnavailableAsync();
-        var env = await GitTestEnvironment.CreateAsync();
-        var remotePath = Path.Combine(env.TempRoot, "remote.git");
-
-        try
-        {
-            Directory.CreateDirectory(remotePath);
-            await GitTestEnvironment.RunGitAsync(remotePath, "init", "--bare");
-            await GitTestEnvironment.RunGitAsync(env.RepoPath, "remote", "add", "origin", remotePath);
-            var head = (await GitTestEnvironment.RunGitAsync(env.RepoPath, "rev-parse", "--abbrev-ref", "HEAD")).Trim();
-            await GitTestEnvironment.RunGitAsync(env.RepoPath, "push", "-u", "origin", head);
-
-            var manager = BuildManager(env.WorktreeRoot);
-            var worktree = await manager.CreateAsync(env.RepoPath, "E03-010", "HEAD", CancellationToken.None);
-            await File.WriteAllTextAsync(Path.Combine(worktree.Path, "feature.md"), "land me\n");
-            await GitTestEnvironment.RunGitAsync(worktree.Path, "add", "feature.md");
-            await GitTestEnvironment.RunGitAsync(worktree.Path, "commit", "-m", "feature");
-            await GitTestEnvironment.RunGitAsync(worktree.Path, "push", "-u", "origin", worktree.Branch);
-
-            await File.WriteAllTextAsync(Path.Combine(env.RepoPath, "README.md"), "base advanced\n");
-            await GitTestEnvironment.RunGitAsync(env.RepoPath, "add", "README.md");
-            await GitTestEnvironment.RunGitAsync(env.RepoPath, "commit", "-m", "advance");
-            await GitTestEnvironment.RunGitAsync(worktree.Path, "rebase", head);
-            await GitTestEnvironment.RunGitAsync(env.RepoPath, "merge", "--ff-only", worktree.Branch);
-
-            var removal = await manager.TryRemoveAsync(
-                env.RepoPath, worktree.Path, mergedInto: head, CancellationToken.None);
-
-            removal.IsClean.ShouldBeFalse();
-            removal.Residue.ShouldBe("typed_removal_authority_required");
-            Directory.Exists(worktree.Path).ShouldBeTrue();
-            (await GitTestEnvironment.RunGitAsync(env.RepoPath, "branch", "--list", worktree.Branch))
-                .ShouldContain(worktree.Branch);
-        }
-        finally
-        {
-            env.Dispose();
-        }
-    }
-
-    [Test]
     public async Task WorktreeManager_raw_remove_preserves_unmerged_directory_and_branch()
     {
         await GitTestEnvironment.SkipIfGitUnavailableAsync();
@@ -932,7 +889,7 @@ public class WorktreeManagerGitIntegrationTests
         }
     }
 
-    private static WorktreeManager BuildManager(
+    internal static WorktreeManager BuildManager(
         string worktreeRoot,
         TimeProvider? timeProvider = null,
         int staleAfterDays = 7)
@@ -984,7 +941,7 @@ public class WorktreeManagerGitIntegrationTests
         {
             try
             {
-                await RunProcessAsync(Environment.CurrentDirectory, "git", ["--version"], throwOnError: true);
+                await RunProcessAsync(Path.GetTempPath(), "git", ["--version"], throwOnError: true);
             }
             catch (Exception ex)
             {
@@ -1056,6 +1013,13 @@ public class WorktreeManagerGitIntegrationTests
             }
         }
 
+        private static readonly Lazy<string> EmptyGlobalConfig = new(() =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"antiphon-worktree-tests-empty-{Environment.ProcessId}.gitconfig");
+            File.WriteAllText(path, "[user]\n\tname = Antiphon Tests\n\temail = tests@antiphon.local\n");
+            return path;
+        });
+
         private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
             string workingDirectory,
             string fileName,
@@ -1074,6 +1038,11 @@ public class WorktreeManagerGitIntegrationTests
 
             foreach (var argument in arguments)
                 psi.ArgumentList.Add(argument);
+            // The fixture's own git reads no user config (hooks, signing, fsmonitor would start non-git children)
+            // and starts no auto-maintenance child.
+            psi.Environment["GIT_CONFIG_GLOBAL"] = EmptyGlobalConfig.Value;
+            psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            Antiphon.Server.Application.Services.ServerGitProcess.DisableAutoMaintenance(psi);
 
             using var process = Process.Start(psi)
                 ?? throw new InvalidOperationException($"Failed to start {fileName}.");
@@ -1129,7 +1098,7 @@ public class WorktreeManagerFilterChildTests
     [Test]
     public async Task C1502_RollbackWarnsWhenItSkipsALockedRegistration()
     {
-        // CARD-1448 D-3: a real `worktree add` killed mid-checkout (a slow smudge filter past a 1 s
+        // CARD-1448 D-3: a real `worktree add` killed mid-checkout (a slow smudge filter past the
         // add timeout) leaves `locked initializing`; the rollback skips it and says so.
         using var env = await WorktreeManagerGitIntegrationTests.GitTestEnvironment.CreateAsync();
         await File.WriteAllTextAsync(Path.Combine(env.RepoPath, ".gitattributes"), "*.slow filter=slow\n");
@@ -1139,7 +1108,9 @@ public class WorktreeManagerFilterChildTests
         await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "config", "filter.slow.smudge", "sleep 60; cat");
         var logger = new RecordingLogger<WorktreeManager>();
         var manager = new WorktreeManager(
-            Options.Create(new GitSettings { WorktreeBasePath = env.WorktreeRoot, WorktreeAddTimeoutSeconds = 1 }),
+            // 5 s, not 1: the add must get as far as writing its registration before the kill, even beside the
+            // git lane's concurrent tests on a slow host; the `sleep 60` filter still guarantees the timeout.
+            Options.Create(new GitSettings { WorktreeBasePath = env.WorktreeRoot, WorktreeAddTimeoutSeconds = 5 }),
             TimeProvider.System,
             logger);
 
@@ -1149,5 +1120,49 @@ public class WorktreeManagerFilterChildTests
         File.ReadAllText(Path.Combine(InterruptedWorktreeCreation.AdminDirectory(path), "locked")).Trim().ShouldBe("initializing");
         logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
             && e.Message.Contains("left a locked registration; rollback skipped"), "rollback-skip-warned");
+    }
+
+    // A push into a local bare remote runs git-receive-pack through `sh -c`: a non-git child.
+    [Test]
+    public async Task WorktreeManager_raw_remove_cannot_use_local_ancestry_as_authority()
+    {
+        await WorktreeManagerGitIntegrationTests.GitTestEnvironment.SkipIfGitUnavailableAsync();
+        var env = await WorktreeManagerGitIntegrationTests.GitTestEnvironment.CreateAsync();
+        var remotePath = Path.Combine(env.TempRoot, "remote.git");
+
+        try
+        {
+            Directory.CreateDirectory(remotePath);
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(remotePath, "init", "--bare");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "remote", "add", "origin", remotePath);
+            var head = (await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "rev-parse", "--abbrev-ref", "HEAD")).Trim();
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "push", "-u", "origin", head);
+
+            var manager = WorktreeManagerGitIntegrationTests.BuildManager(env.WorktreeRoot);
+            var worktree = await manager.CreateAsync(env.RepoPath, "E03-010", "HEAD", CancellationToken.None);
+            await File.WriteAllTextAsync(Path.Combine(worktree.Path, "feature.md"), "land me\n");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(worktree.Path, "add", "feature.md");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(worktree.Path, "commit", "-m", "feature");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(worktree.Path, "push", "-u", "origin", worktree.Branch);
+
+            await File.WriteAllTextAsync(Path.Combine(env.RepoPath, "README.md"), "base advanced\n");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "add", "README.md");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "commit", "-m", "advance");
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(worktree.Path, "rebase", head);
+            await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "merge", "--ff-only", worktree.Branch);
+
+            var removal = await manager.TryRemoveAsync(
+                env.RepoPath, worktree.Path, mergedInto: head, CancellationToken.None);
+
+            removal.IsClean.ShouldBeFalse();
+            removal.Residue.ShouldBe("typed_removal_authority_required");
+            Directory.Exists(worktree.Path).ShouldBeTrue();
+            (await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "branch", "--list", worktree.Branch))
+                .ShouldContain(worktree.Branch);
+        }
+        finally
+        {
+            env.Dispose();
+        }
     }
 }
