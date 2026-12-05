@@ -25,6 +25,32 @@ namespace Antiphon.E2E;
 public class LandDeliveryFixtureProbeTests
 {
     [Test]
+    public async Task Native_snapshot_defers_an_unterminated_record_but_keeps_malformed_complete_records()
+    {
+        await using var fixture = new LandDeliveryFixture();
+        var native = Path.Combine(fixture.Root, "native");
+        Directory.CreateDirectory(native);
+        try
+        {
+            var path = Path.Combine(native, "updates.jsonl");
+            await File.WriteAllTextAsync(path, "{\"sequence\":1}\r\n{\"sequence\":");
+            var snapshot = await fixture.ReadNativeLinesAsync();
+            var sequences = snapshot.Select(line =>
+            {
+                using var record = JsonDocument.Parse(line);
+                return record.RootElement.GetProperty("sequence").GetInt32();
+            }).ToArray();
+            sequences.ShouldBe([1]);
+
+            await File.AppendAllTextAsync(path, "2}\n{bad}\n");
+            snapshot = await fixture.ReadNativeLinesAsync();
+            snapshot.ShouldBe(["{\"sequence\":1}", "{\"sequence\":2}", "{bad}"]);
+            Should.Throw<JsonException>(() => JsonDocument.Parse(snapshot[^1]));
+        }
+        finally { ReadOnlyDirectory.Delete(fixture.Root); }
+    }
+
+    [Test]
     public async Task Missing_review_wakeup_barrier_reports_pre_crash_state()
     {
         await using var f = new LandDeliveryFixture();

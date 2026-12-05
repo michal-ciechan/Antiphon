@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Shouldly;
 using TUnit.Core;
@@ -7,6 +8,32 @@ namespace Antiphon.Tests.TestHelpers;
 [Category("Unit")]
 public sealed class LiveFixtureTextTests
 {
+    [Test]
+    public async Task Ready_observer_retries_contention_after_the_last_file_event(CancellationToken cancellationToken)
+    {
+        using var process = Process.GetCurrentProcess();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, $$"""{"cut":"ready","worker":{{process.Id}}}""", cancellationToken);
+            Task<CrashWorkerProcess.ReadyView> observation;
+            using (File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None))
+            {
+                observation = CrashWorkerProcess.ObserveAsync(process, path, "ready", deadline.Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(225), cancellationToken);
+                observation.IsCompleted.ShouldBeFalse();
+            }
+
+            var ready = await observation;
+            ready.Outcome.ShouldBe("accepted");
+            ready.Pid.ShouldBe(process.Id);
+            ready.Error.ShouldBeNull();
+        }
+        finally { File.Delete(path); }
+    }
+
     [Test]
     public async Task Published_marker_waits_for_content_after_transient_open_failures(CancellationToken cancellationToken)
     {
