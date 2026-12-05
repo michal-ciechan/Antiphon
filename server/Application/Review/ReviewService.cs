@@ -371,6 +371,7 @@ public sealed class ReviewService(
             var retargeted = run.Subject.BaseRef != pr.BaseRef;
             run.Subject.BaseRef = pr.BaseRef;
             run.Subject.HeadRef = pr.HeadRef;
+            var wasBehind = run.BehindHeadSha is not null;
             var newlyBehind = moved && !string.Equals(run.BehindHeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase);
             run.BehindHeadSha = moved ? pr.HeadSha : null;
             run.BehindSince = moved ? run.BehindSince ?? now : null;
@@ -382,7 +383,9 @@ public sealed class ReviewService(
             if (newlyBehind)
             {
                 onChange?.Invoke(pr);
-                await AnnounceBehindAsync(run, pr.HeadSha, ct);
+                // Every new head needs the pending status (a status belongs to a commit); the PR comment is
+                // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
+                await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -1606,7 +1609,7 @@ public sealed class ReviewService(
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
 
-    private async Task AnnounceBehindAsync(ReviewRun run, string head, CancellationToken ct)
+    private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
@@ -1622,11 +1625,12 @@ public sealed class ReviewService(
                 logger?.LogWarning(ex, "Could not set behind status for review run {RunId}", run.Id);
             }
         }
-        if (binding.Host.Capabilities.CanPostConversation)
+        if (comment && binding.Host.Capabilities.CanPostConversation)
         {
             try
             {
-                await binding.Host.PostConversationCommentAsync(binding.Target, $"**Antiphon review summary**\n\n{BehindDescription}", ct);
+                await binding.Host.PostConversationCommentAsync(binding.Target,
+                    $"**Antiphon review is behind**\n\nNew commits since the review; comment `/antiphon recheck` to review them.", ct);
             }
             catch (CodeHostException ex)
             {

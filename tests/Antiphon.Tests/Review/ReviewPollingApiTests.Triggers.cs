@@ -169,7 +169,8 @@ public partial class ReviewPollingApiTests
             var status = pr.Status("antiphon/approval", FixedHeadSha).ShouldNotBeNull();
             status.State.ShouldBe(CodeHostStatusState.Pending);
             status.Description.ShouldBe(ReviewService.BehindDescription);
-            pr.Read(x => x.ConversationReplies.ToArray()).ShouldContain(body => body.Contains(ReviewService.BehindDescription));
+            // Two pushes while behind: the status moves to each new head, but the PR gets one comment, not one per push.
+            pr.Read(x => x.ConversationReplies.ToArray()).Count(body => body.Contains("Antiphon review is behind")).ShouldBe(1);
 
             await SendAsync("issue_comment", "created", "recheck", new
             {

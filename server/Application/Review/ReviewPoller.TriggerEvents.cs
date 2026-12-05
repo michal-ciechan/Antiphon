@@ -172,7 +172,15 @@ public sealed partial class ReviewPoller
                     await using var scope = scopes.CreateAsyncScope();
                     var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>()
                         .Resolve(repo.Host, repo.Repo, tracked.Pr, null, null);
-                    var pr = await ReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct);
+                    if (await TryReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct) is not { } pr)
+                    {
+                        // The name now resolves to a different repository (deleted and recreated, or transferred): the
+                        // run's own repository is gone, so say so once and leave the run alone rather than fail every pass.
+                        if (_reportedUnboundRuns.TryAdd(tracked.RunId, 0))
+                            logger.LogInformation("Reconciliation skipped tracked review {RunId} for {Repo}#{Pr}: the name now belongs to a different repository.",
+                                tracked.RunId, repo.Repo, tracked.Pr);
+                        return;
+                    }
                     var run = latest.GetValueOrDefault(tracked.Pr);
                     if (run?.Id != tracked.RunId)
                         return;
@@ -196,7 +204,9 @@ public sealed partial class ReviewPoller
                     tally.Refreshed++;
                 }, ct);
             }
-            results.Add(tally.ToDto());
+            // A group whose runs were all skipped (their repository is gone) did nothing worth reporting per pass.
+            if (tally.Refreshed > 0 || tally.Error is not null)
+                results.Add(tally.ToDto());
         }
     }
 
@@ -207,6 +217,14 @@ public sealed partial class ReviewPoller
         if (pr.Repository != identity)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
         return pr;
+    }
+
+    /// <summary>The PR, or null when the repository name now resolves to a different repository identity.</summary>
+    private static async Task<CodeHostPullRequest?> TryReadPrAsync(CodeHostBinding binding, string repositoryId, int number, CancellationToken ct)
+    {
+        var identity = CodeHostRepositoryIdentity.Parse(repositoryId);
+        var pr = await binding.Host.GetPullRequestAsync(binding.Target with { PrNumber = number, Repository = identity }, ct);
+        return pr.Repository == identity ? pr : null;
     }
 
     private static CodeHostOpenPullRequest OpenPr(int number, CodeHostPullRequest pr) =>
