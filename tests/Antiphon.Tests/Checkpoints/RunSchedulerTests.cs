@@ -255,7 +255,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var task = Schedule(driver, manifest, manifest.Checkpoints, 2);
         try
         {
-            await CheckpointFixtures.WaitUntil(() => driver.Count(CheckpointFixtures.IsBuild) == 2);
+            await CheckpointFixtures.WaitUntil(() => driver.Count(CheckpointFixtures.IsBuild) == 2
+                && driver.Count(CheckpointFixtures.IsRun) == 1);
             await Task.Delay(100);
             driver.Count(CheckpointFixtures.IsRun).ShouldBe(1);
         }
@@ -965,6 +966,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             run = CheckpointApp.CreateRun(manifest, new RunRequest
             {
                 Commit = ObservationSource.Commit!, Branch = "fixture", KeepOutputs = true, ObserveBuilds = fault.HasValue,
+                OwnerTaskId = boundProducer ? ObservationTask.ToString("D") : null,
+                OwnerSessionId = boundProducer ? ObservationSession.ToString("D") : null,
             }, repo, runtime);
             exit = await CheckpointApp.ExecuteAsync(run, deadline.Token, runtime);
             await runtime.BuildObservationPublication.FlushOnExitAsync();

@@ -102,6 +102,7 @@ public sealed class ByoaScopeTests
     [Arguments("POST", "/api/byoa/keys/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/revoke")]
     [Arguments("GET", "/api/api-keys")]
     [Arguments("POST", "/api/delegation-capabilities")]
+    [Arguments("GET", "/api/agent-tasks/current-assignment")]
     [Arguments("GET", "/api/settings")]
     [Arguments("GET", "/api/review-auth/status")]
     [Arguments("GET", "/api/agent-tui/profiles")]
