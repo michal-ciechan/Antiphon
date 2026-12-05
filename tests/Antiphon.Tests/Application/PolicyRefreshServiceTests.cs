@@ -246,6 +246,7 @@ public class PolicyRefreshServiceTests
             pending.Body.ShouldBe(queuedPrompt);
             pending.Status.ShouldBe(QueuedMessageStatus.Pending);
             pending.DeliveryAttempts.ShouldBe(0);
+            (await control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None)).Pending.ShouldBeTrue();
             (await db.AgentIncidents.AnyAsync(i => i.AgentId == h.AgentId
                 && (i.Kind == AgentIncidentKind.PolicyRefreshed
                     || i.Kind == AgentIncidentKind.PolicyDriftNotified
@@ -253,6 +254,7 @@ public class PolicyRefreshServiceTests
         }
         finally
         {
+            h.Adapter.BeforeKill = null;
             queue.Unregister(h.SessionId);
         }
 

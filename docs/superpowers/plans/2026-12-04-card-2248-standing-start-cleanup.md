@@ -41,6 +41,7 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-16 | Round 3 repair | `tests/Antiphon.Tests -> bin-c2248-r3-green/` | retry-classes | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1 through V-6, V-8, V-9 | all three classes execute, 0 failed | 166 | 14 |
 | CP-17 | Round 3 repair | CP-16 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | all four classes execute, 0 failed | 4 | 5 |
 | CP-18 | Round 3 repair | `tests/Antiphon.Tests.Invariants -> bin-c2248-r3-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
+| CP-19 | Round 3 repair | CP-16 (-NoBuild) | input-delivery-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)/*` | R-3 | each listed class executes, 0 failed | 9 | 7 |
 
 ### Pending positive control
 
@@ -69,7 +70,7 @@ PC-4, pending SourceLanding Mutation. Restrict the reservation cleanup refusal t
 
 ## Round 3 repair
 
-Review `301910bf` reviewed `03793cca9ac37fcef9c73704b18a9ee2bc76c7fc`. CP-14 and CP-15 cover the two new failures. CP-16 repeats the complete CP-9 selection with the new reservation witness. The other original rows retain their historical source and outcomes. CP-17 and CP-18 cover the explicitly named round 3 guards.
+Review `301910bf` reviewed `03793cca9ac37fcef9c73704b18a9ee2bc76c7fc`. CP-14 and CP-15 cover the two new failures. CP-16 repeats the complete CP-9 selection with the new reservation witness. CP-17 and CP-18 cover the explicitly named round 3 guards. CP-19 covers the remaining matched delivery classes. The original red rows retain their historical source and outcomes.
 
 | ID | Acceptance | Evidence |
 |---|---|---|
@@ -77,4 +78,4 @@ Review `301910bf` reviewed `03793cca9ac37fcef9c73704b18a9ee2bc76c7fc`. CP-14 and
 | V-9 | The stopped policy generation resumes with never-attempted WhenIdle input queued. Attempted input still blocks the sweep and Refresh now. The relaunch kills once in total and delivers both complete transcript prompts, including the specific changed-file delta. | CP-15, CP-16 |
 | R-6 | Review the shared reservation and policy gates and run the named category, fixture, plan selection and live-lane guard classes. | Source inspection, CP-17, CP-18 |
 
-The two red witnesses reuse one integration build and the existing PostgreSQL fixture. The green witnesses and four Antiphon.Tests guards also share one build. The server-free fixture guard uses its own project. All execution rows bound their filters by method or class.
+The two red witnesses reuse one integration build and the existing PostgreSQL fixture. The three green integration classes, four Antiphon.Tests guards and nine input-delivery impact classes share one build. The server-free fixture guard uses its own project. All execution rows bound their filters by method or class.
