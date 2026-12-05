@@ -6,8 +6,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -24,7 +22,9 @@ namespace Antiphon.Server.Application.Services;
 /// inside the creating transaction.</para>
 /// </summary>
 public sealed class InterimVerificationPolicy(
-    AppDbContext db,
+    IInterimVerificationStore store,
+    IUnitOfWork unitOfWork,
+    IRowLocks rowLocks,
     IInterimVerificationReadinessReader readiness,
     TimeProvider clock,
     ILandingGit? git = null)
@@ -143,7 +143,7 @@ public sealed class InterimVerificationPolicy(
             var card = await RequireCardPolicyAsync(task.CardId, task.Role, ct);
             if (task.VerificationSubjectTaskId is not Guid subjectId || task.VerificationBaselineOutcomeId is not Guid baselineId)
                 return BaselineInvalidCode + ": admitted identities are missing";
-            var subject = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == subjectId, ct);
+            var subject = await store.FindTaskAsync(subjectId, ct);
             if (subject is null)
                 return BaselineInvalidCode + ": subject is missing";
             await RequireBaselineAsync(baselineId, subject, card.Id, task.ProjectId, task.RepoPath, ct);
@@ -163,11 +163,10 @@ public sealed class InterimVerificationPolicy(
     /// </summary>
     public async Task<AgentTask> LatchOwnerLockedAsync(Guid ownerId, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is null)
+        if (!unitOfWork.InTransaction)
             throw new InvalidOperationException("The owner latch must be written inside the admission transaction.");
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {ownerId} FOR UPDATE", ct);
-        var owner = await db.AgentTasks.SingleAsync(t => t.Id == ownerId, ct);
-        await db.Entry(owner).ReloadAsync(ct);
+        await rowLocks.LockAsync<AgentTask>(ownerId, ct);
+        var owner = await store.ReloadOwnerAsync(ownerId, ct);
         await RequireOwnerNotLandingAsync(owner, ct);
         owner.RequiresFinalVerificationReview = true;
         owner.ConcurrencyToken = Guid.NewGuid();
@@ -176,7 +175,7 @@ public sealed class InterimVerificationPolicy(
 
     private async Task<Card> RequireCardPolicyAsync(Guid? cardId, AgentTaskRole role, CancellationToken ct)
     {
-        var card = cardId is Guid id ? await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct) : null;
+        var card = cardId is Guid id ? await store.FindCardAsync(id, ct) : null;
         if (card is null)
             throw new ConflictException("Interim requires a card whose policy permits it; this task has no card.", InterimDisallowedCode);
         var policy = role == AgentTaskRole.Code ? card.CodeVerificationPolicy : card.ReviewVerificationPolicy;
@@ -189,7 +188,7 @@ public sealed class InterimVerificationPolicy(
     private async Task<AgentTask> RequireSubjectAsync(AdmissionInput input, Guid cardId, CancellationToken ct)
     {
         var subjectId = input.SubjectTaskId!.Value;
-        var subject = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == subjectId, ct)
+        var subject = await store.FindTaskAsync(subjectId, ct)
             ?? throw Baseline("verification subject was not found");
         if (subject.Role != AgentTaskRole.Code || subject.Workspace != WorkspaceMode.Worktree
             || subject.RepairSourceTaskId is not null || string.IsNullOrWhiteSpace(subject.WorktreeBranch))
@@ -207,7 +206,7 @@ public sealed class InterimVerificationPolicy(
             throw Baseline("RepairSourceTaskId does not name the verification subject");
         if (input.FollowUpOfTaskId is Guid followed)
         {
-            var prior = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == followed, ct)
+            var prior = await store.FindTaskAsync(followed, ct)
                 ?? throw Baseline("followed-up task was not found");
             var owner = prior.RepairSourceTaskId ?? prior.VerificationSubjectTaskId ?? prior.Id;
             if (owner != subjectId)
@@ -219,10 +218,10 @@ public sealed class InterimVerificationPolicy(
     private async Task RequireOwnerNotLandingAsync(AgentTask owner, CancellationToken ct)
     {
         var pending = owner.LandRequestedAt is not null
-            || await db.AgentTaskLandRequests.AsNoTracking().AnyAsync(r => r.TaskId == owner.Id && r.IsPending, ct);
+            || await store.HasPendingLandAsync(owner.Id, ct);
         if (pending)
             throw new ConflictException("The landing owner has a pending land; Interim work cannot race it.", OwnerLandingCode);
-        var landings = await db.AgentTaskLandings.AsNoTracking().Where(o => o.TaskId == owner.Id).ToListAsync(ct);
+        var landings = await store.ListLandingsAsync(owner.Id, ct);
         var state = new AgentTaskLandingState();
         if (landings.Any(state.HasPublication))
             throw new ConflictException("The landing owner is already published; Interim work is closed.", OwnerLandingCode);
@@ -231,7 +230,7 @@ public sealed class InterimVerificationPolicy(
     private async Task<StageOutcome> RequireBaselineAsync(Guid baselineId, AgentTask subject, Guid cardId, Guid? projectId,
         string? repoPath, CancellationToken ct)
     {
-        var outcome = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == baselineId, ct)
+        var outcome = await store.FindOutcomeAsync(baselineId, ct)
             ?? throw Baseline("baseline outcome was not found");
         if (outcome.Stage != OrchestrationStage.Review)
             throw Baseline("baseline is not a Review outcome");
@@ -243,7 +242,7 @@ public sealed class InterimVerificationPolicy(
         if (outcome.Outcome is not (StageOutcomeKind.Clean or StageOutcomeKind.Found) || !GitObjectId.IsFull(outcome.ReviewedSourceSha))
             throw Baseline("baseline has no completed Clean/Found verdict with a reviewed SHA");
         var stageTask = outcome.StageTaskId is Guid stageTaskId
-            ? await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == stageTaskId, ct)
+            ? await store.FindTaskAsync(stageTaskId, ct)
             : null;
         if (stageTask is null || stageTask.Role != AgentTaskRole.Review || stageTask.Status != AgentTaskStatus.Succeeded
             || stageTask.CompletedAt is null)
@@ -256,7 +255,7 @@ public sealed class InterimVerificationPolicy(
             throw Baseline("baseline reviewed another repository");
         if (stageTask.ProjectId != projectId)
             throw Baseline("baseline Review ran in another project");
-        if (await db.StageOutcomes.AsNoTracking().AnyAsync(o => o.SupersedesId == outcome.Id, ct))
+        if (await store.HasSuccessorAsync(outcome.Id, ct))
             throw Baseline("baseline outcome has been superseded");
         return outcome;
     }

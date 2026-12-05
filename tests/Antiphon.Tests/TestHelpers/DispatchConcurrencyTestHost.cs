@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using static Antiphon.Tests.TestHelpers.DelegationTestServices;
 using System.Data.Common;
 using System.Net;
@@ -454,6 +455,8 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
             WorktreeBasePath = Path.Combine(directory, "worktrees"),
         });
         services.AddDispatchConcurrencyAdmission();
+        services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
+        services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         services.AddScoped<DelegationOpenGate>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
         services.AddScoped<RemoteWorkspaceService>();
@@ -500,7 +503,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
     {
         var options = Options.Create(Shop.Settings);
         var concurrency = Shop.Service(db);
-        var gate = new DelegationOpenGate(db, options, concurrency);
+        var gate = new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), options, concurrency);
         var tasks = new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

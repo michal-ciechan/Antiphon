@@ -64,8 +64,15 @@ internal static class CardLifecycleTransitions
     /// via <see cref="PublishQueueRemovalAsync"/>. Returns null when the card isn't finished or
     /// isn't assigned to an agent.
     /// </summary>
-    public static async Task<AgentQueueRemoval?> DequeueFinishedCardAsync(
-        AppDbContext db, Card card, DateTime utcNow, CancellationToken ct)
+    public static Task<AgentQueueRemoval?> DequeueFinishedCardAsync(
+        AppDbContext db, Card card, DateTime utcNow, CancellationToken ct) =>
+        DequeueFinishedCardAsync(
+            (agentId, cardId, token) => OrchestratorStore.ReadOtherQueuedCardsAsync(db, agentId, cardId, token),
+            card, utcNow, ct);
+
+    internal static async Task<AgentQueueRemoval?> DequeueFinishedCardAsync(
+        Func<Guid, Guid, CancellationToken, Task<List<Card>>> readOtherQueuedCards,
+        Card card, DateTime utcNow, CancellationToken ct)
     {
         if (card.Status is not (CardStatus.Review or CardStatus.Done or CardStatus.Canceled))
             return null;
@@ -81,11 +88,7 @@ internal static class CardLifecycleTransitions
         // still matches AssignedAgentId in the database, comes back as its tracked (already
         // unassigned) instance, and would be handed a queue position back. Re-check the tracked
         // values before compacting.
-        var remaining = (await db.Cards
-                .Where(c => c.AssignedAgentId == agentId && c.Id != card.Id)
-                .OrderBy(c => c.AgentQueuePosition)
-                .ThenBy(c => c.CreatedAt)
-                .ToListAsync(ct))
+        var remaining = (await readOtherQueuedCards(agentId, card.Id, ct))
             .Where(c => c.AssignedAgentId == agentId)
             .ToList();
         var shifted = new List<Card>();

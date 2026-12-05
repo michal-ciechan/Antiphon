@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -244,7 +245,7 @@ public sealed class TaskCeilingHoldTests
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             var refused = await Should.ThrowAsync<ConcurrencyLimitException>(() =>
-                new DelegationOpenGate(db, opts).EnsureCanCreateAsync(null, AgentTaskRole.Code, false, CancellationToken.None));
+                new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), opts).EnsureCanCreateAsync(null, AgentTaskRole.Code, false, CancellationToken.None));
             refused.StatusCode.ShouldBe(409);
             var rows = await db.AgentTasks.Select(t => new TaskPopulationRow(t.Id, t.ProjectId, t.Role, t.Status,
                 t.CreatedAt, t.CapacityWaitRetained, t.Title, null)).ToListAsync();

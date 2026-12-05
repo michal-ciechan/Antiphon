@@ -12,6 +12,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Nightly
 {
@@ -66,27 +68,30 @@ namespace Antiphon.Nightly
         public int Run(long started)
         {
             _started = started;
-            var ids = ReadIds();
-            if (Expired) return Timeout();
-            if (!Uri.TryCreate(_options.Api, UriKind.Absolute, out var api) || api.Scheme is not ("http" or "https"))
-                throw new NightlyUsageException("ANTIPHON_API must be an absolute HTTP or HTTPS URL");
-            var stateOption = _options.Value("--state-file");
-            if (stateOption != null && string.IsNullOrWhiteSpace(stateOption))
-                throw new NightlyUsageException("--state-file requires a path");
-
             try
             {
+                var ids = ReadIds();
+                if (Expired) return Timeout();
+                if (!Uri.TryCreate(_options.Api, UriKind.Absolute, out var api) || api.Scheme is not ("http" or "https"))
+                    throw new NightlyUsageException("ANTIPHON_API must be an absolute HTTP or HTTPS URL");
+                var stateOption = _options.Value("--state-file");
+                if (stateOption != null && string.IsNullOrWhiteSpace(stateOption))
+                    throw new NightlyUsageException("--state-file requires a path");
+
                 _statePath = stateOption == null ? DefaultStatePath() : ResolvePath(stateOption);
                 _files.Directory.CreateDirectory(_files.Path.GetDirectoryName(_statePath));
-                if (IsSpecialFile(_statePath) || IsSpecialFile(_statePath + ".lock"))
+                if (IsSpecialLock(_statePath + ".lock"))
                     return Error(StateFailed, "state file and lock must be regular files: " + _statePath);
                 if (Expired) return Timeout();
 
                 // Keep a stable lock file so two watches cannot load the same checkpoint and race its replacement.
                 using var lease = _files.FileStream.New(_statePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                if (_files.File.Exists(_statePath))
+                string content;
+                try { content = ReadInputFile(_statePath); }
+                catch (FileNotFoundException) { content = null; }
+                if (content != null)
                 {
-                    var state = JsonSerializer.Deserialize<SavedState>(_files.File.ReadAllText(_statePath), Json);
+                    var state = JsonSerializer.Deserialize<SavedState>(content, Json);
                     if (state?.ApiKey != _apiKey || state.Tasks == null || state.Tasks.Values.Any(value => !KnownState(value)))
                         return Error(StateFailed, "invalid state file or state belongs to another API");
                     _saved = state.Tasks;
@@ -129,6 +134,14 @@ namespace Antiphon.Nightly
                 }
                 return 0;
             }
+            catch (OperationCanceledException)
+            {
+                return Timeout();
+            }
+            catch (NonRegularInputException)
+            {
+                return Error(StateFailed, "state file and lock must be regular files: " + _statePath);
+            }
             catch (JsonException)
             {
                 return Error(StateFailed, "invalid state file");
@@ -151,10 +164,11 @@ namespace Antiphon.Nightly
                 string content;
                 try
                 {
-                    var path = ResolvePath(input);
-                    if (IsSpecialFile(path))
-                        throw new NightlyUsageException("--ids-file must be a regular file: " + OneLine(input));
-                    content = _files.File.ReadAllText(path);
+                    content = ReadInputFile(ResolvePath(input));
+                }
+                catch (NonRegularInputException)
+                {
+                    throw new NightlyUsageException("--ids-file must be a regular file: " + OneLine(input));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
@@ -169,21 +183,80 @@ namespace Antiphon.Nightly
             return ids.Select(id => Guid.TryParse(id, out var full) ? full.ToString("D") : id.ToLowerInvariant()).Distinct().ToArray();
         }
 
-        private bool IsSpecialFile(string path)
+        private string ReadInputFile(string path)
+        {
+            var remaining = _timeout - Elapsed;
+            if (remaining <= TimeSpan.Zero) throw new OperationCanceledException();
+            using var deadline = remaining is { TotalMilliseconds: <= uint.MaxValue - 1 } budget
+                ? new CancellationTokenSource(budget)
+                : null;
+            var token = deadline?.Token ?? CancellationToken.None;
+            // The operation owns the handle until it completes, including if the caller's deadline expires.
+            var read = deadline is null ? ReadOpenedInputAsync(path, token) : Task.Run(() => ReadOpenedInputAsync(path, token), token);
+            return read.WaitAsync(token).GetAwaiter().GetResult();
+        }
+
+        private static async Task<string> ReadOpenedInputAsync(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            using var handle = OperatingSystem.IsLinux()
+                ? OpenLinuxInput(path)
+                : File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous);
+            if (OperatingSystem.IsWindows() && (GetFileType(handle) != WindowsDiskFile
+                || (File.GetAttributes(handle) & (FileAttributes.Directory | FileAttributes.Device)) != 0))
+                throw new NonRegularInputException();
+            using var stream = new FileStream(handle, FileAccess.Read);
+            if (!stream.CanSeek) throw new NonRegularInputException();
+            using var reader = new StreamReader(stream);
+            return await reader.ReadToEndAsync(token).ConfigureAwait(false);
+        }
+
+        private static SafeFileHandle OpenLinuxInput(string path)
+        {
+            const int nonBlocking = 0x800;
+            const int closeOnExec = 0x80000;
+            const int emptyPath = 0x1000;
+            var fd = Open(path, nonBlocking | closeOnExec);
+            if (fd < 0)
+            {
+                if (Marshal.GetLastPInvokeError() == LinuxPathMissing) throw new FileNotFoundException(null, path);
+                throw new IOException("cannot open input file");
+            }
+
+            var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+            try
+            {
+                if (Statx(fd, "", emptyPath, LinuxTypeMask, out var stat) != 0)
+                    throw new IOException("cannot determine opened input file type");
+                if (!IsRegularLinuxFile(stat)) throw new NonRegularInputException();
+                return handle;
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
+        }
+
+        private sealed class NonRegularInputException : IOException { }
+
+        private const int LinuxPathMissing = 2;
+        private const uint LinuxTypeMask = 1;
+        private const uint WindowsDiskFile = 1;
+
+        private static bool IsRegularLinuxFile(LinuxStatx stat) =>
+            (stat.Mask & LinuxTypeMask) != 0 && (stat.Mode & 0xf000) == 0x8000;
+
+        private bool IsSpecialLock(string path)
         {
             if (OperatingSystem.IsLinux())
             {
-                // File.Exists also accepts FIFOs and devices. statx follows symlinks so
-                // the check applies to the target that ReadAllText would open.
+                // The lock is opened read/write and is never read as input.
                 const int currentDirectory = -100;
-                const uint typeMask = 1;
-                const int pathMissing = 2;
-                const int fileTypeBits = 0xf000;
-                const int regularFile = 0x8000;
-                if (Statx(currentDirectory, path, 0, typeMask, out var stat) == 0)
-                    return (stat.Mask & typeMask) == 0 || (stat.Mode & fileTypeBits) != regularFile;
-                if (Marshal.GetLastPInvokeError() == pathMissing) return false;
-                throw new IOException("cannot determine input file type");
+                if (Statx(currentDirectory, path, 0, LinuxTypeMask, out var stat) == 0)
+                    return !IsRegularLinuxFile(stat);
+                if (Marshal.GetLastPInvokeError() == LinuxPathMissing) return false;
+                throw new IOException("cannot determine lock file type");
             }
 
             try
@@ -205,6 +278,12 @@ namespace Antiphon.Nightly
 
         [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
         private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
+
+        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+        private static extern int Open(string path, int flags);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetFileType(SafeFileHandle file);
 
         private static void AddIds(List<string> ids, string input, string source)
         {

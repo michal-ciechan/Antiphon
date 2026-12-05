@@ -39,7 +39,7 @@ public class CheckCompactionRecoveryPersistenceTests
                 Options.Create(new AuditSettings()),
                 TimeProvider.System,
                 NullLogger<DataRetentionService>.Instance,
-                new AuditService(db, Options.Create(new AuditSettings())))
+                new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings())))
                 .PruneCheckCompactionRecoveriesAsync(CancellationToken.None);
             removed.ShouldBe(1);
         }

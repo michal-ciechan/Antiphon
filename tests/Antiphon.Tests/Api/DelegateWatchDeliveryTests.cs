@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Nightly;
 using Antiphon.Server.Api.Endpoints;
@@ -27,6 +28,51 @@ namespace Antiphon.Tests.Api;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class DelegateWatchDeliveryTests
 {
+    [Test]
+    public async Task Task_tokens_watch_only_their_own_children_by_full_or_short_id()
+    {
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: true, postEvidenceSettleMs: 0);
+        await using var db = rig.World.CreateContext();
+        var secondSession = C544World.Session(Guid.NewGuid(), "second-watch-parent", rig.World.Clock.GetUtcNow().UtcDateTime);
+        db.AgentSessions.Add(secondSession);
+        await db.SaveChangesAsync();
+
+        var first = await rig.RootOrchestratorAsync();
+        var second = await rig.RootOrchestratorAsync(secondSession.Id);
+        var (firstToken, firstHash) = AgentTaskService.NewToken();
+        var (secondToken, secondHash) = AgentTaskService.NewToken();
+        await db.AgentTasks.Where(t => t.Id == first.Id).ExecuteUpdateAsync(set => set.SetProperty(t => t.TokenHash, firstHash));
+        await db.AgentTasks.Where(t => t.Id == second.Id).ExecuteUpdateAsync(set => set.SetProperty(t => t.TokenHash, secondHash));
+
+        var firstChild = await rig.World.CreateTaskAsync(rig.World.FinalReview(),
+            rig.World.Caller() with { Task = first, SessionId = first.AgentSessionId });
+        var secondChild = await rig.World.CreateTaskAsync(rig.World.FinalReview(),
+            rig.World.Caller() with { Task = second, SessionId = second.AgentSessionId });
+        await using var app = await StartApiAsync(rig);
+        using var http = app.GetTestClient();
+
+        foreach (var (token, own, other) in new[] { (firstToken, firstChild.Id, secondChild.Id), (secondToken, secondChild.Id, firstChild.Id) })
+        {
+            foreach (var length in new[] { 8, 36 })
+            {
+                using var allowed = await WatchAsync(token, own.ToString("D")[..length]);
+                allowed.StatusCode.ShouldBe(HttpStatusCode.OK);
+                using var payload = JsonDocument.Parse(await allowed.Content.ReadAsStringAsync());
+                payload.RootElement.GetProperty("summary").GetProperty("id").GetGuid().ShouldBe(own);
+
+                using var refused = await WatchAsync(token, other.ToString("D")[..length]);
+                refused.StatusCode.ShouldBe(HttpStatusCode.NotFound, "a task token cannot watch another parent's child");
+            }
+        }
+
+        async Task<HttpResponseMessage> WatchAsync(string token, string taskId)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/agent-tasks/{taskId}/watch");
+            request.Headers.Add("X-Antiphon-Task-Token", token);
+            return await http.SendAsync(request);
+        }
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -66,7 +112,7 @@ public sealed class DelegateWatchDeliveryTests
         watched.LastPolledResultHash.ShouldBeNull("watch must not record the report digest as read");
         watch.Exit.ShouldBe(2, watch.Output + watch.Error);
         watch.Output.ShouldNotContain("FIRST ");
-        var stillOwed = await CallerWakeService.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
+        var stillOwed = await CallerWakeStore.OwedReports(db, rig.World.Clock.GetUtcNow().UtcDateTime, parent)
             .AnyAsync(t => t.Id == taskId);
         stillOwed.ShouldBeTrue("caller-wake must still see a report owed to the parent");
         if (recoverEnqueue)

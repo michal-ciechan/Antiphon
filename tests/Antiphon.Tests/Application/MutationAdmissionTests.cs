@@ -320,7 +320,7 @@ public class MutationAdmissionTests
             new RecordingSessionStopper(),
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance,
-            openGate: new DelegationOpenGate(db, options));
+            openGate: new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), options));
     }
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>

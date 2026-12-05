@@ -98,6 +98,9 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
         configureRunnerSettings?.Invoke(settings.Value);
         if (connectionString is not null)
         {
+            builder.Services.AddScoped<IWorkspaceSlotReleaseStore, WorkspaceSlotReleaseStore>();
+            builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             builder.Services.AddDbContext<AppDbContext>(o =>
             {
                 o.UseNpgsql(connectionString, npgsql =>

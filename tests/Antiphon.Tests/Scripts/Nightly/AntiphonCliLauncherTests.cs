@@ -406,30 +406,18 @@ public sealed class AntiphonCliLauncherTests
         var every = await NightlyRunHops.LauncherEcho(entry,
             EveryParameter.SelectMany(p => p.Value == null ? new[] { p.Name } : new[] { p.Name, p.Value }),
             fixture.Root, environment: cleanEnvironment);
-        every.ExitCode.ShouldBe(0, every.Stderr);
-        var received = every.Options.ShouldNotBeNull(every.Stdout + every.Stderr);
         // Compare the translated flags and the build mode supplied by the qualification launcher through the environment.
         var expected = NightlyRunOptions.Parse(EveryParameter.SelectMany(p => p.Value == null ? new[] { NightlyRunHops.Kebab(p.Name) } : new[] { NightlyRunHops.Kebab(p.Name), p.Value }).ToArray());
         expected.RcBuildMode = "clean";
-        received.ResultFile.ShouldNotBeNullOrWhiteSpace("the launcher always asks for the result record");
-        received.ResultFile = "";
-        JsonSerializer.Serialize(received).ShouldBe(JsonSerializer.Serialize(expected));
+        AssertNightlyRunOptions(every, expected);
         expected.Suites.ShouldBe(["client", "scripts"]);
 
         var selected = await NightlyRunHops.LauncherEcho(entry, ["-RcBuildMode", "selected"], fixture.Root, environment: cleanEnvironment);
-        selected.ExitCode.ShouldBe(0, selected.Stderr);
-        selected.Options.ShouldNotBeNull(selected.Stdout + selected.Stderr).RcBuildMode.ShouldBe("selected");
+        AssertNightlyRunOptions(selected, DefaultNightlyRunOptions("selected"));
 
         var defaults = await NightlyRunHops.LauncherEcho(entry, [], fixture.Root,
             environment: new Dictionary<string, string> { ["ANTIPHON_RC_BUILD_MODE"] = "" });
-        defaults.ExitCode.ShouldBe(0, defaults.Stderr);
-        var bound = defaults.Options.ShouldNotBeNull(defaults.Stdout + defaults.Stderr);
-        bound.CheckoutRoot.ShouldBe(@"C:\Antiphon\nightly\checkout");
-        bound.StateRoot.ShouldBe(@"C:\Antiphon\nightly");
-        (bound.Ref, bound.RemoteUrl, bound.Repository, bound.SelectionMode, bound.Trigger, bound.Profile, bound.Attempt)
-            .ShouldBe(("master", "https://github.com/michal-ciechan/Antiphon", "michal-ciechan/Antiphon", "Full", "scheduled", "nightly", 1));
-        (bound.NoSync, bound.NoReport, bound.WhatIf, bound.AcceptCrossCandidateSeed, bound.ContinueParentPid, bound.Suites).ShouldBe((false, false, false, false, 0, (string[]?)null));
-        bound.RcBuildMode.ShouldBeNull();
+        AssertNightlyRunOptions(defaults, DefaultNightlyRunOptions(null));
 
         // The parameter block, the 5.1 header and the help text stay as Windmill and the operators know them.
         var text = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "nightly-run.ps1"));
@@ -438,6 +426,29 @@ public sealed class AntiphonCliLauncherTests
         text.ShouldContain("    [string]$CheckoutRoot = 'C:\\Antiphon\\nightly\\checkout',\n");
         text.ShouldContain("origin/master");
         File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "nightly-run.ps1")).All(b => b < 128).ShouldBeTrue("ASCII only");
+    }
+
+    private static NightlyRunOptions DefaultNightlyRunOptions(string? buildMode) => new()
+    {
+        CheckoutRoot = @"C:\Antiphon\nightly\checkout",
+        StateRoot = @"C:\Antiphon\nightly",
+        Ref = "master",
+        RemoteUrl = "https://github.com/michal-ciechan/Antiphon",
+        Repository = "michal-ciechan/Antiphon",
+        SelectionMode = "Full",
+        Trigger = "scheduled",
+        Profile = "nightly",
+        Attempt = 1,
+        RcBuildMode = buildMode,
+    };
+
+    private static void AssertNightlyRunOptions(NightlyRunHops.LauncherEchoRun run, NightlyRunOptions expected)
+    {
+        run.ExitCode.ShouldBe(0, run.Stderr);
+        var received = run.Options.ShouldNotBeNull(run.Stdout + run.Stderr);
+        received.ResultFile.ShouldNotBeNullOrWhiteSpace("the launcher always asks for the result record");
+        received.ResultFile = "";
+        JsonSerializer.Serialize(received).ShouldBe(JsonSerializer.Serialize(expected));
     }
 
     [Test]

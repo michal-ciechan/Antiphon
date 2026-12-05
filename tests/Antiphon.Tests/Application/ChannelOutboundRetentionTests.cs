@@ -305,7 +305,7 @@ public sealed class ChannelOutboundRetentionTests
             new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { SessionRetentionDays = 1, TranscriptRetentionDays = 1,
                 QueuedMessageRetentionDays = 1, TaskRetentionDays = 1 }), Options.Create(new AuditSettings()), clock,
-            NullLogger<DataRetentionService>.Instance, new AuditService(db, Options.Create(new AuditSettings())), states);
+            NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(new AuditSettings())), states);
         public async Task<Guid> SessionAsync()
         {
             await using var db = Db(); var id = Guid.NewGuid();

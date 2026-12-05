@@ -1,0 +1,46 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Antiphon.Server.Infrastructure.Data;
+
+public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotReleaseStore
+{
+    public Task<List<AgentTask>> ListOwedAsync(CancellationToken ct) =>
+        db.AgentTasks
+            .Where(t => t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null && t.RunnerId != null)
+            .OrderBy(t => t.CompletedAt)
+            .Take(50)
+            .ToListAsync(ct);
+
+    public Task<AgentTask?> FindTaskAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct);
+
+    public Task<AgentTaskStatus?> ReadStatusAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
+            .Select(t => (AgentTaskStatus?)t.Status).SingleOrDefaultAsync(ct);
+
+    public Task<int> CountWarningsAsync(Guid taskId, string prefix, CancellationToken ct) =>
+        Warnings(taskId, prefix).CountAsync(ct);
+
+    public Task<bool> HasWarningAsync(Guid taskId, string prefix, CancellationToken ct) =>
+        Warnings(taskId, prefix).AnyAsync(ct);
+
+    private IQueryable<AgentTaskEvent> Warnings(Guid taskId, string prefix) =>
+        db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == taskId
+            && e.Type == AgentTaskEventType.Warning && e.Detail != null && e.Detail.StartsWith(prefix));
+
+    public Task<bool> SessionHoldsSeatAsync(Guid sessionId, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
+            && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed, ct);
+
+    public Task<bool> HasPendingDebtAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTaskSyncDebts.AsNoTracking().AnyAsync(d => d.TaskId == taskId
+            && (d.State == AgentTaskSyncDebtState.Pending || d.State == AgentTaskSyncDebtState.Held), ct);
+
+    public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().AnyAsync(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status), ct);
+
+    public void AddEvent(AgentTaskEvent taskEvent) => db.AgentTaskEvents.Add(taskEvent);
+}

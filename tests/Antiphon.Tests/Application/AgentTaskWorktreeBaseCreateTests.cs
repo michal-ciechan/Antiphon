@@ -411,7 +411,7 @@ public class AgentTaskWorktreeBaseCreateTests
         var pins = scenario == "routing_pin"
             ? new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance)
             : null;
-        var openGate = scenario == "concurrency" ? new DelegationOpenGate(db, settings) : null;
+        var openGate = scenario == "concurrency" ? new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), settings) : null;
         return new AgentTaskService(db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             settings, new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

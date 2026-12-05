@@ -672,7 +672,7 @@ public sealed class BlockedReplyReportRetentionTests
     private static async Task<bool> OwedAsync(RunnerSettlementWorld world)
     {
         await using var db = world.CreateContext();
-        return await CallerWakeService.OwedReports(db, DateTime.UtcNow.AddDays(30), world.CallerSessionId)
+        return await CallerWakeStore.OwedReports(db, DateTime.UtcNow.AddDays(30), world.CallerSessionId)
             .AnyAsync(t => t.Id == world.TaskId);
     }
 
@@ -694,7 +694,7 @@ public sealed class BlockedReplyReportRetentionTests
         var audit = Options.Create(new AuditSettings());
         var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(new RetentionSettings { QueuedMessageRetentionDays = 1 }),
-            audit, clock, NullLogger<DataRetentionService>.Instance, new AuditService(db, audit));
+            audit, clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit));
         await retention.PruneQueuedMessagesAsync(CancellationToken.None);
         (await db.SessionQueuedMessages.CountAsync(m => m.Id == note.Id)).ShouldBe(0, "retention pruned the delivered note");
     }

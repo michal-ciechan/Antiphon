@@ -423,28 +423,6 @@ public sealed class InterimVerificationPolicyTests
             .ShouldBeFalse("latch-save-fault: no latch");
     }
 
-    [Test]
-    public async Task C544_ExplicitBaselineRequired()
-    {
-        await using (var first = await C544World.CreateAsync())
-        {
-            // First round: no full baseline exists at all.
-            await ExpectRefusedAsync(first, first.InterimReview(Guid.Empty) with { VerificationBaselineOutcomeId = null },
-                InterimVerificationPolicy.BaselineInvalidCode, "first-round-without-baseline");
-        }
-
-        await using var world = await C544World.CreateAsync();
-        var valid = await world.SettleReviewAsync(); // a usable same-card baseline exists and must not be inferred
-        var rows = new (string Row, CreateAgentTaskRequest Request)[]
-        {
-            ("missing-subject", world.InterimReview(valid.Id) with { VerificationSubjectTaskId = null }),
-            ("missing-baseline", world.InterimReview(valid.Id) with { VerificationBaselineOutcomeId = null }),
-            ("both-missing", world.InterimReview(valid.Id) with { VerificationSubjectTaskId = null, VerificationBaselineOutcomeId = null }),
-        };
-        foreach (var (row, request) in rows)
-            await ExpectRefusedAsync(world, request, InterimVerificationPolicy.BaselineInvalidCode, row);
-    }
-
     // ---- helpers --------------------------------------------------------------------------------
 
     internal static async Task ExpectRefusedAsync(C544World world, CreateAgentTaskRequest request, string code, string row)

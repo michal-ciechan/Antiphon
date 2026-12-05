@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.ValueObjects;
 using Antiphon.Server.Infrastructure.Agents;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -38,7 +39,7 @@ public class WorkflowEngineTests : TransactionalTestBase
         _gitService,
         Options.Create(new GitSettings()),
         NullLogger<WorkflowEngine>.Instance,
-        new AuditService(DbContext, Options.Create(new AuditSettings())));
+        new AuditService(new AuditStore(DbContext), new EfUnitOfWork(DbContext), new EfSetBasedWriter(DbContext), Options.Create(new AuditSettings())));
 
     private const string TwoStageYaml = """
         name: Test Workflow

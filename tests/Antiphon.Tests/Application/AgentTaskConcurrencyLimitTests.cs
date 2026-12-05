@@ -681,7 +681,7 @@ public class AgentTaskConcurrencyLimitTests
             new RecordingSessionStopper(),
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance,
-            openGate: new DelegationOpenGate(db, options, concurrency),
+            openGate: new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), options, concurrency),
             dispatchConcurrency: concurrency);
     }
 

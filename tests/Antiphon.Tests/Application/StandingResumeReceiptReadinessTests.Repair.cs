@@ -267,7 +267,7 @@ public partial class StandingResumeReceiptReadinessTests
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().PruneIncidentsAsync(default);
         var audit = Options.Create(new AuditSettings());
         var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), audit, time,
-            NullLogger<DataRetentionService>.Instance, new AuditService(db, audit),
+            NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit),
             h.Provider.GetRequiredService<SessionStateStore>());
         await retention.PruneQueuedMessagesAsync(default);
 

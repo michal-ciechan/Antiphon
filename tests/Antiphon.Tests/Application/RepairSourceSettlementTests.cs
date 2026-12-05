@@ -402,15 +402,20 @@ public class RepairSourceSettlementTests
         await world.SettleAsync($"it broke.\n{token}\n");
         await using var db = world.CreateContext();
         var settled = await db.AgentTasks.SingleAsync(t => t.Id == repair.Id);
-        if (verdict == "failed")
-        {
-            settled.Status.ShouldBe(AgentTaskStatus.Failed);
+        var (status, eventType) = verdict == "failed"
+            ? (AgentTaskStatus.Failed, AgentTaskEventType.Failed)
+            : (AgentTaskStatus.Blocked, AgentTaskEventType.Blocked);
+        settled.Status.ShouldBe(status);
+        if (status == AgentTaskStatus.Failed)
             settled.FailureReason.ShouldContain("it broke");
-        }
-        else
-            settled.Status.ShouldBe(AgentTaskStatus.Blocked);
-        settled.CompletionProgressEvidenceJson.ShouldBeNull();
+
+        TaskProgressJson.TryReadEvidence(settled.CompletionProgressEvidenceJson).ShouldBeNull();
         world.Git.Trace.Any(a => a.Length > 0 && a[0] == "ls-remote").ShouldBeFalse();
+
+        var settlementEvent = await db.AgentTaskEvents.SingleAsync(e =>
+            e.AgentTaskId == repair.Id && e.Type == eventType && e.At == settled.CompletedAt);
+        TaskProgressJson.TryReadReportSettlement(settled.CompletionProgressEvidenceJson).ShouldBe(
+            new ReportSettlementEvidence(repair.Attempt, settlementEvent.Id, null, null, AgentTaskReportEvidence.Marked));
     }
 
     [Test]

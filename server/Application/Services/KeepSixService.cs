@@ -1,10 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,7 +11,9 @@ namespace Antiphon.Server.Application.Services;
 /// already failed a typing attempt. This service does not dispatch.
 /// </summary>
 public sealed class KeepSixService(
-    AppDbContext db,
+    IKeepSixStore store,
+    IUnitOfWork unitOfWork,
+    ISetBasedWriter writer,
     TimeProvider clock,
     OrchestratorInstructionsService instructions,
     KeepSixShortfall shortfall,
@@ -64,8 +63,7 @@ public sealed class KeepSixService(
         if (agent is null)
             throw new NotFoundException("KeepSixOrchestrator", agentId);
 
-        var row = await db.KeepSixOrchestrators
-            .SingleOrDefaultAsync(candidate => candidate.AgentId == agentId, ct)
+        var row = await store.FindForWriteAsync(agentId, ct)
             .ConfigureAwait(false);
         var current = row?.Revision ?? 0;
         if (current != request.ExpectedRevision)
@@ -80,7 +78,7 @@ public sealed class KeepSixService(
         if (row is null)
         {
             row = new KeepSixOrchestrator { AgentId = agentId };
-            db.KeepSixOrchestrators.Add(row);
+            store.Add(row);
         }
 
         row.Enabled = request.Enabled;
@@ -92,24 +90,7 @@ public sealed class KeepSixService(
         if (turningOn)
             row.EnabledAt = now;
 
-        try
-        {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new ConflictException(
-                $"Keep-six revision is no longer {request.ExpectedRevision}.",
-                ex,
-                "keep_six_revision");
-        }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-        {
-            throw new ConflictException(
-                $"Keep-six revision is no longer {request.ExpectedRevision}.",
-                ex,
-                "keep_six_revision");
-        }
+        await store.SaveSettingsAsync(request.ExpectedRevision, ct).ConfigureAwait(false);
 
         if (!request.Enabled)
             await CancelPendingReminderAsync(agent, ct).ConfigureAwait(false);
@@ -140,7 +121,7 @@ public sealed class KeepSixService(
 
         var agent = await RequireAgentAsync(agentId, ct).ConfigureAwait(false);
         await EnsureWriterAsync(agent, token, ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         await shortfall.LockReminderAsync(ct);
         var row = await RequireRowAsync(agentId, ct).ConfigureAwait(false);
         await CancelPendingReminderAsync(agent, ct);
@@ -149,7 +130,7 @@ public sealed class KeepSixService(
         row.HoldUntil = until.UtcDateTime;
         row.Revision += 1;
         row.UpdatedAt = now.UtcDateTime;
-        await SaveRowAsync(ct).ConfigureAwait(false);
+        await store.SaveExistingAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct);
         instructions.Signal("keep-six hold " + agent.Name);
         return await ReadBackAsync(agent, row, ct).ConfigureAwait(false);
@@ -165,7 +146,7 @@ public sealed class KeepSixService(
         row.HoldUntil = null;
         row.Revision += 1;
         row.UpdatedAt = now;
-        await SaveRowAsync(ct).ConfigureAwait(false);
+        await store.SaveExistingAsync(ct).ConfigureAwait(false);
         instructions.Signal("keep-six hold cleared " + agent.Name);
         return await ReadBackAsync(agent, row, ct).ConfigureAwait(false);
     }
@@ -174,7 +155,7 @@ public sealed class KeepSixService(
     {
         var agent = await RequireAgentAsync(agentId, ct).ConfigureAwait(false);
         await EnsureWriterAsync(agent, token, ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
         await shortfall.LockReminderAsync(ct);
         var row = await RequireRowAsync(agentId, ct).ConfigureAwait(false);
         await CancelPendingReminderAsync(agent, ct);
@@ -183,23 +164,13 @@ public sealed class KeepSixService(
         row.LastAcknowledgedAt = now;
         row.Revision += 1;
         row.UpdatedAt = now;
-        await SaveRowAsync(ct).ConfigureAwait(false);
+        await store.SaveExistingAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct);
         return await ReadBackAsync(agent, row, ct).ConfigureAwait(false);
     }
 
-    private Task<List<Agent>> LoadPopulationAsync(CancellationToken ct) => StandingOrchestrators(db).ToListAsync(ct);
-
-    internal static IQueryable<Agent> StandingOrchestrators(AppDbContext db)
-    {
-        var bundleIds = db.AgentBundleAttachments.AsNoTracking()
-            .Where(attachment => attachment.BundleKey == InstructionBundles.Orchestrator)
-            .Select(attachment => attachment.AgentId);
-        return db.Agents.AsNoTracking()
-            .Where(agent => bundleIds.Contains(agent.Id) && !agent.IsPoolDelegate)
-            .Where(agent => agent.StandingSpecialistRole == null
-                || agent.StandingSpecialistRole != StandingSpecialistSeatPolicy.Role);
-    }
+    private Task<List<Agent>> LoadPopulationAsync(CancellationToken ct) =>
+        store.ReadPopulationAsync(InstructionBundles.Orchestrator, StandingSpecialistSeatPolicy.Role, ct);
 
     private async Task<Dictionary<Guid, KeepSixOrchestrator>> LoadRowsAsync(
         IReadOnlyList<Agent> agents, CancellationToken ct)
@@ -207,11 +178,7 @@ public sealed class KeepSixService(
         var ids = agents.Select(agent => agent.Id).ToArray();
         if (ids.Length == 0)
             return [];
-        var rows = await db.KeepSixOrchestrators.AsNoTracking()
-            .Where(row => ids.Contains(row.AgentId))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        return rows.ToDictionary(row => row.AgentId);
+        return await store.ReadRowsAsync(ids, ct).ConfigureAwait(false);
     }
 
     private async Task<Agent> RequireAgentAsync(Guid agentId, CancellationToken ct)
@@ -222,8 +189,7 @@ public sealed class KeepSixService(
     }
 
     private async Task<KeepSixOrchestrator> RequireRowAsync(Guid agentId, CancellationToken ct) =>
-        await db.KeepSixOrchestrators
-            .SingleOrDefaultAsync(candidate => candidate.AgentId == agentId, ct)
+        await store.FindForWriteAsync(agentId, ct)
             .ConfigureAwait(false)
         ?? throw new NotFoundException("KeepSixOrchestrator", agentId);
 
@@ -233,39 +199,13 @@ public sealed class KeepSixService(
             return;
 
         var hash = AgentTaskService.HashToken(token.Trim());
-        var taskMatch = await db.AgentTasks.AsNoTracking()
-            .AnyAsync(task => task.AgentId == agent.Id && task.TokenHash == hash, ct)
-            .ConfigureAwait(false);
-        if (taskMatch)
+        if (await store.HasTaskTokenAsync(agent.Id, hash, ct).ConfigureAwait(false)
+            || await store.HasStandingTokenAsync(agent.Id, hash, ct).ConfigureAwait(false)
+            || (Guid.TryParse(agent.PersistentSessionId, out var persistentId)
+                && await store.HasSessionTokenAsync(persistentId, hash, ct).ConfigureAwait(false)))
             return;
-
-        var standingMatch = await db.AgentSessions.AsNoTracking()
-            .AnyAsync(session => session.DelegationTokenHash == hash && session.StandingAgentId == agent.Id, ct)
-            .ConfigureAwait(false);
-        if (standingMatch)
-            return;
-        if (Guid.TryParse(agent.PersistentSessionId, out var persistentId))
-        {
-            var persistentMatch = await db.AgentSessions.AsNoTracking()
-                .AnyAsync(session => session.DelegationTokenHash == hash && session.Id == persistentId, ct)
-                .ConfigureAwait(false);
-            if (persistentMatch)
-                return;
-        }
 
         throw new ForbiddenException("This token is not this orchestrator's.", "token_agent");
-    }
-
-    private async Task SaveRowAsync(CancellationToken ct)
-    {
-        try
-        {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new ConflictException("Keep-six revision changed during the write.", ex, "keep_six_revision");
-        }
     }
 
     private async Task<KeepSixOrchestratorDto> ReadBackAsync(
@@ -281,20 +221,15 @@ public sealed class KeepSixService(
     internal async Task RetireOutstandingAsync(Agent agent, CancellationToken ct)
     {
         await CancelPendingReminderAsync(agent, ct);
-        await db.KeepSixOrchestrators.Where(r => r.AgentId == agent.Id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.OutstandingMessageId, (Guid?)null), ct);
+        await writer.UpdateAsync<KeepSixOrchestrator>(row => row.AgentId == agent.Id,
+            [ColumnValue<KeepSixOrchestrator>.Of(row => row.OutstandingMessageId, (Guid?)null)], ct);
     }
 
     private async Task CancelPendingReminderAsync(Agent agent, CancellationToken ct)
     {
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return;
-        var pending = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(message => message.AgentSessionId == sessionId
-                && message.NoteHeader == KeepSixReminderText.NoteHeader
-                && message.Status == QueuedMessageStatus.Pending)
-            .Select(message => message.Id)
-            .ToListAsync(ct)
+        var pending = await store.ReadPendingReminderIdsAsync(sessionId, KeepSixReminderText.NoteHeader, ct)
             .ConfigureAwait(false);
         foreach (var messageId in pending)
         {
@@ -360,15 +295,4 @@ public sealed class KeepSixService(
         value is DateTime instant
             ? DateTime.SpecifyKind(instant, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ssZ")
             : null;
-
-    private static bool IsUniqueViolation(DbUpdateException exception)
-    {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-                return true;
-        }
-
-        return false;
-    }
 }

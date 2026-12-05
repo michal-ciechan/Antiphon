@@ -6,14 +6,14 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Verification;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Attaches execution to an existing typed Review judgement; never creates a Review or edits history.</summary>
-public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpointReceiptValidator validator,
+public sealed class ReviewEvidenceCorrectionService(
+    IReviewEvidenceCorrectionStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks,
+    ICardCompletionReviewEvidence usableEvidence, ICheckpointReceiptValidator validator,
     TimeProvider clock, LandDeliveryBoundary boundary)
 {
     private sealed record Assessment(string Behavior, Guid SubjectTaskId, string SourceSha,
@@ -30,44 +30,41 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
             || request.SourceRef?.StartsWith("refs/heads/", StringComparison.Ordinal) != true
             || string.IsNullOrWhiteSpace(request.RepositoryPath))
             throw new ValidationException("request", "Exact evidence digests and a bounded audit reason are required.");
-        var review = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == reviewId, ct)
+        var review = await store.FindTaskAsync(reviewId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), reviewId);
         RequireReview(review, request);
-        var old = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == request.PredecessorEvidenceId, ct);
+        var old = await store.FindOutcomeAsync(request.PredecessorEvidenceId, ct);
         RequirePredecessor(old, review, request);
         var imported = await validator.ImportAsync(request, ct);
         if (imported.MissingRows.Length > 0)
             return new("incomplete", null, null, imported.MissingRows);
         await boundary.ReachedAsync("review-correction-prepared", reviewId, old!.Id, ct);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewEvidenceRecoveryService.LockTasksAsync(new EfRowLocks(db), [reviewId, request.SubjectTaskId], ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(rowLocks, [reviewId, request.SubjectTaskId], ct);
         await boundary.ReachedAsync("review-correction-locked", reviewId, old.Id, ct);
-        var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == reviewId, ct);
+        var current = await store.GetTaskAsync(reviewId, ct);
         if (current.ConcurrencyToken != review.ConcurrencyToken || current.Result != review.Result
             || current.Goal != review.Goal || current.FollowUpOfTaskId != review.FollowUpOfTaskId
             || current.ProjectId != review.ProjectId || current.CardId != review.CardId
             || current.RepoPath != review.RepoPath) throw Refuse("prepared_report_changed");
         RequireReview(current, request);
-        RequirePredecessor(await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == old.Id, ct), current, request);
-        var subject = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.SubjectTaskId, ct);
+        RequirePredecessor(await store.FindOutcomeAsync(old.Id, ct), current, request);
+        var subject = await store.FindTaskAsync(request.SubjectTaskId, ct);
         if (subject is null || subject.Workspace != WorkspaceMode.Worktree || subject.Role != AgentTaskRole.Code
             || subject.RepoPath != request.RepositoryPath || FullRef(subject.WorktreeBranch) != request.SourceRef
             || subject.ProjectId != current.ProjectId || subject.CardId != current.CardId)
             throw Refuse("subject_changed");
-        var existing = await db.ReviewEvidenceCorrections.AsNoTracking().SingleOrDefaultAsync(c =>
-            c.PredecessorOutcomeId == old.Id && c.CanonicalBundleDigest == request.BundleDigest, ct);
+        var existing = await store.FindCorrectionAsync(old.Id, request.BundleDigest, ct);
         if (existing is not null)
         {
             if (existing.ReportDigest != request.ExpectedReportDigest || existing.SuccessorOutcomeId is not Guid next)
                 throw Refuse("correction_changed");
-            await LandApproval.LoadUsableEvidenceAsync(db, next, request.SourceSha, subject, ct);
+            await usableEvidence.RequireUsableAsync(next, request.SourceSha, subject, ct);
             await transaction.CommitAsync(ct);
             return new("already-corrected", existing.Id, next, []);
         }
-        var active = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
-            .Where(o => o.StageTaskId == reviewId && o.Stage == OrchestrationStage.Review)
-            .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct);
+        var active = await store.FindActiveReviewOutcomeAsync(reviewId, ct);
         if (active?.Id != old.Id) throw Refuse("predecessor_superseded");
         var id = Guid.NewGuid();
         var at = clock.GetUtcNow().UtcDateTime;
@@ -87,7 +84,7 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
         {
             Id = id, ReviewTaskId = reviewId, PredecessorOutcomeId = old.Id, SubjectTaskId = subject.Id,
             ProjectId = current.ProjectId, CardId = current.CardId,
-            BoardId = current.CardId is Guid card ? await db.Cards.Where(c => c.Id == card).Select(c => (Guid?)c.BoardId).SingleAsync(ct) : null,
+            BoardId = current.CardId is Guid card ? await store.GetBoardIdAsync(card, ct) : null,
             ReportDigest = request.ExpectedReportDigest, SourceSha = request.SourceSha, SourceRef = request.SourceRef,
             RepositoryPath = request.RepositoryPath, SelectionPath = request.Selection.Path,
             SelectionCommitSha = request.Selection.CommitSha, SelectionSection = request.Selection.Section,
@@ -96,16 +93,16 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
             ProducerIdentity = request.ProducerIdentity, ValidationResultJson = imported.ValidationJson,
             Actor = actor, Reason = request.Reason, RecordedAt = at, SuccessorOutcomeId = successor.Id,
         };
-        db.ReviewEvidenceCorrections.Add(correction);
-        db.StageOutcomes.Add(successor);
+        store.AddCorrection(correction);
+        store.AddOutcome(successor);
         await boundary.ReachedAsync("review-correction-before-audit", reviewId, id, ct);
-        db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = reviewId,
+        store.AddAudit(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = reviewId,
             Type = AgentTaskEventType.FindingRecorded, At = at, Detail = JsonSerializer.Serialize(new {
                 correctionId = id, previousEvidenceId = old.Id, reviewEvidenceId = successor.Id,
                 reportDigest = correction.ReportDigest, bundleDigest = correction.CanonicalBundleDigest,
                 actor, reason = request.Reason }) });
         await boundary.ReachedAsync("review-correction-before-save", reviewId, id, ct);
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await boundary.ReachedAsync("review-correction-before-commit", reviewId, id, ct);
         await transaction.CommitAsync(ct);
         await boundary.ReachedAsync("review-correction-committed", reviewId, id, ct);
@@ -163,9 +160,9 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
         catch (JsonException) { return null; }
     }
 
-    internal static async Task ValidateLinkAsync(AppDbContext db, StageOutcome outcome, CancellationToken ct)
+    internal static async Task ValidateLinkAsync(IReviewEvidenceCorrectionStore store, StageOutcome outcome, CancellationToken ct)
     {
-        var rows = await db.ReviewEvidenceCorrections.AsNoTracking().Where(c => c.SuccessorOutcomeId == outcome.Id).ToListAsync(ct);
+        var rows = await store.FindLinksAsync(outcome.Id, ct);
         if (rows.Count == 0 && outcome.Ref?.StartsWith("correction:", StringComparison.Ordinal) != true) return;
         if (rows.Count != 1) throw Refuse("link_missing");
         var c = rows[0];
@@ -175,7 +172,7 @@ public sealed class ReviewEvidenceCorrectionService(AppDbContext db, ICheckpoint
             || outcome.ReviewedRepositoryPath != c.RepositoryPath || outcome.CommissionedRound != VerificationRound.Final
             || outcome.OrdinaryScopeCompleted != VerificationScope.Full || c.SchemaVersion != 1)
             throw Refuse("link_mismatch");
-        var review = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == c.ReviewTaskId, ct);
+        var review = await store.FindTaskAsync(c.ReviewTaskId, ct);
         if (review is null || Digest(review.Result ?? "") != c.ReportDigest) throw Refuse("link_report_changed");
         try
         {

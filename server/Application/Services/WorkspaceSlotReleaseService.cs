@@ -4,9 +4,8 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,7 +27,7 @@ namespace Antiphon.Server.Application.Services;
 /// task attempt as well (CARD-1649 A-1): a reset runner can lease the same slot and generation to the same task again.
 /// </summary>
 public sealed class WorkspaceSlotReleaseService(
-    AppDbContext db, RemoteWorkspaceService remote, TimeProvider clock, ILogger<WorkspaceSlotReleaseService> logger)
+    IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, RemoteWorkspaceService remote, TimeProvider clock, ILogger<WorkspaceSlotReleaseService> logger)
 {
     private static readonly AgentTaskStatus[] Terminal = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
     internal const int UnknownSlotAttempts = 3;
@@ -46,17 +45,13 @@ public sealed class WorkspaceSlotReleaseService(
     /// <summary>One pass. Returns how many slots the runners confirmed released.</summary>
     public async Task<int> ReconcileAsync(CancellationToken ct)
     {
-        var owed = await db.AgentTasks
-            .Where(t => t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null && t.RunnerId != null)
-            .OrderBy(t => t.CompletedAt)
-            .Take(50)
-            .ToListAsync(ct);
+        var owed = await store.ListOwedAsync(ct);
         var released = 0;
         foreach (var task in owed)
         {
             if (!await EligibleAsync(task, ct))
                 continue;
-            var unknown = await UnknownAttemptsAsync(db, task, ct);
+            var unknown = await UnknownAttemptsAsync(store, task, ct);
             if (unknown >= UnknownSlotAttempts)
                 continue;
             PhoneHomeWorkspaceSlotReleaseResponse response;
@@ -66,8 +61,8 @@ public sealed class WorkspaceSlotReleaseService(
             }
             catch (ConflictException ex) when (IsUnknownSlot(ex))
             {
-                RecordUnknown(db, task, unknown, clock.GetUtcNow().UtcDateTime);
-                await db.SaveChangesAsync(ct);
+                RecordUnknown(store, task, unknown, clock.GetUtcNow().UtcDateTime);
+                await unitOfWork.SaveAsync(ct);
                 logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} is unknown to runner {Runner} (attempt {Attempt})",
                     task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, unknown + 1);
                 continue;
@@ -85,7 +80,7 @@ public sealed class WorkspaceSlotReleaseService(
             task.RemoteWorktreePath = null;
             task.RemoteWorkspaceSlotReleasedAt = now;
             if (response.Outcome == "quarantined")
-                db.AgentTaskEvents.Add(new AgentTaskEvent
+                store.AddEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = task.Id,
@@ -93,7 +88,7 @@ public sealed class WorkspaceSlotReleaseService(
                     Detail = $"{WorkspaceSlotCodes.Quarantined}: runner '{task.RunnerId}' kept slot {task.RemoteWorkspaceSlotId}'s directory in quarantine (unpushed work, dirt or a lingering process) and re-homed the slot.",
                     At = now,
                 });
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             released++;
         }
 
@@ -118,20 +113,16 @@ public sealed class WorkspaceSlotReleaseService(
     /// How many times the task's runner has answered <see cref="WorkspaceSlotCodes.UnknownSlot"/> for this slot,
     /// generation and task attempt. The terminal reconciler and the drain rebind (review f4c293bc D-1) share the one count.
     /// </summary>
-    internal static Task<int> UnknownAttemptsAsync(AppDbContext db, AgentTask task, CancellationToken ct)
-    {
-        var prefix = UnknownPrefix(task);
-        return db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
-            && e.Type == AgentTaskEventType.Warning && e.Detail != null && e.Detail.StartsWith(prefix), ct);
-    }
+    internal static Task<int> UnknownAttemptsAsync(IWorkspaceSlotReleaseStore store, AgentTask task, CancellationToken ct) =>
+        store.CountWarningsAsync(task.Id, UnknownPrefix(task), ct);
 
     /// <summary>
     /// Adds the attempt record after a <see cref="WorkspaceSlotCodes.UnknownSlot"/> answer and, on the last attempt,
     /// the <see cref="WorkspaceSlotCodes.ReleaseStuck"/> record. The caller saves. Returns true once the bound is reached.
     /// </summary>
-    internal static bool RecordUnknown(AppDbContext db, AgentTask task, int prior, DateTime at)
+    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, int prior, DateTime at)
     {
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -141,7 +132,7 @@ public sealed class WorkspaceSlotReleaseService(
         });
         if (prior + 1 < UnknownSlotAttempts)
             return false;
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -180,10 +171,10 @@ public sealed class WorkspaceSlotReleaseService(
     /// conditional update in the audit event's transaction (CARD-1656 A-1), so a task that changes after the checks keeps its lease.
     /// </summary>
     internal static async Task RecordOperatorReleaseAsync(
-        AppDbContext db, TimeProvider clock, string runnerId, string slotId, Guid taskId, int generation, string reason,
+        IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, ISetBasedWriter writer, TimeProvider clock, string runnerId, string slotId, Guid taskId, int generation, string reason,
         string requester, CancellationToken ct)
     {
-        var task = await db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct)
+        var task = await store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException("AgentTask", taskId);
         if (!string.Equals(task.RunnerId, runnerId, StringComparison.Ordinal)
             || !string.Equals(task.RemoteWorkspaceSlotId, slotId, StringComparison.Ordinal)
@@ -198,12 +189,10 @@ public sealed class WorkspaceSlotReleaseService(
                 $"Task {taskId} is {task.Status} on runner '{runnerId}' and holds {SlotText(task)}; its release is never recorded.",
                 TaskLiveCode);
         var stuck = StuckPrefix(task);
-        if (!await db.AgentTaskEvents.AsNoTracking().AnyAsync(e => e.AgentTaskId == task.Id
-                && e.Type == AgentTaskEventType.Warning && e.Detail != null && e.Detail.StartsWith(stuck), ct))
+        if (!await store.HasWarningAsync(task.Id, stuck, ct))
         {
             var anyAttempt = WorkspaceSlotCodes.ReleaseStuck + ": " + SlotText(task) + " task attempt ";
-            if (await db.AgentTaskEvents.AsNoTracking().AnyAsync(e => e.AgentTaskId == task.Id
-                    && e.Type == AgentTaskEventType.Warning && e.Detail != null && e.Detail.StartsWith(anyAttempt), ct))
+            if (await store.HasWarningAsync(task.Id, anyAttempt, ct))
                 throw new ConflictException(
                     $"{SlotText(task)} was {WorkspaceSlotCodes.ReleaseStuck} for another attempt of task {taskId}, not attempt {task.Attempt}; "
                     + "the current lease is not the stuck one.", AttemptMismatchCode);
@@ -215,19 +204,17 @@ public sealed class WorkspaceSlotReleaseService(
         // Blocked (or changed attempt, binding or release) since is refused and keeps its lease.
         var now = clock.GetUtcNow().UtcDateTime;
         var attempt = task.Attempt;
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        var stamped = await db.AgentTasks
-            .Where(t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId && t.RemoteWorkspaceSlotId == slotId
+        await using var transaction = await unitOfWork.BeginAsync(ct);
+        var stamped = await writer.UpdateAsync<AgentTask>(
+            t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId && t.RemoteWorkspaceSlotId == slotId
                 && (t.RemoteWorkspaceSlotGeneration ?? 0) == generation && t.RemoteWorkspaceSlotReleasedAt == null
-                && !HoldingLease.Contains(t.Status))
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, now)
-                .SetProperty(t => t.RemoteWorktreePath, (string?)null), ct);
+                && !HoldingLease.Contains(t.Status),
+            [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
+             ColumnValue<AgentTask>.Of(t => t.RemoteWorktreePath, (string?)null)], ct);
         if (stamped != 1)
         {
             // CARD-1670 (b). A task deleted since the checks has no row to re-read: the same changed refusal, not a 500.
-            var current = await db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
-                .Select(t => (AgentTaskStatus?)t.Status).SingleOrDefaultAsync(ct);
+            var current = await store.ReadStatusAsync(taskId, ct);
             throw current is AgentTaskStatus status && HoldingLease.Contains(status)
                 ? new ConflictException(
                     $"Task {taskId} became {status} on runner '{runnerId}' while its release was recorded and holds {SlotText(task)}; "
@@ -235,7 +222,7 @@ public sealed class WorkspaceSlotReleaseService(
                 : new ConflictException(
                     $"Task {taskId} changed or was deleted while the release of {SlotText(task)} was recorded; read it again.", ChangedCode);
         }
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -243,9 +230,8 @@ public sealed class WorkspaceSlotReleaseService(
             Detail = $"{WorkspaceSlotCodes.ReleaseRecorded}: {AttemptText(task)} on runner '{runnerId}' recorded released by the operator '{requester}': {reason}",
             At = now,
         });
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await unitOfWork.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     internal async Task<bool> EligibleAsync(AgentTask task, CancellationToken ct)
@@ -253,13 +239,11 @@ public sealed class WorkspaceSlotReleaseService(
         if (!Terminal.Contains(task.Status))
             return false;
         if (task.AgentSessionId is Guid sessionId
-            && await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
-                && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed, ct))
+            && await store.SessionHoldsSeatAsync(sessionId, ct))
             return false;
-        if (await db.AgentTaskSyncDebts.AsNoTracking().AnyAsync(d => d.TaskId == task.Id
-                && (d.State == AgentTaskSyncDebtState.Pending || d.State == AgentTaskSyncDebtState.Held), ct))
+        if (await store.HasPendingDebtAsync(task.Id, ct))
             return false;
-        return !await db.AgentTasks.AsNoTracking().AnyAsync(t => t.FollowUpOfTaskId == task.Id && Live.Contains(t.Status), ct);
+        return !await store.HasFollowUpAsync(task.Id, Live, ct);
     }
 }
 

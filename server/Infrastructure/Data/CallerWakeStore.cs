@@ -1,0 +1,108 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Antiphon.Server.Infrastructure.Data;
+
+public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
+{
+    public Task<Agent?> FindAgentAsync(Guid agentId, CancellationToken ct) =>
+        db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId, ct);
+
+    public Task<AgentSession?> FindStandingSessionAsync(Guid sessionId, string hash, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s =>
+            s.Id == sessionId && s.DelegationTokenHash == hash && s.Status == SessionStatus.Running, ct);
+
+    public Task<AgentSession?> FindTaskSessionAsync(Guid agentId, string hash, CancellationToken ct)
+    {
+        var ownSessions = db.AgentTasks.Where(t => t.TokenHash == hash && t.AgentId == agentId
+            && t.Kind == AgentTaskKind.Orchestrator
+            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
+            .Select(t => t.AgentSessionId);
+        return db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s =>
+            ownSessions.Contains(s.Id) && s.Status == SessionStatus.Running, ct);
+    }
+
+    public Task<bool> IsStandingOrchestratorAsync(Guid agentId, string bundle, AgentTaskRole specialistRole, CancellationToken ct) =>
+        StandingOrchestrators(db, bundle, specialistRole).AnyAsync(a => a.Id == agentId, ct);
+
+    public async Task<long> LastSequenceAsync(Guid sessionId, CancellationToken ct) =>
+        await db.TranscriptEntries.Where(e => e.AgentSessionId == sessionId).MaxAsync(e => (long?)e.Sequence, ct) ?? 0;
+
+    public Task<bool> HasTurnEndAsync(Guid sessionId, DateTime started, CancellationToken ct) =>
+        db.TranscriptEntries.AnyAsync(e => e.AgentSessionId == sessionId
+            && e.Kind == TranscriptKinds.TurnEnd && (e.Timestamp ?? e.CreatedAt) >= started, ct);
+
+    public async Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct) =>
+        (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, "callerwakeservice.pollasync"))[sessionId];
+
+    public Task<List<Guid>> ListOwedReportsAsync(DateTime cutoff, Guid sessionId, CancellationToken ct) =>
+        OwedReports(db, cutoff, sessionId).OrderBy(t => t.CompletedAt).ThenBy(t => t.Id)
+            .Select(t => t.Id).Take(16).ToListAsync(ct);
+
+    public Task<KeepSixOrchestrator?> FindReminderAsync(Guid agentId, Guid sessionId, DateTime now, DateTime cutoff,
+        string noteHeader, CancellationToken ct) =>
+        EligibleReminder(agentId, sessionId, now, cutoff, noteHeader).AsNoTracking().SingleOrDefaultAsync(ct);
+
+    public Task<int> ClaimReminderAsync(Guid agentId, Guid sessionId, DateTime now, DateTime cutoff, string noteHeader,
+        Guid? outstandingMessageId, long revision, long observed, CancellationToken ct) =>
+        EligibleReminder(agentId, sessionId, now, cutoff, noteHeader)
+            .Where(r => r.OutstandingMessageId == outstandingMessageId && r.Revision == revision
+                && !db.TranscriptEntries.Any(e => e.AgentSessionId == sessionId && e.Sequence > observed))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.LastReminderEnqueuedAt, now), ct);
+
+    public Task<bool> HasTranscriptAfterAsync(Guid sessionId, long observed, CancellationToken ct) =>
+        db.TranscriptEntries.AnyAsync(e => e.AgentSessionId == sessionId && e.Sequence > observed, ct);
+
+    public Task<bool> IsCurrentSessionAsync(Guid sessionId, DateTime started, CancellationToken ct) =>
+        db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running && s.StartedAt == started, ct);
+
+    private IQueryable<KeepSixOrchestrator> EligibleReminder(Guid agentId, Guid sessionId, DateTime now, DateTime cutoff, string noteHeader)
+    {
+        // Only the job creates a reminder. Native delivery can repeat that same outstanding
+        // reminder when terminal input was withheld and its durable interval has elapsed.
+        return db.KeepSixOrchestrators.Where(r => r.AgentId == agentId && r.Enabled
+            && (r.HoldUntil == null || r.HoldUntil <= now)
+            && r.LastReminderEnqueuedAt <= cutoff && (r.LastAcknowledgedAt == null || r.LastAcknowledgedAt <= cutoff)
+            && db.SessionQueuedMessages.Any(m => m.Id == r.OutstandingMessageId && m.AgentSessionId == sessionId
+                && m.NoteHeader == noteHeader && m.Origin == QueuedMessageOrigin.System
+                && m.Status == QueuedMessageStatus.Pending && m.WithholdCount > 0));
+    }
+
+    internal static IQueryable<Agent> StandingOrchestrators(AppDbContext db, string bundle, AgentTaskRole specialistRole)
+    {
+        var bundleIds = db.AgentBundleAttachments.AsNoTracking()
+            .Where(attachment => attachment.BundleKey == bundle)
+            .Select(attachment => attachment.AgentId);
+        return db.Agents.AsNoTracking()
+            .Where(agent => bundleIds.Contains(agent.Id) && !agent.IsPoolDelegate)
+            .Where(agent => agent.StandingSpecialistRole == null
+                || agent.StandingSpecialistRole != specialistRole);
+    }
+
+    internal static IQueryable<AgentTask> OwedReports(AppDbContext db, DateTime cutoff, Guid? callerId = null)
+    {
+        var candidates = db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
+            .Where(t => t.ReplyTo == AgentTaskReplyTo.Session && t.ParentSessionId != null
+                && t.Result != null && t.Result != "" && t.CompletedAt <= cutoff
+                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed
+                    || t.Status == AgentTaskStatus.Blocked || t.Status == AgentTaskStatus.Canceled)
+                && (t.ReceivedReportCompletedAt == null || t.ReceivedReportCompletedAt != t.CompletedAt
+                    || t.ReceivedReportSessionId != t.ParentSessionId));
+        if (callerId is Guid id) candidates = candidates.Where(t => t.ParentSessionId == id);
+        else
+        {
+            var running = db.AgentSessions.Where(s => s.Status == SessionStatus.Running).Select(s => s.Id);
+            candidates = candidates.Where(t => running.Contains(t.ParentSessionId!.Value));
+        }
+
+        // Only observations belonging to this settlement can close it. A task may have
+        // returned Blocked, received a Reply and produced a different final report.
+        return candidates.Where(t => !db.AgentTaskLandNotifications.Any(n =>
+            n.TaskId == t.Id && n.ParentSessionId == t.ParentSessionId
+            && n.Kind == LandNotificationKind.TaskCompletion && db.AgentTaskEvents.Any(e =>
+                e.Id == n.SourceEventId && e.AgentTaskId == t.Id && e.At == t.CompletedAt) && n.ConfirmedAt != null && n.ConfirmingPromptSequence != null));
+    }
+}

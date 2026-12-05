@@ -7,11 +7,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -26,20 +22,23 @@ public sealed class AgentTuiProfileImporter
 {
     private const string ApiKeyProtectionVersion = "v1";
     private const int MaximumImportAttempts = 3;
-    private readonly AppDbContext _db;
+    private readonly IAgentTuiProfileImportStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IOptions<AgentRegistrySettings> _settings;
     private readonly IApiKeyProtector _apiKeyProtector;
     private readonly AgentTuiRunnerCatalog _runnerCatalog;
     private readonly TimeProvider _timeProvider;
 
     public AgentTuiProfileImporter(
-        AppDbContext db,
+        IAgentTuiProfileImportStore store,
+        IUnitOfWork unitOfWork,
         IOptions<AgentRegistrySettings> settings,
         IApiKeyProtector apiKeyProtector,
         AgentTuiRunnerCatalog runnerCatalog,
         TimeProvider timeProvider)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _settings = settings;
         _apiKeyProtector = apiKeyProtector;
         _runnerCatalog = runnerCatalog;
@@ -54,9 +53,9 @@ public sealed class AgentTuiProfileImporter
             {
                 return await ImportAttemptAsync(cancellationToken);
             }
-            catch (Exception exception) when (IsImportConcurrencyFailure(exception))
+            catch (Exception exception) when (_store.ClassifyFailure(exception) == AgentTuiImportFailure.Retryable)
             {
-                _db.ChangeTracker.Clear();
+                _unitOfWork.Discard();
                 if (attempt == MaximumImportAttempts)
                 {
                     throw new ConflictException(
@@ -64,7 +63,7 @@ public sealed class AgentTuiProfileImporter
                         exception);
                 }
             }
-            catch (DbUpdateException exception)
+            catch (Exception exception) when (_store.ClassifyFailure(exception) == AgentTuiImportFailure.WriteConflict)
             {
                 throw new ConflictException(
                     "Agent TUI profile import conflicted with another database update.",
@@ -78,28 +77,34 @@ public sealed class AgentTuiProfileImporter
     private async Task<AgentTuiImportResultDto> ImportAttemptAsync(CancellationToken cancellationToken)
     {
         ValidateDefinitionNames();
-        var profilesExist = await _db.AgentTuiProfiles.AnyAsync(cancellationToken);
+        var profilesExist = await _store.ProfilesExistAsync(cancellationToken);
         var plans = profilesExist ? [] : BuildImportPlans();
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken, IsolationLevel.Serializable);
 
         try
         {
             var profilesCreated = 0;
-            if (!await _db.AgentTuiProfiles.AnyAsync(cancellationToken))
+            if (!await _store.ProfilesExistAsync(cancellationToken))
                 profilesCreated = await PersistPlansAsync(plans, cancellationToken);
 
-            var installationDefault = await _db.AgentTuiProfiles
-                .SingleOrDefaultAsync(profile => profile.IsDefault, cancellationToken);
+            var installationDefault = await _store.LoadDefaultAsync(cancellationToken);
             var agentsAssigned = installationDefault is null
                 ? 0
                 : await BackfillAgentsAsync(installationDefault, cancellationToken);
 
-            await CommitAsync(transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return new AgentTuiImportResultDto(profilesCreated, agentsAssigned);
         }
         catch
         {
-            await RollbackAsync(transaction, cancellationToken);
+            try
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                // A transaction rejected for concurrency may already have completed.
+            }
             throw;
         }
     }
@@ -207,7 +212,7 @@ public sealed class AgentTuiProfileImporter
         foreach (var plan in plans)
         {
             var now = baseTime.AddTicks(plan.Order);
-            _db.AgentTuiProfiles.Add(new AgentTuiProfile
+            _store.AddProfile(new AgentTuiProfile
             {
                 Id = plan.ProfileId,
                 DisplayName = plan.DefinitionName,
@@ -220,7 +225,7 @@ public sealed class AgentTuiProfileImporter
                 UpdatedAt = now
             });
         }
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
 
         foreach (var plan in plans)
         {
@@ -246,13 +251,13 @@ public sealed class AgentTuiProfileImporter
                 Guidance = runner.Guidance,
                 CreatedAt = now
             };
-            _db.AgentTuiProfileRevisions.Add(revision);
+            _store.AddRevision(revision);
 
-            var profile = _db.AgentTuiProfiles.Local.Single(candidate => candidate.Id == plan.ProfileId);
+            var profile = _store.GetTrackedProfile(plan.ProfileId);
             profile.ActiveRevisionId = revision.Id;
             profile.ActiveRevision = revision;
         }
-        await _db.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveAsync(cancellationToken);
         return plans.Count;
     }
 
@@ -262,9 +267,7 @@ public sealed class AgentTuiProfileImporter
         AgentTuiProfile installationDefault,
         CancellationToken cancellationToken)
     {
-        var agents = await _db.Agents
-            .Where(agent => agent.TuiProfileId == null && !agent.IsPoolDelegate)
-            .ToListAsync(cancellationToken);
+        var agents = await _store.LoadUnassignedAgentsAsync(cancellationToken);
         foreach (var agent in agents)
         {
             agent.TuiProfileId = installationDefault.Id;
@@ -276,57 +279,8 @@ public sealed class AgentTuiProfileImporter
         }
 
         if (agents.Count > 0)
-            await _db.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.SaveAsync(cancellationToken);
         return agents.Count;
-    }
-
-    private static bool IsImportConcurrencyFailure(Exception exception)
-    {
-        var current = exception;
-        while (current is not null)
-        {
-            if (current is PostgresException postgres)
-            {
-                return postgres.SqlState is PostgresErrorCodes.UniqueViolation
-                    or PostgresErrorCodes.SerializationFailure
-                    or PostgresErrorCodes.DeadlockDetected;
-            }
-
-            current = current.InnerException;
-        }
-
-        return false;
-    }
-
-    private async Task<IDbContextTransaction?> BeginTransactionAsync(CancellationToken cancellationToken)
-    {
-        if (_db.Database.CurrentTransaction is not null)
-            return null;
-        return await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-    }
-
-    private static async Task CommitAsync(
-        IDbContextTransaction? transaction,
-        CancellationToken cancellationToken)
-    {
-        if (transaction is not null)
-            await transaction.CommitAsync(cancellationToken);
-    }
-
-    private static async Task RollbackAsync(
-        IDbContextTransaction? transaction,
-        CancellationToken cancellationToken)
-    {
-        if (transaction is null)
-            return;
-        try
-        {
-            await transaction.RollbackAsync(cancellationToken);
-        }
-        catch (InvalidOperationException)
-        {
-            // PostgreSQL may already have completed a transaction rejected for concurrency.
-        }
     }
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
@@ -392,9 +346,7 @@ public sealed class AgentTuiProfileImporter
             return;
 
         var names = byName.Keys.ToArray();
-        var existing = await _db.ApiKeys
-            .Where(key => key.ProjectId == null && names.Contains(key.Name))
-            .ToDictionaryAsync(key => key.Name, StringComparer.Ordinal, cancellationToken);
+        var existing = await _store.LoadGlobalKeysAsync(names, cancellationToken);
         foreach (var (name, secret) in byName)
         {
             if (existing.TryGetValue(name, out var key))
@@ -424,7 +376,7 @@ public sealed class AgentTuiProfileImporter
                 UpdatedAt = now,
             };
             created.Ciphertext = _apiKeyProtector.Protect(created.Id, secret.Value);
-            _db.ApiKeys.Add(created);
+            _store.AddKey(created);
         }
     }
 }

@@ -135,11 +135,13 @@ CARD-1729 projects, its files stay where they are under `server/` and are compil
 (paths, namespaces and the boundary guard's exemptions are unchanged); `server/Antiphon.Server.csproj`
 removes the same files and references the project. It holds `HerdrLane`, `HerdrAgentKindMap`,
 `HerdrLabelFollowService`, `HerdrLaunchContextResolver`, `HerdrPaneDisposalService`,
-`HerdrPendingAlertState`, `HerdrPlacementLock`, `HerdrSupervisionFailureEvidence`,
+`HerdrPendingAlertState`, `HerdrSupervisionFailureEvidence`,
 `HerdrSupervisionStateService` (all `server/Application/Services/`) and
 `server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs`. It references Server.Core,
 Server.Persistence and SessionRunner.Contracts only, never the server. Composition registers the
-same services as before.
+the label follow service with `IHerdrLabelFollowStore` and `IUnitOfWork`. The Persistence
+implementation and the manual edit path share `HerdrPlacementLock` in
+`server/Infrastructure/Data/`.
 
 In the layer map (`tests/Antiphon.Tests/Layering/layers.txt`, `C1729LayeringGuardTests`) these files
 are the `Herdr` layer: `Herdr -> Core, Persistence`, `Host -> ..., Herdr`, and
