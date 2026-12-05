@@ -18,8 +18,6 @@ internal static class ReviewIterationClaimQuery
     {
         internal ReviewIterationClaim Claim(Guid runId) => new(runId, Id, Iteration, Version);
 
-        internal bool Owns(ReviewIterationClaim claim) =>
-            Id == claim.IterationId && Iteration == claim.Iteration && Version == claim.Version;
     }
 
     internal static IQueryable<CurrentIteration> Current(AppDbContext db, Guid runId) =>

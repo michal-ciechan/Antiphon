@@ -136,30 +136,30 @@ public static class ReviewReviewSteps
             await walk.SaveOwnedAsync(ct);
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
+            var admissionBusy = false;
             var unchanged = false;
             ReviewModelCacheLookup? cacheLookup = null;
             try
             {
                 while (true)
                 {
-                    var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
+                    var result = await RunReviewerAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
-                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans)
-                    {
-                        Claim = walk.Claim,
-                    }, ct);
+                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans), ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
-                    if (result.Status == ReviewAgentStatus.Retry)
+                    admissionBusy = result.Status == ReviewAgentStatus.Retry;
+                    if (admissionBusy)
                     {
+                        const string retrySummary = "reviewer creation waiting for workspace admission";
+                        unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
-                        child.Summary = "reviewer creation waiting for workspace admission";
+                        child.Summary = retrySummary;
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
-                        var doneBeforePark = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
-                        return NodeResult.Poll($"{doneBeforePark}/{groups.Count} reviewers done") with { AdmissionChild = child };
+                        break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
                     {
@@ -212,6 +212,12 @@ public static class ReviewReviewSteps
                 Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
             }
 
+            if (admissionBusy)
+            {
+                var doneBeforePark = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
+                return NodeResult.Poll($"{doneBeforePark}/{groups.Count} reviewers done") with { AdmissionChild = child };
+            }
+
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
                 await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
@@ -222,6 +228,9 @@ public static class ReviewReviewSteps
             var done = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
             await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"{done}/{groups.Count} reviewers done", ct);
         }
+
+        Task<ReviewAgentResult> RunReviewerAsync(ReviewAgentRequest request, CancellationToken token) =>
+            runner.RunAsync(request with { Claim = walk.Claim }, token);
 
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
         if (children.FirstOrDefault(c => c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)

@@ -969,7 +969,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     internal sealed class RaceFactory(string checkout, bool kafka) : Factory
     {
         public RaceCuts Cuts { get; } = new();
-        public ControlledTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
+        public ControlledTimeProvider Clock { get; } =
+            new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
         internal string Database => ConnectionString;
         internal string RepoCheckout => checkout;
         protected override string Checkout => checkout;

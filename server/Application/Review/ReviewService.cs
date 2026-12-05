@@ -550,7 +550,7 @@ public sealed class ReviewService(
             {
                 if (!await LockObservedIterationAsync(runId, current.Id, run.Status, parked.Id, ct))
                     return await GetRunAsync(runId, ct);
-            // The executor follows the wait's recheck edge into a new iteration of the same round.
+                // The executor follows the wait's recheck edge into a new iteration of the same round.
                 Complete(parked, "recheck", source, now);
                 run.SteerPrompt = steer;
                 run.BotOnlyRounds = 0;
@@ -577,41 +577,41 @@ public sealed class ReviewService(
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-        if (!await LockObservedIterationAsync(runId, current.Id, run.Status, parked?.Id, ct))
-            return await GetRunAsync(runId, ct);
-        if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
-            run.Subject.Title = pr.Title;
-        var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
-        var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
-        if (parked is not null)
-        {
-            parked.Status = ReviewNodeStatus.Skipped;
-            parked.CompletedAt = now;
-            parked.Summary = $"superseded: a review round was {source}";
-        }
+            if (!await LockObservedIterationAsync(runId, current.Id, run.Status, parked?.Id, ct))
+                return await GetRunAsync(runId, ct);
+            if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
+                run.Subject.Title = pr.Title;
+            var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
+            var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
+            if (parked is not null)
+            {
+                parked.Status = ReviewNodeStatus.Skipped;
+                parked.CompletedAt = now;
+                parked.Summary = $"superseded: a review round was {source}";
+            }
 
-        await SupersedeGatesAsync(run, $"a review round was {source}", now, ct);
-        if (moved)
-            run.Round += 1;
-        var trigger = marker ?? "recheck";
-        var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
-        await SwitchToPendingRevisionAsync(run, ct);
-        var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
-        var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
-        ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
-            $"{trigger} {source}" + (moved ? $"; head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : ""));
-        run.BaseTipSha = pr.BaseSha;
-        // Added through the context: see Apply() on client-set Guid keys.
-        db.ReviewIterations.Add(iteration);
-        db.ReviewNodeExecutions.Add(intakeNode);
-        run.SteerPrompt = steer;
-        run.BotOnlyRounds = 0;
-        run.Status = ReviewRunStatus.Queued;
-        run.Stage = ReviewStage.Intake;
-        run.WaitingOn = ReviewWaitingOn.Bot;
-        run.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+            await SupersedeGatesAsync(run, $"a review round was {source}", now, ct);
+            if (moved)
+                run.Round += 1;
+            var trigger = marker ?? "recheck";
+            var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
+            await SwitchToPendingRevisionAsync(run, ct);
+            var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
+            var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
+            ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
+                $"{trigger} {source}" + (moved ? $"; head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : ""));
+            run.BaseTipSha = pr.BaseSha;
+            // Added through the context: see Apply() on client-set Guid keys.
+            db.ReviewIterations.Add(iteration);
+            db.ReviewNodeExecutions.Add(intakeNode);
+            run.SteerPrompt = steer;
+            run.BotOnlyRounds = 0;
+            run.Status = ReviewRunStatus.Queued;
+            run.Stage = ReviewStage.Intake;
+            run.WaitingOn = ReviewWaitingOn.Bot;
+            run.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);

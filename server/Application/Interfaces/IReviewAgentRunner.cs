@@ -26,7 +26,7 @@ public interface IReviewAgentRunner
 /// is the repository of a local-git subject. <see cref="CliProfile"/> is the run's own CLI profile (GitHub #120), which
 /// the <c>cli</c> transport puts ahead of the group, repo and instance profiles; other transports ignore it.
 /// </summary>
-public sealed record ReviewAgentRequest(
+public sealed partial record ReviewAgentRequest(
     Guid RunId,
     int Iteration,
     int Round,
@@ -46,10 +46,7 @@ public sealed record ReviewAgentRequest(
     string? CliProfile = null,
     DateTime? NodeStartedAt = null,
     ReviewArtifactLocation? ArtifactLocation = null,
-    IReadOnlyList<ReviewPromptSpan>? PackSpans = null)
-{
-    internal ReviewIterationClaim? Claim { get; init; }
-}
+    IReadOnlyList<ReviewPromptSpan>? PackSpans = null);
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 
@@ -118,5 +115,10 @@ public sealed record ReviewModelCacheComponent(string Name, string Hash, string?
 
 /// <summary>GitHub #136: one keyed model call of a step: its kind, what the cache did, its key and its key manifest.</summary>
 public sealed record ReviewModelCacheLookup(string Kind, string Status, string Key, IReadOnlyList<ReviewModelCacheComponent> Manifest);
+
+public sealed partial record ReviewAgentRequest
+{
+    internal ReviewIterationClaim? Claim { get; init; }
+}
 
 public sealed class ReviewAgentRunnerException(string message) : Exception(message);

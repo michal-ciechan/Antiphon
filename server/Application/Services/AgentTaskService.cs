@@ -1862,8 +1862,8 @@ public sealed class AgentTaskService
                 || id != ReviewPackTaskIdentity.ForAttempt(pack.RunId, pack.Iteration, pack.Group, pack.NodeId, pack.Attempt))
                 throw new ReviewClaimLostException();
             var graph = await reviewWorkflows.LoadPinnedAsync(_db, reviewer.WorkflowRevisionId, ct);
-            var parent = graph.Node(reviewer.ParentKey);
-            if (parent?.Kind != ReviewNodeKind.FanOut || (parent.StringParam("node") ?? "reviewer") != reviewer.ChildKey)
+            var fanOut = graph.Node(reviewer.ParentKey);
+            if (fanOut?.Kind != ReviewNodeKind.FanOut || (fanOut.StringParam("node") ?? "reviewer") != reviewer.ChildKey)
                 throw new ReviewClaimLostException();
             if (reviewer.ExistingTask is { } existing)
             {
