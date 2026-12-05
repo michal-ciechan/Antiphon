@@ -294,7 +294,7 @@ internal sealed class CrashWorker : IAsyncDisposable
         string scans;
         try
         {
-            scans = (await ScanCountAsync()).ToString();
+            scans = (await ScanCountAsync(PollInterval)).ToString();
         }
         catch (TimeoutException error)
         {
@@ -339,23 +339,16 @@ internal sealed class CrashWorker : IAsyncDisposable
 
     private string ScansPath => Path.Combine(_root, "scans.txt");
 
-    internal async Task<int> ScanCountAsync()
+    internal async Task<int> ScanCountAsync(TimeSpan? timeout = null)
     {
-        string text;
         try
         {
-            text = await LiveFixtureText.ReadWithRetryAsync(ScansPath, PollInterval);
+            return (await LiveFixtureText.ReadLinesWithRetryAsync(ScansPath, timeout)).Length;
         }
         catch (FileNotFoundException)
         {
             return 0;
         }
-
-        using var reader = new StringReader(text);
-        var count = 0;
-        while (reader.ReadLine() is not null)
-            count++;
-        return count;
     }
 
     private static void Append(StringBuilder buffer, string? line)

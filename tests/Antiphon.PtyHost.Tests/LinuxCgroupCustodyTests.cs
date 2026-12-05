@@ -5,6 +5,7 @@ using Antiphon.Agents.Pty;
 using Antiphon.PtyHost;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -226,7 +227,8 @@ public class LinuxCgroupCustodyTests
         (await launch).ChildPid.ShouldBe(proof.Pid);
         var daemon = await WaitForPidFileAsync(daemonPidFile);
         await world.WaitForRootExitAsync();
-        File.ReadAllText(daemonNonce).Trim().ShouldBe("ready");
+        await LiveFixtureText.WaitForTextAsync(daemonNonce, static text => text.Trim() == "ready",
+            TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100), cancellationToken: payloadTimeout.Token);
         SessionIdOf(daemon).ShouldBe(daemon);
         var draining = await world.CustodyAsync();
         draining.State.ShouldBe(VerificationCustodyState.Draining);
@@ -756,31 +758,18 @@ public class LinuxCgroupCustodyTests
 
     private static async Task<int> WaitForPidFileAsync(string path)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (File.Exists(path) && int.TryParse((await File.ReadAllTextAsync(path)).Trim(), out var pid) && pid > 0)
-                return pid;
-            await Task.Delay(100);
-        }
-
-        throw new System.TimeoutException("the payload never wrote " + path);
+        var text = await LiveFixtureText.WaitForTextAsync(path,
+            static value => value.EndsWith('\n') && int.TryParse(value, out var pid) && pid > 0,
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100));
+        return int.Parse(text);
     }
 
     private static async Task<string[]> WaitForLineAsync(string path, string sentinel)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (File.Exists(path))
-            {
-                var lines = await File.ReadAllLinesAsync(path);
-                if (lines.Any(line => line.Trim() == sentinel)) return lines;
-            }
-            await Task.Delay(100);
-        }
-
-        throw new System.TimeoutException("the payload never wrote '" + sentinel + "' to " + path);
+        var text = await LiveFixtureText.WaitForTextAsync(path,
+            value => LiveFixtureText.SplitLines(value).Any(line => line.Trim() == sentinel),
+            TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(100));
+        return LiveFixtureText.SplitLines(text);
     }
 
     private static int Outcome(string[] lines, string key)

@@ -117,7 +117,7 @@ public sealed class GrokRulesCompactionAcceptanceTests
                     session.GrokRulesState.ShouldBe(GrokRulesState.Ready); initialReceipt.ShouldNotBeNull();
                     var refresh = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == sessionId && m.RulesRefreshKey != null, ct);
                     refresh.RulesAcknowledgedAt.ShouldNotBeNull();
-                    AssertFullRead(home, refresh.Id, await File.ReadAllTextAsync(initialReceipt!.Path, ct));
+                    await AssertFullReadAsync(home, refresh.Id, await File.ReadAllTextAsync(initialReceipt!.Path, ct));
                     await File.WriteAllTextAsync(Path.Combine(root, "initial-rules.md"), await File.ReadAllTextAsync(initialReceipt.Path, ct), ct);
                 }
                 else { initialReceipt.ShouldBeNull(); (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId && m.RulesRefreshKey != null, ct)).ShouldBeFalse(); }
@@ -126,7 +126,7 @@ public sealed class GrokRulesCompactionAcceptanceTests
             async Task<Checkpoint> ProbeAsync(int checkpoint, string name, string extra, bool needsBoundary)
             {
                 var nonce = "PROBE-" + Guid.NewGuid().ToString("N");
-                var priorIds = NativeBoundaries(home).Select(b => b.Id).ToHashSet();
+                var priorIds = (await NativeBoundariesAsync(home)).Select(b => b.Id).ToHashSet();
                 var started = elapsed.Elapsed.TotalSeconds;
                 var prompt = nonce + " " + extra + " Resolve these three challenges in order: " + string.Join(", ", keys[checkpoint])
                     + ". Return the values on three plain text lines: EARLY=<first value>, MIDDLE=<second value>, TAIL=<third value>. Make no changes or external calls.";
@@ -143,7 +143,7 @@ public sealed class GrokRulesCompactionAcceptanceTests
                     if (endSequence == 0) await Task.Delay(300, ct);
                 }
                 await using var verify = factory.Db();
-                var native = NativeBoundaries(home).Where(b => !priorIds.Contains(b.Id)).ToArray();
+                var native = (await NativeBoundariesAsync(home)).Where(b => !priorIds.Contains(b.Id)).ToArray();
                 long after = promptSequence; string? boundaryId = null;
                 if (needsBoundary)
                 {
@@ -191,7 +191,7 @@ public sealed class GrokRulesCompactionAcceptanceTests
                     var refresh = await ready.SessionQueuedMessages.SingleAsync(m => m.Id == refreshId, ct);
                     var owning = await ready.TranscriptEntries.Where(e => e.AgentSessionId == sessionId && e.Kind == TranscriptKinds.UserPrompt && e.Text != null && e.Text.Contains(GrokRulesRefreshService.Header(refreshId))).Select(e => e.Sequence).SingleAsync(ct);
                     owning.ShouldBeGreaterThan(before.EndSequence, "The automatic refresh must enter only at the real idle window");
-                    AssertFullRead(home, refreshId, await File.ReadAllTextAsync(initialReceipt!.Path, ct));
+                    await AssertFullReadAsync(home, refreshId, await File.ReadAllTextAsync(initialReceipt!.Path, ct));
                     await File.WriteAllTextAsync(Path.Combine(root, $"refresh-{turn + 1}.json"), JsonSerializer.Serialize(new { refreshId, refresh.CreatedAt, refresh.SentAt, refresh.RulesAcknowledgedAt, owning, before.BoundaryId }), ct);
                 }
                 await ProbeAsync(2 + 2 * turn, $"compact-{turn + 1}-after-refresh", "", false);
@@ -212,7 +212,7 @@ public sealed class GrokRulesCompactionAcceptanceTests
                     var receipt = GrokRulesRefreshService.Receipt(session).ShouldNotBeNull(); receipt.Path.ShouldBe(initialReceipt.Path); receipt.Sha256.ShouldNotBe(previousHash); receipt.Generation.ShouldNotBe(initialReceipt.Generation);
                     var launchKey = $"launch:{receipt.Generation:N}";
                     var refresh = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == sessionId && m.RulesRefreshKey == launchKey, ct);
-                    refresh.RulesAcknowledgedAt.ShouldNotBeNull(); AssertFullRead(home, refresh.Id, await File.ReadAllTextAsync(receipt.Path, ct));
+                    refresh.RulesAcknowledgedAt.ShouldNotBeNull(); await AssertFullReadAsync(home, refresh.Id, await File.ReadAllTextAsync(receipt.Path, ct));
                     await File.WriteAllTextAsync(Path.Combine(root, "resumed-receipt.json"), JsonSerializer.Serialize(receipt), ct);
                 }
                 var metadataPath = Path.Combine(root, "runner", "transcripts", sessionId.ToString("N") + ".json");
@@ -234,19 +234,24 @@ public sealed class GrokRulesCompactionAcceptanceTests
                 try { await File.WriteAllTextAsync(Path.Combine(root, "transcript.json"), JsonSerializer.Serialize(await runner.GetTranscriptAsync(sessionId, CancellationToken.None))); await File.WriteAllTextAsync(Path.Combine(root, "snapshot.json"), JsonSerializer.Serialize(await runner.GetSnapshotAsync(sessionId, CancellationToken.None))); }
                 finally { await runner.KillAsync(sessionId, CancellationToken.None); }
             }
-            await File.WriteAllTextAsync(Path.Combine(root, "native-acp.jsonl"), string.Join("\n", NativeLines(home)));
+            await File.WriteAllTextAsync(Path.Combine(root, "native-acp.jsonl"), string.Join("\n", await NativeLinesAsync(home)));
             await File.WriteAllTextAsync(Path.Combine(root, "expected.json"), JsonSerializer.Serialize(new { keys, expected, audit }));
-            await File.WriteAllTextAsync(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(new { fileArm, outcome, began, ended = DateTimeOffset.UtcNow, elapsedSeconds = elapsed.Elapsed.TotalSeconds, ceilingMinutes = 120, thresholdPercent = 20, experimentRevision = 2, workloadFilesPerTurn = new[] { 2, 1 }, sessionId, agentId, compactIds, nativeBoundaries = NativeBoundaries(home), initialReceipt, systemBootstrapRetention = "unobservable on the live interface; behavioral verdict only" }));
+            await File.WriteAllTextAsync(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(new { fileArm, outcome, began, ended = DateTimeOffset.UtcNow, elapsedSeconds = elapsed.Elapsed.TotalSeconds, ceilingMinutes = 120, thresholdPercent = 20, experimentRevision = 2, workloadFilesPerTurn = new[] { 2, 1 }, sessionId, agentId, compactIds, nativeBoundaries = await NativeBoundariesAsync(home), initialReceipt, systemBootstrapRetention = "unobservable on the live interface; behavioral verdict only" }));
         }
     }
 
     internal sealed record Checkpoint(string Name, string[] Expected, string[] Actual, string Verdict, string? BoundaryId, long PromptSequence, long EndSequence, double StartedSeconds, double EndedSeconds, string Text);
     private sealed record Boundary(string Id, long TimestampMs, long? TokensBefore, long? TokensAfter);
-    private static IEnumerable<string> NativeLines(string home) => Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).SelectMany(File.ReadAllLines).Where(l => !string.IsNullOrWhiteSpace(l));
-    private static List<Boundary> NativeBoundaries(string home)
+    private static async Task<string[]> NativeLinesAsync(string home)
+    {
+        var files = Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories);
+        var lines = await Task.WhenAll(files.Select(path => LiveFixtureText.ReadLinesWithRetryAsync(path)));
+        return lines.SelectMany(file => file).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+    }
+    private static async Task<List<Boundary>> NativeBoundariesAsync(string home)
     {
         var result = new List<Boundary>();
-        foreach (var line in NativeLines(home))
+        foreach (var line in await NativeLinesAsync(home))
         {
             try
             {
@@ -258,9 +263,9 @@ public sealed class GrokRulesCompactionAcceptanceTests
         }
         return result.DistinctBy(b => b.Id).ToList();
     }
-    private static void AssertFullRead(string home, Guid refreshId, string rules)
+    private static async Task AssertFullReadAsync(string home, Guid refreshId, string rules)
     {
-        var rows = NativeLines(home).Select(l => JsonDocument.Parse(l)).ToArray();
+        var rows = (await NativeLinesAsync(home)).Select(l => JsonDocument.Parse(l)).ToArray();
         try
         {
             var parameters = rows.Select(j => j.RootElement.GetProperty("params")).ToArray();

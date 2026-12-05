@@ -103,7 +103,7 @@ public sealed class GrokRulesLiveMappedDispatchTests
             await File.WriteAllTextAsync(Path.Combine(root,"timeline.json"),JsonSerializer.Serialize(new{receipt,refresh.Id,refresh.SentAt,refresh.RulesAcknowledgedAt,briefCreatedAt=brief.CreatedAt,settled.Status,settled.CompletedAt,settled.TokensIn,settled.TokensOut,settled.CostUsd}),ct);
             var nativeFiles = Directory.EnumerateFiles(home,"updates.jsonl",SearchOption.AllDirectories).ToArray();
             nativeFiles.Length.ShouldBe(1);
-            var native = await File.ReadAllTextAsync(nativeFiles[0],ct);
+            var native = await LiveFixtureText.ReadWithRetryAsync(nativeFiles[0], cancellationToken: ct);
             await File.WriteAllTextAsync(Path.Combine(root,"native-acp.jsonl"),native,ct);
             var readOutput = string.Join("\n",native.Split('\n').Where(l=>l.Contains("tool_call_update")).SelectMany(l=> {
                 using var parsed=JsonDocument.Parse(l);return AllStrings(parsed.RootElement).ToArray();
@@ -122,7 +122,7 @@ public sealed class GrokRulesLiveMappedDispatchTests
                     await File.WriteAllTextAsync(Path.Combine(root,"transcript.json"),JsonSerializer.Serialize(await runner.GetTranscriptAsync(sessionId,CancellationToken.None)));
                     await File.WriteAllTextAsync(Path.Combine(root,"snapshot.json"),JsonSerializer.Serialize(await runner.GetSnapshotAsync(sessionId,CancellationToken.None)));
                     var nativeFiles=Directory.EnumerateFiles(home,"updates.jsonl",SearchOption.AllDirectories);
-                    await File.WriteAllTextAsync(Path.Combine(root,"native-acp.jsonl"),string.Join("\n",nativeFiles.Select(File.ReadAllText)));
+                    await File.WriteAllTextAsync(Path.Combine(root,"native-acp.jsonl"),string.Join("\n",await Task.WhenAll(nativeFiles.Select(path => LiveFixtureText.ReadWithRetryAsync(path)))));
                     await using var db=factory.Db();
                     await File.WriteAllTextAsync(Path.Combine(root,"failure-state.json"),JsonSerializer.Serialize(new {
                         session=await db.AgentSessions.Where(s=>s.Id==sessionId).Select(s=>new{s.Id,s.Status,s.GrokRulesState,s.FailureReason}).SingleAsync(),

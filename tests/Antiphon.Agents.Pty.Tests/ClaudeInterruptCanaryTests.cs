@@ -4,6 +4,7 @@ using Antiphon.SessionRunner.Contracts;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Agents.Pty.Tests;
 
@@ -132,7 +133,7 @@ public class ClaudeInterruptCanaryTests
         jsonlPath.ShouldNotBeNull($"session JSONL for {sessionId} must exist under ~/.claude/projects");
         Console.WriteLine($"Session JSONL: {jsonlPath}");
 
-        var markerText = FindInterruptMarkerText(jsonlPath!);
+        var markerText = await FindInterruptMarkerTextAsync(jsonlPath!);
         markerText.ShouldNotBeNull(
             "the JSONL must contain a user record starting with \"[Request interrupted\"");
         Console.WriteLine($"OBSERVED INTERRUPT MARKER: {markerText}");
@@ -225,7 +226,7 @@ public class ClaudeInterruptCanaryTests
             if (jsonlPath is null) await Task.Delay(1000);
         }
         jsonlPath.ShouldNotBeNull($"session JSONL for {sessionId} must exist under ~/.claude/projects");
-        FindInterruptMarkerText(jsonlPath!).ShouldBeNull(
+        (await FindInterruptMarkerTextAsync(jsonlPath!)).ShouldBeNull(
             "an Esc during a pure text stream unwinds the turn — it must NOT write the interrupt marker "
             + "(if this changed, revisit the queue-flush assumptions in IsWorkingAsync)");
     }
@@ -295,9 +296,9 @@ public class ClaudeInterruptCanaryTests
 
     // A user record's content is either a plain string or a content-block array with text items;
     // return the first user text that starts with the interrupt marker.
-    private static string? FindInterruptMarkerText(string jsonlPath)
+    private static async Task<string?> FindInterruptMarkerTextAsync(string jsonlPath)
     {
-        foreach (var line in File.ReadLines(jsonlPath))
+        foreach (var line in await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath))
         {
             if (string.IsNullOrWhiteSpace(line) || !line.Contains(TranscriptKinds.InterruptedPromptPrefix))
                 continue;

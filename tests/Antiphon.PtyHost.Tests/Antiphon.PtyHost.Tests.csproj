@@ -17,6 +17,7 @@
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
     <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestSupport\TestTrace.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\LiveFixtureText.cs" Link="TestSupport\LiveFixtureText.cs" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
   </ItemGroup>
 

@@ -85,7 +85,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
             var hostLog = Path.Combine(Path.GetDirectoryName(client.PtyHostManifestDir)!,
                 "logs", h.SessionId.ToString("N") + ".log");
             File.Exists(hostLog).ShouldBeTrue();
-            File.ReadAllText(hostLog).ShouldContain("pty backend: ModernConPty (requested 'modern')");
+            (await LiveFixtureText.ReadWithRetryAsync(hostLog)).ShouldContain("pty backend: ModernConPty (requested 'modern')");
         }
         catch
         {

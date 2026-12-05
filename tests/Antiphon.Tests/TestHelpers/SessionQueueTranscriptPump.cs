@@ -87,7 +87,7 @@ internal static class SessionQueueTranscriptPump
     {
         if (!File.Exists(transcriptPath)) return [];
         var prompts = new List<string>();
-        foreach (var line in File.ReadAllLines(transcriptPath))
+        foreach (var line in LiveFixtureText.ReadLinesWithRetryAsync(transcriptPath).GetAwaiter().GetResult())
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             foreach (var part in Antiphon.SessionRunner.TranscriptNormalizer.Normalize(line))

@@ -181,7 +181,7 @@ public sealed class GrokRulesHerdrAcceptanceTests
             rows.Single(m => m.RulesRefreshKey == null).CreatedAt.ShouldBeGreaterThanOrEqualTo(refresh.RulesAcknowledgedAt!.Value);
             factory.Messaging.SentReplies.ShouldAllBe(r => !r.Text.Contains("ANTIPHON_RULES_ACK"));
             (await herdr.PaneGetAsync(paneId, ct)).Agent.ShouldBe("grok", "pane remains owned through report");
-            var native = string.Join("\n", Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).Select(File.ReadAllText));
+            var native = string.Join("\n", await Task.WhenAll(Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).Select(path => LiveFixtureText.ReadWithRetryAsync(path))));
             var toolsText = string.Join("\n", native.Split('\n').Where(l => l.Contains("tool_call_update")).SelectMany(l => { using var j = JsonDocument.Parse(l); return Strings(j.RootElement).ToArray(); }));
             foreach (var line in expectedRules.ReplaceLineEndings("\n").Split('\n').Where(l => !string.IsNullOrWhiteSpace(l))) toolsText.ShouldContain(line);
             await File.WriteAllTextAsync(Path.Combine(root, "result.md"), settled.Result!, ct);
@@ -201,7 +201,7 @@ public sealed class GrokRulesHerdrAcceptanceTests
                 try { await File.WriteAllTextAsync(Path.Combine(root, "transcript.json"), JsonSerializer.Serialize(await runner.GetTranscriptAsync(sessionId, CancellationToken.None))); await File.WriteAllTextAsync(Path.Combine(root, "snapshot.json"), JsonSerializer.Serialize(await runner.GetSnapshotAsync(sessionId, CancellationToken.None))); }
                 finally { await runner.KillAsync(sessionId, CancellationToken.None); }
             }
-            await File.WriteAllTextAsync(Path.Combine(root, "native-acp.jsonl"), string.Join("\n", Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).Select(File.ReadAllText)));
+            await File.WriteAllTextAsync(Path.Combine(root, "native-acp.jsonl"), string.Join("\n", await Task.WhenAll(Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).Select(path => LiveFixtureText.ReadWithRetryAsync(path)))));
             await File.WriteAllTextAsync(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(new { wire, outcome, began, ended = DateTimeOffset.UtcNow, elapsedSeconds = elapsed.Elapsed.TotalSeconds, sessionId, taskId, agentId, paneId, sessionName }));
         }
     }

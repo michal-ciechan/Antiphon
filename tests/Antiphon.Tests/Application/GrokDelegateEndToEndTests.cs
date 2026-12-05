@@ -206,7 +206,7 @@ public class GrokDelegateEndToEndTests
                 var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
                 var receipt = GrokRulesRefreshService.Receipt(session).ShouldNotBeNull();
                 (await File.ReadAllTextAsync(receipt.Path)).ShouldBe(spec.GrokRulesPayload.Content);
-                var native = await File.ReadAllTextAsync(SessionFile(grokHome, workspace.Path, sessionId, "updates.jsonl"));
+                var native = await LiveFixtureText.ReadWithRetryAsync(SessionFile(grokHome, workspace.Path, sessionId, "updates.jsonl"));
                 native.ShouldContain("read_file");
                 var spillName = $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md";
                 var spilled = await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".antiphon", spillName));
@@ -881,7 +881,7 @@ public class GrokDelegateEndToEndTests
                 && e.Sequence > refinementPrompt.Sequence).ShouldBeTrue();
 
             File.Exists(inputLog).ShouldBeTrue(inputLog);
-            var logged = await File.ReadAllBytesAsync(inputLog);
+            var logged = await LiveFixtureText.ReadBytesWithRetryAsync(inputLog);
             logged.Count(b => b == 0x03).ShouldBe(1);
         }
         finally

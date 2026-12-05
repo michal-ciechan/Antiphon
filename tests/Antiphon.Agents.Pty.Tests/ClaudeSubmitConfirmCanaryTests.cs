@@ -5,6 +5,7 @@ using Antiphon.SessionRunner.Contracts;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Agents.Pty.Tests;
 
@@ -315,7 +316,7 @@ public class ClaudeSubmitConfirmCanaryTests
     private static IEnumerable<string> ReadLinesSafely(string jsonlPath)
     {
         // Claude is appending while we read; skip blanks and anything half-written.
-        foreach (var line in File.ReadAllLines(jsonlPath))
+        foreach (var line in LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath).GetAwaiter().GetResult())
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             var ok = true;

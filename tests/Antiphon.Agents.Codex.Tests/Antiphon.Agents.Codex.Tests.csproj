@@ -51,6 +51,7 @@
     <Compile Include="..\Antiphon.Tests\Agents\ScriptedCodexRunnerClient.cs" Link="TestSupport\ScriptedCodexRunnerClient.cs" />
     <Compile Include="..\Antiphon.Tests\Agents\PtyTempBatch.cs" Link="TestSupport\PtyTempBatch.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\PtyBackendEnvGuard.cs" Link="TestSupport\PtyBackendEnvGuard.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\LiveFixtureText.cs" Link="TestSupport\LiveFixtureText.cs" />
     <Compile Include="..\Antiphon.Tests\ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestSupport\HerdrTestProcess.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />

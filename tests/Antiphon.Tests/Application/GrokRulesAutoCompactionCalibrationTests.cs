@@ -94,7 +94,7 @@ public sealed class GrokRulesAutoCompactionCalibrationTests
         await File.WriteAllTextAsync(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(new {
             started, ended = DateTimeOffset.UtcNow, elapsedSeconds = elapsed.Elapsed.TotalSeconds, process.ExitCode,
             sessionId, receipt, nativeUserRequests = calls, requests = stub.Requests.All.Select(r => new { r.Method, r.Path, bodyLength = r.Body.Length }), acceptance = "calibration only" }));
-        var native = string.Join("\n", Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).Select(File.ReadAllText));
+        var native = string.Join("\n", await Task.WhenAll(Directory.EnumerateFiles(home, "updates.jsonl", SearchOption.AllDirectories).Select(path => LiveFixtureText.ReadWithRetryAsync(path))));
         await File.WriteAllTextAsync(Path.Combine(root, "native-acp.jsonl"), native, ct);
         native.ShouldContain("auto_compact_completed", customMessage: "Only a genuine CLI automatic boundary satisfies calibration; no rows are seeded");
         stub.Requests.All.Any(r => r.Method == "GET" && r.Path == "/api-key"

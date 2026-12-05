@@ -4,6 +4,7 @@ using Antiphon.SessionRunner.Contracts;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Agents.Pty.Tests;
 
@@ -91,7 +92,7 @@ public class ClaudeLocalCommandCanaryTests
                 // Only forks created by THIS run — earlier canary runs leave their own forks behind.
                 if (File.GetLastWriteTimeUtc(candidate) < testStartUtc)
                     continue;
-                var record = ReadUserTexts(candidate).FirstOrDefault(t =>
+                var record = (await ReadUserTextsAsync(candidate)).FirstOrDefault(t =>
                     t.Text.TrimStart().StartsWith("<command-name>/clear", StringComparison.Ordinal));
                 if (record.Text is not null)
                 {
@@ -114,7 +115,7 @@ public class ClaudeLocalCommandCanaryTests
         Console.WriteLine($"FORK JSONL: {forkPath}");
 
         // The original file must NOT contain the command record (fork semantics).
-        ReadUserTexts(jsonlPath!)
+        (await ReadUserTextsAsync(jsonlPath!))
             .Any(t => t.Text.TrimStart().StartsWith("<command-name>/clear", StringComparison.Ordinal))
             .ShouldBeFalse("/clear must fork — its record must not land in the original session file");
         Console.WriteLine($"OBSERVED COMMAND RECORD: {Truncate(commandRecord.Text, 200)}");
@@ -127,7 +128,7 @@ public class ClaudeLocalCommandCanaryTests
 
         // No assistant record (so no turn completion of ANY kind) may follow the command record —
         // the exact absence that stranded working/idle before the fix.
-        CountAssistantLinesAfter(forkPath!, commandRecord.LineIndex).ShouldBe(0,
+        (await CountAssistantLinesAfterAsync(forkPath!, commandRecord.LineIndex)).ShouldBe(0,
             "a local command makes no API call — nothing assistant-shaped may follow its record");
     }
 
@@ -143,11 +144,11 @@ public class ClaudeLocalCommandCanaryTests
     }
 
     /// <summary>All user-record texts in file order (string content or text blocks), with line index.</summary>
-    private static List<(string Text, int LineIndex)> ReadUserTexts(string jsonlPath)
+    private static async Task<List<(string Text, int LineIndex)>> ReadUserTextsAsync(string jsonlPath)
     {
         var results = new List<(string, int)>();
         var index = -1;
-        foreach (var line in File.ReadLines(jsonlPath))
+        foreach (var line in await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath))
         {
             index++;
             if (string.IsNullOrWhiteSpace(line))
@@ -175,11 +176,11 @@ public class ClaudeLocalCommandCanaryTests
         return results;
     }
 
-    private static int CountAssistantLinesAfter(string jsonlPath, int lineIndex)
+    private static async Task<int> CountAssistantLinesAfterAsync(string jsonlPath, int lineIndex)
     {
         var count = 0;
         var index = -1;
-        foreach (var line in File.ReadLines(jsonlPath))
+        foreach (var line in await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath))
         {
             index++;
             if (index <= lineIndex || string.IsNullOrWhiteSpace(line))

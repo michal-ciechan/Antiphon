@@ -9,6 +9,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -244,9 +245,15 @@ public sealed partial class LandDeliveryFixture : IAsyncDisposable
         var prompts = await db.TranscriptEntries.Where(p => p.AgentSessionId == CallerId && p.Kind == TranscriptKinds.UserPrompt && p.Text != null).ToListAsync();
         var header = note.Body.Split('\n')[0];
         prompts.Count(p => p.Text!.Contains(header)).ShouldBe(1);
-        var native = Directory.GetFiles(Path.Combine(Root, "native"), "updates.jsonl", SearchOption.AllDirectories)
-            .SelectMany(File.ReadAllLines).Count(line => NativeUserText(line)?.Contains(header) == true);
+        var native = (await ReadNativeLinesAsync()).Count(line => NativeUserText(line)?.Contains(header) == true);
         native.ShouldBe(1);
+    }
+
+    internal async Task<string[]> ReadNativeLinesAsync()
+    {
+        var paths = Directory.EnumerateFiles(Path.Combine(Root, "native"), "updates.jsonl", SearchOption.AllDirectories);
+        var files = await Task.WhenAll(paths.Select(path => LiveFixtureText.ReadLinesWithRetryAsync(path)));
+        return files.SelectMany(lines => lines).ToArray();
     }
 
     // The native log escapes non-ASCII (a Review header's "·" is ·), so match the decoded text.

@@ -50,8 +50,7 @@ public class DispatchBaseWarningDeliveryE2ETests
             (await db.TranscriptEntries.CountAsync(p => p.AgentSessionId == f.CallerId && p.Kind == TranscriptKinds.UserPrompt
                 && p.Text!.Contains("[dispatch-base "))).ShouldBe(0);
         }
-        Directory.GetFiles(Path.Combine(f.Root, "native"), "updates.jsonl", SearchOption.AllDirectories)
-            .SelectMany(File.ReadAllLines).Count(line => line.Contains("user_message_chunk")
+        (await f.ReadNativeLinesAsync()).Count(line => line.Contains("user_message_chunk")
                 && line.Contains("[dispatch-base ")).ShouldBe(0);
         await f.ReleaseBusyAsync(); await f.AssertDispatchReceiptsAsync(intents);
     }
@@ -72,8 +71,7 @@ public class DispatchBaseWarningDeliveryE2ETests
             (await db.TranscriptEntries.CountAsync(p => p.AgentSessionId == f.CallerId && p.Kind == TranscriptKinds.UserPrompt
                 && (p.Text!.Contains("[dispatch-base ") || p.Text.Contains("kept branch")))).ShouldBe(0);
         }
-        Directory.GetFiles(Path.Combine(f.Root, "native"), "updates.jsonl", SearchOption.AllDirectories)
-            .SelectMany(File.ReadAllLines).Count(line => line.Contains("user_message_chunk")
+        (await f.ReadNativeLinesAsync()).Count(line => line.Contains("user_message_chunk")
                 && (line.Contains("[dispatch-base ") || line.Contains("kept branch"))).ShouldBe(0);
         await f.ReleaseBusyAsync(); await f.AssertDispatchReceiptsAsync(intents);
     }

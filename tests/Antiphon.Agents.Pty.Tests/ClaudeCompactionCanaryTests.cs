@@ -4,6 +4,7 @@ using Antiphon.Agents.Pty;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Agents.Pty.Tests;
 
@@ -105,7 +106,7 @@ public class ClaudeCompactionCanaryTests
         jsonlPath.ShouldNotBeNull($"session JSONL for {sessionId} must exist under ~/.claude/projects");
         Console.WriteLine($"Session JSONL: {jsonlPath}");
 
-        var boundaryLine = ExtractBoundaryLine(jsonlPath!);
+        var boundaryLine = await ExtractBoundaryLineAsync(jsonlPath!);
         boundaryLine.ShouldNotBeNull("the transcript must contain a compact-boundary record");
         Console.WriteLine($"OBSERVED BOUNDARY LINE:\n{boundaryLine}");
 
@@ -114,7 +115,7 @@ public class ClaudeCompactionCanaryTests
         // ASSERT-AND-REPORT (CARD-0041): does a BARE /compact also write the raw typed prompt as a
         // plain user record? The live miss was a /compact WITH arguments, and the plan wants this
         // observed rather than guessed. Reported, not asserted — the fix does not depend on it.
-        var bareRaw = File.ReadLines(jsonlPath!).Count(l => IsRawTypedCompactPrompt(l, "/compact"));
+        var bareRaw = (await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath!)).Count(l => IsRawTypedCompactPrompt(l, "/compact"));
         Console.WriteLine($"BARE /compact raw typed user records: {bareRaw} "
             + "(0 = only the <command-name> wrapper is written for the bare form)");
     }
@@ -170,7 +171,7 @@ public class ClaudeCompactionCanaryTests
         }
         jsonlPath.ShouldNotBeNull($"session JSONL for {sessionId} must exist under ~/.claude/projects");
 
-        var all = File.ReadLines(jsonlPath!).Where(l => !string.IsNullOrWhiteSpace(l)).ToArray();
+        var all = (await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath!)).Where(l => !string.IsNullOrWhiteSpace(l)).ToArray();
         var rawIndex = Array.FindIndex(all, l => IsRawTypedCompactPrompt(l, typed));
         Console.WriteLine($"raw typed record index: {rawIndex} of {all.Length}");
         rawIndex.ShouldBeGreaterThanOrEqualTo(0,
@@ -330,10 +331,10 @@ public class ClaudeCompactionCanaryTests
 
     // The boundary is whatever record marks the compaction in the JSONL. Dump every candidate so a
     // shape change is fully visible in test output, then prefer the explicit system/compact record.
-    private static string? ExtractBoundaryLine(string jsonlPath)
+    private static async Task<string?> ExtractBoundaryLineAsync(string jsonlPath)
     {
         var candidates = new List<(string Line, string Why)>();
-        foreach (var line in File.ReadLines(jsonlPath))
+        foreach (var line in await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath))
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             JsonDocument doc;

@@ -797,8 +797,9 @@ public sealed class HostJqPrerequisiteScriptTests
             {
                 if (fault == "late")
                 {
-                    await f.WaitMarker("ssh-pid");
-                    observer = Process.GetProcessById(int.Parse(File.ReadAllText(f.Root + "/ssh-pid")));
+                    var pidText = await LiveFixtureText.WaitForTextAsync(Path.Combine(f.Root, "ssh-pid"),
+                        static text => text.EndsWith('\n'), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10));
+                    observer = Process.GetProcessById(int.Parse(pidText));
                     observer.StartTime.ToUniversalTime().ShouldBeGreaterThan(DateTime.UtcNow.AddSeconds(-10), "owned child start identity");
                 }
                 var r = await execution;
@@ -1212,7 +1213,8 @@ internal sealed class HostJqFixture : IDisposable
     private string _executingPhase = "check-host-jq";
     internal bool IncludeDestination { get; set; } = true;
     internal string? SyntheticProof { get; set; }
-    internal string Trace => File.Exists(Root + "/trace") ? File.ReadAllText(Root + "/trace") : "";
+    internal string Trace => File.Exists(Root + "/trace")
+        ? LiveFixtureText.ReadWithRetryAsync(Root + "/trace").GetAwaiter().GetResult() : "";
     internal string[] InstallEffects => Trace.Split('\n').Where(x => new[] { "sudo ", "download ", "stage ", "publish ", "unlink " }.Any(x.StartsWith)).ToArray();
     internal string[] Receipts => Observations.Where(x => !x.EndsWith("-refused.json", StringComparison.Ordinal)).ToArray();
     internal string[] RefusalReceipts => Observations.Where(x => x.EndsWith("-refused.json", StringComparison.Ordinal)).ToArray();
@@ -1420,7 +1422,8 @@ internal sealed class HostJqFixture : IDisposable
     }
 
     internal string Control => Root + "/control";
-    internal string Ledger => File.Exists(Control + "/ledger") ? File.ReadAllText(Control + "/ledger") : "";
+    internal string Ledger => File.Exists(Control + "/ledger")
+        ? LiveFixtureText.ReadWithRetryAsync(Control + "/ledger").GetAwaiter().GetResult() : "";
     internal string[] Calls => Trace.Split('\n').Where(x => x.StartsWith("identity-call ")).ToArray();
     internal string OriginalHash { get; private set; } = "";
     internal string ReplacementHash { get; private set; } = "";
@@ -1557,8 +1560,10 @@ internal sealed class HostJqFixture : IDisposable
         {
             foreach (var b in barriers)
             {
-                await WaitMarker("control/" + b.Event + ".ready");
-                var lines = File.ReadAllLines(Control + "/" + b.Event + ".ready");
+                var readyPath = Path.Combine(Control, b.Event + ".ready");
+                var marker = await LiveFixtureText.WaitForTextAsync(readyPath, static text => text.EndsWith('\n'),
+                    TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10));
+                var lines = LiveFixtureText.SplitLines(marker);
                 lines.Length.ShouldBe(1, "fixture barrier exactly one hit: " + b.Event);
                 var fields = lines[0].Split(' ');
                 fields[2].ShouldBe(invocation, "fixture invocation nonce");
@@ -1641,12 +1646,9 @@ internal sealed class HostJqFixture : IDisposable
         while (!File.Exists(Root + "/" + name) && DateTime.UtcNow < deadline) await Task.Delay(10);
         File.Exists(Root + "/" + name).ShouldBeTrue("barrier reached: " + name + Trace);
     }
-    internal async Task WaitTrace(string text, int count)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (Trace.Split(text, StringSplitOptions.None).Length - 1 < count && DateTime.UtcNow < deadline) await Task.Delay(10);
-        (Trace.Split(text, StringSplitOptions.None).Length - 1).ShouldBeGreaterThanOrEqualTo(count, "barrier reached: " + text);
-    }
+    internal Task WaitTrace(string text, int count) => LiveFixtureText.WaitForTextAsync(Root + "/trace",
+        trace => trace.Split(text, StringSplitOptions.None).Length - 1 >= count,
+        TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10));
     internal static bool Alive(int pid) { try { using var p = Process.GetProcessById(pid); return !p.HasExited; } catch (ArgumentException) { return false; } }
     private static string ReplaceOnce(string source, string before, string after)
     {

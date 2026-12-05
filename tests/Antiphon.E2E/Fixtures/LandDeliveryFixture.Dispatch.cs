@@ -385,9 +385,7 @@ public sealed partial class LandDeliveryFixture
             original.Select(i => (i.Id, i.NotificationId, i.WarningKey, i.Body)));
         var prompts = await check.TranscriptEntries.Where(p => p.AgentSessionId == CallerId && p.Kind == TranscriptKinds.UserPrompt).ToListAsync();
         var nativeDir = Path.Combine(Root, "native");
-        var native = (Directory.Exists(nativeDir)
-                ? Directory.GetFiles(nativeDir, "updates.jsonl", SearchOption.AllDirectories).SelectMany(File.ReadAllLines)
-                : [])
+        var native = (Directory.Exists(nativeDir) ? await ReadNativeLinesAsync() : [])
             .Select(line => JsonDocument.Parse(line)).ToList();
         try
         {
@@ -495,7 +493,7 @@ public sealed partial class LandDeliveryFixture
             && p.Text != null && p.Text.Contains(promptMarker))).ShouldBe(0, "no automatic retype may reach the caller");
         var native = Path.Combine(Root, "native");
         if (Directory.Exists(native))
-            Directory.GetFiles(native, "updates.jsonl", SearchOption.AllDirectories).SelectMany(File.ReadAllLines)
+            (await ReadNativeLinesAsync())
                 .Count(line => line.Contains("user_message_chunk", StringComparison.Ordinal)
                     && line.Contains(promptMarker, StringComparison.Ordinal)).ShouldBe(0);
         await File.WriteAllTextAsync(Path.Combine(Root, "unknown-attempt-held.json"), JsonSerializer.Serialize(new

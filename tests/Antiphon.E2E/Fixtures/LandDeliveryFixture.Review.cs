@@ -185,8 +185,7 @@ public sealed partial class LandDeliveryFixture
         var prompts = await observer.TranscriptEntries.AsNoTracking().Where(p =>
             p.AgentSessionId == CallerId && p.Kind == TranscriptKinds.UserPrompt && p.Text != null).ToListAsync();
         prompts.Count(p => p.Text!.Contains("review-evidence=" + evidenceId.ToString("N"))).ShouldBe(1);
-        var native = Directory.GetFiles(Path.Combine(Root, "native"), "updates.jsonl", SearchOption.AllDirectories)
-            .SelectMany(File.ReadAllLines).Count(line => line.Contains("user_message_chunk", StringComparison.Ordinal)
+        var native = (await ReadNativeLinesAsync()).Count(line => line.Contains("user_message_chunk", StringComparison.Ordinal)
                 && line.Contains(evidenceId.ToString("N"), StringComparison.Ordinal));
         native.ShouldBe(1);
         return new ReviewReceipt(stored, wire, evidenceId, sha);

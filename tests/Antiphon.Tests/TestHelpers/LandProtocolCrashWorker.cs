@@ -31,8 +31,9 @@ internal static class LandProtocolCrashWorker
         if (request.Cut != "resume")
         {
             var witness = StartWitness();
-            await File.WriteAllTextAsync(
-                ready + ".witness", witness.Id.ToString(CultureInfo.InvariantCulture));
+            var witnessPath = ready + ".witness";
+            await File.WriteAllTextAsync(witnessPath + ".tmp", witness.Id.ToString(CultureInfo.InvariantCulture));
+            File.Move(witnessPath + ".tmp", witnessPath);
         }
 
         await LandingSafetyHarness.RunCrashWorkerAsync(root, request.TaskId.ToString("D"), request.Cut, ready);

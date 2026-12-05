@@ -143,7 +143,7 @@ public class GrokSignInRuntimeTests
 
             if (File.Exists(inputLog))
             {
-                var typed = await File.ReadAllTextAsync(inputLog);
+                var typed = await LiveFixtureText.ReadWithRetryAsync(inputLog);
                 typed.ShouldBeEmpty("the brief must never be typed into the sign-in screen");
             }
 

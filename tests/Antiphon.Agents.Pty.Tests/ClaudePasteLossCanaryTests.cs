@@ -3,6 +3,7 @@ using System.Text.Json;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Agents.Pty.Tests;
 
@@ -107,7 +108,7 @@ public class ClaudePasteLossCanaryTests
         jsonlPath.ShouldNotBeNull($"session JSONL for {sessionId} must exist under ~/.claude/projects");
         Line($"jsonl={jsonlPath}");
 
-        var userTexts = ReadUserTexts(jsonlPath!);
+        var userTexts = await ReadUserTextsAsync(jsonlPath!);
         Line($"userRecords={userTexts.Count}");
 
         var anyLoss = false;
@@ -200,10 +201,10 @@ public class ClaudePasteLossCanaryTests
     /// Every user text in the transcript, including pasted-content attachments — a large paste is
     /// recorded as an attachment rather than inline, and that is where the body actually lands.
     /// </summary>
-    private static List<string> ReadUserTexts(string jsonlPath)
+    private static async Task<List<string>> ReadUserTextsAsync(string jsonlPath)
     {
         var texts = new List<string>();
-        foreach (var line in File.ReadLines(jsonlPath))
+        foreach (var line in await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath))
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             JsonDocument doc;

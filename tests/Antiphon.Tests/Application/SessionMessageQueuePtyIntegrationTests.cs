@@ -714,7 +714,7 @@ public class SessionMessageQueuePtyIntegrationTests
             await pumping;
 
             // Ground truth: what Claude actually received. Not zero (stranded), not two (re-typed).
-            var prompts = UserPromptsIn(transcriptPath);
+            var prompts = SessionQueueTranscriptPump.FileUserPrompts(transcriptPath);
             prompts.Count.ShouldBe(1,
                 $"the body must reach the transcript exactly once — got {prompts.Count}: "
                 + string.Join(" | ", prompts));
@@ -791,7 +791,7 @@ public class SessionMessageQueuePtyIntegrationTests
                     "the stored baseline is what the next attempt's late-confirm reads");
             }
 
-            UserPromptsIn(transcriptPath).ShouldBeEmpty(
+            SessionQueueTranscriptPump.FileUserPrompts(transcriptPath).ShouldBeEmpty(
                 "nothing was submitted, so nothing may appear in Claude's transcript");
         }
         finally
@@ -889,26 +889,6 @@ public class SessionMessageQueuePtyIntegrationTests
     /// </summary>
     private static Task PumpTranscriptAsync(string path, Guid sessionId, CancellationToken ct)
         => SessionQueueTranscriptPump.RunAsync(path, sessionId, ct);
-
-    /// <summary>The user-prompt texts the fake actually recorded — ground truth, not screen matching.</summary>
-    private static List<string> UserPromptsIn(string transcriptPath)
-    {
-        if (!File.Exists(transcriptPath))
-            return [];
-
-        var prompts = new List<string>();
-        foreach (var line in File.ReadAllLines(transcriptPath))
-        {
-            if (string.IsNullOrWhiteSpace(line))
-                continue;
-            foreach (var part in Antiphon.SessionRunner.TranscriptNormalizer.Normalize(line))
-            {
-                if (part.Kind == Antiphon.SessionRunner.Contracts.TranscriptKinds.UserPrompt)
-                    prompts.Add(part.Text ?? string.Empty);
-            }
-        }
-        return prompts;
-    }
 
     private static async Task CleanupAsync(
         DirectSessionRunnerClient client, Guid sessionId, string cwd, string transcriptPath)

@@ -331,7 +331,7 @@ public sealed class CodexBootWedgeProbeTests
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             diagnostics.Add($"exception={ex.GetType().Name}: {ex.Message}");
-            diagnostics.AddRange(ReadDiagnostics(codexHome, logs));
+            diagnostics.AddRange(await ReadDiagnosticsAsync(codexHome, logs));
             return Persist(new ProbeOutcome(iteration, false, false, string.Join(" | ", diagnostics)));
         }
         finally
@@ -441,7 +441,7 @@ public sealed class CodexBootWedgeProbeTests
         await runtime.SendInputAsync(sessionId, "\x1b", ct);
         await Task.Delay(500, ct);
         await runtime.SendInputAsync(sessionId, "\x03", ct);
-        lines.AddRange(ReadDiagnostics(codexHome, logs));
+        lines.AddRange(await ReadDiagnosticsAsync(codexHome, logs));
         return lines;
     }
 
@@ -513,15 +513,15 @@ public sealed class CodexBootWedgeProbeTests
         }
     }
 
-    private static IReadOnlyList<string> ReadDiagnostics(string codexHome, string logs)
+    private static async Task<IReadOnlyList<string>> ReadDiagnosticsAsync(string codexHome, string logs)
     {
         var lines = new List<string>();
         var tuiLog = Path.Combine(codexHome, "log", "codex-tui.log");
         if (File.Exists(tuiLog))
-            lines.Add("codex-tui-tail=" + Tail(File.ReadAllLines(tuiLog), 40));
+            lines.Add("codex-tui-tail=" + Tail(await LiveFixtureText.ReadLinesWithRetryAsync(tuiLog), 40));
         var ptyLogs = Directory.Exists(logs) ? Directory.EnumerateFiles(logs, "*.log", SearchOption.AllDirectories).ToList() : [];
         if (ptyLogs.Count > 0)
-            lines.Add("pty-log-tail=" + Tail(File.ReadAllLines(ptyLogs[0]), 20));
+            lines.Add("pty-log-tail=" + Tail(await LiveFixtureText.ReadLinesWithRetryAsync(ptyLogs[0]), 20));
         return lines;
     }
 

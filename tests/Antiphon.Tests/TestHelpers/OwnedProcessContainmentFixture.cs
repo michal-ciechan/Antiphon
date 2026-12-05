@@ -51,11 +51,8 @@ internal sealed class OwnedProcessContainmentFixture : IDisposable
     internal async Task ReadyAsync(CancellationToken ct)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "wait");
-        await UntilAsync(() => TryPid("survivor.pid", out _) && TryPid("intermediate.pid", out _), ct);
-        TryPid("survivor.pid", out var survivor);
-        TryPid("intermediate.pid", out var intermediate);
-        SurvivorPid = survivor;
-        IntermediatePid = intermediate;
+        SurvivorPid = await WaitForPidAsync("survivor.pid", ct);
+        IntermediatePid = await WaitForPidAsync("intermediate.pid", ct);
         await UntilAsync(() => !IsAlive(IntermediatePid)
             && LinuxProcOperations.ReadIdentityFile(SurvivorPid) is { Alive: true, ParentPid: var parent }
             && parent != IntermediatePid, ct);
@@ -80,17 +77,17 @@ internal sealed class OwnedProcessContainmentFixture : IDisposable
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "child");
         File.WriteAllText(Path.Combine(DirectoryPath, "spawn"), "go");
-        await UntilAsync(() => TryPid("late.pid", out _), ct);
-        TryPid("late.pid", out var late);
-        LatePid = late;
+        LatePid = await WaitForPidAsync("late.pid", ct);
     }
 
     internal static bool IsAlive(int pid) => LinuxProcOperations.ReadIdentityFile(pid) is { Alive: true };
-    private bool TryPid(string name, out int pid)
+    private async Task<int> WaitForPidAsync(string name, CancellationToken ct)
     {
-        pid = 0;
         var path = Path.Combine(DirectoryPath, name);
-        return File.Exists(path) && int.TryParse(File.ReadAllText(path).Trim(), out pid) && pid > 1;
+        var text = await LiveFixtureText.WaitForTextAsync(path,
+            static value => value.EndsWith('\n') && int.TryParse(value, out var pid) && pid > 1,
+            TimeSpan.FromSeconds(10) - _clock.Elapsed, TimeSpan.FromMilliseconds(10), cancellationToken: ct);
+        return int.Parse(text);
     }
     private async Task UntilAsync(Func<bool> ready, CancellationToken ct)
     {

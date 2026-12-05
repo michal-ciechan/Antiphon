@@ -224,8 +224,9 @@ internal static class CrashWorkerProcess
     private static string? TryReadFile(string path)
     {
         if (!File.Exists(path)) return null;
-        try { return File.ReadAllText(path); }
+        try { return LiveFixtureText.ReadWithRetryAsync(path, TimeSpan.FromMilliseconds(100)).GetAwaiter().GetResult(); }
         catch (IOException) { return null; }
+        catch (TimeoutException) { return null; }
     }
 
     private static bool SafeExited(Process process)
