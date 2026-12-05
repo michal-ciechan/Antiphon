@@ -724,6 +724,55 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     [Test]
+    public async Task A_push_after_claim_cannot_post_an_old_gate_approval_on_the_new_head()
+    {
+        const string id = "A-9";
+        await using var world = await factory.RaceAsync(id);
+        await using (var held = await world.HoldWorkspaceAsync())
+            (await world.Pass("prepare")).ShouldBe(1, id);
+        var approval = await world.PrepareDecidedGateAsync();
+        var read = world.Cuts.Arm("old", "walk-read");
+        var pass = world.Pass("old");
+        await world.ReachAsync(read, pass);
+        var claimed = await world.ReadAsync();
+        claimed.Status.ShouldBe(ReviewRunStatus.Running, id);
+        await world.RefreshAsync();
+        var winner = await world.ReadAsync();
+        winner.Owner.IterationId.ShouldNotBe(claimed.Owner.IterationId, id);
+        var pushedHead = world.HeadSha;
+        pushedHead.ShouldNotBe(approval, id);
+        read.Release();
+        await pass;
+        world.ApprovalSuccesses.ShouldBeEmpty(id + " the abandoned gate cannot approve " + pushedHead);
+        (await world.ReadAsync()).AssertSame(winner, id);
+    }
+
+    [Test]
+    public async Task Reclaimed_template_render_survives_the_losing_executor()
+    {
+        const string id = "A-10";
+        const string winningSteer = "Steer seen by the winning execution";
+        await using var world = await factory.RaceAsync(id);
+        var model = world.Cuts.Arm("old", "categorise");
+        var old = world.Pass("old");
+        await world.ReachAsync(model, old);
+        var prior = await world.ReadAsync();
+        await world.SetSteerAsync(winningSteer);
+        world.ExpireLease();
+        (await world.Pass("winner")).ShouldBe(1, id);
+        var winner = await world.ReadAsync();
+        winner.Status.ShouldBe(ReviewRunStatus.Queued, id);
+        winner.Owner.IterationId.ShouldBe(prior.Owner.IterationId, id);
+        winner.Owner.Version.ShouldNotBe(prior.Owner.Version, id);
+        var artifact = await world.CategoriseArtifactAsync();
+        artifact.ShouldNotBeNull(id).ShouldContain(winningSteer, customMessage: id);
+        model.Release();
+        await old;
+        (await world.CategoriseArtifactAsync()).ShouldBe(artifact, id + " retain the winning execution's render");
+        (await world.ReadAsync()).AssertSame(winner, id);
+    }
+
+    [Test]
     public async Task Failed_park_recovers_the_committed_reviewer()
     {
         const string id = "A-8f";
@@ -952,6 +1001,10 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             await PauseAsync("runner", 0, ct);
         }
 
+        public Task BeforeCategoriseAsync(DecisionRequest request, CancellationToken ct) =>
+            request.Questions.Any(question => question.Name == "change_kind")
+                ? PauseAsync("categorise", 0, ct) : Task.CompletedTask;
+
         private Task PauseAsync(string stage, int pid, CancellationToken ct) =>
             _actor.Value is { } actor && _cuts.TryGetValue((actor, stage), out var cut)
                 ? cut.PauseAsync(pid, ct) : Task.CompletedTask;
@@ -978,6 +1031,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 await PauseAsync("claim-update", pid, ct);
             if (writesThisRun && sql.Contains("i.xmin::text", StringComparison.Ordinal))
                 await PauseAsync("claim-read", pid, ct);
+            if (writesThisRun && sql.Contains("JOIN \"ReviewSubjects\"", StringComparison.Ordinal)
+                && sql.Contains("\"TemplateSnapshotJson\"", StringComparison.Ordinal))
+                await PauseAsync("walk-read", pid, ct);
             if (!writesThisRun || !sql.StartsWith("SELECT 1 FROM \"ReviewRuns\"", StringComparison.Ordinal)
                 || !sql.Contains("FOR NO KEY UPDATE", StringComparison.Ordinal))
                 return;
@@ -1069,7 +1125,18 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         }
     }
 
-    internal sealed class RaceFactory(string checkout, bool kafka, RaceFactory? prior = null) : Factory
+    private sealed class ObservedDecisions(ScriptedDecisions model, RaceCuts cuts) : IDecisionModel
+    {
+        public bool Serves(string dialect) => model.Serves(dialect);
+
+        public async Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            await cuts.BeforeCategoriseAsync(request, ct);
+            return await model.DecideAsync(request, options, ct);
+        }
+    }
+
+    internal sealed class RaceFactory(string checkout, string artifacts, bool kafka, RaceFactory? prior = null) : Factory
     {
         public RaceCuts Cuts { get; } = prior?.Cuts ?? new();
         public ControlledTimeProvider Clock { get; } =
@@ -1083,7 +1150,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         protected override string Checkout => checkout;
         protected override bool UseScriptedGateway => false;
 
-        internal RaceFactory Restart() => new(checkout, kafka, this);
+        internal RaceFactory Restart() => new(checkout, artifacts, kafka, this);
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
@@ -1096,6 +1163,14 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             services.RemoveAll<IReviewAgentRunner>();
             services.AddScoped<IReviewAgentRunner>(provider =>
                 new ObservedRunner(provider.GetRequiredService<DelegationReviewAgentRunner>(), Cuts));
+            services.RemoveAll<IDecisionModel>();
+            services.AddSingleton<IDecisionModel>(new ObservedDecisions(Decisions, Cuts));
+            services.PostConfigure<ReviewDecisionSettings>(options => options.StateTemplates["categorise"] = "{{run.steer}}");
+            services.PostConfigure<ReviewArtifactSettings>(options =>
+            {
+                options.Path = artifacts;
+                options.Prune.Enabled = false;
+            });
             services.PostConfigure<ReviewSettings>(options => options.Auth.Mode = ReviewAuthModes.None);
             services.PostConfigure<ReviewExecutorSettings>(options => options.LeaseSeconds = 30);
             services.PostConfigure<ReviewKafkaEventSettings>(options =>
@@ -1157,6 +1232,9 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         public Guid Id { get; }
         public CancellationToken Token => _deadline.Token;
         public RaceCuts Cuts => _host.Cuts;
+        public string HeadSha => _pr.HeadSha;
+        public string[] ApprovalSuccesses => _pr.Statuses.Where(status => status.Status.Context == ReviewWalk.ApprovalStatusContext
+            && status.Status.State == CodeHostStatusState.Success).Select(status => status.Sha).ToArray();
 
         public RaceWorld(RaceFactory host, HttpClient client, ScriptedPr pr, string pushedHead, string @case, Guid runId)
         {
@@ -1218,6 +1296,37 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         public Task RequestRoundAsync(string actor, string steer) =>
             Act(actor, () => ReviewAsync(service => service.RequestRoundAsync(Id, steer, "fixture", Token)));
+
+        public Task SetSteerAsync(string steer) => InDbAsync(db => db.ReviewRuns.Where(run => run.Id == Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(run => run.SteerPrompt, steer), Token));
+
+        public Task<string> PrepareDecidedGateAsync() => InDbAsync(async db =>
+        {
+            var run = await db.ReviewRuns.Include(row => row.Subject).SingleAsync(row => row.Id == Id, Token);
+            var iteration = (await ReviewIterationClaimQuery.Current(db, Id).SingleAsync(Token)).Iteration;
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = Guid.NewGuid(), RunId = Id, Iteration = iteration, Sequence = 100, NodeId = "human-approve",
+                Kind = ReviewNodeKind.Gate, Status = ReviewNodeStatus.Succeeded, Outcome = "approve",
+            });
+            db.ReviewGates.Add(new ReviewGate
+            {
+                Id = Guid.NewGuid(), RunId = Id, Iteration = iteration, NodeId = "human-approve", Kind = ReviewGateKind.ApprovalGate,
+                Status = ReviewQueueItemStatus.Done, Decision = ReviewGateDecision.Approve, DecidedBy = "fixture",
+                OpenedAt = run.UpdatedAt, DecidedAt = run.UpdatedAt,
+            });
+            await db.SaveChangesAsync(Token);
+            return run.Subject.HeadSha;
+        });
+
+        public Task<string?> CategoriseArtifactAsync() => InDbAsync(async db =>
+        {
+            var run = await db.ReviewRuns.AsNoTracking().Include(row => row.Subject).SingleAsync(row => row.Id == Id, Token);
+            var execution = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(row => row.RunId == Id
+                && row.NodeId == "categorise", Token);
+            return await _host.Services.GetRequiredService<IReviewArtifactStore>().ReadAsync(
+                ReviewArtifactLocation.For(run, execution), 1, ReviewArtifactParts.TemplateRender, Token);
+        });
 
         public async Task<string?> ClosePreviousStatusAsync()
         {
@@ -1763,6 +1872,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         private readonly Dictionary<bool, RaceFactory> _raceHosts = new();
         private ScratchGitRepo? _raceRepo;
+        private DirectoryInfo? _raceArtifacts;
         private string? _raceHead;
         private string? _pushedHead;
         private int _raceNumber = 400;
@@ -1779,7 +1889,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             }
             if (!_raceHosts.TryGetValue(kafka, out var host))
             {
-                host = new RaceFactory(_raceRepo.Path, kafka);
+                _raceArtifacts ??= Directory.CreateTempSubdirectory("review-admission-artifacts-");
+                host = new RaceFactory(_raceRepo.Path, _raceArtifacts.FullName, kafka);
                 _raceHosts.Add(kafka, host);
             }
             await host.ResetAsync();
@@ -1811,6 +1922,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             }
             finally
             {
+                _raceArtifacts?.Delete(recursive: true);
                 _raceRepo?.Dispose();
                 await base.DisposeAsync();
             }
