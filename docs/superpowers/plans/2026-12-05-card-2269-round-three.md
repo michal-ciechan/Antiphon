@@ -14,6 +14,7 @@ The [original verification](2026-12-04-card-2269-disk-admission.md) and
 | V-18 | Dispatch and build admission permit a 25 GiB sample by default, with a 2 GiB emergency floor and the 15% and 8% alerts active. The 30 GiB configuration still holds eligible fresh work and preserves live delivery and completion below the soft floor. |
 | R-10 | Exercise the complete affected classes and the named repository invariants. |
 | R-11 | Read version, runner catalogue, defaults and host telemetry. Verify task-range evidence policy, merge compatibility and OS branch inventory. |
+| R-12 | Preserve the captured launch hold in a delayed alert when an enabled floor held fresh launches. Recheck the runner-refusal and paging cases that failed in the combined selection. |
 
 Every filter names whole classes or exact witness methods. There is no full
 assembly or full Unit selection. The main test build is budgeted at nine minutes
@@ -39,6 +40,8 @@ qualification obligation.
 | CP-20 | RoundThree | `n/a` | client-assets | `npm --prefix client run build` | R-7 | exit 0 | n/a | 3 | true |
 | CP-21 | RoundThree | `tests/Antiphon.E2E -> bin-c2269-r3-contract/` | public-contract | `/*/*/ContractSnapshotTests/*` | R-7 | all selected methods pass | 5 | 7 | true |
 | CP-22 | RoundThree | `tests/Antiphon.Agents.Pty.Tests -> bin-c2269-r3-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-4 | all selected methods pass | 1 | 4 | true |
+| CP-23 | AlertDetail | `tests/Antiphon.Tests -> bin-c2269-r3-alert-final/` | durable-alert-detail | `/*/*/(AlertRoutingTests*)\|(HostStatsPollServiceTests*)/*` | V-3, V-11, V-13, V-16–V-18, R-2, R-12 | both classes pass | 20 | 10 | true |
+| CP-24 | AlertDetail | `CP-23` | exact-rechecks | `/*/*/(PhoneHomeTaskDispatchProjectionTests*)\|(SessionQueueAbandonTests*)/(Refused_runner_task_leaves_no_pushed_branch_or_mirror*)\|(Current_unconfirmed_listings_are_bounded_and_every_row_is_reachable*)` | R-12 | all three cases pass | 3 | 2 | true |
 
 The [unbound candidate controls](../mutations/2026-12-04-card-2269-disk-admission-candidate.md)
 remain pending for SourceLanding Mutation.

@@ -262,9 +262,12 @@ public sealed class HostStatsPollService : BackgroundService
         {
             var free = FormattableString.Invariant($"{disk.FreeBytes / (double)RunnerDiskFloor.BytesPerGiB:0.#} GiB");
             var percent = FormattableString.Invariant($"{100d * disk.FreeBytes / disk.TotalBytes:0.##}%");
+            var holdDetail = _diskPressure?.AdmissionRefusal(id) is not null
+                ? " Fresh launches were held on this runner at the time of this reading."
+                : string.Empty;
             _pendingDiskAlerts.Add(Guid.NewGuid(), new AlertRaise(
                 level, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
-                $"{disk.Path} has {free} free ({percent}).",
+                $"{disk.Path} has {free} free ({percent}).{holdDetail}",
                 $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{level}"));
         }
     }

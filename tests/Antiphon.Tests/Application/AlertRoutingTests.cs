@@ -177,6 +177,7 @@ public class AlertRoutingTests
             {
                 Runners = new() { [host.AllowedRunnerId] = volume },
                 WarnFreeGiB = 60,
+                HoldFreeGiB = 30,
             }), time);
             var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
                 bus, Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
