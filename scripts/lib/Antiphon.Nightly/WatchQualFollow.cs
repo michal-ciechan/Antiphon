@@ -15,6 +15,7 @@ namespace Antiphon.Nightly
     internal sealed class WatchQualFollow(WatchQualOptions options, NightlyHost host, IFileSystem files)
     {
         private const string StateFormat = "antiphon-watch-qual-follow-v1";
+        private const int EncodedTestNameLimit = 200;
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
         private sealed record SavedState(string Format, string RunId, string? Attempt, Dictionary<string, ChunkResult> Chunks);
@@ -49,10 +50,10 @@ namespace Antiphon.Nightly
                 StampIfPresent(files, lockPath);
                 using var lease = files.FileStream.New(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 var saved = LoadState(statePath, schedule);
-                var hasSavedState = saved != null;
                 var state = saved ?? new SavedState(StateFormat, schedule.RunId, schedule.Attempt, new(StringComparer.OrdinalIgnoreCase));
+                var reconciledOnRearm = saved == null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                var exit = Poll(inputs, schedule, heartbeat, state, statePath, first: true, hasSavedState);
+                var exit = Poll(inputs, schedule, heartbeat, state, statePath, first: true, reconciledOnRearm);
                 while (exit == null && !options.Once)
                 {
                     var remaining = _window - Elapsed;
@@ -82,7 +83,7 @@ namespace Antiphon.Nightly
                         continue;
                     }
 
-                    exit = Poll(inputs, schedule, heartbeat, state, statePath, first: false, hasSavedState: true);
+                    exit = Poll(inputs, schedule, heartbeat, state, statePath, first: false, reconciledOnRearm);
                 }
                 return exit ?? 0;
             }
@@ -94,7 +95,7 @@ namespace Antiphon.Nightly
         }
 
         private int? Poll(WatchQualRunFiles inputs, Schedule schedule, Heartbeat heartbeat, SavedState state,
-            string statePath, bool first, bool hasSavedState)
+            string statePath, bool first, HashSet<string>? reconciledOnRearm)
         {
             var errors = new List<string>();
             var terminal = Observe(() => inputs.ReadTerminal(schedule, heartbeat, host), "terminal qualification evidence", errors);
@@ -105,29 +106,49 @@ namespace Antiphon.Nightly
             var minAgeSeconds = first || terminal != null ? 0 : options.MinFileAgeSeconds;
             foreach (var chunk in schedule.Chunks.Values)
             {
-                var observed = Observe(() => inputs.ObserveChunk(chunk, now, minAgeSeconds),
-                    chunk.Name + ".trx or timing", errors);
+                var trx = Observe(() => inputs.ObserveTrx(chunk, now, minAgeSeconds), chunk.Name + ".trx", errors);
+                var timing = Observe(() => inputs.ObserveTiming(chunk), chunk.Name + ".timing.json", errors);
+                // Either source can establish failure on its own. A successful reconciliation
+                // otherwise needs both reads, since a timeout can follow a passing TRX.
+                ChunkObservation? observed = null;
+                if (timing?.FailureReason is { } reason)
+                    observed = (trx ?? ChunkObservation.Pending).WithFailureReason(reason);
+                else if (trx?.IsFailure == true || (trx?.HasTrx == true && timing != null))
+                    observed = trx;
+                else if (trx != null)
+                    observed = timing;
+
                 if (observed != null) chunks.Add(chunk.Name, observed);
             }
-            var changes = chunks.Where(pair => pair.Value.Result != state.Chunks.GetValueOrDefault(pair.Key, ChunkResult.Pending)).ToArray();
-            if (first && hasSavedState)
-                foreach (var (chunk, observation) in changes)
-                {
-                    var previous = state.Chunks.GetValueOrDefault(chunk, ChunkResult.Pending);
+
+            var changes = new List<KeyValuePair<string, ChunkObservation>>();
+            foreach (var (chunk, observation) in chunks)
+            {
+                var previous = state.Chunks.GetValueOrDefault(chunk, ChunkResult.Pending);
+                var firstReconciliation = reconciledOnRearm?.Add(chunk) == true;
+                if (observation.Result == previous) continue;
+                if (firstReconciliation)
                     Emit($"CHANGED-SINCE-LAST-WATCH {chunk} {previous.Status} -> {observation.Result.Status}");
-                }
+                changes.Add(new KeyValuePair<string, ChunkObservation>(chunk, observation));
+            }
 
             var trxDone = chunks.Values.Count(chunk => chunk.HasTrx);
             var failures = false;
             foreach (var (chunk, observation) in changes)
             {
-                if (observation.Failures.Length == 0) continue;
+                if (!observation.IsFailure) continue;
                 failures = true;
-                Emit(FormattableString.Invariant($"FAIL chunk={chunk} failed={observation.Failures.Length} trxDone={trxDone}"));
+                var reason = observation.FailureReason == null ? "" : " reason=" + observation.FailureReason;
+                var counts = observation.Failures.Length == 0
+                    ? "" : FormattableString.Invariant($" failed={observation.Failures.Length} trxDone={trxDone}");
+                Emit($"FAIL chunk={chunk}{counts}{reason}");
                 foreach (var test in observation.Failures)
                 {
+                    var name = EncodeTestName(test.Name, out var truncated);
                     var prefix = string.Concat(test.Message.EnumerateRunes().Take(600).Select(rune => rune.ToString()));
-                    Emit($"TEST chunk={chunk} name={JsonSerializer.Serialize(test.Name)} message={JsonSerializer.Serialize(prefix)}");
+                    var locator = truncated
+                        ? FormattableString.Invariant($" trx={JsonSerializer.Serialize(chunk + ".trx")} resultIndex={test.ResultIndex}") : "";
+                    Emit($"TEST chunk={chunk} name={name} message={JsonSerializer.Serialize(prefix)}{locator}");
                 }
             }
 
@@ -190,11 +211,29 @@ namespace Antiphon.Nightly
             }
 
             foreach (var (chunk, observation) in changes) state.Chunks[chunk] = observation.Result;
-            if (!hasSavedState || changes.Length > 0) SaveState(statePath, state);
+            if ((first && reconciledOnRearm == null) || changes.Count > 0) SaveState(statePath, state);
 
             if (options.Until == "never") return null;
-            if (terminal != null) return terminal.AbortReason != null ? 3 : terminal.Exit == 0 ? 0 : 1;
-            return options.Until == "any-failure" && failures ? 1 : null;
+            if (terminal?.AbortReason != null) return 3;
+            if (options.Until == "any-failure" && failures) return 1;
+            return terminal?.Exit switch { null => null, 0 => 0, _ => 1 };
+        }
+
+        private static string EncodeTestName(string name, out bool truncated)
+        {
+            var encoded = new StringBuilder().Append('"');
+            truncated = false;
+            foreach (var rune in name.EnumerateRunes())
+            {
+                var escaped = JsonEncodedText.Encode(rune.ToString()).ToString();
+                if (encoded.Length + escaped.Length + 1 > EncodedTestNameLimit)
+                {
+                    truncated = true;
+                    break;
+                }
+                encoded.Append(escaped);
+            }
+            return encoded.Append('"').ToString();
         }
 
         private static bool IsOutstanding(Dictionary<string, ChunkObservation> chunks, Chunk chunk) =>

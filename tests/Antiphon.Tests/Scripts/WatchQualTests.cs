@@ -384,6 +384,8 @@ public sealed class WatchQualTests
         var bad = world.Files.Path.Combine(world.Logs, "missing");
         var foreignTiming = world.Files.Path.Combine(world.Logs, "timing-other");
         world.Files.Directory.CreateDirectory(foreignTiming);
+        world.Files.File.WriteAllText(world.Files.Path.Combine(foreignTiming, "active-chunk.json"),
+            """{"format":"antiphon-qualification-active-chunk-v1","state":"Idle","generation":1,"runId":"other","attempt":"1"}""");
         foreach (var (flag, replacement, problem) in new[]
         {
             ("--log-dir", bad, "--log-dir"),
@@ -391,7 +393,7 @@ public sealed class WatchQualTests
             ("--state-file", world.Files.Path.Combine(timing, "watch.json"), "outside observed qualification inputs"),
             ("--heartbeat", bad, "not-found"),
             ("--timing-root", bad, "--timing-root"),
-            ("--timing-root", foreignTiming, "timing root runId"),
+            ("--timing-root", foreignTiming, "expected runId fixture, got other"),
         })
         {
             var args = world.FollowArgs(timing, "--once");
@@ -538,6 +540,8 @@ public sealed class WatchQualTests
         Directory.CreateDirectory(task);
         File.WriteAllText(fixture.PathOf("logs", "dispatch-schedule.json"),
             """{"format":"antiphon-nightly-dispatch-v1","runId":"fixture","entries":[{"suite":"server","chunk":"one"}]}""");
+        File.WriteAllText(fixture.PathOf("logs", "timing-fixture", "active-chunk.json"),
+            """{"format":"antiphon-qualification-active-chunk-v1","state":"Idle","generation":1,"runId":"fixture"}""");
         File.WriteAllText(heartbeat, """{"observedAtUtc":"2026-11-10T12:00:00Z"}""");
         File.WriteAllText(fixture.PathOf("task", "supervisor-identity.json"), """{"runId":"fixture"}""");
         File.WriteAllText(fixture.PathOf("task", "commission-exit.txt"), "0");

@@ -77,8 +77,11 @@ These directions override the cited standing rules in
    carry forward.
 
    `CHANGED-SINCE-LAST-WATCH` announces changes across re-arms before `FAIL` events.
-   Each `FAIL` has one `TEST` line per failing TRX row, with JSON strings for its
-   name and the first 600 characters of its message. `POLLERR` names verification
+   A watchdog timeout or script failure can emit `FAIL` with a reason and zero
+   TRX rows. A TRX failure includes one `TEST` line per failing row. The JSON
+   name field fits in 200 characters, and the message contains the first 600
+   Unicode characters. A truncated name includes `trx` and the one-based
+   `resultIndex` among the file's `UnitTestResult` elements. `POLLERR` names verification
    and read failures. A watch that already started retries transient input errors
    at the next poll. `HANG` compares active elapsed seconds with the chunk's
    planned seconds multiplied by `--hang-factor` (default 2). `STALE` reports

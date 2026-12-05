@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -23,30 +24,42 @@ namespace Antiphon.Nightly
         private static readonly Regex RunName = new(@"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z", RegexOptions.CultureInvariant);
         private static readonly Regex SuiteName = new(@"\A[a-z0-9][a-z0-9-]{0,40}\z", RegexOptions.CultureInvariant);
         private static readonly Regex ChunkName = new(@"\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z", RegexOptions.CultureInvariant);
+        private static readonly string[] TrxFailureCounters = ["failed", "error", "timeout", "aborted"];
 
         private readonly string _taskDir = files.Path.GetDirectoryName(heartbeatPath)!;
         private readonly Dictionary<string, (string Stamp, ChunkObservation Observation)> _trx = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (string Stamp, ChunkObservation Observation)> _timings = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (string Stamp, Dictionary<string, double> Costs)> _plans = new(StringComparer.Ordinal);
         private (string Stamp, JsonElement Value)? _summary;
 
         internal sealed record Chunk(string Suite, string Id)
         {
             public string Name => Suite + "-" + Id;
+            public bool IsCommand => this is { Id: "all", Suite: "client" or "scripts" };
         }
 
         internal sealed record Schedule(string RunId, string? Attempt, Dictionary<string, Chunk> Chunks);
         internal sealed record Heartbeat(DateTime Stamp, JsonElement? Supervisor);
         internal sealed record RunningChunk(Chunk Chunk, DateTime Started, string Generation);
         internal sealed record Terminal(int Exit, bool TestsPassed, bool CoverageComplete, string? AbortReason = null);
-        internal sealed record TestFailure(string Name, string Message);
+        internal sealed record TestFailure(string Name, string Message, int ResultIndex);
         internal sealed record ChunkResult(string Status, string? FailureDigest = null)
         {
             public static readonly ChunkResult Pending = new("pending");
         }
 
-        internal sealed record ChunkObservation(ChunkResult Result, bool HasTrx, TestFailure[] Failures, RunningChunk? Running = null)
+        internal sealed record ChunkObservation(ChunkResult Result, bool HasTrx, TestFailure[] Failures,
+            RunningChunk? Running = null, string? FailureReason = null)
         {
             public static readonly ChunkObservation Pending = new(ChunkResult.Pending, false, []);
+            public bool IsFailure => Result.Status == "failed";
+
+            public ChunkObservation WithFailureReason(string reason)
+            {
+                var evidence = Failures.Length == 0 ? reason : reason + ":" + Result.FailureDigest;
+                var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evidence)));
+                return this with { Result = new ChunkResult("failed", digest), FailureReason = reason };
+            }
         }
 
         internal Schedule ReadSchedule()
@@ -56,7 +69,7 @@ namespace Antiphon.Nightly
             var runId = StringField(record, "runId");
             if (StringField(record, "format") != "antiphon-nightly-dispatch-v1" || runId == null || !RunName.IsMatch(runId)
                 || Member(record, "entries") is not { ValueKind: JsonValueKind.Array } entries
-                || (entries.GetArrayLength() == 0 && Member(record, "preparationComplete")?.ValueKind != JsonValueKind.False))
+                || (entries.GetArrayLength() == 0 && Member(record, "preparationComplete")?.ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
                 throw new InvalidDataException(path + ": invalid qualification dispatch schedule (format, runId or entries).");
 
             var chunks = new Dictionary<string, Chunk>(StringComparer.OrdinalIgnoreCase);
@@ -89,13 +102,8 @@ namespace Antiphon.Nightly
 
         internal void VerifyTimingRoot(Schedule schedule)
         {
-            var name = files.Path.GetFileName(timingRoot);
-            var expectedName = "timing-" + schedule.RunId;
-            if (name.StartsWith("timing-", StringComparison.Ordinal) && name != expectedName)
-                throw new InvalidDataException(timingRoot + ": timing root runId differs from " + schedule.RunId + ".");
-
-            var bound = name == expectedName && OperatorRcStatus.SamePath(files, files.Path.GetDirectoryName(timingRoot), logDir);
-            foreach (var leaf in new[] { Dispatch, "groups-planned-index.json", Active })
+            var bound = false;
+            foreach (var leaf in new[] { "groups-planned-index.json", Active })
             {
                 var path = files.Path.Combine(timingRoot, leaf);
                 var record = ReadRecord(files, path);
@@ -104,8 +112,28 @@ namespace Antiphon.Nightly
                 bound = true;
             }
 
-            if (!bound)
+            if (!bound && !JournalBindsTimingRoot(schedule))
                 throw new InvalidDataException(timingRoot + ": no qualification timing record binds this root to runId " + schedule.RunId + ".");
+        }
+
+        private bool JournalBindsTimingRoot(Schedule schedule)
+        {
+            // The producer opens this journal before dispatch, even when no chunks are scheduled.
+            var journal = TestPhaseJournal.JournalRoot(timingRoot);
+            var path = files.Path.Combine(journal, "current.json");
+            var pointer = ReadRecord(files, path);
+            if (pointer == null) return false;
+            var generation = StringField(pointer, "generation");
+            if (!Guid.TryParseExact(generation, "N", out _)
+                || !OperatorRcStatus.SamePath(files, StringField(pointer, "timingRoot"), timingRoot))
+                throw new InvalidDataException(path + ": invalid timing journal binding.");
+
+            path = files.Path.Combine(journal, generation!, "metadata.json");
+            var metadata = ReadRecord(files, path, required: true);
+            RequireRun(metadata, schedule, path);
+            if (StringField(metadata, "generation") != generation)
+                throw new InvalidDataException(path + ": generation differs from timing journal pointer.");
+            return true;
         }
 
         internal bool StatePathOverlapsInputs(string path)
@@ -118,15 +146,13 @@ namespace Antiphon.Nightly
                        .Any(leaf => OperatorRcStatus.SamePath(files, path, files.Path.Combine(_taskDir, leaf)));
         }
 
-        internal ChunkObservation? ObserveChunk(Chunk chunk, DateTime now, int minAgeSeconds)
+        internal ChunkObservation? ObserveTrx(Chunk chunk, DateTime now, int minAgeSeconds)
         {
             var path = files.Path.Combine(logDir, chunk.Name + ".trx");
             var stamp = StampIfPresent(files, path);
             if (stamp == null)
             {
                 _trx.Remove(chunk.Name);
-                if (chunk is { Id: "all", Suite: "client" or "scripts" })
-                    return ObserveCommand(chunk);
                 return ChunkObservation.Pending;
             }
 
@@ -137,33 +163,82 @@ namespace Antiphon.Nightly
             using var stream = OpenSharedRead(files, path);
             using var xml = XmlReader.Create(stream, WatchQual.TrxReaderSettings());
             var (document, ns) = WatchQual.ReadCompleteTrx(xml);
-            var failed = document.SelectNodes(WatchQual.FailedResults, ns)!.Cast<XmlElement>()
-                .Select(row => new TestFailure(row.GetAttribute("testName"), row.SelectSingleNode("t:Output/t:ErrorInfo/t:Message", ns)?.InnerText ?? ""))
+            var failed = document.SelectNodes(WatchQual.FailedResults, ns)!.Cast<XmlElement>().ToHashSet();
+            var rows = document.SelectNodes("//t:UnitTestResult", ns)!.Cast<XmlElement>().ToArray();
+            var failures = rows.Select((row, index) => (Row: row, Index: index + 1))
+                .Where(result => failed.Contains(result.Row))
+                .Select(result => new TestFailure(result.Row.GetAttribute("testName"),
+                    result.Row.SelectSingleNode("t:Output/t:ErrorInfo/t:Message", ns)?.InnerText ?? "", result.Index))
                 .ToArray();
-            var hasPassed = document.SelectSingleNode("//t:UnitTestResult[@outcome='Passed']", ns) != null;
-            var digest = failed.Length == 0 ? null : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(failed)));
-            var result = new ChunkResult(failed.Length > 0 ? "failed" : hasPassed ? "passed" : "completed", digest);
+
+            ChunkObservation observation;
+            if (failures.Length > 0)
+            {
+                // Retain the existing state digest for row failures. The index only locates the full result.
+                var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                    failures.Select(row => new { row.Name, row.Message }))));
+                observation = new ChunkObservation(new ChunkResult("failed", digest), true, failures);
+            }
+            else
+            {
+                var hasPassed = rows.Any(row => row.GetAttribute("outcome") == "Passed");
+                observation = new ChunkObservation(new ChunkResult(hasPassed ? "passed" : "completed"), true, []);
+                var summary = (XmlElement)document.SelectSingleNode("/t:TestRun/t:ResultSummary", ns)!;
+                var counters = (XmlElement?)summary.SelectSingleNode("t:Counters", ns);
+                if (summary.GetAttribute("outcome") is not ("Completed" or "Passed")
+                    || TrxFailureCounters.Any(name => ReadTrxCounter(counters, name) > 0))
+                    observation = observation.WithFailureReason("trx-summary-failed");
+                else if (!chunk.IsCommand && ReadTrxCounter(counters, "executed") == 0)
+                    observation = observation.WithFailureReason("no-tests-executed");
+            }
+
             VerifyStamp(path, stamp);
-            var observation = new ChunkObservation(result, true, failed);
             _trx[chunk.Name] = (stamp, observation);
             return observation;
         }
 
-        private ChunkObservation ObserveCommand(Chunk chunk)
+        private static int? ReadTrxCounter(XmlElement? counters, string name)
+        {
+            if (counters == null || !counters.HasAttribute(name)) return null;
+            if (int.TryParse(counters.GetAttribute(name), NumberStyles.None, CultureInfo.InvariantCulture, out var count)) return count;
+            throw new InvalidDataException("invalid TRX counter " + name + ".");
+        }
+
+        internal ChunkObservation ObserveTiming(Chunk chunk)
         {
             var path = files.Path.Combine(logDir, chunk.Name + ".timing.json");
-            var timing = ReadRecord(files, path);
-            if (timing == null) return ChunkObservation.Pending;
+            var stamp = StampIfPresent(files, path);
+            if (stamp == null)
+            {
+                _timings.Remove(chunk.Name);
+                return ChunkObservation.Pending;
+            }
+            if (_timings.TryGetValue(chunk.Name, out var cached) && cached.Stamp == stamp) return cached.Observation;
+
+            var timing = ReadRecord(files, path, required: true);
             if (ReadChunkIdentity(timing, path) != chunk)
-                throw new InvalidDataException(path + ": command timing belongs to another chunk.");
+                throw new InvalidDataException(path + ": timing belongs to another chunk.");
             var phase = StringField(timing, "lastPhase");
-            if (phase == "timeout" || (phase == "complete" && Time(Member(timing, "completedAt")) != null))
-                return new ChunkObservation(new ChunkResult("completed"), false, []);
-            if (phase == null || phase == "complete")
-                throw new InvalidDataException(path + ": invalid command timing completion.");
-            if (Time(Member(timing, "startedAt")) is DateTime started)
-                return new ChunkObservation(ChunkResult.Pending, false, [], new RunningChunk(chunk, started, chunk.Name));
-            return ChunkObservation.Pending;
+            var observation = ChunkObservation.Pending;
+            if (phase == "timeout")
+                observation = observation.WithFailureReason("timeout");
+            else if (phase == "complete")
+            {
+                if (Time(Member(timing, "completedAt")) == null)
+                    throw new InvalidDataException(path + ": invalid timing completion.");
+                if (StringField(timing, "why") == "script-failed")
+                    observation = observation.WithFailureReason("script-failed");
+                else if (chunk.IsCommand)
+                    observation = new ChunkObservation(new ChunkResult("completed"), false, []);
+            }
+            else if (phase == null)
+                throw new InvalidDataException(path + ": invalid timing phase.");
+            else if (chunk.IsCommand && Time(Member(timing, "startedAt")) is DateTime started)
+                observation = observation with { Running = new RunningChunk(chunk, started, chunk.Name) };
+
+            VerifyStamp(path, stamp);
+            _timings[chunk.Name] = (stamp, observation);
+            return observation;
         }
 
         internal RunningChunk? ReadRunningChunk(Schedule schedule)
