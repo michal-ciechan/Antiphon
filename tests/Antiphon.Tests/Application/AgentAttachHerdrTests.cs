@@ -717,6 +717,7 @@ public class AgentAttachHerdrTests
         // CARD-0664 A8: admission is live in this harness; CleanupAsync removes its temp-root rows.
         services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
         services.AddScoped<WorkspaceUseAdmission>();
+        services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
 
         var provider = services.BuildServiceProvider();
         var scope = provider.CreateScope();

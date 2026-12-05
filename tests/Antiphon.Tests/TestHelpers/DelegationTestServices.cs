@@ -132,6 +132,7 @@ internal static class DelegationTestServices
         services.TryAddScoped<DispatchBaseWarningIntentService>();
         services.TryAddScoped<IWorkspaceReservationJournal, Antiphon.Server.Infrastructure.Data.WorkspaceReservationJournal>();
         services.TryAddScoped<IRetirementCommandJournal, Antiphon.Server.Infrastructure.Data.RetirementCommandJournal>();
+        services.TryAddScoped<IWorkspaceUseAdmissionStore, Antiphon.Server.Infrastructure.Data.WorkspaceUseAdmissionStore>();
         services.TryAddScoped<WorkspaceUseAdmission>();
         services.TryAddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         services.TryAddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();

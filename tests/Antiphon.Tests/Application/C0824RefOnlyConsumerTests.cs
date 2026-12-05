@@ -131,7 +131,7 @@ public sealed class C0824RefOnlyConsumerTests
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(f.Schema.ConnectionString)));
         await using var provider = services.BuildServiceProvider();
         var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
-        var admission = new WorkspaceUseAdmission(journal, f.Db);
+        var admission = new WorkspaceUseAdmission(journal, new WorkspaceUseAdmissionStore(f.Db));
         var ownerOne = await admission.RequireConsumerAsync(new(first, WorkspaceReservationKind.Launch, f.Task.Id), default);
         var ownerTwo = await admission.RequireConsumerAsync(new(second, WorkspaceReservationKind.Launch, other.Id), default);
         ownerOne.TaskId.ShouldBe(f.Task.Id); ownerTwo.TaskId.ShouldBe(other.Id);

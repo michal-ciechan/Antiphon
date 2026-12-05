@@ -1,24 +1,17 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
-using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Shared workspace-use fence. Callers pass coordinates; this never holds a row lock across Git.</summary>
 public sealed class WorkspaceUseAdmission(
     IWorkspaceReservationJournal journal,
-    AppDbContext db,
-    ILogger<WorkspaceUseAdmission>? logger = null,
-    IOptions<WorkspaceAdmissionSettings>? admissionSettings = null)
+    IWorkspaceUseAdmissionStore store,
+    ILogger<WorkspaceUseAdmission>? logger = null)
 {
-    internal WorkspaceReservationJournal.AdmissionLock MeasureAdmissionLock() => new(admissionSettings, logger);
-
     /// <summary>Admits one consumer and returns its reservation (CARD-0664: callers may release it).</summary>
     public async Task<WorkspaceReservationSnapshot> RequireConsumerAsync(WorkspaceReservationCommand command, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
@@ -76,25 +69,15 @@ public sealed class WorkspaceUseAdmission(
 
     public async Task<bool> HasLiveTaskConsumerAsync(string path, string branch, Guid retiringTaskId, CancellationToken ct)
     {
-        var live = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.Id != retiringTaskId && Live.Contains(t.Status))
-            .Select(t => new { t.Id, t.WorktreePath, t.WorkingDirectory, t.WorktreeBranch })
-            .ToListAsync(ct);
+        var live = await store.ListLiveTaskWorkspacesAsync(retiringTaskId, ct);
         return live.Any(t => Overlaps(t.WorktreePath ?? t.WorkingDirectory, path)
             || string.Equals(BranchName(t.WorktreeBranch), BranchName(branch), StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<bool> HasLiveSessionOwnerAsync(string path, CancellationToken ct)
     {
-        var sessions = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping)
-            .Select(s => s.Cwd)
-            .ToListAsync(ct);
-        var agents = await db.Agents.AsNoTracking()
-            .Where(a => a.Status == AgentStatus.Running || a.PoolIdleSince != null)
-            .Select(a => a.WorkingDirectory)
-            .ToListAsync(ct);
-        return sessions.Concat(agents).Any(p => !string.IsNullOrWhiteSpace(p) && Overlaps(p, path));
+        var owners = await store.ListLiveOwnerPathsAsync(ct);
+        return owners.Any(p => !string.IsNullOrWhiteSpace(p) && Overlaps(p, path));
     }
 
     public bool Overlaps(string? candidate, string path)
@@ -111,9 +94,6 @@ public sealed class WorkspaceUseAdmission(
             return false;
         }
     }
-
-    private static readonly AgentTaskStatus[] Live =
-        [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
 
     private static string BranchName(string? value) =>
         string.IsNullOrWhiteSpace(value) ? ""

@@ -84,7 +84,7 @@ public sealed class ChannelOutboundRecoveryTests
         var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [root] }), new MockEventBus(),
             new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
-            workspaceUse: new WorkspaceUseAdmission(journal, db));
+            workspaceUse: new WorkspaceUseAdmission(journal, new WorkspaceUseAdmissionStore(db)));
         var producer = new FakeAntiphonMessagingClient();
         var outbound = Options.Create(new ChannelOutboundSettings
         {

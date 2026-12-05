@@ -539,6 +539,7 @@ public class AgentSessionLaunchFailureTests
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
+            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
             services.AddSingleton(Options.Create(new WorkspaceAdmissionSettings { LockTimeoutMilliseconds = 100 }));
         });
         var cardId = await fixture.CreateCardAsync();
@@ -599,6 +600,7 @@ public class AgentSessionLaunchFailureTests
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
+            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
         }, database.ConnectionString, timeProvider: clock);
         var cardId = await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
@@ -685,6 +687,7 @@ public class AgentSessionLaunchFailureTests
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
+            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
         }, database.ConnectionString);
         var card = await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
@@ -746,6 +749,7 @@ public class AgentSessionLaunchFailureTests
             services.AddSingleton<IAgentProtocolAdapterFactory>(factory);
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
+            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
         }, database.ConnectionString);
         var cardId = await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
@@ -919,6 +923,7 @@ public class AgentSessionLaunchFailureTests
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
+            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
         }, database.ConnectionString);
         var cardId = await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();

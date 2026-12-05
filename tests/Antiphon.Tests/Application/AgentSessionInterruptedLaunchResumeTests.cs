@@ -485,6 +485,7 @@ public class AgentSessionInterruptedLaunchResumeTests
                     {
                         s.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
                         s.AddScoped<WorkspaceUseAdmission>();
+                        s.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
                         s.AddSingleton(Options.Create(new WorkspaceAdmissionSettings { LockTimeoutMilliseconds = 100 }));
                     }
                 },

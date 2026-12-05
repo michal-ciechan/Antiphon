@@ -109,7 +109,7 @@ public sealed class WorkspaceAdmissionContentionTests
         var journalLogger = new RecordingLogger<WorkspaceReservationJournal>();
         var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System, logger: journalLogger);
-        var admission = new WorkspaceUseAdmission(journal, db);
+        var admission = new WorkspaceUseAdmission(journal, new WorkspaceUseAdmissionStore(db));
         var command = new WorkspaceReservationCommand(
             WorkspaceReservationKey.For(Path.GetTempPath(), "workspace-admission-test", null),
             WorkspaceReservationKind.Launch);

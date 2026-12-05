@@ -298,6 +298,7 @@ public class SessionGenerationExitTests
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)));
         services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
         services.AddScoped<WorkspaceUseAdmission>();
+        services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
         await using var provider = services.BuildServiceProvider();
         var runtime = new AgentSessionRuntime(
             new MockEventBus(),

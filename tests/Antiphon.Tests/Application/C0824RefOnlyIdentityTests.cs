@@ -351,7 +351,7 @@ public sealed class C0824RefOnlyIdentityTests
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var journal = scope.ServiceProvider.GetRequiredService<IWorkspaceReservationJournal>();
-        var admission = new WorkspaceUseAdmission(journal, db);
+        var admission = new WorkspaceUseAdmission(journal, new WorkspaceUseAdmissionStore(db));
         var lc = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(left, CancellationToken.None);
         var rc = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(right, CancellationToken.None);
         var lk = WorkspaceReservationKey.For(lc.IdentityPath, lc.FullRef, left.RepoPath!);
