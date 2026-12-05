@@ -29,4 +29,7 @@ public enum DeliveryVerdict
     /// The message is canceled; retrying it would point the agent at a file nobody can write.
     /// </summary>
     SpillBodyMissing = 10,
+
+    /// <summary>The automatic arm's generation ended while its command might have reached the terminal.</summary>
+    Uncertain = 11,
 }

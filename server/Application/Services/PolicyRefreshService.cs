@@ -507,6 +507,11 @@ public sealed class PolicyRefreshService
 
         var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
         var queueBusy = await HasBlockingQueueRowAsync(db, sessionId, stoppedForRefresh, ct);
+        if (queueBusy && scope.ServiceProvider.GetService<RemoteControlRecoveryService>() is { } recovery
+            && await recovery.ReconcileEndedArmSubmissionsAsync(sessionId, ct))
+        {
+            queueBusy = await HasBlockingQueueRowAsync(db, sessionId, stoppedForRefresh, ct);
+        }
         var idleTooRecent = !force && !stoppedForRefresh && !await HasBeenIdleLongEnoughAsync(db, sessionId, ct);
         var cooldown = !force
             && (RecentlyAttempted(agent.Id, UtcNow())

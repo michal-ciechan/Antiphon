@@ -295,10 +295,12 @@ public class PolicyRefreshServiceTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Policy_refresh_releases_interrupted_remote_control_arm_after_generation_ends(bool supervisorResumes)
+    [Arguments("stopped")]
+    [Arguments("resumed")]
+    [Arguments("legacy-superseded")]
+    public async Task Policy_refresh_releases_interrupted_remote_control_arm_after_generation_ends(string recovery)
     {
+        var supervisorResumes = recovery != "stopped";
         await using var rc = await CreateRemoteControlHarnessAsync();
         var h = rc.Inner;
         await SeedRelaunchReadyAsync(h);
@@ -338,6 +340,18 @@ public class PolicyRefreshServiceTests
             rc.Runner.Bind(h.SessionId, adapter, resumed.StartedAt);
             h.Runtime.SetTestTranscriptBound(h.SessionId, true);
             await h.Queue.FlushSessionAsync(h.SessionId, default);
+            var recovered = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == armId);
+            recovered.Status.ShouldBe(QueuedMessageStatus.Sent);
+            recovered.MaintenanceSlotActive.ShouldBeFalse();
+            recovered.DeliveryVerdict.ShouldBe(DeliveryVerdict.Uncertain);
+            if (recovery == "legacy-superseded")
+            {
+                // Model the receipt saved by the prior executor after it closed the slot.
+                await db.SessionQueuedMessages.Where(m => m.Id == armId)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(m => m.DeliveryVerdict, (DeliveryVerdict?)null)
+                        .SetProperty(m => m.DeliveryVerdictAt, (DateTime?)null));
+            }
             await File.WriteAllTextAsync(Path.Combine(h.TempRoot, "workspace", "AGENTS.md"), "floor v3\n");
         }
 
@@ -358,9 +372,8 @@ public class PolicyRefreshServiceTests
         settled.MaintenanceResult.ShouldBe(RemoteControlArmResult.SupersededGeneration);
         settled.MaintenanceSlotActive.ShouldBeFalse();
         settled.SubmissionStartedAt.ShouldBe(submitted.SubmissionStartedAt);
-        settled.DeliveryVerdict.ShouldNotBeNull();
-        settled.DeliveryVerdict.ShouldNotBe(DeliveryVerdict.Delivered);
-        settled.DeliveryVerdict.ShouldNotBe(DeliveryVerdict.LateConfirmed);
+        settled.DeliveryVerdict.ShouldBe(DeliveryVerdict.Uncertain);
+        settled.DeliveryVerdictAt.ShouldNotBeNull();
         settled.DeliveryAttempts.ShouldBe(0);
         rc.Runner.ConditionalCalls.ShouldBeEmpty();
         rc.Runner.RawInputs.ShouldBeEmpty();
@@ -413,6 +426,9 @@ public class PolicyRefreshServiceTests
             await WaitForLaunchAsync(h);
         }
 
+        rc.Recovery.HoldDuringIo = null;
+        (await rc.ExecuteAsync(armId)).ShouldBe(RemoteControlArmResult.SubmissionStarted);
+        rc.Runner.ConditionalCalls.ShouldBeEmpty();
         await using var db = CreateContext();
         var live = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
         live.Status.ShouldBe(SessionStatus.Running);
@@ -422,6 +438,7 @@ public class PolicyRefreshServiceTests
         var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == armId);
         pending.Status.ShouldBe(QueuedMessageStatus.Pending);
         pending.MaintenanceResult.ShouldBe(RemoteControlArmResult.SubmissionStarted);
+        pending.SubmissionStartedAt.ShouldNotBeNull();
         pending.MaintenanceSlotActive.ShouldBeTrue();
         pending.DeliveryVerdict.ShouldBeNull();
     }

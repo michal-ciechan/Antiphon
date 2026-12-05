@@ -48,7 +48,14 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-23 | Round 4 repairs | CP-22 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | each class executes, 0 failed | 4 | 5 |
 | CP-24 | Round 4 repairs | `tests/Antiphon.Tests.Invariants -> bin-c2248-r4-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
 | CP-25 | Round 4 repairs | CP-22 (-NoBuild) | input-delivery-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)/*` | R-3 | each class executes, 0 failed | 9 | 7 |
-| CP-26 | Round 5 witness | `tests/Antiphon.Tests -> bin-c2248-r5-red/` | interrupted-arm-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Policy_refresh_releases_interrupted_remote_control_arm_after_generation_ends` | V-12 | both cases fail because Refresh now refuses the ended arm | 2 | 11 |
+| CP-26 | Round 5 witness | `tests/Antiphon.Tests -> bin-c2248-r5-red/` | interrupted-arm-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Policy_refresh_releases_interrupted_remote_control_arm_after_generation_ends` | V-12 | stopped refresh is refused and supervisor boot cancels the interrupted arm | 2 | 11 |
+| CP-27 | Round 5 repair | `tests/Antiphon.Tests -> bin-c2248-r5-green/` | arm-and-standing-integrations | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests)\|(PolicyRefreshServiceTests)\|(StandingSessionSwitchConcurrencyTests)\|(RemoteControlMaintenanceQueueTests)\|(RemoteControlRecoveryTests)\|(RemoteControlRecoveryPtyIntegrationTests)/*` | V-1 through V-6, V-8 through V-13 | six classes execute, 0 failed | 172 | 14 |
+| CP-28 | Round 5 repair | CP-27 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests)\|(PlanCheckpointClassSelectionGuardTests)\|(LiveLaneGateScanInvariantTests)\|(LiveLaneInventoryInvariantTests)\|(TaskPlatformGuidanceTests)\|(C1729LayeringGuardTests)/*` | R-3, R-6 | six classes execute, 0 failed | 6 | 5 |
+| CP-29 | Round 5 repair | `tests/Antiphon.Tests.Invariants -> bin-c2248-r5-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
+| CP-30 | Round 5 repair | CP-27 (-NoBuild) | delivery-impact | `/*/*/(AgentTaskMidTurnRefineTests)\|(AttentionServiceTests)\|(CodexCliObservationGapTests)\|(GrokRulesCompactionRecoveryTests)\|(GrokRulesReadyOrderingTests)\|(LandRefusalDeliveryWitnessTests)\|(PhoneHomeOutageMentionTests)\|(SessionMessageQueuePhoneHomeDropTests)\|(SessionQueueAbandonTests)\|(CodexBootPointerCanaryTests)/*` | R-3, R-7 | ten classes execute, 0 failed | 10 | 8 |
+| CP-31 | Round 5 repair | `tests/Antiphon.E2E -> bin-c2248-r5-contracts/` | contracts-impact | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-5 | six API contracts, 0 failed | 6 | 12 |
+| CP-32 | Round 5 repair | `tests/Antiphon.Server.Persistence.Tests -> bin-c2248-r5-model/` | persistence-impact | `/*/Antiphon.Tests.Migrations/(AppDbContextModelTests)\|(SessionTranscriptSummaryMigrationInvariantTests)/*` | R-7 | two classes execute, 0 failed | 2 | 8 |
+| CP-33 | Round 5 repair | CP-31 (-NoBuild) | windows-delivery-impact | `/*/Antiphon.E2E/AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4` | R-7 | Windows only, both crash cuts execute, 0 failed | 2 | 5 |
 
 ### Pending positive control
 
@@ -97,3 +104,15 @@ Review `50fa20d7` reviewed `196108263b4f1f934a36509630069ee635f35598`. CP-20 and
 | V-11 | The sweep skips and forced Refresh now returns 409 for a stopped policy generation with a Pending automatic arm whose submission began before its outcome was saved. The generation and maintenance row remain intact. | CP-21, CP-22 |
 
 The red witnesses share one build. The integration and named guard rows reuse one green build. The fixture cleanup guard uses the server-free invariant project. Each database-backed test run uses the shared PostgreSQL fixture. All selections bound their classes and methods. Both repairs run before OS-specific launch or terminal I/O.
+
+## Round 5 repair
+
+Review `a6ba5b4f` reviewed `9219a451e1bae8b91668d9591ce06a7b56bc0bef`. CP-1 through CP-25 describe historical executions and selections. CP-26 binds the new red witnesses to the pre-fix source. CP-27 through CP-33 select current integration classes, named invariants and matching impact rows. CP-33 is the Windows-only selection in the delivery impact table. The class runs share the PostgreSQL fixture per host process. CP-28 and CP-30 reuse CP-27's build. CP-33 reuses CP-31's build when run on Windows. The estimates are provisional. The test and build receipts record actual costs.
+
+| ID | Acceptance | Evidence |
+|---|---|---|
+| V-12 | A stopped or superseded automatic arm with committed submission intent closes its maintenance slot with an uncertain verdict. The supervisor keeps the conversation, and the next policy refresh delivers exactly one complete policy prompt. A superseded row written by the previous executor also releases the guard. No path replays the arm. | CP-26, CP-27 |
+| V-13 | The sweep skips and Refresh now returns 409 while the current running generation's submission is active. Trying the same request after the executor stops cannot write the command again in that generation. This replaces V-11's historical expectation for a stopped generation. | CP-27 |
+| R-7 | Inspect queue lock ownership, conditional generation reconciliation, boot cleanup and the refresh gate. Verify the matched ordinary delivery, Codex pointer, Windows crash-cut and persistence model cases. | Source inspection, CP-27, CP-30, CP-32, CP-33 |
+
+The repair is shared queue state and policy admission. The OS-specific runner factories, bridge probes and terminal write branches retain their existing selection inputs.
