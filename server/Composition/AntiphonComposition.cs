@@ -585,6 +585,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WorkflowTemplateService>();
         builder.Services.AddScoped<WorkspaceHookService>();
         builder.Services.AddScoped<AgentSessionService>();
+        // GitHub #147: a session's stored transcript as an OTLP/JSONL trace.
+        builder.Services.AddScoped<SessionTranscriptTraceService>();
         builder.Services.AddScoped<AgentSessionLaunchComposer>();
         // Cancel/escalate on a delegated task must actually stop the delegate, not just relabel the row.
         builder.Services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
@@ -1321,6 +1323,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewArtifactPruner>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewArtifactPruner>());
         builder.Services.AddScoped<ReviewTraceExportService>();
+        // GitHub #147: one execution's retained attempts and transcripts as a trace.
+        builder.Services.AddScoped<ReviewExecutionTraceService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
