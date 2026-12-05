@@ -93,6 +93,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 
     private static readonly Guid TaskId = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private static readonly Guid SessionId = Guid.Parse("22222222-2222-4222-8222-222222222222");
+    private static readonly Guid OtherTaskId = Guid.Parse("33333333-3333-4333-8333-333333333333");
     private const string Token = "C759-SYNTHETIC-SECRET-SENTINEL";
 
     private static Func<string, string?> OwnerEnvironment(string? taskId = null) => name => name switch
@@ -165,6 +166,77 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             launches.ShouldBe(0);
             Directory.Exists(Path.Combine(root, ".antiphon", "checkpoints")).ShouldBeFalse();
         }
+    }
+
+    [Test]
+    [Arguments("stale", "Live", "Working", null, 1)]
+    [Arguments("stale", "TimeoutOnce", "Working", null, 2)]
+    [Arguments("stale", "ServerErrorOnce", "Working", null, 2)]
+    [Arguments("stale", "ResetOnce", "Working", null, 2)]
+    [Arguments("stale", "Timeout", "Working", "owner-unverified", 2)]
+    [Arguments("current", "Live", "Succeeded", "owner-ended", 1)]
+    [Arguments("forged", "Denied", "Working", "owner-unverified", 1)]
+    [Arguments("forged", "Live", "Working", null, 1)]
+    [Arguments("absent", "Live", "Working", null, 1)]
+    [Arguments("absent", "Timeout", "Working", "owner-unverified", 2)]
+    public async Task starter_pins_only_the_authoritative_assignment(
+        string launchIdentity, string lookup, string taskStatus, string? failure, int attempts)
+    {
+        var envTask = launchIdentity == "current" ? TaskId : OtherTaskId;
+        var handler = new OwnerHandler
+        {
+            TaskStatus = taskStatus,
+            OtherTaskStatus = launchIdentity == "stale" ? "Succeeded" : "Working",
+            Assignment = call => lookup switch
+            {
+                "Timeout" => throw new TaskCanceledException("synthetic assignment timeout"),
+                "TimeoutOnce" when call == 1 => throw new TaskCanceledException("synthetic assignment timeout"),
+                "ServerErrorOnce" when call == 1 => new(HttpStatusCode.InternalServerError),
+                "ResetOnce" when call == 1 => throw new HttpRequestException("synthetic connection reset",
+                    new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset)),
+                "Denied" => new(HttpStatusCode.Forbidden),
+                _ => OwnerHandler.AssignmentResponse(),
+            },
+        };
+        var environment = OwnerEnvironment(envTask.ToString("D"));
+        var clock = new FastUncertaintyClock();
+        var launches = 0;
+        var root = TempDir();
+        using var output = new StringWriter();
+        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" }, root, output,
+            new CheckpointApp.Runtime
+            {
+                EnvironmentLookup = name => name == "ANTIPHON_TASK_ID" && launchIdentity == "absent" ? null : environment(name),
+                OwnerHandler = handler,
+                OwnerClock = clock.Now,
+                OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
+                Delay = clock.Delay,
+                SourceCapture = _ => CheckpointFixtures.CleanSource(),
+                ToolDirectory = TinyToolDirectory(),
+                Launch = _ => { launches++; return Environment.ProcessId; },
+            });
+
+        started.ExitCode.ShouldBe(failure is null ? ExitCodes.Green : ExitCodes.OwnerEnded, output.ToString());
+        if (failure is null)
+        {
+            var pinned = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
+                File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
+            pinned.OwnerTaskId.ShouldBe(TaskId.ToString("D"));
+            pinned.OwnerSessionId.ShouldBe(SessionId.ToString("D"));
+            launches.ShouldBe(1);
+        }
+        else
+        {
+            output.ToString().ShouldContain("CHECKPOINT owner " + failure);
+            if (failure == "owner-unverified")
+                output.ToString().ShouldContain("current assignment");
+            started.RunDirectory.ShouldBeEmpty();
+            launches.ShouldBe(0);
+            Directory.Exists(Path.Combine(root, ".antiphon", "checkpoints")).ShouldBeFalse();
+        }
+        handler.AssignmentCalls.ShouldBe(attempts);
+        handler.OtherTaskCalls.ShouldBe(0);
+        handler.Calls.ShouldBe(failure == "owner-unverified" ? 0 : 1);
     }
 
     [Test]
@@ -742,6 +814,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = HoldDelay,
             Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
         })).ShouldBe(0);
+        handler.AssignmentCalls.ShouldBe(1, "the executor uses the assignment pinned by the starter");
         foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "executor.log", "report.md", "report.json", "state.json" })
             File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
     }
@@ -1007,19 +1080,41 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         public string SessionStatus { get => Volatile.Read(ref _sessionStatus); set => Volatile.Write(ref _sessionStatus, value); }
         public bool WrongTask { get; set; }
         public bool WrongSession { get; set; }
+        public string? OtherTaskStatus { get; init; }
+        public Func<int, HttpResponseMessage> Assignment { get; init; } = _ => AssignmentResponse();
         public System.Collections.Concurrent.ConcurrentQueue<string> Next { get; } = new();
         public List<TaskCompletionSource> HeldCanceled { get; } = [];
         public int Calls => Volatile.Read(ref _calls);
+        public int AssignmentCalls { get; private set; }
+        public int OtherTaskCalls { get; private set; }
         public string? SeenToken { get; private set; }
+
+        public static HttpResponseMessage AssignmentResponse() => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(TaskId), Encoding.UTF8, "application/json"),
+        };
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             request.Method.ShouldBe(HttpMethod.Get);
-            request.RequestUri!.AbsoluteUri.ShouldBe("http://owner.invalid/api/agent-tasks/" + TaskId);
-            Interlocked.Increment(ref _calls);
             SeenToken = request.Headers.GetValues("X-Antiphon-Task-Token").Single();
             SeenToken.ShouldBe(Token);
+            if (request.RequestUri!.AbsoluteUri == "http://owner.invalid/api/agent-tasks/build-slot-owner/" + SessionId)
+                return Task.FromResult(Assignment(++AssignmentCalls));
+
+            var id = Guid.Parse(request.RequestUri.Segments[^1]);
+            request.RequestUri.AbsoluteUri.ShouldBe("http://owner.invalid/api/agent-tasks/" + id);
+            if (id == TaskId)
+                Interlocked.Increment(ref _calls);
+            else
+            {
+                id.ShouldBe(OtherTaskId);
+                OtherTaskStatus.ShouldNotBeNull();
+                OtherTaskCalls++;
+            }
             var status = Next.TryDequeue(out var queued) ? queued : TaskStatus;
+            if (id == OtherTaskId)
+                status = OtherTaskStatus!;
             if (status == "HTTP500")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
             if (status == "IO")
@@ -1032,7 +1127,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             }
             var body = System.Text.Json.JsonSerializer.Serialize(new
             {
-                summary = new { id = WrongTask ? Guid.Empty : TaskId, agentSessionId = SessionId, status },
+                summary = new { id = WrongTask ? Guid.Empty : id, agentSessionId = SessionId, status },
                 session = new { sessionId = WrongSession ? Guid.Empty : SessionId, status = SessionStatus },
             });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using CheckpointTool = Antiphon.Checkpoints;
 
 namespace Antiphon.Tests.Application;
 
@@ -92,6 +93,94 @@ public class AgentTaskPoolTests
         brief.ShouldContain(
             m => m.Body.Contains(DelegationReportFormatter.TaskMarker(task.Id)),
             "the brief rides the queue into the existing session");
+    }
+
+    [Test]
+    public async Task a_checkpoint_starter_uses_the_new_task_after_a_warm_handoff()
+    {
+        using var workspace = new TempWorkspace();
+        var (dispatcher, _, provider) = CreateHarness();
+        await using var services = provider;
+        var (agentId, sessionId) = await SeedWarmAgentAsync(workspace.Path, AgentModelLevel.Medium, idleMinutes: 3);
+        var rawToken = new string('a', 64);
+        var prior = await SeedSettledTaskOnAsync(agentId, sessionId, workspace.Path, AgentTaskService.HashToken(rawToken));
+        var next = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium);
+        var environment = new Dictionary<string, string>
+        {
+            ["ANTIPHON_SESSION_ID"] = sessionId.ToString("D"),
+            ["ANTIPHON_TASK_ID"] = prior.Id.ToString("D"),
+            ["ANTIPHON_TASK_TOKEN"] = rawToken,
+            ["ANTIPHON_API"] = "http://assignment.test",
+        };
+
+        await dispatcher.TickAsync(CancellationToken.None);
+        await using var verify = CreateContext();
+        var previous = await verify.AgentTasks.SingleAsync(task => task.Id == prior.Id);
+        previous.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        previous.TokenHash.ShouldBeNull();
+        var assigned = await verify.AgentTasks.SingleAsync(task => task.Id == next.Id);
+        assigned.AgentSessionId.ShouldBe(sessionId);
+        assigned.TokenHash.ShouldBe(AgentTaskService.HashToken(rawToken));
+        environment["ANTIPHON_TASK_ID"].ShouldBe(prior.Id.ToString("D"));
+
+        var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
+        File.WriteAllText(Path.Combine(tool, "sentinel.txt"), "checkpoint tool");
+        var reads = new List<Guid>();
+        var assignmentReads = 0;
+        using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
+        {
+            var token = message.Headers.GetValues("X-Antiphon-Task-Token").Single();
+            token.ShouldBe(rawToken);
+            await using var scope = provider.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+            var path = message.RequestUri!.AbsolutePath;
+            if (path == $"/api/agent-tasks/build-slot-owner/{sessionId:D}")
+            {
+                assignmentReads++;
+                var caller = await service.AuthenticateAsync(token, ct);
+                caller.SessionId.ShouldBe(sessionId);
+                return System.Text.Json.JsonSerializer.Serialize(caller.Task.ShouldNotBeNull().Id);
+            }
+
+            var id = Guid.Parse(message.RequestUri.Segments[^1]);
+            reads.Add(id);
+            var detail = await service.GetAsync(id, ct);
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                summary = new { id = detail.Summary.Id, status = detail.Summary.Status.ToString(), agentSessionId = detail.Summary.AgentSessionId },
+                session = new { sessionId = detail.Session!.SessionId, status = detail.Session.Status.ToString() },
+            });
+        });
+        var manifest = new CheckpointTool.CheckpointManifest
+        {
+            Checkpoints = [new() { Id = "CP-1", After = ["proof"], Command = "true", EstimatedMinutes = 1 }],
+        };
+        using var output = new StringWriter();
+        var started = await CheckpointTool.CheckpointApp.StartAsync(manifest, new CheckpointTool.RunRequest { Slots = "off" },
+            workspace.Path, output, new CheckpointTool.CheckpointApp.Runtime
+            {
+                EnvironmentLookup = environment.GetValueOrDefault,
+                OwnerHandler = handler,
+                SourceCapture = _ => Antiphon.Tests.Checkpoints.CheckpointFixtures.CleanSource(),
+                SourceBranch = "warm-handoff",
+                ToolDirectory = tool,
+                Launch = _ => Environment.ProcessId,
+            });
+
+        started.ExitCode.ShouldBe(CheckpointTool.ExitCodes.Green, output.ToString());
+        assignmentReads.ShouldBe(1);
+        reads.ShouldHaveSingleItem().ShouldBe(next.Id);
+        var pinned = System.Text.Json.JsonSerializer.Deserialize<CheckpointTool.RunRequest>(
+            File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointTool.CheckpointApp.Json)!;
+        pinned.OwnerTaskId.ShouldBe(next.Id.ToString("D"));
+        pinned.OwnerSessionId.ShouldBe(sessionId.ToString("D"));
+    }
+
+    private sealed class CheckpointOwnerHttpHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<string>> send) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(await send(request, cancellationToken)) };
     }
 
     [Test]
