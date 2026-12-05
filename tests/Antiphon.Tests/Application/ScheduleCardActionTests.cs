@@ -613,6 +613,11 @@ public class ScheduleCardActionTests
             services.AddGitWorkspaceService();
             services.AddScoped<AgentReviewCheckpointService>();
             services.AddScoped<CardService>();
+            services.TryAddScoped<ICardStore, CardStore>();
+            services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
+            services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
             if (cardActions is not null)
                 services.AddSingleton(cardActions);
             else

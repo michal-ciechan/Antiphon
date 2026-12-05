@@ -79,7 +79,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
         // GitHub #120: an unknown profile, or one that cannot keep the reviewer read-only, is refused here, before a
         // checkout or a process: the node fails with the reason.
-        var (name, source) = _settings.Value.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo);
+        var (name, source) = _settings.Value.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo, request.ModelProfile);
         ReviewCliProfile profile;
         try
         {
@@ -91,13 +91,15 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
 
         var id = Guid.NewGuid().ToString("N");
-        var run = new Run(_settings.Value.Cli.ModelFor(profile, request.Tier));
+        // GitHub #143: a tier the profile has no row for takes the nearest more capable tier's row, and the log says so.
+        var model = _settings.Value.CliModelFor(profile, request.Tier);
+        var run = new Run(model.Value);
         var key = HandlePrefix + id;
         _runs[key] = run;
         run.Work = Task.Run(() => ExecuteAsync(request, profile, id, run, _stopping.Token), CancellationToken.None);
-        _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Cli} ({Model}, {Source} profile {Profile}) as {Handle} at {HeadSha}",
-            request.RunId, request.GroupKey, profile.Label, _settings.Value.Cli.ModelFor(profile, request.Tier), source, profile.Name, key,
-            request.HeadSha);
+        _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Cli} ({Model}, {Source} profile {Profile}, tier {Tier}{Fallback}) as {Handle} at {HeadSha}",
+            request.RunId, request.GroupKey, profile.Label, model.Value, source, profile.Name, request.Tier,
+            model.FallbackNote is { } note ? $", fell back {note}" : "", key, request.HeadSha);
         return Task.FromResult(ReviewAgentResult.Pending(key));
     }
 

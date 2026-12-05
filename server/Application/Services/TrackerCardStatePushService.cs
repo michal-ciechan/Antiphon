@@ -14,7 +14,7 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-0347: the per-card outbound state write (comment → state → managed <c>status:*</c> label),
 /// shared with the scheduled bidirectional run so both paths produce byte-identical GitHub comments.
 /// </summary>
-public sealed class TrackerCardStatePushService
+public sealed class TrackerCardStatePushService : ICardStatePush
 {
     internal const string TrackerActor = "external-tracker";
 

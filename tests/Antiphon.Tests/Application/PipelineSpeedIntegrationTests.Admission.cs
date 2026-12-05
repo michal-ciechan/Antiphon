@@ -596,7 +596,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         await using var scope = w.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var cards = new CardService(
-            db,
+            new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),
             services.GetRequiredService<AgentRegistry>(),
             null!,
             services.GetRequiredService<AgentSessionLaunchQueue>(),

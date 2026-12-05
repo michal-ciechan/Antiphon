@@ -20,7 +20,9 @@ public partial class ReviewEndToEndApiTests
     public async Task A_replayed_dry_run_is_served_from_the_model_cache_and_records_hits_and_savings()
     {
         const int number = 181;
-        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        // The cache key has no PR number or repo, only the content: a title of its own keeps another case's run of the same
+        // diff, still going on the shared host while this case sets the eval epoch, from storing this case's answers first.
+        factory.Host.Open(number, "Release the lease after the save (model cache replay)", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
         factory.Reviewer.Script(number, 1, "correctness",

@@ -41,7 +41,7 @@ public class CardFilePrivacyPersistenceTests
         source.Database = copiedName;
         await using var copy = new IsolatedTestSchema(copiedName, source.ConnectionString);
         await using var restored = new AppDbContext(TestDbFixture.CreateDbContextOptions(copy.ConnectionString));
-        var cards = new CardService(restored, null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
+        var cards = new CardService(new CardStore(restored), new CardContextUsageReader(restored), new EfUnitOfWork(restored), new EfRowLocks(restored), new EfAdvisoryLocks(restored), null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
         (await cards.GetPrivateNotesAsync(cardId, null, default)).PrivateNotes.ShouldBe(" C408_COPY_CURRENT\n\u96ea ");
         (await cards.GetPrivateNotesAsync(cardId, 1, default)).PrivateNotes.ShouldBe("C408_COPY_OLD");
         (await restored.Cards.SingleAsync(c => c.Id == cardId)).CardFileVisibility.ShouldBe(CardFileVisibility.Private);

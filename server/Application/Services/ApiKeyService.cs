@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -23,18 +21,21 @@ public sealed class ApiKeyService
 {
     private const string ProtectionVersion = "v1";
 
-    private readonly AppDbContext _db;
+    private readonly IApiKeyStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IApiKeyProtector _protector;
     private readonly ILogger<ApiKeyService> _logger;
     private readonly ICurrentUser? _currentUser;
 
     public ApiKeyService(
-        AppDbContext db,
+        IApiKeyStore store,
+        IUnitOfWork unitOfWork,
         IApiKeyProtector protector,
         ILogger<ApiKeyService> logger,
         ICurrentUser? currentUser = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _protector = protector;
         _logger = logger;
         _currentUser = currentUser;
@@ -44,19 +45,18 @@ public sealed class ApiKeyService
 
     /// <summary>Every key in the installation, global and project-scoped, metadata only.</summary>
     public async Task<IReadOnlyList<ApiKeyDto>> ListAsync(CancellationToken ct) =>
-        await QueryDtos(_db.ApiKeys.AsNoTracking()).ToListAsync(ct);
+        await _store.ListAsync(ct);
 
     /// <summary>The keys scoped to ONE project. Global keys are not included — this is the project's own list.</summary>
     public async Task<IReadOnlyList<ApiKeyDto>> ListForProjectAsync(Guid projectId, CancellationToken ct)
     {
         await EnsureProjectExistsAsync(projectId, ct);
-        return await QueryDtos(_db.ApiKeys.AsNoTracking().Where(k => k.ProjectId == projectId))
-            .ToListAsync(ct);
+        return await _store.ListScopeAsync(projectId, ct);
     }
 
     /// <summary>The keys visible to a launch in this project: its own, plus the globals.</summary>
     public async Task<IReadOnlyList<ApiKeyDto>> ListGlobalAsync(CancellationToken ct) =>
-        await QueryDtos(_db.ApiKeys.AsNoTracking().Where(k => k.ProjectId == null)).ToListAsync(ct);
+        await _store.ListScopeAsync(null, ct);
 
     /// <summary>
     /// Creates or replaces the value of the key called <paramref name="name"/> in the given scope.
@@ -75,8 +75,7 @@ public sealed class ApiKeyService
             await EnsureProjectExistsAsync(scopedProjectId, ct);
 
         var now = UtcNow();
-        var existing = await _db.ApiKeys
-            .FirstOrDefaultAsync(k => k.ProjectId == projectId && k.Name == keyName, ct);
+        var existing = await _store.FindAsync(projectId, keyName, ct);
 
         var key = existing ?? new ApiKey
         {
@@ -90,14 +89,10 @@ public sealed class ApiKeyService
         key.ProtectionVersion = ProtectionVersion;
         key.UpdatedAt = now;
         if (existing is null)
-            _db.ApiKeys.Add(key);
+            _store.Add(key);
         RecordAudit(keyName, projectId, existing is null ? "created" : "replaced", now);
 
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException exception)
+        if (await _store.SavePutAsync(ct) is { } exception)
         {
             // Two writers racing on the same (scope, name) hit one of the filtered unique indexes.
             // The inner exception names the constraint — kept attached, per the "never report a DB
@@ -115,18 +110,18 @@ public sealed class ApiKeyService
             DescribeScope(projectId),
             existing is null ? "created" : "replaced");
 
-        return await GetDtoAsync(key.Id, ct);
+        return await _store.GetDtoAsync(key.Id, ct);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
-        var key = await _db.ApiKeys.FirstOrDefaultAsync(k => k.Id == id, ct)
+        var key = await _store.FindAsync(id, ct)
             ?? throw new NotFoundException(nameof(ApiKey), id);
         var name = key.Name;
         var scope = DescribeScope(key.ProjectId);
-        _db.ApiKeys.Remove(key);
+        _store.Remove(key);
         RecordAudit(name, key.ProjectId, "deleted", UtcNow());
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         _logger.LogInformation("API key '{KeyName}' ({Scope}) deleted", name, scope);
     }
 
@@ -136,7 +131,7 @@ public sealed class ApiKeyService
 
     // Adding this row directly keeps it in the same SaveChanges transaction as the key mutation.
     private void RecordAudit(string keyName, Guid? projectId, string operation, DateTime occurredAt) =>
-        _db.AuditRecords.Add(new AuditRecord
+        _store.AddAudit(new AuditRecord
         {
             Id = Guid.NewGuid(),
             EventType = AuditEventType.ToolInvocation,
@@ -178,22 +173,7 @@ public sealed class ApiKeyService
 
     private async Task EnsureProjectExistsAsync(Guid projectId, CancellationToken ct)
     {
-        if (!await _db.Projects.AnyAsync(p => p.Id == projectId, ct))
+        if (!await _store.ProjectExistsAsync(projectId, ct))
             throw new NotFoundException(nameof(Project), projectId);
     }
-
-    private async Task<ApiKeyDto> GetDtoAsync(Guid id, CancellationToken ct) =>
-        await QueryDtos(_db.ApiKeys.AsNoTracking().Where(k => k.Id == id)).SingleAsync(ct);
-
-    private static IQueryable<ApiKeyDto> QueryDtos(IQueryable<ApiKey> source) =>
-        source
-            .OrderBy(k => k.ProjectId == null ? 0 : 1)
-            .ThenBy(k => k.Name)
-            .Select(k => new ApiKeyDto(
-                k.Id,
-                k.Name,
-                k.ProjectId,
-                k.Project == null ? null : k.Project.Name,
-                k.CreatedAt,
-                k.UpdatedAt));
 }

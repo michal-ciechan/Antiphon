@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Chip, Group, Loader, Paper, SegmentedControl, Select, Skeleton, Stack, Switch, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
-import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbX } from 'react-icons/tb'
+import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbSend, TbX } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, ReviewRunSummaryDto } from '../../api/reviewEngine'
@@ -16,6 +16,7 @@ import { FINISHED_STATUSES, IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, a
 import { useShowFinished } from './runs/showFinished'
 import { NewReviewModal } from './runs/NewReviewModal'
 import { ReviewExtensionsModal } from './runs/ReviewExtensionsModal'
+import { PublishDryRunsModal } from './runs/PublishDryRunsModal'
 import { PollingStrip } from './runs/PollingStrip'
 import { RunsBoard } from './runs/RunsBoard'
 import { RunsKpiStrip } from './runs/RunsKpiStrip'
@@ -126,6 +127,7 @@ export function ReviewRunsPage() {
   const [q] = useDebouncedValue(filters.q, 250)
   const [intakeOpen, setIntakeOpen] = useState(false)
   const [extensionsOpen, setExtensionsOpen] = useState(false)
+  const [bulkPublishOpen, setBulkPublishOpen] = useState(false)
   // GitHub #90: the gate filter lives in the URL (?gate=MergeGate), so a link opens the list already filtered.
   const [params, setParams] = useSearchParams()
   const gateParam = params.get('gate')
@@ -201,6 +203,7 @@ export function ReviewRunsPage() {
       <FakeApiBanner />
       <NewReviewModal opened={intakeOpen} onClose={() => setIntakeOpen(false)} />
       {extensionsOpen && <ReviewExtensionsModal onClose={() => setExtensionsOpen(false)} />}
+      <PublishDryRunsModal opened={bulkPublishOpen} onClose={() => setBulkPublishOpen(false)} repos={repos} repo={filters.repo} />
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <Box>
           <Text fw={700} size="lg">
@@ -218,6 +221,9 @@ export function ReviewRunsPage() {
         <Group gap="xs" wrap="wrap">
           <FakeDataSwitch />
           <Button size="xs" variant="default" onClick={() => setExtensionsOpen(true)}>Extensions</Button>
+          <Button size="xs" variant="default" leftSection={<TbSend size={14} />} onClick={() => setBulkPublishOpen(true)} data-testid="review-runs-publish-dry-runs">
+            Publish dry runs
+          </Button>
           <Button size="xs" leftSection={<TbPlus size={14} />} onClick={() => setIntakeOpen(true)} data-testid="review-runs-new">
             New review
           </Button>

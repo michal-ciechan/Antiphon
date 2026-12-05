@@ -16,7 +16,7 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
 {
     private readonly CardCompletionAcceptanceStore _acceptances = new(db);
 
-    internal AppDbContext Database => db;
+    internal bool SharesContext(object identity) => ReferenceEquals(db, identity);
     internal LandDeliveryBoundary Boundary => boundary;
 
     public async Task<PublishedCardCompletionProposal> ProposeAsync(Guid cardId, CancellationToken ct)

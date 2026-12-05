@@ -13,7 +13,9 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// GitHub #115: the <c>fix-verify</c> node. On every iteration after the first, whatever delta's range (a moved base reviews the
 /// whole change), each still-open finding is checked against the author's own change since it was raised
 /// (<see cref="ReviewFixVerifier"/>), before categorise, select and review, so route counts findings only after it and the packs
-/// carry its verdicts. The node records each finding's verdict, confidence, evidence and model.
+/// carry its verdicts. The node records each finding's verdict, confidence, evidence and model. It runs before
+/// <c>simple-change</c>, so a simple change gets it too; GitHub #146: a person's unconfirmed <c>Fixed</c> is among the findings it
+/// checks, and its "no longer in the diff" shortcut reads the PR's whole file list.
 /// </summary>
 public static class ReviewFixVerifySteps
 {
@@ -29,12 +31,16 @@ public static class ReviewFixVerifySteps
         if (previous is null)
             return NodeResult.Skip("The first iteration: no earlier findings to verify");
 
-        var open = ReviewRoundsPolicy.OpenStatuses.ToList();
+        // GitHub #146: Fixed findings are read too; the verifier keeps a person's unconfirmed Fixed and drops confirmed ones.
+        var open = ReviewRoundsPolicy.OpenStatuses.Append(ReviewFindingStatus.Fixed).ToList();
         var findings = await walk.Db.ReviewFindings.Include(f => f.Events)
             .Where(f => f.RunId == walk.Run.Id && open.Contains(f.Status)).OrderBy(f => f.CreatedAt).ToListAsync(ct);
         var head = walk.Iteration.HeadSha ?? walk.HeadSha;
         var scope = new FixVerifyScope(walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, previous.BaseSha, head, previous.HeadSha!,
-            f => RaisedAt(walk.Run.Iterations, f, current));
+            f => RaisedAt(walk.Run.Iterations, f, current))
+        {
+            DiffPaths = !settings.TrustAuthorFixed && findings.Any(ReviewRoundsPolicy.IsClaimedFixed) ? await DiffPathsAsync(walk, ct) : null,
+        };
         var verifier = new ReviewFixVerifier(walk.Services.GetService<DecisionChain>(), settings, walk.Now)
         {
             CallExtension = string.IsNullOrWhiteSpace(settings.Extension) ? null
@@ -65,6 +71,19 @@ public static class ReviewFixVerifySteps
         }
     }
 
+    /// <summary>GitHub #146: the paths in the PR's whole diff, for the "no longer in the diff" shortcut; null when the host fails.</summary>
+    private static async Task<IReadOnlySet<string>?> DiffPathsAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        try
+        {
+            return FixVerifyScope.PathsOf(await walk.WholeFilesAsync(ct));
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The head of the first iteration of the round that raised the finding, before <paramref name="current"/>.</summary>
     public static (int Iteration, string Head)? RaisedAt(IEnumerable<ReviewIteration> iterations, ReviewFinding finding, int current) =>
         iterations.Where(i => i.Round == finding.RoundRaised && i.Iteration < current && i.HeadSha != null)
@@ -75,7 +94,8 @@ public static class ReviewFixVerifySteps
     /// escalation the fix check may leave a finding to: a <c>fixed</c> row closes an open finding the check left unverified,
     /// partly fixed or untouched (with a bot Fixed event that resolves its thread); a <c>still-present</c> row challenges this
     /// iteration's fixed verdict and reopens the finding with a reply. A row that contradicts a confident not-fixed or outdated
-    /// verdict is only noted. Returns one note per row.
+    /// verdict is only noted. GitHub #146: a person's unconfirmed <c>Fixed</c> counts as open here: a <c>fixed</c> row confirms it,
+    /// a <c>still-present</c> row reopens it. Returns one note per row.
     /// </summary>
     public static async Task<IReadOnlyList<string>> ApplyReviewerRowsAsync(ReviewWalk walk, IEnumerable<(string Group, ReviewerOutput? Output)> outputs,
         CancellationToken ct)
@@ -84,6 +104,7 @@ public static class ReviewFixVerifySteps
         if (rows.Count == 0)
             return [];
         var verdicts = (Report(walk)?.Verdicts ?? []).ToDictionary(v => v.Key, StringComparer.OrdinalIgnoreCase);
+        var trustAuthor = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed;
         var findings = await walk.Db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == walk.Run.Id).ToListAsync(ct);
         var head = ReviewIntake.Short(walk.Iteration.HeadSha ?? walk.HeadSha);
         var notes = new List<string>();
@@ -98,7 +119,9 @@ public static class ReviewFixVerifySteps
 
             verdicts.TryGetValue(finding.Key, out var verdict);
             var detail = string.IsNullOrWhiteSpace(row.Detail) ? "" : $": {Clip(row.Detail.Trim())}";
-            if (row.Status == "fixed" && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status))
+            // GitHub #146: a person's unconfirmed Fixed is confirmed (or challenged) by the round's reviewer like an open finding.
+            var claim = !trustAuthor && ReviewRoundsPolicy.IsClaimedFixed(finding);
+            if (row.Status == "fixed" && (ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status) || claim))
             {
                 if (verdict is null || verdict.Verdict is FixVerifyVerdicts.Unverified or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Untouched)
                 {
@@ -113,14 +136,15 @@ public static class ReviewFixVerifySteps
                     notes.Add($"{finding.Key}: reviewer {group} says fixed; the fix check's {verdict.Verdict} stands");
                 }
             }
-            else if (row.Status == "still-present" && finding.Status == ReviewFindingStatus.Fixed && verdict?.Verdict == FixVerifyVerdicts.Fixed)
+            else if (row.Status == "still-present" && finding.Status == ReviewFindingStatus.Fixed && (verdict?.Verdict == FixVerifyVerdicts.Fixed || claim))
             {
+                var whose = claim ? $"{ReviewRoundsPolicy.ClaimedBy(finding)} marked this fixed, but " : "";
                 finding.Status = ReviewFindingStatus.Open;
                 finding.UpdatedAt = walk.Now();
                 ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Reply,
-                    $"Reopened at `{head}`: the round's reviewer ({group}) says it is still present{detail}.", reply: true, walk.Now(),
+                    $"Reopened at `{head}`: {whose}the round's reviewer ({group}) says it is still present{detail}.", reply: true, walk.Now(),
                     (_, e) => walk.Db.ReviewFindingEvents.Add(e));
-                notes.Add($"{finding.Key} reopened: reviewer {group} challenged the fixed verdict");
+                notes.Add($"{finding.Key} reopened: reviewer {group} challenged the " + (claim ? "person's Fixed" : "fixed verdict"));
             }
             else
             {

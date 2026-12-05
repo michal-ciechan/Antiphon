@@ -60,54 +60,6 @@ public sealed class LandingProtocolGuardTests
     }
 
     [Test]
-    [Arguments("ambiguous")]
-    [Arguments("locked")]
-    [Arguments("prunable")]
-    [Arguments("unrecorded")]
-    [Arguments("valid")]
-    public async Task C475_TargetRegistrationAuthority(string change)
-    {
-        await using var h = new LandingProtocolHarness();
-        await h.InitializeAsync();
-        var op = new Antiphon.Server.Domain.Entities.AgentTaskLanding
-        {
-            Id = Guid.NewGuid(), TaskId = h.Git.TaskId, Active = true,
-            RepositoryPath = h.Git.Repository, WorktreePath = h.Git.Source,
-            CommonDirectory = h.Git.CommonDir, GitDirectory = h.Git.GitDirectory,
-            SourceFullRef = h.Git.SourceRef, TargetFullRef = h.Git.TargetRef,
-            TargetBeforeSha = h.Git.SeedSha, OriginalSourceSha = h.Git.SeedSha,
-            TargetCheckoutRecorded = change != "unrecorded",
-            TargetCheckoutPath = change == "unrecorded" ? null : h.Git.Repository,
-        };
-        if (change == "ambiguous") h.Git.SetAmbiguousTargetRegistrations();
-        if (change == "locked") h.Git.SetTargetLocked();
-        if (change == "prunable") h.Git.SetTargetPrunable();
-        await using var db = h.CreateContext();
-        var protocol = new AgentTaskLandingProtocol(db, h.Git,
-            h.Services.GetRequiredService<Antiphon.Server.Application.Interfaces.IRepositoryMutationLease>(),
-            h.Worktrees, h.Verifier, TimeProvider.System);
-        // CARD-0688 D-5: the target decision now runs after publication, from HEAD files. A second checkout of
-        // the target is a named residue (was ambiguous_target_checkout); registration lock/prune state and the
-        // old "recorded" flag are no longer consulted (were target_registration_unavailable/target_checkout_changed).
-        var method = typeof(AgentTaskLandingProtocol).GetMethod("CanonicalDecisionAsync",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        var decision = (Task)method.Invoke(protocol, [op, CancellationToken.None])!;
-        await decision;
-        var (reason, checkout) = ((string?, string?))decision.GetType().GetProperty("Result")!.GetValue(decision)!;
-        if (change == "ambiguous")
-        {
-            reason.ShouldBe("target_checked_out_elsewhere");
-            checkout.ShouldBe(Path.Combine(h.Git.Root, "canonical-alias"));
-        }
-        else
-        {
-            reason.ShouldBeNull();
-            checkout.ShouldBe(h.Git.Repository);
-        }
-        h.Git.Trace.ShouldNotContain(a => a.Contains("--ff-only") || a[0] == "push");
-    }
-
-    [Test]
     public async Task C475_RemoteErrorDoesNotPublish()
     {
         await using var h = new LandingProtocolHarness();

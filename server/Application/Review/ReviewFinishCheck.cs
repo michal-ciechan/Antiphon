@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -41,16 +42,20 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
 /// with a bot <c>Fixed</c> event that finding sync posts to the thread and resolves; on a live PR (a reconcile) only
 /// <c>WillFix</c>, left for the next round's check. Still there: open, reported with its current line. File
 /// removed: <c>Outdated</c>. Findings imported from other reviewers (#64) keep their thread's state and are counted.
+/// GitHub #146: a person's unconfirmed <c>Fixed</c> is checked first (<see cref="CheckClaimsAsync"/>), unless the instance trusts
+/// the author (<c>Review:Policy:FixVerify:TrustAuthorFixed</c>).
 /// </summary>
 public static class ReviewFinishCheck
 {
     public static async Task<ReviewFinishReport> CheckAsync(string outcome, string reviewedHead, string finalHead, IReadOnlyList<ReviewFinding> findings,
         Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false,
-        bool livePullRequest = false)
+        bool livePullRequest = false, bool trustAuthor = false)
     {
         var moved = !string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var verdicts = new List<ReviewFinishVerdict>();
+        if (!trustAuthor)
+            await CheckClaimsAsync(outcome, finalHead, findings, readAtFinalHead, now, addEvent, livePullRequest, files, verdicts);
         var open = findings.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).OrderBy(f => f.CreatedAt).ToList();
         foreach (var finding in open.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)))
         {
@@ -130,6 +135,82 @@ public static class ReviewFinishCheck
 
         var externalOpen = open.Count(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase));
         return new ReviewFinishReport(outcome, reviewedHead, finalHead, moved, verdicts, externalOpen);
+    }
+
+    /// <summary>
+    /// GitHub #146: a person's unconfirmed <c>Fixed</c> (<see cref="ReviewRoundsPolicy.IsClaimedFixed"/>) that the fix check left as
+    /// it was. Its file gone, or its flagged line gone (ignoring spacing), at the final head confirms it with a bot <c>Fixed</c>
+    /// event (finding sync resolves the thread), on a live PR too. Otherwise a merged PR resolves it as well, saying the fix was
+    /// not rechecked; a closed PR gets one final reply and the thread stays open; a live PR (reconcile) leaves it for the next push.
+    /// A file the host cannot read counts as "not rechecked".
+    /// </summary>
+    private static async Task CheckClaimsAsync(string outcome, string finalHead, IReadOnlyList<ReviewFinding> findings,
+        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool livePullRequest,
+        Dictionary<string, string?> files, List<ReviewFinishVerdict> verdicts)
+    {
+        var head = ReviewIntake.Short(finalHead);
+        foreach (var finding in findings.Where(ReviewRoundsPolicy.IsClaimedFixed).OrderBy(f => f.CreatedAt).ToList())
+        {
+            var who = ReviewRoundsPolicy.ClaimedBy(finding);
+            string? gone = null;
+            var where = "could not be checked";
+            if (finding.FilePath.Length > 0)
+            {
+                var read = true;
+                if (!files.TryGetValue(finding.FilePath, out var text))
+                {
+                    try
+                    {
+                        text = await readAtFinalHead(finding.FilePath);
+                        files[finding.FilePath] = text;
+                    }
+                    catch (CodeHostException)
+                    {
+                        read = false;
+                    }
+                }
+
+                var anchor = finding.Anchor.Trim();
+                if (read && text is null)
+                    gone = $"{finding.FilePath} is gone";
+                else if (read && anchor.Length > 0)
+                {
+                    var lines = text!.ReplaceLineEndings("\n").Split('\n');
+                    var squashed = Squash(anchor);
+                    var at = Array.FindIndex(lines, l => l.Contains(anchor, StringComparison.Ordinal) || Squash(l).Contains(squashed, StringComparison.Ordinal));
+                    if (at < 0)
+                        gone = $"the flagged line is no longer in {finding.FilePath}";
+                    else
+                        where = $"is still at {finding.FilePath}:{at + 1}";
+                }
+            }
+
+            if (gone is not null)
+            {
+                Event(ReviewFindingAction.Fixed, $"At `{head}`: {gone}; {who} marked this fixed (checked when the PR was {outcome.ToLowerInvariant()}).");
+                verdicts.Add(new(finding.Key, "fixed", $"{who}'s Fixed confirmed: {gone} at {head}"));
+            }
+            else if (livePullRequest)
+            {
+                verdicts.Add(new(finding.Key, "claimed", $"{who} marked it fixed; the next push rechecks it"));
+            }
+            else if (string.Equals(outcome, "Merged", StringComparison.OrdinalIgnoreCase))
+            {
+                Event(ReviewFindingAction.Fixed, $"Resolved when the PR was merged at `{head}`: {who} marked this fixed; it was not rechecked (the flagged line {where}).");
+                verdicts.Add(new(finding.Key, "fixed", $"{who}'s Fixed, resolved on merge without a recheck"));
+            }
+            else
+            {
+                Event(ReviewFindingAction.Reply, $"The PR was {outcome.ToLowerInvariant()} at `{head}`; {who} marked this fixed and it was not rechecked.");
+                verdicts.Add(new(finding.Key, "claimed", $"{who} marked it fixed; not rechecked before the PR was {outcome.ToLowerInvariant()}"));
+            }
+
+            void Event(ReviewFindingAction action, string body)
+            {
+                finding.UpdatedAt = now;
+                ReviewFixVerifier.AddBotEvent(finding, action, body, reply: true, now, (_, e) => addEvent(e));
+            }
+        }
     }
 
     private static string Squash(string line) => string.Concat(line.Where(c => !char.IsWhiteSpace(c)));

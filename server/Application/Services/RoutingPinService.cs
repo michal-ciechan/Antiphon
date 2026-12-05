@@ -572,7 +572,7 @@ public sealed class RoutingPinService
         throw new ValidationException(
             nameof(PutRoutingPinRequest.Card),
             result.Candidates.Count > 0
-                ? CardIdentifierScope.DescribeCandidates(canonical, result.Candidates)
+                ? CardScopeResult.DescribeCandidates(canonical, result.Candidates)
                 : $"Identifier {canonical} matches no card on any board.");
     }
 

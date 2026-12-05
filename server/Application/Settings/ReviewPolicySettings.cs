@@ -175,8 +175,31 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #88: every new run is a dry run (nothing sent to the code host), for shadowing a repo before going live.</summary>
     public bool DryRun { get; set; }
 
+    /// <summary>
+    /// GitHub #145: every run started before this moment is a dry run, and runs start live from then on, so a newly polled
+    /// repo starts silent and goes live on its own. A date without a time is midnight UTC, and a time without an offset is
+    /// UTC. Null (the default) shadows nothing; <see cref="DryRun"/> true keeps every run dry whatever the date.
+    /// </summary>
+    public DateTime? ShadowUntil { get; set; }
+
+    /// <summary>GitHub #88/#145: whether a run started at <paramref name="utcNow"/> is a dry run under this policy.</summary>
+    public bool IsDryRunAt(DateTime utcNow) => DryRun || (ShadowUntil is { } until && utcNow < AsUtc(until));
+
+    private static DateTime AsUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
+
     /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
     public ReviewSarifSettings? Sarif { get; set; }
+
+    /// <summary>
+    /// GitHub #142: the FileConventions step (line endings, final newline, trailing whitespace and indentation against the
+    /// repo's .gitattributes, .editorconfig and .yamllint). On by default; null takes the defaults.
+    /// </summary>
+    public ReviewFileConventionsSettings? FileConventions { get; set; }
 
     /// <summary>
     /// GitHub #117: where the facts behind an approval rationale come from (path patterns, static facts per app, a change
@@ -265,7 +288,9 @@ public sealed class ReviewPolicySettings
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.DryRun = entry.DryRun ?? DryRun;
+        policy.ShadowUntil = entry.ShadowUntil ?? ShadowUntil;
         policy.Sarif = entry.Sarif ?? Sarif;
+        policy.FileConventions = entry.FileConventions ?? FileConventions;
         policy.Facts = entry.Facts ?? Facts;
         policy.NoHuman = entry.NoHuman ?? NoHuman;
         policy.ShowCost = entry.ShowCost ?? ShowCost;
@@ -359,7 +384,13 @@ public sealed class ReviewRepoPolicySettings
 
     public bool? DryRun { get; set; }
 
+    /// <summary>GitHub #145: this repo's runs are dry runs until this moment (see the instance <c>ShadowUntil</c>).</summary>
+    public DateTime? ShadowUntil { get; set; }
+
     public ReviewSarifSettings? Sarif { get; set; }
+
+    /// <summary>GitHub #142: replaces the instance <c>FileConventions</c> whole.</summary>
+    public ReviewFileConventionsSettings? FileConventions { get; set; }
 
     /// <summary>GitHub #117: replaces the instance <c>Facts</c> whole.</summary>
     public ReviewFactsSettings? Facts { get; set; }
@@ -412,6 +443,15 @@ public sealed class ReviewFixVerifySettings
 
     /// <summary>The evidence shown per finding, in characters.</summary>
     public int EvidenceChars { get; set; } = 6000;
+
+    /// <summary>
+    /// GitHub #146: trust the author. Off (the default): a person's <c>Fixed</c> is a claim; finding sync replies "the next push
+    /// rechecks it" and leaves the thread open, and the next fix check (or the finish check) confirms it, which resolves the
+    /// thread, or rejects it, which reopens the finding. On: finding sync resolves the thread on the person's <c>Fixed</c> at
+    /// once, and the claim is final: no later check rechecks or reopens it. Instance-wide (<c>Review:Policy:FixVerify</c>);
+    /// independent of <see cref="Enabled"/>.
+    /// </summary>
+    public bool TrustAuthorFixed { get; set; }
 }
 
 /// <summary>
@@ -452,6 +492,13 @@ public sealed class ReviewSimpleChangeRule
     /// (the default): the normal review decides. <c>human</c>: the PR still gets the normal review, and a person must approve it.
     /// </summary>
     public string OnPatternMismatch { get; set; } = "review";
+
+    /// <summary>
+    /// GitHub #141: when false (the default), every raw line that changes (line endings, whitespace, comments and order
+    /// included) must be a line of a changed allowed key, and a line-ending change is named in the reason. True compares the
+    /// parsed YAML only, as before: formatting, comment and line-ending changes beside an allowed change stay simple.
+    /// </summary>
+    public bool AllowFormattingChanges { get; set; }
 
     /// <summary>
     /// GitHub #117: the business-terms reason recorded when this rule lets a PR through without a person, with <c>{{slot}}</c>
@@ -506,6 +553,72 @@ public sealed class ReviewNoHumanSettings
 
     /// <summary>Facts every PR must have to be approved without a person; a missing or other value needs a human (fail closed).</summary>
     public Dictionary<string, List<string>>? RequireFacts { get; set; }
+}
+
+/// <summary>
+/// GitHub #142: the deterministic FileConventions step, section <c>Review:Policy:FileConventions</c> (or a repo entry's, which
+/// replaces it whole). It compares each changed file at the head with the repo's declared text conventions and with its own
+/// base, with no model call.
+/// </summary>
+public sealed class ReviewFileConventionsSettings
+{
+    public const string LineEndingsRule = "line-endings";
+    public const string FinalNewlineRule = "final-newline";
+    public const string TrailingWhitespaceRule = "trailing-whitespace";
+    public const string IndentStyleRule = "indent-style";
+
+    public static readonly IReadOnlyList<string> Rules = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule];
+
+    /// <summary>False skips the step (it succeeds with no findings).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The severity of every finding: <c>nit</c>, <c>minor</c> (default), <c>major</c> or <c>blocker</c>.</summary>
+    public string Severity { get; set; } = "minor";
+
+    /// <summary>A severity per rule (<c>line-endings</c>, <c>final-newline</c>, <c>trailing-whitespace</c>, <c>indent-style</c>), over <see cref="Severity"/>.</summary>
+    public Dictionary<string, string> RuleSeverities { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>At most this many changed files are checked per run, in path order.</summary>
+    public int MaxFiles { get; set; } = 300;
+
+    /// <summary>A file larger than this many characters at the head is skipped.</summary>
+    public int MaxFileChars { get; set; } = 1_000_000;
+
+    /// <summary>
+    /// When no config declares a rule, at most this many sibling files in the changed file's folder are read (at the base) to
+    /// infer the folder's majority style. 0 turns inference off.
+    /// </summary>
+    public int InferenceSamples { get; set; } = 5;
+
+    /// <summary>The severity for <paramref name="rule"/>: its <see cref="RuleSeverities"/> row, else <see cref="Severity"/>.</summary>
+    public string SeverityFor(string rule) =>
+        RuleSeverities.TryGetValue(rule, out var severity) && !string.IsNullOrWhiteSpace(severity) ? severity.Trim().ToLowerInvariant()
+            : (Severity ?? "minor").Trim().ToLowerInvariant();
+
+    /// <summary>Each unusable value, prefixed with <paramref name="prefix"/>; empty when the settings are valid.</summary>
+    public IReadOnlyList<string> Problems(string prefix)
+    {
+        var problems = new List<string>();
+        if (!IsSeverity(Severity))
+            problems.Add($"{prefix}:Severity '{Severity}' is not nit, minor, major or blocker.");
+        foreach (var (rule, severity) in RuleSeverities)
+        {
+            if (!Rules.Contains(rule, StringComparer.OrdinalIgnoreCase))
+                problems.Add($"{prefix}:RuleSeverities:{rule} is not a rule; use one of {string.Join(", ", Rules)}.");
+            else if (!IsSeverity(severity))
+                problems.Add($"{prefix}:RuleSeverities:{rule} '{severity}' is not nit, minor, major or blocker.");
+        }
+
+        if (MaxFiles < 1)
+            problems.Add($"{prefix}:MaxFiles must be 1 or more.");
+        if (MaxFileChars < 1)
+            problems.Add($"{prefix}:MaxFileChars must be 1 or more.");
+        if (InferenceSamples < 0)
+            problems.Add($"{prefix}:InferenceSamples must be 0 or more.");
+        return problems;
+
+        static bool IsSeverity(string? value) => value?.Trim().ToLowerInvariant() is "nit" or "minor" or "major" or "blocker";
+    }
 }
 
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>

@@ -60,6 +60,12 @@ internal sealed record ReviewCostDisplay(string Mode, string CurrencySymbol, str
     }
 }
 
+/// <summary>
+/// GitHub #143: one reviewer group's model: <paramref name="UsedModel"/> is what its usage recorded (null before it answered),
+/// <paramref name="Model"/> what the fan-out resolved and why.
+/// </summary>
+internal sealed record ReviewReviewerUsage(string Group, string? UsedModel, ReviewerModel Model);
+
 /// <summary>One row of the by-stage or by-model view: actual (billed) and estimated (api-equivalent) cost apart.</summary>
 internal sealed record ReviewUsageRow(string Name, decimal Actual, decimal Estimated, long InputTokens, long OutputTokens, int Calls,
     IReadOnlyList<string> Models)
@@ -103,6 +109,12 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public decimal? EscalationCostUsd { get; init; }
 
+    /// <summary>
+    /// GitHub #143: each reviewer group's model, from the latest reviewer execution per group that stored one, in group order.
+    /// The footer lists them only when a check, folder or category chose a model or a tier fell back.
+    /// </summary>
+    public IReadOnlyList<ReviewReviewerUsage> Reviewers { get; init; } = [];
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -124,8 +136,40 @@ internal sealed record ReviewRunUsage(
         {
             Escalations = EscalationsOf(run),
             EscalationCostUsd = EscalationCostOf(run),
+            Reviewers = ReviewersOf(run),
         };
     }
+
+    /// <summary>GitHub #143: the latest stored <see cref="ReviewerModel"/> per reviewer group, with the model its usage recorded.</summary>
+    private static IReadOnlyList<ReviewReviewerUsage> ReviewersOf(ReviewRun run)
+    {
+        var rows = new List<ReviewReviewerUsage>();
+        foreach (var group in run.Nodes.Where(n => n.ItemKey is not null && n.OutputJson is { Length: > 0 } json && json.Contains("\"model\"", StringComparison.Ordinal))
+                     .GroupBy(n => n.ItemKey!, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            foreach (var execution in group.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence))
+            {
+                ReviewerModel? model;
+                try
+                {
+                    model = System.Text.Json.JsonSerializer.Deserialize<StoredReviewerModel>(execution.OutputJson!, ReviewWalk.Json)?.Model;
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    model = null;
+                }
+
+                if (model is null || string.IsNullOrEmpty(model.Kind))
+                    continue;
+                rows.Add(new ReviewReviewerUsage(group.Key, execution.Model, model));
+                break;
+            }
+        }
+
+        return rows;
+    }
+
+    private sealed record StoredReviewerModel(ReviewerModel? Model);
 
     /// <summary>The escalated answers in the GitHub #104 traces stored on the run's executions, in execution order.</summary>
     private static IReadOnlyList<ReviewEscalation> EscalationsOf(ReviewRun run) =>
@@ -220,6 +264,11 @@ internal sealed record ReviewRunUsage(
             if (EscalationCostUsd is { } extra)
                 text.Append(" (+").Append(Money(extra, display)).Append(')');
             text.Append(", answered by ").Append(ModelList(EscalationModels()));
+        }
+        // GitHub #143: which model each reviewer group used and why, once any group's model was chosen or fell back.
+        if (Reviewers.Any(r => r.Model.IsNotable))
+        {
+            text.Append(" · reviewers: ").Append(string.Join(", ", Reviewers.Select(ReviewerText)));
         }
         text.Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
             .Append(" · ").Append(Duration(RunDuration));
@@ -332,6 +381,23 @@ internal sealed record ReviewRunUsage(
                 .Append(", answered by ").Append(ReviewSummaryRenderer.Literal(escalation.AnsweredBy));
         }
         return list.ToString();
+    }
+
+    /// <summary>
+    /// GitHub #143: <c>style@cheap claude-haiku (tier cheap from check)</c>, with <c>, fell back cheap -> standard</c> when a more
+    /// capable tier's row stood in; each dynamic part is literal text.
+    /// </summary>
+    internal static string ReviewerText(ReviewReviewerUsage reviewer)
+    {
+        var model = reviewer.Model;
+        var text = new StringBuilder()
+            .Append(ReviewSummaryRenderer.Literal(reviewer.Group)).Append(' ')
+            .Append(ReviewSummaryRenderer.Literal(reviewer.UsedModel ?? model.Model ?? UnknownModel))
+            .Append(" (").Append(ReviewSummaryRenderer.Literal(model.Kind)).Append(' ').Append(ReviewSummaryRenderer.Literal(model.Name))
+            .Append(" from ").Append(ReviewSummaryRenderer.Literal(model.Source));
+        if (model.Fallback is not null)
+            text.Append(", fell back ").Append(ReviewSummaryRenderer.Literal(model.Fallback));
+        return text.Append(')').ToString();
     }
 
     private IReadOnlyList<string> EscalationModels() =>

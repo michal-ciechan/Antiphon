@@ -1,0 +1,267 @@
+/**
+ * GitHub #147: the transcript trace viewer, ported to Mantine from AgentPrism's TraceViewer,
+ * TraceViewerTreeViewContainer and TraceViewerSearchAndControls (https://github.com/evilmartians/agent-prism,
+ * packages/ui/src/components/TraceViewer).
+ *
+ * Copyright 2025 Evil Martians, Yuri Mikhin, Ivan Eltsov, Gleb Stroganov, Kirill Yakovenko. MIT License; see ./LICENSE.
+ *
+ * Changes from upstream: one trace (no trace list), Mantine layout instead of resizable Tailwind panels, a root summary
+ * (model, tokens, cost, duration, exit code, errors, compactions, truncation), an errors-only filter, and the content
+ * toggle: content is off by default and the caller refetches with `content=true` when it is turned on.
+ */
+import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { useMemo, useState, type ReactNode } from 'react'
+import { TbAlertTriangle, TbFold, TbScissors, TbSearch } from 'react-icons/tb'
+import { ApiError, getApiErrorMessage } from '../../api/client'
+import { TraceDetailsView } from './TraceDetailsView'
+import { formatCost, formatDuration, formatTokens, TRACE_TREE_HEIGHT } from './traceFormat'
+import {
+  buildTranscriptTrace,
+  expandableIds,
+  filterErrorSpans,
+  filterTranscriptSpans,
+  visibleRows,
+  type OpenTelemetryDocument,
+  type TraceSummary,
+  type TranscriptSpan,
+} from './traceModel'
+import { TraceTreeView } from './TraceTreeView'
+
+function SummaryBar({ summary }: { summary: TraceSummary }) {
+  const tokens = summary.inputTokens !== null || summary.outputTokens !== null
+  return (
+    <Group gap="xs" wrap="wrap" data-testid="trace-summary">
+      {summary.model && (
+        <Badge size="sm" variant="light" color="blue" tt="none">
+          {summary.model}
+        </Badge>
+      )}
+      {tokens && (
+        <Text size="xs">
+          {formatTokens(summary.inputTokens ?? 0)} in / {formatTokens(summary.outputTokens ?? 0)} out
+        </Text>
+      )}
+      {summary.costUsd !== null && <Text size="xs">{formatCost(summary.costUsd)}</Text>}
+      <Text size="xs">{formatDuration(summary.durationMs)}</Text>
+      {summary.exitCode !== null && (
+        <Text size="xs" c={summary.exitCode === 0 ? undefined : 'danger.4'} data-testid="trace-exit-code">
+          exit {summary.exitCode}
+        </Text>
+      )}
+      {summary.callStatus && summary.callStatus !== 'completed' && (
+        <Badge size="sm" color="danger" variant="light">
+          {summary.callStatus}
+        </Badge>
+      )}
+      <Text size="xs" c="dimmed">
+        {summary.spanCount.toLocaleString('en-US')} span{summary.spanCount === 1 ? '' : 's'}
+      </Text>
+      {summary.errors > 0 && (
+        <Badge size="sm" color="danger" variant="light" leftSection={<TbAlertTriangle size={12} />} data-testid="trace-errors">
+          {summary.errors} error{summary.errors === 1 ? '' : 's'}
+          {summary.toolErrors > 0 ? ` · ${summary.toolErrors} failed tool call${summary.toolErrors === 1 ? '' : 's'}` : ''}
+        </Badge>
+      )}
+      {summary.compactions > 0 && (
+        <Badge size="sm" color="grape" variant="outline" leftSection={<TbFold size={12} />}>
+          {summary.compactions} compaction{summary.compactions === 1 ? '' : 's'}
+        </Badge>
+      )}
+      {(summary.spansOmitted ?? 0) > 0 && (
+        <Badge size="sm" color="warning" variant="outline" leftSection={<TbScissors size={12} />} data-testid="trace-spans-omitted">
+          {summary.spansOmitted} spans omitted
+        </Badge>
+      )}
+      {(summary.contentSpansOmitted ?? 0) > 0 && (
+        <Badge size="sm" color="warning" variant="outline" leftSection={<TbScissors size={12} />}>
+          content omitted on {summary.contentSpansOmitted} spans
+        </Badge>
+      )}
+      {summary.truncatedValues > 0 && (
+        <Badge size="sm" color="warning" variant="outline" leftSection={<TbScissors size={12} />}>
+          {summary.truncatedValues} value{summary.truncatedValues === 1 ? '' : 's'} truncated
+        </Badge>
+      )}
+      {summary.transcriptTruncated && (
+        <Badge size="sm" color="warning" variant="outline">
+          transcript cut at capture
+        </Badge>
+      )}
+      {summary.inProgress && (
+        <Badge size="sm" color="warning" variant="light">
+          in progress
+        </Badge>
+      )}
+    </Group>
+  )
+}
+
+function LoadedTrace({
+  document,
+  content,
+  treeHeight,
+}: {
+  document: OpenTelemetryDocument
+  content: boolean
+  treeHeight: number
+}) {
+  const trace = useMemo(() => buildTranscriptTrace(document), [document])
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [errorsOnly, setErrorsOnly] = useState(false)
+
+  const allExpandable = useMemo(() => expandableIds(trace.roots), [trace])
+  const filtered = useMemo(() => {
+    const searched = filterTranscriptSpans(trace.roots, search)
+    return errorsOnly ? filterErrorSpans(searched) : searched
+  }, [trace, search, errorsOnly])
+  const rows = useMemo(() => {
+    const expanded = new Set(allExpandable.filter((id) => !collapsed.has(id)))
+    return visibleRows(filtered, expanded)
+  }, [filtered, allExpandable, collapsed])
+  const range = useMemo(() => {
+    let minStart = Infinity
+    let maxEnd = -Infinity
+    for (const span of trace.spans) {
+      minStart = Math.min(minStart, +span.startTime)
+      maxEnd = Math.max(maxEnd, +span.endTime)
+    }
+    return Number.isFinite(minStart) ? { minStart, maxEnd } : { minStart: 0, maxEnd: 1 }
+  }, [trace])
+
+  const selected: TranscriptSpan | undefined = (selectedId ? trace.byId.get(selectedId) : undefined) ?? trace.roots[0]
+  const toggle = (span: TranscriptSpan) =>
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(span.id)) next.delete(span.id)
+      else next.add(span.id)
+      return next
+    })
+
+  if (trace.spans.length === 0)
+    return (
+      <Text size="sm" c="dimmed">
+        The trace has no spans.
+      </Text>
+    )
+
+  return (
+    <Stack gap="xs" miw={0}>
+      <SummaryBar summary={trace.summary} />
+      <Group gap="xs" wrap="wrap">
+        <TextInput
+          size="xs"
+          placeholder="Search spans"
+          aria-label="Search spans"
+          leftSection={<TbSearch size={12} />}
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+          style={{ flexGrow: 1, minWidth: 160 }}
+        />
+        <Switch size="xs" label="Errors only" checked={errorsOnly} onChange={(event) => setErrorsOnly(event.currentTarget.checked)} />
+        <Button size="compact-xs" variant="subtle" onClick={() => setCollapsed(new Set())}>
+          Expand all
+        </Button>
+        <Button size="compact-xs" variant="subtle" onClick={() => setCollapsed(new Set(allExpandable))}>
+          Collapse all
+        </Button>
+      </Group>
+      <Group align="flex-start" gap="sm" wrap="wrap" miw={0}>
+        <Box style={{ flex: '3 1 480px', minWidth: 0 }}>
+          {rows.length === 0 ? (
+            <Text size="xs" c="dimmed" p="sm">
+              No spans match.
+            </Text>
+          ) : (
+            <TraceTreeView
+              rows={rows}
+              selectedId={selected?.id ?? null}
+              minStart={range.minStart}
+              maxEnd={range.maxEnd}
+              onSelect={(span) => setSelectedId(span.id)}
+              onToggle={toggle}
+              height={treeHeight}
+            />
+          )}
+        </Box>
+        <Box style={{ flex: '2 1 320px', minWidth: 0 }}>
+          {selected ? <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} /> : null}
+        </Box>
+      </Group>
+    </Stack>
+  )
+}
+
+/**
+ * One OTLP trace as a span tree with a details pane. `content` is the caller's flag: it is off by default, and turning
+ * it on asks the caller to refetch with `content=true` (`onContentChange`). `toolbar` adds the caller's own controls
+ * (the run trace's "Include sessions").
+ */
+export function TraceViewer({
+  document,
+  loading,
+  error,
+  onRetry,
+  content,
+  onContentChange,
+  toolbar,
+  treeHeight = TRACE_TREE_HEIGHT,
+  emptyText = 'No trace.',
+}: {
+  document: OpenTelemetryDocument | undefined
+  loading: boolean
+  error?: unknown
+  onRetry?: () => void
+  content: boolean
+  onContentChange: (next: boolean) => void
+  toolbar?: ReactNode
+  treeHeight?: number
+  emptyText?: string
+}) {
+  return (
+    <Stack gap="xs" data-testid="trace-viewer" miw={0}>
+      <Group gap="sm" wrap="wrap">
+        <Switch
+          size="xs"
+          checked={content}
+          onChange={(event) => onContentChange(event.currentTarget.checked)}
+          label="Show content"
+          description="Prompts, answers, thinking and tool input and output; redacted and capped by the server"
+          data-testid="trace-content-toggle"
+        />
+        {toolbar}
+      </Group>
+      {loading && !document ? (
+        <Stack gap={4} data-testid="trace-loading">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} h={18} radius="sm" />
+          ))}
+        </Stack>
+      ) : error && !document ? (
+        error instanceof ApiError && error.status === 404 ? (
+          <Text size="sm" c="dimmed">
+            {emptyText}
+          </Text>
+        ) : (
+          <Alert color="danger" variant="light" title="Could not load the trace">
+            <Group gap="xs">
+              <Text size="xs">{getApiErrorMessage(error, 'The trace request failed.')}</Text>
+              {onRetry && (
+                <Button size="compact-xs" variant="light" onClick={onRetry}>
+                  Retry
+                </Button>
+              )}
+            </Group>
+          </Alert>
+        )
+      ) : document ? (
+        <LoadedTrace document={document} content={content} treeHeight={treeHeight} />
+      ) : (
+        <Text size="sm" c="dimmed">
+          {emptyText}
+        </Text>
+      )}
+    </Stack>
+  )
+}

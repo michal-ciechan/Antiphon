@@ -173,7 +173,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
             .Select(t => t.Id).Take(take).ToList());
 
     public Task<List<ReviewerSessionTranscript>> ReviewerSessionsAsync(ReviewRunScope scope, Guid runId, int maxTasks,
-        int maxRowsPerSession, CancellationToken ct)
+        int maxRowsPerSession, CancellationToken ct, bool includeText = false)
     {
         if (!RunInScope(scope, runId))
             return Task.FromResult(new List<ReviewerSessionTranscript>());
@@ -192,7 +192,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
                 var rows = Transcripts
                     .Where(t => t.AgentSessionId == session.Id && (t.Timestamp ?? t.CreatedAt) >= windowStart
                         && (task.CompletedAt is not { } to || (t.Timestamp ?? t.CreatedAt) <= to))
-                    .OrderBy(t => t.Sequence).Take(rowCap + 1).Select(ReviewerTranscriptRow.From).ToList();
+                    .OrderBy(t => t.Sequence).Take(rowCap + 1).Select(t => ReviewerTranscriptRow.From(t, includeText)).ToList();
                 var truncated = rows.Count > rowCap;
                 if (truncated)
                     rows.RemoveRange(rowCap, rows.Count - rowCap);

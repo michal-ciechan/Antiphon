@@ -245,10 +245,18 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Transport` (`delegation`) | `cli` or `delegation`. Any other value stops the server at startup. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
-| `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Tiers` (`cheap`, `standard`, `deep`) | GitHub #143: the named reviewer tiers, least capable first. A tier with no model or level row falls back to the next tier up the list that has one ([Choosing the reviewer model per check](#choosing-the-reviewer-model-per-check-github-143)). |
 | `Cli:Profile` (`claude-code`), `Cli:GroupProfiles:<group>`, `Repos:<n>:CliProfile`, `Cli:Profiles:<name>:Command`, `Cli:Profiles:<name>:Models:<tier>`, `Cli:Profiles:<name>:DefaultModel` | GitHub #120: which agent CLI the `cli` transport runs (section 5.1, [CLI profiles](#cli-profiles)). An unknown profile, or one that cannot stay read-only, stops the server at startup. |
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
+
+**`Review:Reviewers`** (GitHub #143: per-folder and per-category reviewer models, section 5.1)
+
+| Key | Meaning |
+|---|---|
+| `Paths:<check-folder-glob>:Tier`, `:Chain`, `:Profile` | The model for checks whose folder matches the glob. Exactly one per row. |
+| `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
@@ -433,7 +441,8 @@ picks checks.
 - **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only (or another
   agent CLI, see [CLI profiles](#cli-profiles)). A group
   with a check of major severity or worse uses `Cli:Models:deep` (`opus`); the rest use
-  `Cli:Models:standard` (`sonnet`). At most `Cli:MaxParallel` reviewers run at once. Running reviews
+  `Cli:Models:standard` (`sonnet`), unless its checks chose another model
+  ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once. Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
 - **`delegation`** runs each reviewer as a read-only Antiphon agent task on a session runner, with
   Claude Code, Codex or Grok. It needs two things:
@@ -485,6 +494,8 @@ it, and the engine parses it whatever CLI produced it.
 
 1. **The run**: `cliProfile` on `POST /api/review-runs`, or `cliProfile` on a regression-eval case.
    Two cases on the same PR can then compare harnesses.
+   Then the profile the group's checks chose with `model: { profile: ... }` or a `Review:Reviewers`
+   row (GitHub #143, source `Model`).
 2. **The reviewer group**: `Cli:GroupProfiles:<group key>`, for example `security: codex`. A
    numbered split such as `security-2` uses the `security` row when it has no row of its own.
 3. **The repo**: `Repos:<n>:CliProfile`.
@@ -512,6 +523,82 @@ CLI's own default. A decision or completion provider of dialect `claude-cli` pic
 executable reported (`cliVersion`). The version is read once per executable with `--version`,
 after its first answer. The node panel shows both under the model, and the run detail's
 `nodes[]` returns them.
+
+#### Choosing the reviewer model per check (GitHub #143)
+
+By default a reviewer group's model follows severity: a group with a check of major severity or
+worse gets the `deep` tier, the rest `standard`. A check, a check folder or a category can choose
+another model instead, so a narrow style or convention check can run on a cheaper model without
+lowering its severity (which also decides whether its findings block approval).
+
+**In the check's front matter**, exactly one of:
+
+```yaml
+model: { tier: cheap }                # a named tier (Review:Agents:Tiers)
+model: { chain: completions-cheap }   # a completion chain (Review:Completions:Chains)
+model: { profile: codex }             # a CLI reviewer profile (claude-code or codex)
+```
+
+A `model` value that is not a mapping, names two choices, has another key, has an empty or
+malformed name, or names an unknown CLI profile is a parse error: the file is skipped and listed with
+the other skipped check files.
+
+**In instance settings**, to route a whole set of checks without editing every file:
+
+| Key | Matches | Example |
+|---|---|---|
+| `Review:Reviewers:Paths:<folder-glob>:Tier` (or `:Chain`, `:Profile`) | The check file's folder, relative to its checks root (`.antiphon/review/checks`, the instance folder, a source's `path`, or the seeds). `*` stays within one folder name, `**` crosses folders, `?` is one character, and a trailing `/**` also matches the folder itself. Case-sensitive. | `Review:Reviewers:Paths:imported/style/**:Tier = cheap` |
+| `Review:Reviewers:Categories:<category>:Tier` (or `:Chain`, `:Profile`) | The check's category (case-insensitive). | `Review:Reviewers:Categories:style:Tier = cheap` |
+
+Each row sets exactly one of `Tier`, `Chain` or `Profile`. A row with none or two, a tier not in
+`Review:Agents:Tiers`, or a CLI profile that is unknown or cannot stay read-only stops the server at
+startup, naming the key.
+
+**Precedence**, most specific first: the check's front matter, then the most specific matching path
+glob (the one with the most literal characters), then the category row, then the severity rule.
+
+**Tiers.** `Review:Agents:Tiers` lists the tier names, least capable first; absent it is `cheap`,
+`standard`, `deep`. A front-matter or settings tier must be one of them. Each tier maps to a model
+like `deep` and `standard` always did:
+
+- `cli` transport: `Review:Agents:Cli:Models:<tier>` for `claude-code` (defaults: `cheap` = `haiku`,
+  `standard` = `sonnet`, `deep` = `opus`), or `Review:Agents:Cli:Profiles:<profile>:Models:<tier>`.
+- `delegation` transport: `Review:Agents:Levels:<tier>` (defaults: `cheap` = `Low`, `standard` =
+  `Medium`, `deep` = `High`).
+
+When a profile or the delegation levels have no row for a tier, the nearest more capable tier that
+has one is used (`cheap` falls back to `standard`, then `deep`), and the fallback is recorded on the
+reviewer (`cheap -> standard`). With no row at or above the tier, the default model or level applies
+as before.
+
+**Chains and profiles.**
+- A **chain** group is answered by that completion chain instead of an agent: one completion over
+  the reviewer brief, with the pack inline and no checkout. The answer must be a `review-findings/1`
+  document for the group's checks, or the chain tries its next entry. A chain that is not configured
+  fails the group-checks step (or the reviewer, if the chain registry is not available) with the chain's name.
+- A **profile** group runs on that CLI profile on the `cli` transport. It ranks after the run's own
+  `cliProfile` and before `Cli:GroupProfiles`, the repo row and the instance profile. On the
+  `delegation` transport it picks the agent kind (`claude-code` is Claude Code, `codex` Codex). The
+  tier still comes from the severity rule.
+
+**Grouping.** Checks with different resolved models never share a reviewer group. Each chosen model
+is grouped apart, and its group keys carry the model after `@`: `style@cheap`,
+`naming@chain-completions-cheap`, `security@profile-codex`. Groups on the severity rule keep their
+usual keys, header and pack. `Cli:GroupProfiles` rows apply to a split group through its base key
+(`security@cheap` uses the `security` row).
+
+**Visible in the run.**
+- The group-checks summary lists each chosen model with its source, for example
+  `style@cheap (2, tier cheap from check+folder)`.
+- The reviewer pack's group header names it, for example
+  `# Reviewer group: style@cheap (cheap tier, from check)`. A severity group keeps `(deep tier)`.
+- Each reviewer execution stores `model` in its output: kind, name, source, tier, the CLI model or
+  delegation kind and level, and any fallback. A chosen model or a fallback is added to its summary,
+  for example `; model: tier cheap from check (claude-code haiku)`.
+- With `Review:Policy:ShowCost` set to `footer`, the cost line adds
+  `reviewers: style@cheap claude-haiku (tier cheap from check), correctness claude-sonnet (tier standard from severity)`
+  once any group's model was chosen or fell back. A run that uses only the severity rule keeps the
+  cost line it always had.
 
 ### 5.2 Decisions and completions
 
@@ -1054,13 +1141,15 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change, fenced so the suggestion is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
-| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. It ends at the first enabled gate or event wait, or before branch maintenance. It records the writes from the steps it reaches (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). The stopping step records what the run would wait for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved. |
+| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
 | `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · 3m12s · [run](link)`. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
+| `ShadowUntil` | (none) | GitHub #145. A date (midnight UTC) or a date and time (with an offset, or UTC without one). Every run started before it is a dry run, as with `DryRun`; runs started from then on are live, with no change to the configuration. Set it per repo under `Repos` so a newly polled repo starts silent and goes live on its own. `DryRun` true keeps every run dry whatever the date; `dryRun: true` on a request still makes that run dry after the date. See [Publishing dry runs](#publishing-dry-runs-github-145). |
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
-| `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000 | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed) on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. |
+| `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
+| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. An unknown severity or rule name stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -1070,6 +1159,85 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `GatesOff:<node-id>:<n>` | none | Section 7.4 |
 | `MergeMethod` | rebase | Section 7.4 |
 | `Repos:<repo>:<rule>` | none | Per-repo approval rules; see below |
+
+### Dry runs (review without posting)
+
+A dry run (GitHub #88) reviews a PR without writing to it. It reads the PR from the code host and runs the
+workflow, but every write it would make is held on the run instead of sent. Use it to try a workflow, a
+model or a check on a real PR, or to shadow a repo before going live.
+
+Starting one:
+- One run: tick **Dry run** in New review, or send `"dryRun": true` to `POST /api/review-runs`.
+- Every run of a repo: set `Review:Policy:Repos:<repo>:DryRun` to true (or `Review:Policy:DryRun` for all repos).
+- A BYOA key needs only `reviews.dryrun` to start one.
+
+What it does:
+- It stops at the first enabled gate or event wait, saying what it would have waited for, or before branch
+  maintenance. It then ends as `Closed`, so there is nothing to close. `POST /api/review-runs/{id}/close`
+  on it changes nothing. A dry run that fails ends `Failed`, like any run.
+- Each held write is in `dryRunWrites` in the run detail (`GET /api/review-runs/{id}`): `at`, `kind`, `sha`,
+  `summary`, `body` and, for a review, its inline `comments`. Kinds are `review`, `reply`, `resolve`,
+  `status`, `approve`, `update-branch`, `merge`, `comment` and `reaction`. The run header shows a
+  "dry run · N writes held" badge that lists them.
+- A dry run is never the PR's open run, so it neither blocks nor replaces a live review, and a live
+  review does not block it.
+- Replies to an explicit PR comment command (`/antiphon review` or `/antiphon recheck`, section 7.5) are
+  still posted, with the 👀 reaction, because they answer the person who asked.
+- In the runs list (`GET /api/review-runs`) a dry run has `dryRun: true`. With `active=true` a finished
+  dry run is left out, like any `Closed` run.
+
+Publishing it: `POST /api/review-runs/{id}/publish-dry-run` posts the last recorded review as it was
+recorded, without running a model again, and adds a `published` write. With `?approve=true` it also
+posts the recorded approval (a `published-approval` write). It refuses while the run is Queued or
+Running, when no review was recorded, when it is already published, and once the PR head has moved
+past the recorded SHA (start a new dry run then). A BYOA key needs `reviews.write` for it, and
+`reviews.approve` as well with `?approve=true` (GitHub #144).
+
+Example:
+
+```bash
+# 1. Start a dry run.
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"host":"GitHub","repo":"acme/shop","prNumber":42,"dryRun":true}' \
+  $BASE/api/review-runs                     # 201 { "id": "<run>", "dryRun": true, ... }
+
+# 2. When the run is Closed, read what it would have posted.
+curl $BASE/api/review-runs/<run> | jq '.status, (.dryRunWrites[] | {kind, summary})'
+
+# 3a. Post the recorded review (and approval) to the PR...
+curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
+# 3b. ...or do nothing: the dry run is already closed and nothing was sent.
+```
+
+### A person's Fixed (GitHub #146)
+
+When a person marks a finding **Fixed** in Antiphon, the finding's status is `Fixed` at once (it no longer blocks a round), but
+the fix is a claim: Antiphon replies on the PR thread "*name* says this is fixed; the next push rechecks it." and leaves the
+thread open. A finding counts as claimed while its status is `Fixed`, its latest Fixed response is a person's, and no bot Fixed
+event has come since. Thread replies imported from the code host (#64) never make a claim; "fixed" in a reply only moves an
+open finding to `WillFix`. These steps confirm or reject a claim:
+
+| When | What happens to a claimed finding |
+|---|---|
+| The next push (`fix-verify`, on every path, `simple` included, since the node runs before `simple-change`) | First a rule with no model call: if the finding's file is no longer in the PR's diff (a renamed file's old path still counts as in it), the file is gone at the head, or its flagged line is gone (ignoring spacing), the claim is confirmed. Otherwise the claim is judged like an open finding. Fixed or outdated confirms it. Partly or not fixed rejects it: the finding goes back to `Open` with a reply that names who claimed the fix. Untouched (no change to its files) or unverified leaves the claim as it is for the next check. |
+| The round's reviewer (`outstanding` record) | A `fixed` row confirms the claim; a `still-present` row reopens the finding with a reply. |
+| Refresh or a thread sync, when the code host reports the thread outdated | The claim is confirmed: the code under the thread has changed. |
+| Merge | The fix check runs first when the head moved. Then a claim whose file or flagged line is gone is confirmed. Any other claim is resolved too, with a reply saying the fix was not rechecked. |
+| Close without merging | A claim whose file or flagged line is gone is confirmed. Any other claim gets one final reply, and its thread stays open. |
+| Reconcile (a live PR) | A claim whose file or flagged line is gone is confirmed. Any other claim waits for the next push. |
+
+A confirmed claim gets a bot Fixed event, and finding sync posts it and resolves the thread. With `FixVerify:Enabled` set to
+false, the push recheck does not run, but the thread-sync, merge and close rules still apply. The rule applies only to claims, not
+to still-open findings: for a finding nobody has marked Fixed, a gone line on a live PR may only have been reworded (CARD-2221),
+so the model still judges it, and a file that is gone sets `Outdated` as before.
+
+To trust the author instead, set `Review:Policy:FixVerify:TrustAuthorFixed` to `true`. It is instance-wide, off by default, and
+works whether or not `FixVerify:Enabled` is on. Finding sync then replies "*name* marked this fixed." and resolves the thread
+straight away, and no later check rechecks or reopens the finding:
+
+```json
+{ "Review": { "Policy": { "FixVerify": { "TrustAuthorFixed": true } } } }
+```
 
 ### Per-repo approval rules
 
@@ -1097,7 +1265,8 @@ values:
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
   `SimpleChange` (next section), `Facts` and `NoHuman` (approval rationale, GitHub #117), and
-  `ShowCost`, `CostCurrencySymbol` and `CostLayout` (run cost on the PR, GitHub #114).
+  `ShowCost`, `CostCurrencySymbol` and `CostLayout` (run cost on the PR, GitHub #114), and
+  `DryRun` (GitHub #88) and `ShadowUntil` (GitHub #145) for shadowing a repo.
 - An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
   Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
   configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
@@ -1110,10 +1279,80 @@ values:
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or
   `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
 
+### Publishing dry runs (GitHub #145)
+
+A dry run (`dryRun: true`, or `Review:Policy:DryRun` for a repo) holds every write it would have made
+in `dryRunWrites`. GitHub #145 makes "review without posting, publish later" a whole flow.
+
+**From the run page.** A settled dry run with something left to post shows **Publish dry run** in its
+run header. The dialog lists what will be sent, exactly as recorded: the last recorded review (its
+summary body and each inline comment with its `path:line`) and, when the run recorded one, the
+approval. **Publish review** posts the review (`POST /api/review-runs/{id}/publish-dry-run`).
+**Publish and approve** also posts the approval (`?approve=true`). Nothing is re-run. When the PR
+head has moved since the dry run (409 `review_dry_run_stale`) the dialog says "PR moved since this
+dry run: re-run live" and offers **Start a live review** on the PR. The button is gone once
+everything recorded is published. With `approve=true` a clean dry run, which recorded an approval
+but no review, can publish just its approval.
+
+**Everything unposted at once.** **Publish dry runs** on the Review Runs page, or
+`POST /api/review-runs/publish-dry-runs`, publishes every settled dry run that still has its
+recorded review left to post (with **Also post each recorded approval** / `approve=true`, its
+recorded approval too). Filters: repository (`repo`), age (`maxAgeDays`: started within that many
+days) and outcome (`outcome=clean`: no open findings, or `findings`). Only the newest dry run of
+each PR is published, and only when the PR is open, still at the recorded head, and has no open
+live run. Eval runs are never published. **Preview** (`preview=true`) lists what would be posted
+and posts nothing. The report gives each run's result: `published`, `skipped-stale` (PR moved
+since this dry run), `skipped-closed`, `skipped-live`, `skipped-superseded` (a newer dry run of
+the PR), `skipped-limit` (more than 100 in one call: call again) or `failed`, with the reason.
+A BYOA key needs `reviews.read` to preview, `reviews.write` to publish, and `reviews.approve` as
+well with `approve=true`.
+
+Shadowing a new repo then looks like this: poll it with `Review:Policy:Repos:<repo>:DryRun` set
+to true, read a week of dry runs, then preview and publish the open, current ones from **Publish
+dry runs**, and set `DryRun` back to false. To have the switch happen on its own, set
+`Review:Policy:Repos:<repo>:ShadowUntil` to a date instead (for example `"2026-12-11"`, midnight
+UTC): runs started before it are dry runs, runs started after it are live. Every way of starting a
+review can ask for a dry run on its own: the **Dry run** tick in New review, `"dryRun": true` on
+`POST /api/review-runs` (a BYOA key needs only `reviews.dryrun`), and a ReviewRun schedule's
+`dryRun` (`scripts/antiphon schedule ... --dry-run`). Polled PRs and PR comment commands follow
+the repo's `DryRun` and `ShadowUntil`. PRs that already have a dry run keep it: they get a
+live review on the next `/antiphon review` comment, a manual review or a promotion (below).
+
+**Promoting a dry run to a live run.** **Promote to live** in the run header, or
+`POST /api/review-runs/{id}/promote-dry-run`, turns a dry run into a live run on the same head
+instead of leaving it `Closed` at the first gate. What it does, in order:
+
+1. It checks, before posting anything, that the dry run is settled (`Closed`) and stopped where a
+   live run would go on: its last step has the outcome `would-wait` (a gate or event wait) or
+   `dry-run-complete` (before branch maintenance). A dry run that failed, hit a loop limit or found
+   the PR merged or closed is refused (409 `review_dry_run_not_promotable`): start a live run. It
+   also refuses while another run is the PR's open run (409 `review_open_run_exists`, with
+   `openRunId`; one open run per PR, so close that run first), and when the dry run recorded an
+   approval and `approve=true` was not sent (409 `review_dry_run_approval_required`: a live run
+   that approved has posted its approval).
+2. It posts what the dry run recorded and has not published, as `publish-dry-run` does: the
+   review (and its comment-to-finding mapping) and, with `approve=true`, the approval. It refuses
+   a closed PR (`review_dry_run_pr_closed`) or a moved head (`review_dry_run_stale`, "PR moved
+   since this dry run: re-run live"). It then posts the last recorded commit status of each
+   context at that head (`antiphon/review`, `antiphon/approval`), best effort unless
+   `StatusesRequired`.
+3. The run stops being a dry run (`dryRun: false`), becomes the PR's open run, and the step it
+   stopped at is queued again. The executor runs that step live and carries on from there: a gate
+   opens and waits for a person, `await-fixes` parks the run for a push, a merge gate waits to
+   merge, branch maintenance updates and merges. Nothing before that step runs again and no model
+   is called for it, so a promotion costs only what the live steps from there on cost.
+
+`dryRunWrites` keeps the dry run's record, with `published` and `promoted` writes added, and the
+run header shows "promoted from a dry run". Writes the dry run recorded besides the review,
+approval and statuses (thread replies, resolutions, conversation comments such as a gate's round
+summary) are not replayed; the live steps from the stopping point make their own. A BYOA key
+needs `reviews.write`, and `reviews.approve` as well with `approve=true`.
+
 ### Simple changes
 
 Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
-lets such a PR skip the model review. The `simple-change` step runs after `delta`. It reads each
+lets such a PR skip the model review. The `simple-change` step runs after `delta`, `fix-verify` and
+`conventions`. It reads each
 changed file at the base and at the head, with no model call. A PR is simple when one rule explains
 every changed file. Its run then skips categorise, select and review and goes straight to
 `needs-human-approval`. The bot approves it unless an approval rule needs a person.
@@ -1146,8 +1385,21 @@ every changed file. Its run then skips categorise, select and review and goes st
   deleted or renamed file is never simple.
 - `AllowedKeys` are dotted YAML paths. `*` is one segment and `**` is any number of segments,
   including none. Sequence items are numbered, as in `containers.0.image`. Every YAML value that
-  differs between base and head must sit under an allowed key. Comment and formatting changes don't
-  count. A value whose YAML tag or quoting changes (`!Sub "x"` to `"x"`, `3` to `"3"`) has changed.
+  differs between base and head must sit under an allowed key. A value whose YAML tag or quoting
+  changes (`!Sub "x"` to `"x"`, `3` to `"3"`) has changed.
+- The raw text must agree too (GitHub #141). Once the changed keys are allowed and their values pass
+  `ValuePattern`, every raw line that differs between base and head, with line endings significant,
+  must be a line of a changed allowed key: from the key's line to the last line of its value, so a
+  block scalar's own lines count but a parent key's line does not. A line-ending, whitespace,
+  comment, final-newline or reorder edit anywhere else makes the file not simple, with a reason such
+  as `line endings changed LF -> CRLF; raw diff changes 38 lines but only 1 allowed key changed (head
+  line 1 is not a line of a changed key)`. Line endings are named as `LF`, `CRLF`, `CR` or
+  `mixed (n CRLF, m LF)`. A file with a Unicode line separator (U+0085, U+2028 or U+2029) is not
+  simple. Before GitHub #141 only the parsed YAML was compared, so a whole-file LF to CRLF rewrite
+  plus one tag bump was bot-approved as simple.
+- `AllowFormattingChanges` (default `false`) skips the raw-text check for that rule and compares the
+  parsed YAML only, as before GitHub #141: comment, whitespace, order and line-ending changes beside
+  an allowed change stay simple. Set it only for a repository that wants that.
 - A file is never simple when two of its values print as the same dotted path (a literal
   `"image.repository"` key beside a nested `image: {repository: ...}`), when a key changes from a
   mapping to a sequence or a value (or its container's tag changes), or when it nests deeper than 64
@@ -1170,11 +1422,54 @@ every changed file. Its run then skips categorise, select and review and goes st
   the rule is the normal path either way.
 - One file must be explained by one rule. Different files may match different rules.
 - The step answers `simple` or `normal`. Its summary names the rules that matched or, for
-  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, or
-  a file the code host cannot read, always take the normal path.
+  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, a
+  file-convention finding from the `conventions` node (GitHub #142), or a file the code host cannot
+  read, always take the normal path.
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
 - The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+
+### File conventions (GitHub #142)
+
+Line endings, a final newline and trailing whitespace are usually invisible in the diff a model
+reviewer sees. The `conventions` node checks them in code, with no model call. It sits between
+`fix-verify` and `simple-change`, so it runs on every path, including a simple change.
+
+**What it reads.** For each changed file (not a deleted one), at most `MaxFiles` in path order:
+
+| Source | Read at | Used for |
+|---|---|---|
+| `.gitattributes` (the root file) | Base | `text`, `text=auto` or `eol=...` means git stores the file with LF, so the file at the head must use LF whatever the checkout's `eol`. `-text` leaves line endings to the next sources. `binary` skips the file. The last matching line wins, per attribute. |
+| `.editorconfig` in the file's folder and every folder above it | Base | `end_of_line`, `insert_final_newline`, `trim_trailing_whitespace`, `indent_style`. A nearer file and a later section win; `root = true` ignores the files above it. Section globs support `*`, `**`, `?`, `[...]`, `{a,b}` and `{1..9}`. |
+| `.yamllint`, `.yamllint.yaml` or `.yamllint.yml` (the root file) | Base | For the YAML files it lints (`yaml-files`, less `ignore`): `new-lines` (`type: unix` is LF, `dos` is CRLF), `trailing-spaces`, `new-line-at-end-of-file`, after `extends: default` or `relaxed`. These win over `.editorconfig` for those files. |
+
+The config files are read at the base, so a PR cannot relax its own standard. When no config
+declares a rule for a file, up to `InferenceSamples` sibling files in the same folder (same
+extension first) are read at the base, and the rule follows the style that more than half of at least
+two of them share. The finding names the source, for example `inferred from 4 of 5 files in deploy/web`.
+
+**What it reports**, one finding per file and rule, on the first line that breaks it:
+
+| Rule (check id `file-conventions/<rule>`) | Reported when |
+|---|---|
+| `line-endings` | A terminated line does not use the standard's ending. **Also always** when the file's line endings flipped from its base (LF to CRLF or back), even with no standard declared: `Line endings changed LF -> CRLF`. |
+| `final-newline` | The standard asks for a final newline (or for none) and the file differs; with no standard, when the base ended with a newline and the head does not. |
+| `trailing-whitespace` | The standard trims trailing whitespace and a line this PR added or changed ends with a space or tab. Lines the PR did not touch are not reported. |
+| `indent-style` | The standard is `space` and an added or changed line indents with a tab, or it is `tab` and one indents with spaces. |
+
+A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
+and counted in the summary.
+
+**How the findings flow.** The node's findings join collate as one more group (like the SARIF
+step), keep their exact line, are kept by verify without a verifier question (they are facts about
+the bytes), and are posted like any other finding, at `Severity` (default `minor`) or the rule's
+`RuleSeverities` row. A change with any convention finding is not simple: `simple-change` answers
+`normal` with a reason such as
+`1 file-convention findings (tenants/web/values.yaml: Line endings changed LF -> CRLF): the normal review`,
+so the normal review posts it. Set `Review:Policy:FileConventions:Enabled` to `false` (or in a
+`Repos` entry) to turn the node off.
+
+A check of `kind: regex` (a pattern over raw added lines, evaluated in code) is not built.
 
 ### Approval rationale and facts (GitHub #117)
 
@@ -1388,6 +1683,7 @@ status: active               # candidate | shadow | active | retired; only activ
 requiresHuman: false         # true: a PR this check applies to needs a person to approve
 flags: [security]            # a flag in BypassCategories: own reviewer, posted every round
 triggers: { tags: [external-contract, auth, security], globs: ["**/*.cs", "**/*.ts"] }
+model: { tier: deep }        # optional (GitHub #143): tier, chain or profile; see "Choosing the reviewer model"
 ---
 # @model: Selector
 Does this change handle input from users, requests or files, or touch credentials?
@@ -1411,6 +1707,8 @@ How the fields are used:
 - **The other `@model` sections** go to the reviewer.
 - **The first `@humans` section** is shown next to the check's findings.
 - **`category`** comes from the check's folder unless the front matter sets one.
+- **`model`** (optional) chooses the reviewer model for this check: exactly one of `tier`, `chain`
+  or `profile`. See [Choosing the reviewer model per check](#choosing-the-reviewer-model-per-check-github-143).
 
 **Prompts.** The prompts around the checks are part of the server's code, not files you can edit
 today:

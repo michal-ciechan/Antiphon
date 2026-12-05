@@ -24,11 +24,8 @@ public static class ReviewTraceOtlpPayload
     private const string ExecutionIdKey = "antiphon.node.execution_id";
 
     /// <summary>Attributes that hold free text; removed unless <c>Review:Trace:Otlp:IncludeContent</c>.</summary>
-    public static readonly IReadOnlySet<string> ContentAttributes = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "antiphon.summary",
-        "gen_ai.tool.call.arguments",
-    };
+    public static readonly IReadOnlySet<string> ContentAttributes = new HashSet<string>(
+        TranscriptTrace.TranscriptTraceKeys.Content.Append("antiphon.summary"), StringComparer.Ordinal);
 
     /// <summary>The spans of execution <paramref name="executionId"/>, in trace order; empty when the trace has no such execution.</summary>
     public static IReadOnlyList<ReviewTraceSpan> ForNode(ReviewTrace trace, Guid executionId)

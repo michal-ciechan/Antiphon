@@ -276,6 +276,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<TrackerTokenResolver>();
         services.AddSingleton(Options.Create(new TrackerSettings()));
         services.AddScoped<TrackerCardStatePushService>();
+        services.AddScoped<ICardStatePush>(sp => sp.GetRequiredService<TrackerCardStatePushService>());
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<IBoardStore, BoardStore>();
         services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
@@ -285,6 +286,11 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
         services.AddScoped<CardService>();
+        services.TryAddScoped<ICardStore, CardStore>();
+        services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         // OrchestratorService depends on AgentSessionLaunchComposer since 1b1b667 (2026-08-26);
         // this harness's copy of that registration was missed at the time.
         services.AddScoped<AgentSessionLaunchComposer>();

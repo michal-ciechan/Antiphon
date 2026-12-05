@@ -1,0 +1,279 @@
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// GitHub #142: the deterministic file-conventions step. Each config source (.gitattributes, .editorconfig, .yamllint), their
+/// precedence, inference from sibling files, the LF to CRLF flip that is always reported, final newline, trailing whitespace
+/// and indentation on added lines only, the anchor line, the severity settings, and the node's place on every path. Pure:
+/// no code host, no model.
+/// </summary>
+[Category("Unit")]
+public class ReviewFileConventionsTests
+{
+    [Test]
+    public void Raw_lines_keep_their_terminators_and_the_style_reads_them()
+    {
+        var lines = ReviewRawText.Split("a\r\nb\nc\rd");
+
+        lines.ShouldBe([new ReviewRawLine("a", "\r\n"), new ReviewRawLine("b", "\n"), new ReviewRawLine("c", "\r"), new ReviewRawLine("d", "")]);
+        ReviewRawText.Style(lines).ShouldBe(ReviewLineEndings.Mixed);
+        ReviewRawText.Style(ReviewRawText.Split("a\nb\n")).ShouldBe(ReviewLineEndings.Lf);
+        ReviewRawText.Style(ReviewRawText.Split("a\r\nb\r\n")).ShouldBe(ReviewLineEndings.Crlf);
+        ReviewRawText.Style(ReviewRawText.Split("one line")).ShouldBe(ReviewLineEndings.None);
+        ReviewRawText.Split("").ShouldBeEmpty();
+        ReviewRawText.Split("x\n").ShouldBe([new ReviewRawLine("x", "\n")], "a final newline adds no empty line");
+    }
+
+    [Test]
+    public void Gitattributes_text_and_eol_mean_LF_in_the_repository_binary_skips_and_the_last_match_wins()
+    {
+        var attributes = ReviewFileConventionSources.ParseGitAttributes("""
+            # comment
+            * text=auto
+            *.png binary
+            *.bat -text
+            scripts/antiphon text eol=lf
+            docs/**/*.md eol=crlf
+            """);
+
+        attributes.Count.ShouldBe(5);
+        ReviewFileConventionSources.GitAttributesFor(attributes, "src/a/B.cs").ShouldBe(("auto", null, false, ".gitattributes: * text=auto"));
+        ReviewFileConventionSources.GitAttributesFor(attributes, "img/logo.png").Binary.ShouldBeTrue();
+        ReviewFileConventionSources.GitAttributesFor(attributes, "tools/run.bat").Text.ShouldBe("unset");
+        ReviewFileConventionSources.GitAttributesFor(attributes, "scripts/antiphon").ShouldBe(("set", "lf", false, ".gitattributes: scripts/antiphon text eol=lf"));
+        ReviewFileConventionSources.GitAttributesFor(attributes, "docs/a/b/c.md").Eol.ShouldBe("crlf");
+        ReviewFileConventionSources.GitAttributesFor(attributes, "other/scripts/antiphon").Eol.ShouldBeNull("a pattern with a slash is anchored");
+
+        var cs = ReviewFileConventionSources.Resolve("src/a/B.cs", attributes, [], null);
+        cs.TextNormalized.ShouldBeTrue();
+        cs.EndOfLine.ShouldBe(new ReviewConventionRule<string>("lf", ".gitattributes: * text=auto (git stores text with LF)"));
+        ReviewFileConventionSources.Resolve("docs/a/b/c.md", attributes, [], null).EndOfLine!.Value
+            .ShouldBe("lf", "eol=crlf is the checkout; git still stores text with LF");
+        ReviewFileConventionSources.Resolve("tools/run.bat", attributes, [], null).EndOfLine.ShouldBeNull("-text: git keeps the bytes");
+        ReviewFileConventionSources.Resolve("img/logo.png", attributes, [], null).Binary.ShouldBeTrue();
+    }
+
+    [Test]
+    public void Editorconfig_sections_apply_by_glob_nearer_files_win_and_root_true_stops_the_search()
+    {
+        var root = ReviewFileConventionSources.ParseEditorConfig("""
+            root = true
+
+            [*]
+            end_of_line = crlf
+            insert_final_newline = true
+
+            [*.{yml,yaml}]
+            indent_style = space
+            trim_trailing_whitespace = true
+
+            [Makefile]
+            indent_style = tab
+            """, "");
+        var src = ReviewFileConventionSources.ParseEditorConfig("[*.cs]\nindent_style = tab\nend_of_line = LF\n", "src");
+
+        root.Root.ShouldBeTrue();
+        root.Sections.Select(s => s.Glob).ShouldBe(["*", "*.{yml,yaml}", "Makefile"]);
+
+        var yaml = ReviewFileConventionSources.EditorConfigFor([root, src], "deploy/web/values.yaml");
+        yaml["end_of_line"].Value.ShouldBe("crlf");
+        yaml["indent_style"].ShouldBe(("space", ".editorconfig [*.{yml,yaml}] indent_style = space"));
+        yaml["trim_trailing_whitespace"].Value.ShouldBe("true");
+
+        var cs = ReviewFileConventionSources.EditorConfigFor([root, src], "src/Lease.cs");
+        cs["end_of_line"].ShouldBe(("lf", "src/.editorconfig [*.cs] end_of_line = lf"), "the nearer file wins");
+        cs["indent_style"].Value.ShouldBe("tab");
+        ReviewFileConventionSources.EditorConfigFor([root, src], "tools/Makefile")["indent_style"].Value.ShouldBe("tab");
+
+        var nestedRoot = ReviewFileConventionSources.ParseEditorConfig("root = true\n[*]\ninsert_final_newline = false\n", "vendor");
+        var vendored = ReviewFileConventionSources.EditorConfigFor([root, nestedRoot], "vendor/lib.c");
+        vendored.ContainsKey("end_of_line").ShouldBeFalse("root = true drops the files above it");
+        vendored["insert_final_newline"].Value.ShouldBe("false");
+
+        var standard = ReviewFileConventionSources.Resolve("src/Lease.cs", null, [root, src], null);
+        (standard.EndOfLine!.Value, standard.FinalNewline!.Value, standard.IndentStyle!.Value).ShouldBe(("lf", true, "tab"));
+        standard.TrimTrailingWhitespace.ShouldBeNull();
+    }
+
+    [Test]
+    public void Yamllint_rules_apply_to_the_yaml_files_it_lints_after_extends_and_win_over_editorconfig()
+    {
+        var lint = ReviewFileConventionSources.ParseYamlLint("""
+            extends: default
+            ignore: |
+              vendor/
+            rules:
+              new-lines:
+                type: unix
+              trailing-spaces: disable
+              line-length: disable
+            """, ".yamllint.yml").ShouldNotBeNull();
+
+        (lint.NewLinesType, lint.TrailingSpaces, lint.FinalNewline).ShouldBe(("unix", false, true));
+        ReviewFileConventionSources.Lints(lint, "deploy/web/values.yaml").ShouldBeTrue();
+        ReviewFileConventionSources.Lints(lint, "vendor/chart/values.yaml").ShouldBeFalse("ignored");
+        ReviewFileConventionSources.Lints(lint, "src/Lease.cs").ShouldBeFalse();
+
+        var bare = ReviewFileConventionSources.ParseYamlLint("rules:\n  new-lines: { type: dos }\n  new-line-at-end-of-file: enable\n", ".yamllint")!;
+        (bare.NewLinesType, bare.TrailingSpaces, bare.FinalNewline).ShouldBe(("dos", false, true), "no extends: only the listed rules");
+        ReviewFileConventionSources.ParseYamlLint("- not a mapping", ".yamllint").ShouldBeNull();
+
+        var editor = ReviewFileConventionSources.ParseEditorConfig("[*]\nend_of_line = crlf\ninsert_final_newline = false\n", "");
+        var standard = ReviewFileConventionSources.Resolve("deploy/web/values.yaml", null, [editor], lint);
+        standard.EndOfLine.ShouldBe(new ReviewConventionRule<string>("lf", ".yamllint.yml: new-lines type unix"));
+        standard.FinalNewline.ShouldBe(new ReviewConventionRule<bool>(true, ".yamllint.yml: new-line-at-end-of-file"));
+        ReviewFileConventionSources.Resolve("src/Lease.cs", null, [editor], lint).EndOfLine!.Value.ShouldBe("crlf", "yamllint lints YAML only");
+    }
+
+    [Test]
+    public void A_file_that_was_LF_and_became_CRLF_is_always_reported_once()
+    {
+        const string before = "image:\n  repository: registry/web\n  tag: 7.1.275\n";
+        const string after = "image:\r\n  repository: registry/web\r\n  tag: 7.1.287\r\n";
+
+        var flip = ReviewFileConventions.Evaluate(before, after, ReviewFileStandard.None).ShouldHaveSingleItem();
+        flip.Rule.ShouldBe("line-endings");
+        flip.Line.ShouldBe(1);
+        flip.Title.ShouldBe("Line endings changed LF -> CRLF");
+        flip.Message.ShouldStartWith("The line endings changed from LF to CRLF: 3 of 3 lines now end with CRLF");
+
+        var declared = new ReviewFileStandard { EndOfLine = new("lf", ".yamllint.yml: new-lines type unix") };
+        var both = ReviewFileConventions.Evaluate(before, after, declared).ShouldHaveSingleItem("one finding per file and rule");
+        both.Message.ShouldContain("3 of 3 lines end with CRLF where the repository standard is LF (.yamllint.yml: new-lines type unix)");
+
+        ReviewFileConventions.Evaluate(before, before.Replace("275", "287"), declared).ShouldBeEmpty();
+        ReviewFileConventions.Evaluate(null, after, declared).ShouldHaveSingleItem().Title
+            .ShouldBe("Line endings do not match the repository standard", "an added file is checked against the standard only");
+        ReviewFileConventions.Evaluate(after, after.Replace("287", "288"), ReviewFileStandard.None).ShouldBeEmpty("CRLF before and after: no flip");
+    }
+
+    [Test]
+    public void A_missing_final_newline_is_reported_by_rule_or_when_the_base_had_one()
+    {
+        var rule = new ReviewFileStandard { FinalNewline = new(true, ".editorconfig [*] insert_final_newline = true") };
+
+        var missing = ReviewFileConventions.Evaluate(null, "a\nb", rule).ShouldHaveSingleItem();
+        (missing.Rule, missing.Line, missing.Title).ShouldBe(("final-newline", 2, "No newline at end of file"));
+        ReviewFileConventions.Evaluate(null, "a\nb\n", rule).ShouldBeEmpty();
+
+        var removed = ReviewFileConventions.Evaluate("a\nb\n", "a\nb", ReviewFileStandard.None).ShouldHaveSingleItem();
+        removed.Title.ShouldBe("Final newline removed");
+        ReviewFileConventions.Evaluate("a\nb", "a\nc", ReviewFileStandard.None).ShouldBeEmpty("the base had none either");
+        ReviewFileConventions.Evaluate(null, "a\n", new ReviewFileStandard { FinalNewline = new(false, "x") }).ShouldHaveSingleItem().Title
+            .ShouldBe("Newline at end of file");
+    }
+
+    [Test]
+    public void Trailing_whitespace_and_indentation_are_checked_on_added_lines_only()
+    {
+        var standard = new ReviewFileStandard
+        {
+            TrimTrailingWhitespace = new(true, ".editorconfig [*] trim_trailing_whitespace = true"),
+            IndentStyle = new("space", ".editorconfig [*] indent_style = space"),
+        };
+        const string before = "legacy  \n\told tab\nkeep\n";
+        const string after = "legacy  \n\told tab\nkeep\nnew \t\n\tnew tab\n  fine\n";
+
+        var violations = ReviewFileConventions.Evaluate(before, after, standard);
+
+        violations.Select(v => (v.Rule, v.Line)).ShouldBe([("trailing-whitespace", 4), ("indent-style", 5)],
+            "the legacy trailing spaces and tab are not this PR's");
+        violations[0].Message.ShouldStartWith("1 line added or changed by this PR end with spaces or tabs (first at line 4)");
+        violations[1].Title.ShouldBe("Indentation uses tabs");
+
+        var tabs = new ReviewFileStandard { IndentStyle = new("tab", "x") };
+        ReviewFileConventions.Evaluate(null, "\tok\n    spaces\n \n", tabs).ShouldHaveSingleItem().Line.ShouldBe(2);
+    }
+
+    [Test]
+    public void Undeclared_rules_are_inferred_from_the_majority_of_sibling_files()
+    {
+        var siblings = new[] { "a: 1\n  b: 2\n", "c: 3\n  d: 4\n", "e: 5\r\n" };
+
+        var inferred = ReviewFileConventions.Infer(ReviewFileStandard.None, "deploy/web", siblings);
+
+        inferred.EndOfLine.ShouldBe(new ReviewConventionRule<string>("lf", "inferred from 2 of 3 files in deploy/web"));
+        inferred.FinalNewline!.Value.ShouldBeTrue();
+        inferred.TrimTrailingWhitespace!.Value.ShouldBeTrue();
+        inferred.IndentStyle!.Value.ShouldBe("space");
+
+        var violation = ReviewFileConventions.Evaluate(null, "x: 1\r\n", inferred).ShouldHaveSingleItem();
+        violation.Message.ShouldContain("where the repository standard is LF (inferred from 2 of 3 files in deploy/web)");
+
+        var declared = new ReviewFileStandard { EndOfLine = new("crlf", "declared") };
+        ReviewFileConventions.Infer(declared, "", siblings).EndOfLine!.Source.ShouldBe("declared", "a declared rule is never overridden");
+        ReviewFileConventions.Infer(ReviewFileStandard.None, "", ["a\n"]).ShouldBe(ReviewFileStandard.None, "one sibling is not a majority");
+        ReviewFileConventions.Infer(ReviewFileStandard.None, "", ["a\n", "b\r\n"]).EndOfLine.ShouldBeNull("a tie is no majority");
+    }
+
+    [Test]
+    public void A_finding_anchors_on_a_line_with_text()
+    {
+        var lines = ReviewRawText.Split("first\n   \n\nlast\n");
+
+        ReviewFileConventions.AnchorLine(lines, 1).ShouldBe(1);
+        ReviewFileConventions.AnchorLine(lines, 3).ShouldBe(1, "a blank line anchors on the nearest line above with text");
+        ReviewFileConventions.AnchorLine(ReviewRawText.Split("\n\nonly\n"), 1).ShouldBe(3, "else the next line with text");
+        ReviewFileConventions.AnchorLine(ReviewRawText.Split("  \n\n"), 1).ShouldBeNull();
+    }
+
+    [Test]
+    public void Globs_follow_gitattributes_and_editorconfig_rules()
+    {
+        ReviewFileConventionSources.GlobMatches("*.cs", "a/b/C.cs", braces: false).ShouldBeTrue("no slash: the name at any depth");
+        ReviewFileConventionSources.GlobMatches("src/*.cs", "src/C.cs", braces: false).ShouldBeTrue();
+        ReviewFileConventionSources.GlobMatches("src/*.cs", "src/x/C.cs", braces: false).ShouldBeFalse();
+        ReviewFileConventionSources.GlobMatches("src/**/*.cs", "src/x/y/C.cs", braces: false).ShouldBeTrue();
+        ReviewFileConventionSources.GlobMatches("/Makefile", "Makefile", braces: false).ShouldBeTrue();
+        ReviewFileConventionSources.GlobMatches("*.{yml,yaml}", "a/b.yaml", braces: true).ShouldBeTrue();
+        ReviewFileConventionSources.GlobMatches("*.{yml,yaml}", "a/b.json", braces: true).ShouldBeFalse();
+        ReviewFileConventionSources.GlobMatches("file{1..3}.txt", "file2.txt", braces: true).ShouldBeTrue();
+        ReviewFileConventionSources.GlobMatches("[!a]*.md", "b.md", braces: false).ShouldBeTrue();
+        ReviewFileConventionSources.GlobMatches("[!a]*.md", "a.md", braces: false).ShouldBeFalse();
+    }
+
+    [Test]
+    public void The_severity_is_an_instance_or_repo_policy_with_a_row_per_rule_and_bad_values_stop_startup()
+    {
+        var settings = new ReviewFileConventionsSettings { Severity = "Nit", RuleSeverities = { ["line-endings"] = "major" } };
+        settings.SeverityFor("line-endings").ShouldBe("major");
+        settings.SeverityFor("final-newline").ShouldBe("nit");
+        new ReviewFileConventionsSettings().SeverityFor("trailing-whitespace").ShouldBe("minor", "the default");
+
+        var policy = new ReviewPolicySettings
+        {
+            FileConventions = new() { Severity = "loud", RuleSeverities = { ["tabs"] = "minor", ["final-newline"] = "huge" }, MaxFiles = 0 },
+            Repos = { ["acme/quiet"] = new() { FileConventions = new() { Enabled = false, InferenceSamples = -1 } } },
+        };
+        ReviewPolicySettingsValidator.Problems(policy).ShouldBe([
+            "Review:Policy:FileConventions:Severity 'loud' is not nit, minor, major or blocker.",
+            "Review:Policy:FileConventions:RuleSeverities:tabs is not a rule; use one of line-endings, final-newline, trailing-whitespace, indent-style.",
+            "Review:Policy:FileConventions:RuleSeverities:final-newline 'huge' is not nit, minor, major or blocker.",
+            "Review:Policy:FileConventions:MaxFiles must be 1 or more.",
+            "Review:Policy:Repos:acme/quiet:FileConventions:InferenceSamples must be 0 or more.",
+        ]);
+        policy.ForRepo("acme/quiet").Policy.FileConventions!.Enabled.ShouldBeFalse("a repo entry replaces the instance settings");
+        policy.ForRepo("acme/other").Policy.FileConventions!.Severity.ShouldBe("loud");
+        ReviewPolicySettingsValidator.Problems(new ReviewPolicySettings()).ShouldBeEmpty("the defaults pass");
+    }
+
+    [Test]
+    public void The_conventions_node_runs_before_simple_change_so_it_is_on_every_path_including_simple()
+    {
+        var workflow = ReviewWorkflowYaml.LoadDefault();
+
+        var node = workflow.Node("conventions").ShouldNotBeNull();
+        node.Run.ShouldBe(ReviewFileConventions.Step);
+        node.StringParam("onFailure").ShouldBe("continue");
+        workflow.Edges.ShouldContain(e => e.From == "fix-verify" && e.To == "conventions");
+        workflow.Edges.ShouldContain(e => e.From == "conventions" && e.To == "simple-change" && e.Label == null);
+        workflow.Edges.ShouldContain(e => e.From == "simple-change" && e.To == "needs-human-approval" && e.Label == "simple");
+        workflow.Sections.Single(s => s.Id == "intake").NodeIds.ShouldContain("conventions");
+        ReviewWorkflowValidator.Validate(workflow).Valid.ShouldBeTrue();
+    }
+}

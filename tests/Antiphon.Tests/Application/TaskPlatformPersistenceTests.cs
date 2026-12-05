@@ -194,7 +194,8 @@ public sealed class CardPlatformTests
     }
 
     private static CardService Cards(AppDbContext db) =>
-        new(db, null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
+        new(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),
+            null!, null!, null!, new MockEventBus(), TimeProvider.System, null!);
 
     private static async Task<Guid> SeedBoardAsync(DefaultRunnerKit kit)
     {

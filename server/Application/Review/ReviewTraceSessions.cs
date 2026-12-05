@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.TranscriptTrace;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
@@ -23,7 +24,9 @@ namespace Antiphon.Server.Application.Review;
 /// <c>chat</c> span when the row belongs to one, else on the <c>invoke_agent</c> span.</item>
 /// </list>
 /// No prompt, response, thinking or tool result text is exported: only character counts, and a tool call's arguments
-/// redacted and cut to <see cref="ToolArgumentsLimit"/> characters. With any <c>chat</c> span present, the reviewer's own
+/// redacted and cut to <see cref="ToolArgumentsLimit"/> characters. GitHub #147: unless content is requested, when the
+/// rows' text is exported redacted and capped as <c>input.value</c>/<c>output.value</c>/<c>antiphon.thinking.text</c> on the
+/// chat and tool spans and <c>antiphon.prompt.text</c> on prompt events. With any <c>chat</c> span present, the reviewer's own
 /// usage moves from <c>gen_ai.usage.*</c> to the <c>antiphon.usage.*</c> roll-ups, so a backend that sums usage up the tree
 /// does not count it twice. Spans past <see cref="MaxSessionSpansPerReviewer"/> and events past
 /// <see cref="MaxSessionEventsPerReviewer"/> per reviewer are dropped and counted on an <c>antiphon.session.truncated</c> event.
@@ -58,11 +61,89 @@ public static partial class ReviewTraceMapper
         public string? ErrorType { get; set; }
         public long OutputChars { get; set; }
         public List<ReviewTraceEvent> Events { get; } = [];
+
+        /// <summary>GitHub #147: the call's text, thinking and triggering prompt, kept only when content was requested.</summary>
+        public StringBuilder Text { get; } = new();
+        public StringBuilder Thinking { get; } = new();
+        public string? Prompt { get; set; }
+    }
+
+    /// <summary>
+    /// GitHub #147: one agent session's transcript as a trace of its own (the session route's OTLP form): an
+    /// <c>invoke_agent {definition}</c> root whose trace id is the session id, and under it exactly the chat, tool and event
+    /// mapping of the reviewer sessions above. With content on, the rows' text is exported redacted and capped.
+    /// </summary>
+    public static ReviewTrace MapAgentSession(Guid sessionId, string agentName, AgentKind kind, string? model, bool finished,
+        DateTime start, DateTime? end, IReadOnlyList<ReviewerTranscriptRow> rows, bool rowsTruncated, DateTime now,
+        TranscriptTraceOptions options)
+    {
+        now = Utc(now);
+        start = Utc(start);
+        var node = new ReviewNodeExecution
+        {
+            Id = sessionId, RunId = sessionId, NodeId = agentName, ItemKey = agentName, Kind = ReviewNodeKind.Agent, Model = model,
+            Status = finished ? ReviewNodeStatus.Succeeded : ReviewNodeStatus.Running, StartedAt = start, CompletedAt = end,
+        };
+        List<KeyValuePair<string, object>> attributes =
+        [
+            new("gen_ai.operation.name", "invoke_agent"),
+            new("openinference.span.kind", "AGENT"),
+            new("gen_ai.agent.name", agentName),
+            new("gen_ai.agent.id", sessionId.ToString()),
+            new("gen_ai.conversation.id", sessionId.ToString()),
+            new("session.id", sessionId.ToString()),
+            new("antiphon.agent.kind", kind.ToString()),
+            new("antiphon.transcript.session_id", sessionId.ToString()),
+            new("antiphon.transcript.rows", (long)rows.Count),
+        ];
+        if (ReviewTraceProviders.ForAgentKind(kind) is { } provider)
+        {
+            attributes.Add(new("gen_ai.provider.name", provider));
+            attributes.Add(new("gen_ai.system", provider));
+            attributes.Add(new("llm.provider", ReviewTraceProviders.ToOpenInference(provider)));
+        }
+        attributes.AddRange(Optional("gen_ai.request.model", model));
+        if (!finished)
+            attributes.Add(new("antiphon.in_progress", true));
+        var agent = new ReviewTraceSpan(ReviewTraceIds.Node(sessionId, sessionId), null, $"invoke_agent {agentName}", KindInternal, start,
+            Max(end is { } stopped ? Utc(stopped) : now, start), finished ? StatusOk : StatusUnset, null, attributes, []);
+        var session = new ReviewerSessionTranscript(sessionId, Guid.Empty, 1, sessionId, kind, finished, end, rows, rowsTruncated);
+        var (root, children) = SessionSpans(sessionId, node, agent, [session], now, ReviewTraceProviderCatalog.Empty, options);
+
+        var drafts = new List<TraceSpanDraft> { TraceSpanDraft.From(root) };
+        drafts.AddRange(children.Select(TraceSpanDraft.From));
+        var chats = children.Where(c => c.Kind == KindClient).ToList();
+        if (chats.Count > 0)
+        {
+            drafts[0].Set("antiphon.usage.input_tokens", chats.Sum(c => AttributeLong(c, "gen_ai.usage.input_tokens")));
+            drafts[0].Set("antiphon.usage.output_tokens", chats.Sum(c => AttributeLong(c, "gen_ai.usage.output_tokens")));
+        }
+        var spans = TranscriptTraceFinisher.Finish(drafts, root.SpanId, options);
+        return new ReviewTrace(sessionId, ReviewTraceIds.TraceId(sessionId), now, spans);
+    }
+
+    private static long AttributeLong(ReviewTraceSpan span, string key) =>
+        span.Attributes.FirstOrDefault(a => a.Key == key).Value is long value ? value : 0;
+
+    private static void AddContent(List<KeyValuePair<string, object>> attributes, TranscriptTraceOptions? content, string key, string? text,
+        bool json = false)
+    {
+        if (content is null || TranscriptContent.Prepare(content, text, json) is not { } value)
+            return;
+        attributes.Add(new(key, value.Text));
+        if (key == TranscriptTraceKeys.InputValue)
+            attributes.Add(new(TranscriptTraceKeys.InputMimeType, json ? "application/json" : "text/plain"));
+        else if (key == TranscriptTraceKeys.OutputValue)
+            attributes.Add(new(TranscriptTraceKeys.OutputMimeType, json ? "application/json" : "text/plain"));
+        if (value.Truncated && attributes.All(a => a.Key != TranscriptTraceKeys.ContentTruncated))
+            attributes.Add(new(TranscriptTraceKeys.ContentTruncated, true));
     }
 
     private static (ReviewTraceSpan Agent, List<ReviewTraceSpan> Spans) SessionSpans(Guid runId, ReviewNodeExecution node,
-        ReviewTraceSpan agent, IReadOnlyList<ReviewerSessionTranscript> sessions, DateTime now, ReviewTraceProviderCatalog providers)
+        ReviewTraceSpan agent, IReadOnlyList<ReviewerSessionTranscript> sessions, DateTime now, ReviewTraceProviderCatalog providers,
+        TranscriptTraceOptions? content = null)
     {
+        content = content is { IncludeContent: true } ? content : null;
         var mapped = new List<(ReviewTraceSpan Span, bool Chat)>();
         var agentEvents = new List<ReviewTraceEvent>();
         var notes = new List<ReviewTraceEvent>();
@@ -71,8 +152,7 @@ public static partial class ReviewTraceMapper
         {
             notes.Add(new ReviewTraceEvent("antiphon.agent_session", Utc(session.Rows.Count > 0 ? session.Rows.Min(r => r.Time) : agent.Start),
             [
-                new("antiphon.agent_task.id", session.TaskId.ToString()),
-                new("antiphon.agent_task.attempt", (long)session.Attempt),
+                .. TaskLinkage(session),
                 new("antiphon.transcript.session_id", session.SessionId.ToString()),
                 new("antiphon.agent.kind", session.AgentKind.ToString()),
                 new("antiphon.transcript.rows", (long)session.Rows.Count),
@@ -83,7 +163,7 @@ public static partial class ReviewTraceMapper
                     new("antiphon.transcript.session_id", session.SessionId.ToString()),
                     new("antiphon.transcript.rows", (long)session.Rows.Count),
                 ]));
-            MapSession(runId, node, session, now, providers, keys, mapped, agentEvents);
+            MapSession(runId, node, session, now, providers, keys, mapped, agentEvents, content);
         }
 
         // Caps: spans first in transcript order, then events in the same order, the reviewer's own events last.
@@ -122,7 +202,7 @@ public static partial class ReviewTraceMapper
 
     private static void MapSession(Guid runId, ReviewNodeExecution node, ReviewerSessionTranscript session, DateTime now,
         ReviewTraceProviderCatalog providers, HashSet<string> keys, List<(ReviewTraceSpan Span, bool Chat)> mapped,
-        List<ReviewTraceEvent> agentEvents)
+        List<ReviewTraceEvent> agentEvents, TranscriptTraceOptions? content)
     {
         var rows = session.Rows.OrderBy(r => r.Sequence).ToList();
         if (rows.Count == 0)
@@ -133,6 +213,7 @@ public static partial class ReviewTraceMapper
         var ordered = new List<ChatCall>();
         var callOf = new ChatCall?[rows.Count];
         DateTime? trigger = null;
+        string? prompt = null;
 
         for (var index = 0; index < rows.Count; index++)
         {
@@ -145,24 +226,40 @@ public static partial class ReviewTraceMapper
                     call = new ChatCall(key, row.ApiCallId is { Length: > 0 }, trigger is { } t && t <= time ? t : time, row.Sequence);
                     calls[key] = call;
                     ordered.Add(call);
+                    // GitHub #147: the prompt that started the call is its input when content is on.
+                    call.Prompt = prompt;
+                    prompt = null;
                 }
                 Absorb(call, row, time);
+                if (content is not null && row.Text is { Length: > 0 } text)
+                {
+                    var target = row.Kind switch
+                    {
+                        TranscriptKinds.AssistantText => call.Text,
+                        TranscriptKinds.Thinking => call.Thinking,
+                        _ => null,
+                    };
+                    if (target is not null)
+                        (target.Length > 0 ? target.Append('\n') : target).Append(text);
+                }
                 callOf[index] = call;
                 trigger = time;
             }
             else if (row.Kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt or TranscriptKinds.ToolResult)
             {
                 trigger = time;
+                if (content is not null && row.Kind != TranscriptKinds.ToolResult && row.Text is { Length: > 0 } said)
+                    prompt = prompt is null ? said : prompt + "\n\n" + said;
             }
 
-            if (EventFor(row, time, sessionId) is { } item)
+            if (EventFor(row, time, sessionId, content) is { } item)
                 (callOf[index]?.Events ?? agentEvents).Add(item);
         }
 
         var spans = new List<(long Sequence, int Order, ReviewTraceSpan Span, bool Chat)>();
         var alias = node.Provider ?? ReviewTraceProviders.ForAgentKind(session.AgentKind);
         foreach (var call in ordered)
-            spans.Add((call.FirstSequence, 0, ChatSpan(runId, node, session, call, parent, alias, providers, keys), true));
+            spans.Add((call.FirstSequence, 0, ChatSpan(runId, node, session, call, parent, alias, providers, keys, content), true));
 
         // Pair each tool call with the first result after it that carries its tool use id.
         var results = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
@@ -188,7 +285,7 @@ public static partial class ReviewTraceMapper
                 if (queue.Count > 0)
                     result = queue.Dequeue();
             }
-            spans.Add((row.Sequence, 1, ToolSpan(runId, node, session, rows, index, result, parent, now, keys), false));
+            spans.Add((row.Sequence, 1, ToolSpan(runId, node, session, rows, index, result, parent, now, keys, content), false));
         }
 
         mapped.AddRange(spans.OrderBy(s => s.Sequence).ThenBy(s => s.Order).Select(s => (s.Span, s.Chat)));
@@ -231,7 +328,7 @@ public static partial class ReviewTraceMapper
     private static int? MaxOf(int? a, int? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
 
     private static ReviewTraceSpan ChatSpan(Guid runId, ReviewNodeExecution node, ReviewerSessionTranscript session, ChatCall call,
-        string parent, string? alias, ReviewTraceProviderCatalog providers, HashSet<string> keys)
+        string parent, string? alias, ReviewTraceProviderCatalog providers, HashSet<string> keys, TranscriptTraceOptions? content)
     {
         var start = call.Start <= call.First ? call.Start : call.First;
         var end = Max(call.Last, start);
@@ -274,6 +371,10 @@ public static partial class ReviewTraceMapper
         attributes.Add(new("antiphon.timing", "derived"));
         attributes.AddRange(Linkage(session, call.FirstSequence, call.LastSequence));
         attributes.AddRange(Optional("error.type", call.ErrorType));
+        // GitHub #147: with content on, the prompt that started the call, its text and its thinking (redacted, capped).
+        AddContent(attributes, content, TranscriptTraceKeys.InputValue, call.Prompt);
+        AddContent(attributes, content, TranscriptTraceKeys.OutputValue, call.Text.Length > 0 ? call.Text.ToString() : null);
+        AddContent(attributes, content, TranscriptTraceKeys.ThinkingText, call.Thinking.Length > 0 ? call.Thinking.ToString() : null);
 
         var id = ReviewTraceIds.SessionChat(runId, node.Id, UniqueKey(keys, "chat", call.Key));
         return new ReviewTraceSpan(id, parent, $"chat {model ?? provider ?? "model"}", KindClient, start, end,
@@ -281,7 +382,8 @@ public static partial class ReviewTraceMapper
     }
 
     private static ReviewTraceSpan ToolSpan(Guid runId, ReviewNodeExecution node, ReviewerSessionTranscript session,
-        IReadOnlyList<ReviewerTranscriptRow> rows, int index, int? resultIndex, string parent, DateTime now, HashSet<string> keys)
+        IReadOnlyList<ReviewerTranscriptRow> rows, int index, int? resultIndex, string parent, DateTime now, HashSet<string> keys,
+        TranscriptTraceOptions? content)
     {
         var call = rows[index];
         var start = Utc(call.Time);
@@ -303,6 +405,7 @@ public static partial class ReviewTraceMapper
             attributes.Add(new("antiphon.tool.arguments_bytes", (long)Encoding.UTF8.GetByteCount(input)));
             if (preview.Length < redacted.Length)
                 attributes.Add(new("antiphon.tool.arguments_truncated", true));
+            AddContent(attributes, content, TranscriptTraceKeys.InputValue, input, json: true);
         }
 
         DateTime end;
@@ -315,6 +418,7 @@ public static partial class ReviewTraceMapper
             end = Max(Utc(result.Time), start);
             sequenceTo = result.Sequence;
             attributes.Add(new("antiphon.tool.result_chars", (long)result.TextChars));
+            AddContent(attributes, content, TranscriptTraceKeys.OutputValue, result.Text);
             var failed = result.ToolIsError == true;
             attributes.Add(new("antiphon.tool.is_error", failed));
             status = failed ? StatusError : StatusOk;
@@ -354,15 +458,27 @@ public static partial class ReviewTraceMapper
 
     private static IEnumerable<KeyValuePair<string, object>> Linkage(ReviewerSessionTranscript session, long from, long to)
     {
-        yield return new("antiphon.agent_task.id", session.TaskId.ToString());
-        yield return new("antiphon.agent_task.attempt", (long)session.Attempt);
+        foreach (var item in TaskLinkage(session))
+            yield return item;
         yield return new("antiphon.transcript.session_id", session.SessionId.ToString());
         yield return new("antiphon.transcript.sequence_from", from);
         yield return new("antiphon.transcript.sequence_to", to);
     }
 
-    /// <summary>The event a row maps to, content-free: counts, stop reasons and triggers only.</summary>
-    private static ReviewTraceEvent? EventFor(ReviewerTranscriptRow row, DateTime time, string sessionId)
+    /// <summary>The reviewer task and attempt; none for a session traced on its own (GitHub #147), which has no task.</summary>
+    private static IEnumerable<KeyValuePair<string, object>> TaskLinkage(ReviewerSessionTranscript session)
+    {
+        if (session.TaskId == Guid.Empty)
+            yield break;
+        yield return new("antiphon.agent_task.id", session.TaskId.ToString());
+        yield return new("antiphon.agent_task.attempt", (long)session.Attempt);
+    }
+
+    /// <summary>
+    /// The event a row maps to: counts, stop reasons and triggers only, plus (GitHub #147, content on) a prompt's text and the
+    /// thinking text of a row that belongs to no call.
+    /// </summary>
+    private static ReviewTraceEvent? EventFor(ReviewerTranscriptRow row, DateTime time, string sessionId, TranscriptTraceOptions? content)
     {
         List<KeyValuePair<string, object>> attributes =
         [
@@ -375,6 +491,8 @@ public static partial class ReviewTraceMapper
             case TranscriptKinds.Thinking:
                 name = "antiphon.thinking";
                 attributes.Add(new("antiphon.thinking.chars", (long)row.TextChars));
+                if (string.IsNullOrEmpty(row.ApiCallId))
+                    AddContent(attributes, content, TranscriptTraceKeys.ThinkingText, row.Text);
                 break;
             case TranscriptKinds.TurnEnd:
                 name = "antiphon.turn_end";
@@ -392,10 +510,12 @@ public static partial class ReviewTraceMapper
             case TranscriptKinds.UserPrompt:
                 name = "antiphon.user_prompt";
                 attributes.Add(new("antiphon.prompt.chars", (long)row.TextChars));
+                AddContent(attributes, content, TranscriptTraceKeys.PromptText, row.Text);
                 break;
             case TranscriptKinds.QueuedUserPrompt:
                 name = "antiphon.queue.prompt";
                 attributes.Add(new("antiphon.prompt.chars", (long)row.TextChars));
+                AddContent(attributes, content, TranscriptTraceKeys.PromptText, row.Text);
                 break;
             case TranscriptKinds.QueueEnqueue:
                 name = "antiphon.queue.enqueue";

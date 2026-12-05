@@ -1365,7 +1365,7 @@ public partial class DelegationWorktreeTests
             new RecordingSessionStopper(),
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance);
-        var protocol = new AgentTaskLandingProtocol(db, protocolGit ?? graph.Git, graph.Leases, graph.Manager, new LandingSafetyHarness.ControlledVerifier(), TimeProvider.System, graph.Journal,
+        var protocol = new AgentTaskLandingProtocol(new AgentTaskLandingProtocolStore(db), new LandingProtocolAdmissionReader(db), new EfUnitOfWork(db), new EfRowLocks(db), protocolGit ?? graph.Git, graph.Leases, graph.Manager, new LandingSafetyHarness.ControlledVerifier(), TimeProvider.System, graph.Journal,
             gitSettings: Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
             landWorkspace: new LandWorkspace(protocolGit ?? graph.Git,
                 Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }), TimeProvider.System));

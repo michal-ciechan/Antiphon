@@ -141,7 +141,7 @@ public sealed class RoutingExhaustedPlacementTests
         blocked.RoutingExhausted.ShouldBeTrue("pipeline-blocked");
         blocked.Card!.Id.ShouldBe(s.CardId);
         var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance);
-        var thread = await new CardThreadService(read,
+        var thread = await new CardThreadService(new CardThreadStore(read), new CardContextUsageReader(read),
             new PlanCatalogService(TimeProvider.System, NullLogger<PlanCatalogService>.Instance, git),
             git, TimeProvider.System, NullLogger<CardThreadService>.Instance).GetAsync(s.CardId, CancellationToken.None);
         thread.Tasks.ShouldContain(x => x.Id == created.Id && x.Status == AgentTaskStatus.Blocked, "thread-blocked");

@@ -231,7 +231,8 @@ internal sealed class ReviewCliTranscript(
         return false;
     }
 
-    private static JsonNode Redact(JsonNode node) => node switch
+    /// <summary>Key and pattern redaction of one event (also used by the GitHub #147 transcript trace for tool inputs).</summary>
+    internal static JsonNode Redact(JsonNode node) => node switch
     {
         JsonObject obj => new JsonObject(obj.Select(field => KeyValuePair.Create(
             field.Key, field.Key.ToLowerInvariant() is "authorization" or "password" or "api_key" or "token" or "access_token" or "refresh_token"

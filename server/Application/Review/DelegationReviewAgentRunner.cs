@@ -105,8 +105,10 @@ public sealed class DelegationReviewAgentRunner(
         string brief, bool fetchPack, ReviewTracePropagationSettings? propagation)
     {
         var launchEnv = fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null;
+        // GitHub #143: a CLI profile the group's checks chose picks the agent kind; the tier picks the level, falling back up the tiers.
+        var kind = options.KindFor(request.ModelProfile);
         if (ReviewTracePropagation.ForDelegate(propagation, request.RunId, request.NodeExecutionId,
-                claudeCode: options.Kind == AgentKind.ClaudeCode) is { } trace)
+                claudeCode: kind == AgentKind.ClaudeCode) is { } trace)
         {
             launchEnv ??= new Dictionary<string, string>();
             foreach (var (name, value) in trace)
@@ -118,7 +120,7 @@ public sealed class DelegationReviewAgentRunner(
             Kind: AgentTaskKind.Worker,
             Role: options.Role,
             ModelLevel: options.LevelFor(request.Tier),
-            AgentKind: options.Kind,
+            AgentKind: kind,
             Workspace: WorkspaceMode.Worktree,
             // A warm process would retain the previous task's token. A launch environment
             // override requires a fresh process and carries no credential itself.

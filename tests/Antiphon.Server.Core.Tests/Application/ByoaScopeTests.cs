@@ -62,9 +62,11 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/findings/dropped", "reviews.read")]
     [Arguments("GET", "/api/review-runs", "reviews.read")]
     [Arguments("POST", "/api/review-runs", "reviews.dryrun")]
-    [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/publish-dry-run", "reviews.dryrun")]
+    [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/publish-dry-run", "reviews.write")]
     [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/rounds", "reviews.write")]
     [Arguments("POST", "/api/review-gates/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/decision", "reviews.approve")]
+    [Arguments("POST", "/api/review-runs/publish-dry-runs", "reviews.read")]
+    [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/promote-dry-run", "reviews.write")]
     [Arguments("GET", "/api/review-evals/suites", "experiments.read")]
     [Arguments("POST", "/api/review-evals/runs", "experiments.run")]
     [Arguments("GET", "/api/cards/CARD-0001", "cards.read")]
@@ -80,6 +82,18 @@ public sealed class ByoaScopeTests
         decision.Scope.ShouldBe(scope);
         decision.Allows([scope]).ShouldBeTrue();
         decision.Allows([]).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Publishing_a_dry_run_posts_to_the_code_host_so_a_dry_run_scope_does_not_reach_it()
+    {
+        // GitHub #144: publish-dry-run posts the recorded review (and with approve=true an approval); it is not a preview.
+        var decision = ByoaRouteScopes.Resolve("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/publish-dry-run");
+        decision.Allows([ByoaScopes.ReviewsDryRun]).ShouldBeFalse();
+        decision.Allows([ByoaScopes.ReviewsRead]).ShouldBeFalse();
+        decision.Allows([ByoaScopes.ReviewsWrite]).ShouldBeTrue();
+        ByoaRouteScopes.RoutesFor(ByoaScopes.ReviewsDryRun).ShouldNotContain(r => r.Contains("publish-dry-run"));
+        ByoaRouteScopes.RoutesFor(ByoaScopes.ReviewsWrite).ShouldContain("POST /api/review-runs/{id}/publish-dry-run");
     }
 
     [Test]

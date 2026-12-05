@@ -21,6 +21,15 @@ public sealed record RetainedReviewTranscriptEventsDto(IReadOnlyList<string> Eve
 
 public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKind Kind, IReadOnlyList<ReviewExecutionArtifactDto> Items);
 
+/// <summary>GitHub #147: one retained transcript artifact of an attempt (<c>transcript</c>, <c>transcript-native</c> or a range).</summary>
+public sealed record ReviewRetainedTranscript(string Part, string Text);
+
+/// <summary>
+/// GitHub #147: what one attempt of an execution kept, read through the same rules as the artifact routes: its input
+/// (only when asked for), its output or output metadata, and its transcripts.
+/// </summary>
+public sealed record ReviewRetainedAttempt(int Attempt, string? Input, string? Output, IReadOnlyList<ReviewRetainedTranscript> Transcripts);
+
 /// <summary>
 /// Lists and pages stored one-shot artifacts or delegated reviewer task text by scoped execution id.
 /// </summary>
@@ -136,6 +145,51 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             bytes += Encoding.UTF8.GetByteCount(line);
         }
         return new(events, reader.Peek() < 0 ? null : offset + events.Count);
+    }
+
+    /// <summary>GitHub #147: at most this many attempts (the latest) are read for one execution trace.</summary>
+    public const int MaxTraceAttempts = 20;
+
+    /// <summary>
+    /// GitHub #147: every retained attempt of an execution the caller has already read through its scope, with the same
+    /// exclusion and fallback rules as the artifact and transcript routes (no transcripts while pull request text is
+    /// excluded; a delegated reviewer's brief and answer from its task when the store keeps none). The input is read only
+    /// when <paramref name="includeInput"/>.
+    /// </summary>
+    internal async Task<IReadOnlyList<ReviewRetainedAttempt>> ReadAttemptsAsync(ReviewExecutionRef execution, bool includeInput,
+        CancellationToken ct)
+    {
+        var listing = await ListAsync(execution, ct);
+        var numbers = new SortedSet<int>(listing.Items
+            .Where(item => item.Available && item.Attempt is > 0 && item.Part is Input or Output)
+            .Select(item => item.Attempt!.Value));
+        var transcripts = new Dictionary<int, List<ReviewRetainedTranscript>>();
+        if (!Exclude && artifacts.Enabled)
+        {
+            var parts = (await artifacts.ListAsync(execution.Location, ct))
+                .Where(part => part.Attempt > 0 && ReviewArtifactParts.IsTranscript(part.Part))
+                .OrderBy(part => part.Attempt).ThenBy(part => part.Part, StringComparer.Ordinal);
+            foreach (var part in parts)
+            {
+                if (await artifacts.ReadAsync(execution.Location, part.Attempt, part.Part, ct) is not { } text)
+                    continue;
+                if (!transcripts.TryGetValue(part.Attempt, out var list))
+                    transcripts[part.Attempt] = list = [];
+                list.Add(new ReviewRetainedTranscript(part.Part, text));
+                numbers.Add(part.Attempt);
+            }
+        }
+
+        var attempts = new List<ReviewRetainedAttempt>();
+        foreach (var number in numbers.TakeLast(MaxTraceAttempts))
+        {
+            bool Has(string part) => listing.Items.Any(item => item.Part == part && item.Attempt == number && item.Available);
+            var output = Has(Output) ? await ReadTextAsync(execution, Output, number, ct) : null;
+            var input = includeInput && Has(Input) ? await ReadTextAsync(execution, Input, number, ct) : null;
+            attempts.Add(new ReviewRetainedAttempt(number, input, output,
+                transcripts.TryGetValue(number, out var kept) ? kept : []));
+        }
+        return attempts;
     }
 
     internal async Task<string?> ReadTemplateRenderAsync(Guid runId, Guid executionId, CancellationToken ct)

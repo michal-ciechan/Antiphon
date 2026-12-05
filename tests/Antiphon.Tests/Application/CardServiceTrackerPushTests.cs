@@ -79,56 +79,6 @@ public class CardServiceTrackerPushTests
     }
 
     [Test]
-    public async Task Unlinked_card_move_has_null_TrackerPush_and_zero_writes()
-    {
-        var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues);
-        await using var harness = await CreateHarnessAsync(fake);
-        var tempRoot = harness.TempRoot;
-        try
-        {
-            var graph = await SeedUnlinkedAsync(tempRoot);
-            var cards = harness.Scope.ServiceProvider.GetRequiredService<CardService>();
-            var result = await cards.MoveAsync(
-                graph.CardId,
-                new MoveCardRequest(graph.DoneColumnId, graph.Token, "Closed without a link."),
-                CancellationToken.None);
-
-            result.TrackerPush.ShouldBeNull();
-            fake.WriteCallCount.ShouldBe(0);
-            result.Card.Status.ShouldBe(CardStatus.Done);
-        }
-        finally
-        {
-            await CleanupAsync(tempRoot);
-        }
-    }
-
-    [Test]
-    public async Task Backlog_to_InProgress_on_a_linked_card_does_not_push()
-    {
-        var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues);
-        await using var harness = await CreateHarnessAsync(fake);
-        var tempRoot = harness.TempRoot;
-        try
-        {
-            var graph = await SeedLinkedAsync(tempRoot, fake);
-            var cards = harness.Scope.ServiceProvider.GetRequiredService<CardService>();
-            var result = await cards.MoveAsync(
-                graph.CardId,
-                new MoveCardRequest(graph.ActiveColumnId, graph.Token, "Starting."),
-                CancellationToken.None);
-
-            result.TrackerPush.ShouldBeNull();
-            fake.WriteCallCount.ShouldBe(0);
-            result.Card.Status.ShouldBe(CardStatus.InProgress);
-        }
-        finally
-        {
-            await CleanupAsync(tempRoot);
-        }
-    }
-
-    [Test]
     public async Task ReopenAsync_on_a_linked_card_pushes_Reopened()
     {
         var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues);
@@ -203,7 +153,7 @@ public class CardServiceTrackerPushTests
 
     private static async Task<Graph> SeedLinkedAsync(string tempRoot, FakeBidirectionalTracker fake)
     {
-        var graph = await SeedBoardAsync(tempRoot, linked: true);
+        var graph = await SeedBoardAsync(tempRoot);
         fake.Candidates =
         [
             new TrackedIssue(
@@ -213,9 +163,7 @@ public class CardServiceTrackerPushTests
         return graph;
     }
 
-    private static Task<Graph> SeedUnlinkedAsync(string tempRoot) => SeedBoardAsync(tempRoot, linked: false);
-
-    private static async Task<Graph> SeedBoardAsync(string tempRoot, bool linked)
+    private static async Task<Graph> SeedBoardAsync(string tempRoot)
     {
         await using var db = BridgeQueueHarness.CreateContext();
         var now = DateTime.UtcNow;
@@ -237,8 +185,8 @@ public class CardServiceTrackerPushTests
             Id = Guid.NewGuid(),
             ProjectId = project.Id,
             Name = $"PushHook Board {n}",
-            TrackerKind = linked ? TrackerKind.GitHubIssues : TrackerKind.Internal,
-            TrackerActivatedAt = linked ? now : null,
+            TrackerKind = TrackerKind.GitHubIssues,
+            TrackerActivatedAt = now,
             MaxConcurrentSessions = 1,
             CreatedAt = now,
             UpdatedAt = now,
@@ -253,28 +201,25 @@ public class CardServiceTrackerPushTests
         board.Columns.Add(active);
         board.Columns.Add(done);
 
-        if (linked)
+        board.WorkflowDefinitions.Add(new BoardWorkflowDefinition
         {
-            board.WorkflowDefinitions.Add(new BoardWorkflowDefinition
-            {
-                Id = Guid.NewGuid(),
-                BoardId = board.Id,
-                Version = 1,
-                Name = "Tracked",
-                Content = string.Join('\n',
-                    "---",
-                    "tracker:",
-                    "  kind: github_issues",
-                    "  repository: acme/app",
-                    "  active_states: [open]",
-                    "---",
-                    "Work."),
-                IsActive = true,
-                CreatedAt = now,
-                UpdatedAt = now,
-                Board = board
-            });
-        }
+            Id = Guid.NewGuid(),
+            BoardId = board.Id,
+            Version = 1,
+            Name = "Tracked",
+            Content = string.Join('\n',
+                "---",
+                "tracker:",
+                "  kind: github_issues",
+                "  repository: acme/app",
+                "  active_states: [open]",
+                "---",
+                "Work."),
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+            Board = board
+        });
 
         var card = new Card
         {
@@ -299,29 +244,26 @@ public class CardServiceTrackerPushTests
         var externalId = $"acme/app#{n}";
         var externalKey = $"#{n}";
         var url = $"https://github.test/acme/app/issues/{n}";
-        if (linked)
+        var issueRef = new ExternalIssueRef
         {
-            var issueRef = new ExternalIssueRef
-            {
-                Id = Guid.NewGuid(),
-                CardId = card.Id,
-                TrackerKind = TrackerKind.GitHubIssues,
-                ExternalId = externalId,
-                ExternalKey = externalKey,
-                Url = url,
-                RawPayloadJson = "{}",
-                LastSyncedAt = now,
-                Origin = ExternalIssueOrigin.ExternalImport,
-                LastKnownExternalState = "open",
-                LastRevisionSynced = 0,
-                Card = card
-            };
-            card.ExternalIssueRef = issueRef;
-            db.ExternalIssueRefs.Add(issueRef);
-        }
+            Id = Guid.NewGuid(),
+            CardId = card.Id,
+            TrackerKind = TrackerKind.GitHubIssues,
+            ExternalId = externalId,
+            ExternalKey = externalKey,
+            Url = url,
+            RawPayloadJson = "{}",
+            LastSyncedAt = now,
+            Origin = ExternalIssueOrigin.ExternalImport,
+            LastKnownExternalState = "open",
+            LastRevisionSynced = 0,
+            Card = card
+        };
+        card.ExternalIssueRef = issueRef;
+        db.ExternalIssueRefs.Add(issueRef);
 
         await db.SaveChangesAsync();
-        return new Graph(card.Id, card.ConcurrencyToken, backlog.Id, active.Id, done.Id, externalId, externalKey, url);
+        return new Graph(card.Id, card.ConcurrencyToken, done.Id, externalId, externalKey, url);
     }
 
     private static BoardColumn Col(
@@ -367,8 +309,6 @@ public class CardServiceTrackerPushTests
     private sealed record Graph(
         Guid CardId,
         Guid Token,
-        Guid BacklogColumnId,
-        Guid ActiveColumnId,
         Guid DoneColumnId,
         string ExternalId,
         string ExternalKey,

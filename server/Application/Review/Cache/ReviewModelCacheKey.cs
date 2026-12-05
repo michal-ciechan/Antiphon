@@ -134,7 +134,7 @@ public static class ReviewModelCacheKey
             : new JsonObject
             {
                 ["transport"] = ReviewAgentTransports.Delegation,
-                ["agentKind"] = settings.Kind.ToString(),
+                ["agentKind"] = settings.KindFor(request.ModelProfile).ToString(),
                 ["modelLevel"] = settings.LevelFor(request.Tier).ToString(),
                 ["role"] = settings.Role.ToString(),
                 ["runner"] = Trimmed(settings.Runner),

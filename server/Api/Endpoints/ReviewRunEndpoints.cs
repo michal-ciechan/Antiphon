@@ -300,13 +300,22 @@ public static class ReviewRunEndpoints
 
         // GitHub #112: the run as one trace, OTLP/JSON (default) or JSONL, from what the run already keeps.
         // GitHub #127: ?sessions=true adds each delegated reviewer's session transcript as chat and execute_tool spans.
-        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, bool? sessions, HttpContext http, ReviewTraceExportService traces,
-            CancellationToken ct) =>
+        // GitHub #147: ?sessions=true also adds one-shot reviewers' retained transcripts; ?content=true exports their text.
+        runs.MapGet("/{id:guid}/trace", async (Guid id, string? format, bool? sessions, bool? content, HttpContext http,
+            ReviewTraceExportService traces, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var document = await traces.ExportAsync(id, format, sessions ?? false, ct);
-            http.Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
-            return Results.Text(document.Content, $"{document.ContentType}; charset=utf-8");
+            var document = await traces.ExportAsync(id, format, sessions ?? false, content ?? false, ct);
+            return TraceDocument(http, document);
+        }).AllowRepositoryReview();
+
+        // GitHub #147: one execution's retained attempts and transcripts (Claude, Codex, Grok) as one trace, content opt-in.
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/trace", async (Guid id, Guid executionId, string? format, int? attempt,
+            string? part, bool? content, HttpContext http, ReviewExecutionTraceService traces, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var document = await traces.ExportAsync(id, executionId, format, attempt, part, content ?? false, ct);
+            return TraceDocument(http, document);
         }).AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
@@ -341,8 +350,37 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
 
         // GitHub #88: post a dry run's recorded review now, without re-running the models.
-        runs.MapPost("/{id:guid}/publish-dry-run", async (Guid id, bool? approve, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.PublishDryRunAsync(id, approve == true, ct))).AllowRepositoryReview();
+        runs.MapPost("/{id:guid}/publish-dry-run", async (Guid id, bool? approve, HttpContext http, ReviewService service, CancellationToken ct) =>
+        {
+            // GitHub #144: the route row needs reviews.write (this posts to the code host); approving also needs reviews.approve.
+            if (approve == true)
+                ByoaRequest.RequireScope(http, ByoaScopes.ReviewsApprove);
+            return Results.Ok(await service.PublishDryRunAsync(id, approve == true, ct));
+        }).AllowRepositoryReview();
+
+        // GitHub #145 item 3: promote a dry run to a live run on the same head; it publishes what it recorded and continues
+        // from the step it stopped at. The route row needs reviews.write; posting a recorded approval also needs reviews.approve.
+        runs.MapPost("/{id:guid}/promote-dry-run", async (Guid id, bool? approve, HttpContext http, ReviewService service, CancellationToken ct) =>
+        {
+            if (approve == true)
+                ByoaRequest.RequireScope(http, ByoaScopes.ReviewsApprove);
+            return Results.Ok(await service.PromoteDryRunAsync(id, approve == true, ct));
+        }).AllowRepositoryReview();
+
+        // GitHub #145 item 2: publish every unposted dry run whose PR is open and still at the recorded head; preview=true posts nothing.
+        runs.MapPost("/publish-dry-runs", async (string? repo, int? maxAgeDays, string? outcome, bool? approve, bool? preview, HttpContext http,
+            ReviewService service, CancellationToken ct) =>
+        {
+            // The route row needs reviews.read (a preview reads); posting needs reviews.write, and approving also reviews.approve.
+            if (preview != true)
+            {
+                ByoaRequest.RequireScope(http, ByoaScopes.ReviewsWrite);
+                if (approve == true)
+                    ByoaRequest.RequireScope(http, ByoaScopes.ReviewsApprove);
+            }
+            return Results.Ok(await service.PublishDryRunsAsync(
+                new ReviewDryRunBulkPublishRequest(repo, maxAgeDays, outcome, approve == true, preview == true), ct));
+        }).AllowRepositoryReview();
 
         // GitHub #66: close out the PR's review conversations, also on a merged or closed run.
         runs.MapPost("/{id:guid}/reconcile", async (Guid id, bool? comment, ReviewService service, CancellationToken ct) =>
@@ -427,6 +465,13 @@ public static class ReviewRunEndpoints
     // Admission is per handler so a new review route starts with instance-wide access.
     private static RouteHandlerBuilder AllowRepositoryReview(this RouteHandlerBuilder endpoint) =>
         endpoint.WithMetadata(new RepositoryReviewEndpoint());
+
+    /// <summary>A trace export as an inline download (GitHub #112, #147).</summary>
+    internal static IResult TraceDocument(HttpContext http, ReviewTraceDocument document)
+    {
+        http.Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
+        return Results.Text(document.Content, $"{document.ContentType}; charset=utf-8");
+    }
 
     /// <summary>GitHub #133: the finding responses that count as approving (a dismissal, a cleared blocker).</summary>
     internal static bool IsApprovingResponse(ReviewFindingAction action) =>

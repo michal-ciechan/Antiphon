@@ -215,6 +215,11 @@ public static class ReviewSimpleChange
             }
         }
 
+        // GitHub #141: the parsed tree hides line endings, whitespace, comments and order, so a whole-file rewrite plus one
+        // allowed bump read as simple. Every raw line that changed must be a line of a changed allowed key.
+        if (!rule.AllowFormattingChanges && RawDiffBroken(file.Before, file.After, before, after, changed, paths.Distinct(StringComparer.Ordinal).Count()) is { } raw)
+            return raw;
+
         keys = paths.Distinct(StringComparer.Ordinal).ToList();
         values = changed
             .Select(c => new SimpleChangeValue((before.Leaves.GetValueOrDefault(c) ?? after.Leaves[c]).Path,
@@ -243,7 +248,17 @@ public static class ReviewSimpleChange
             + (Tag is "" or "?" or "!" ? "" : $" tagged {Tag}");
     }
 
-    private sealed record Leaf(string Path, string? Value, Shape Shape);
+    private sealed record Leaf(string Path, string? Value, Shape Shape)
+    {
+        /// <summary>GitHub #141: where the leaf sits in the raw text, so the raw diff can be checked against it.</summary>
+        public LineSpan Span { get; init; }
+    }
+
+    /// <summary>
+    /// GitHub #141: a leaf's place in the raw text, in YamlDotNet's 1-based lines and columns: the line of its mapping key
+    /// (0 for a sequence item or a document root) and the start and end of its value node.
+    /// </summary>
+    private readonly record struct LineSpan(int KeyLine, int StartLine, int EndLine, int EndColumn);
 
     /// <summary>
     /// One file's leaves keyed by document and structure (each step's container kind and tag, and the key with its tag), so
@@ -288,11 +303,11 @@ public static class ReviewSimpleChange
         var stream = SafeYaml.Load(yaml);
         var flat = new Flat();
         for (var doc = 0; doc < stream.Documents.Count; doc++)
-            Walk(stream.Documents[doc].RootNode, doc, "", $"{doc}\u0000", flat, 0);
+            Walk(stream.Documents[doc].RootNode, doc, "", $"{doc}\u0000", flat, 0, 0);
         return flat;
     }
 
-    private static void Walk(YamlNode node, int doc, string path, string structure, Flat flat, int depth)
+    private static void Walk(YamlNode node, int doc, string path, string structure, Flat flat, int depth, int keyLine)
     {
         if (depth > MaxDepth)
             throw new YamlException(node.Start, node.End, $"the YAML nests deeper than {MaxDepth} levels, or an alias contains itself");
@@ -314,7 +329,8 @@ public static class ReviewSimpleChange
                 foreach (var (key, value) in map.Children)
                 {
                     var text = key is YamlScalarNode s ? s.Value ?? "" : key.ToString();
-                    Walk(value, doc, Join(path, text), $"{structure}\u0001m{shape.Tag}\u0002{ExplicitTag(key)}\u0002{text}", flat, depth + 1);
+                    Walk(value, doc, Join(path, text), $"{structure}\u0001m{shape.Tag}\u0002{ExplicitTag(key)}\u0002{text}", flat, depth + 1,
+                        (int)key.Start.Line);
                 }
 
                 break;
@@ -322,20 +338,228 @@ public static class ReviewSimpleChange
                 for (var i = 0; i < sequence.Children.Count; i++)
                 {
                     var index = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    Walk(sequence.Children[i], doc, Join(path, index), $"{structure}\u0001s{shape.Tag}\u0002{index}", flat, depth + 1);
+                    Walk(sequence.Children[i], doc, Join(path, index), $"{structure}\u0001s{shape.Tag}\u0002{index}", flat, depth + 1, 0);
                 }
 
                 break;
             case YamlMappingNode:
-                Add(flat, structure, new(path, "{}", shape));
+                Add(flat, structure, new(path, "{}", shape) { Span = SpanOf(node, keyLine) });
                 break;
             case YamlSequenceNode:
-                Add(flat, structure, new(path, "[]", shape));
+                Add(flat, structure, new(path, "[]", shape) { Span = SpanOf(node, keyLine) });
                 break;
             case YamlScalarNode scalar:
-                Add(flat, structure, new(path, scalar.Value, shape));
+                Add(flat, structure, new(path, scalar.Value, shape) { Span = SpanOf(node, keyLine) });
                 break;
         }
+    }
+
+    /// <summary>An empty value (<c>tag:</c>) is a zero-width node marked at the next token, often on the next line: it owns its key's line only.</summary>
+    private static LineSpan SpanOf(YamlNode node, int keyLine) =>
+        node.Start.Index == node.End.Index && keyLine > 0
+            ? new(keyLine, keyLine, keyLine, 1)
+            : new(keyLine, (int)node.Start.Line, (int)node.End.Line, (int)node.End.Column);
+
+    /// <summary>
+    /// GitHub #141: null when every raw line that differs between <paramref name="beforeText"/> and <paramref name="afterText"/>
+    /// is a line of one of the <paramref name="changed"/> leaves; otherwise why not, naming a line-ending change first. Line
+    /// endings are significant. The lines outside the changed leaves must be identical and in the same order on both sides,
+    /// and each changed leaf present on both sides must keep its place among them. A leaf's lines run from its key's line
+    /// to the last line of its value (a block scalar's own lines included); a parent key's line is not a leaf's line, so a
+    /// new or removed parent is not simple.
+    /// </summary>
+    private static string? RawDiffBroken(string beforeText, string afterText, Flat before, Flat after, IReadOnlyList<string> changed, int changedKeys)
+    {
+        // YamlDotNet counts these as line breaks too; rather than risk counting lines differently from it, refuse them.
+        if (beforeText.IndexOfAny(UnicodeBreaks) >= 0 || afterText.IndexOfAny(UnicodeBreaks) >= 0)
+            return "it contains a Unicode line separator (U+0085, U+2028 or U+2029), so its raw lines cannot be checked";
+
+        var a = RawLines(beforeText);
+        var b = RawLines(afterText);
+        var reasons = new List<string>();
+
+        var (styleA, describeA) = Endings(a);
+        var (styleB, describeB) = Endings(b);
+        if (styleA != styleB)
+            reasons.Add($"line endings changed {describeA} -> {describeB}");
+
+        var tokensA = Tokens(a, before, after, changed);
+        var tokensB = Tokens(b, after, before, changed);
+        var first = 0;
+        while (first < tokensA.Count && first < tokensB.Count && tokensA[first].Token == tokensB[first].Token)
+            first++;
+        if (first < tokensA.Count || first < tokensB.Count)
+        {
+            var lines = ChangedLineCount(a, b);
+            var where = first < tokensB.Count ? $"head line {tokensB[first].Line}" : $"base line {tokensA[first].Line}";
+            reasons.Add($"raw diff changes {lines} {Plural(lines, "line")} but only {changedKeys} allowed {Plural(changedKeys, "key")} changed"
+                + $" ({where} is not a line of a changed key)");
+        }
+
+        return reasons.Count == 0 ? null : string.Join("; ", reasons);
+    }
+
+    private static readonly char[] UnicodeBreaks = [(char)0x85, (char)0x2028, (char)0x2029];
+
+    /// <summary>A diff larger than this many line pairs reports an upper bound for its size instead of an exact count.</summary>
+    private const long MaxDiffCells = 16_000_000;
+
+    private static string Plural(int n, string word) => n == 1 ? word : word + "s";
+
+    /// <summary>The raw lines of <paramref name="text"/>, each with its own terminator (CRLF, LF or a lone CR, as YAML counts them).</summary>
+    private static List<string> RawLines(string text)
+    {
+        var lines = new List<string>();
+        var start = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+                i++;
+            else if (text[i] is not ('\r' or '\n'))
+                continue;
+            lines.Add(text[start..(i + 1)]);
+            start = i + 1;
+        }
+
+        if (start < text.Length)
+            lines.Add(text[start..]);
+        return lines;
+    }
+
+    /// <summary>The file's line-ending style (<c>LF</c>, <c>CRLF</c>, <c>CR</c>, <c>mixed</c> or <c>none</c>) and how to name it.</summary>
+    private static (string Style, string Describe) Endings(List<string> lines)
+    {
+        int crlf = 0, lf = 0, cr = 0;
+        foreach (var line in lines)
+        {
+            if (line.EndsWith("\r\n", StringComparison.Ordinal))
+                crlf++;
+            else if (line.EndsWith('\n'))
+                lf++;
+            else if (line.EndsWith('\r'))
+                cr++;
+        }
+
+        var kinds = new List<string>();
+        if (crlf > 0)
+            kinds.Add($"{crlf} CRLF");
+        if (lf > 0)
+            kinds.Add($"{lf} LF");
+        if (cr > 0)
+            kinds.Add($"{cr} CR");
+        return kinds.Count switch
+        {
+            0 => ("none", "no line endings"),
+            1 => (crlf > 0 ? "CRLF" : lf > 0 ? "LF" : "CR", crlf > 0 ? "CRLF" : lf > 0 ? "LF" : "CR"),
+            _ => ("mixed", $"mixed ({string.Join(", ", kinds)})"),
+        };
+    }
+
+    /// <summary>
+    /// One side's raw lines as a sequence to compare with the other side's: a line outside every changed leaf is itself (with
+    /// its terminator); the lines of the changed leaves present on both sides are one token naming those leaves (so a value
+    /// may take more or fewer lines); the lines of a leaf present on this side only are left out. Each token keeps its
+    /// 1-based line number.
+    /// </summary>
+    private static List<(string Token, int Line)> Tokens(List<string> lines, Flat side, Flat other, IReadOnlyList<string> changed)
+    {
+        var owners = new List<string>?[lines.Count];
+        var oneSided = new bool[lines.Count];
+        foreach (var composite in changed)
+        {
+            if (!side.Leaves.TryGetValue(composite, out var leaf))
+                continue;
+            var bothSides = other.Leaves.ContainsKey(composite);
+            foreach (var line in LeafLines(leaf.Span, lines))
+            {
+                if (bothSides)
+                    (owners[line - 1] ??= new List<string>()).Add(composite);
+                else
+                    oneSided[line - 1] = true;
+            }
+        }
+
+        var tokens = new List<(string Token, int Line)>();
+        string? previousOwned = null;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (owners[i] is { } names)
+            {
+                var token = "\u0001" + string.Join("\u0002", names.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                if (token != previousOwned)
+                    tokens.Add((token, i + 1));
+                previousOwned = token;
+                continue;
+            }
+
+            if (oneSided[i])
+                continue;
+            tokens.Add(("\u0000" + lines[i], i + 1));
+            previousOwned = null;
+        }
+
+        return tokens;
+    }
+
+    /// <summary>
+    /// The 1-based lines a leaf owns: its key's line through the last line of its value. A value node's end can sit on the
+    /// next line (a block scalar ends after its trailing line breaks and the next line's indentation), so the end line counts
+    /// only when the value put something other than whitespace on it. An alias's value sits at its anchor, before the key:
+    /// then the key's line and the anchor's lines both count.
+    /// </summary>
+    private static IEnumerable<int> LeafLines(LineSpan span, List<string> lines)
+    {
+        var start = Math.Max(1, span.StartLine);
+        var last = span.EndLine;
+        if (last > start && last - 1 < lines.Count)
+        {
+            var text = lines[last - 1];
+            var before = text[..Math.Clamp(span.EndColumn - 1, 0, text.Length)];
+            if (string.IsNullOrWhiteSpace(before))
+                last--;
+        }
+
+        last = Math.Min(Math.Max(last, start), lines.Count);
+        var first = span.KeyLine > 0 && span.KeyLine <= start ? span.KeyLine : start;
+        if (span.KeyLine > 0 && span.KeyLine <= lines.Count && span.KeyLine > start)
+            yield return span.KeyLine;
+        for (var line = first; line <= last; line++)
+            yield return line;
+    }
+
+    /// <summary>
+    /// How many lines a line diff of the two sides changes: the larger of the lines removed and the lines added, from the
+    /// longest common subsequence after the common start and end are trimmed (line endings significant). A very large
+    /// difference reports the larger trimmed side instead.
+    /// </summary>
+    private static int ChangedLineCount(List<string> a, List<string> b)
+    {
+        var start = 0;
+        while (start < a.Count && start < b.Count && a[start] == b[start])
+            start++;
+        int endA = a.Count, endB = b.Count;
+        while (endA > start && endB > start && a[endA - 1] == b[endB - 1])
+        {
+            endA--;
+            endB--;
+        }
+
+        int n = endA - start, m = endB - start;
+        if ((long)n * m > MaxDiffCells)
+            return Math.Max(n, m);
+
+        var previous = new int[m + 1];
+        var current = new int[m + 1];
+        for (var i = 1; i <= n; i++)
+        {
+            current[0] = 0;
+            for (var j = 1; j <= m; j++)
+                current[j] = a[start + i - 1] == b[start + j - 1] ? previous[j - 1] + 1 : Math.Max(previous[j], current[j - 1]);
+            (previous, current) = (current, previous);
+        }
+
+        var common = previous[m];
+        return Math.Max(n - common, m - common);
     }
 
     /// <summary>Two keys that differ only in a way the structure does not show still never overwrite each other.</summary>

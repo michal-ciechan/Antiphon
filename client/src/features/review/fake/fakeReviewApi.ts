@@ -1,8 +1,10 @@
 import { ApiError } from '../../../api/client'
+import { oneShotReviewerSpans, otlpDocument } from '../../trace-viewer/traceFixtures'
 import { WORKFLOW_REVISION_NAME_MAX, WORKFLOW_REVISION_NOTE_MAX } from '../../../api/reviewEngine'
 import type {
   CloseReviewRunRequest,
   CreateReviewRunRequest,
+  DryRunPublishItemDto,
   ExecutionArtifactDto,
   ExecutionArtifactPart,
   ExecutionArtifactsDto,
@@ -752,6 +754,12 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       requireExecution(runId, executionId)
       throw problem(404, `No transcript for execution ${executionId}.`)
     }),
+    // GitHub #147: the fake keeps no transcripts, so every execution answers with the same synthetic one-shot trace
+    // (a chat call with thinking and a compaction, a sub-agent with a failed tool call), with text only on request.
+    getExecutionTrace: (runId, executionId, { content }) => respond(() => {
+      requireExecution(runId, executionId)
+      return otlpDocument(oneShotReviewerSpans(content, executionId))
+    }),
 
     listFindings: (runId, status) =>
       respond((): ListResult<ReviewFindingDto> => {
@@ -851,6 +859,98 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         touch(run)
         emit(runId)
         return viewRun(run)
+      }),
+
+    // GitHub #88/#145: the fake never sees a push, so a recorded review is never stale here.
+    publishDryRun: (runId, approve) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (!run.dryRun || run.subject.prNumber === null)
+          throw problem(409, 'Only a dry run of a pull request can be published.', undefined, 'review_not_a_dry_run')
+        const writes = run.dryRunWrites ?? []
+        const review = [...writes].reverse().find((w) => w.kind === 'review')
+        const approval = approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval')
+        if (!review && !approval) throw problem(409, 'The dry run recorded no review to publish.', undefined, 'review_dry_run_nothing_recorded')
+        const reviewPosted = !review || writes.some((w) => w.kind === 'published')
+        if (reviewPosted && !approval) throw problem(409, 'The recorded review was already published.', undefined, 'review_dry_run_published')
+        const at = isoNow()
+        const sha = review?.sha ?? run.subject.headSha
+        run.dryRunWrites = [
+          ...writes,
+          ...(reviewPosted ? [] : [{ at, kind: 'published', sha, summary: `published review fake with ${review?.comments?.length ?? 0} comments (by ${actor()})` }]),
+          ...(approval ? [{ at, kind: 'published-approval', sha, summary: `published the approval (by ${actor()})` }] : []),
+        ]
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
+    // GitHub #145: the fake has no executor walk to resume, so a promoted run parks awaiting fixes at once.
+    promoteDryRun: (runId, approve) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (!run.dryRun || run.subject.prNumber === null)
+          throw problem(409, 'Only a dry run of a pull request can be promoted.', undefined, 'review_not_a_dry_run')
+        const writes = run.dryRunWrites ?? []
+        if (!approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval'))
+          throw problem(409, 'The dry run approved the PR; send approve=true.', undefined, 'review_dry_run_approval_required')
+        const at = isoNow()
+        const sha = run.subject.headSha
+        run.dryRunWrites = [
+          ...writes,
+          ...(writes.some((w) => w.kind === 'review') && !writes.some((w) => w.kind === 'published') ? [{ at, kind: 'published', sha, summary: `published review fake (by ${actor()})` }] : []),
+          ...(approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval')
+            ? [{ at, kind: 'published-approval', sha, summary: `published the approval (by ${actor()})` }]
+            : []),
+          { at, kind: 'promoted', sha, summary: `promoted to a live run (by ${actor()})` },
+        ]
+        run.dryRun = false
+        run.status = 'AwaitingFixes'
+        run.stage = 'AwaitingFixes'
+        run.waitingOn = 'Author'
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
+    // GitHub #145: the fake's PRs are always open and never move, so every unposted dry run is publishable.
+    publishDryRuns: (request) =>
+      respond(() => {
+        const items: DryRunPublishItemDto[] = []
+        for (const run of [...runs.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))) {
+          if (!run.dryRun || run.subject.prNumber === null || run.status !== 'Closed') continue
+          if (request.repo && run.subject.repo.toLowerCase() !== request.repo.toLowerCase()) continue
+          const writes = run.dryRunWrites ?? []
+          const review = [...writes].reverse().find((w) => w.kind === 'review')
+          const pending = [
+            ...(review && !writes.some((w) => w.kind === 'published') ? [`review with ${review.comments?.length ?? 0} inline comments`] : []),
+            ...(request.approve && writes.some((w) => w.kind === 'approve') && !writes.some((w) => w.kind === 'published-approval') ? ['approval'] : []),
+          ]
+          const outcome = run.openFindings > 0 ? 'findings' : 'clean'
+          if (pending.length === 0 || (request.outcome && request.outcome !== 'any' && request.outcome !== outcome)) continue
+          if (request.maxAgeDays && Date.parse(run.startedAt) < now() - request.maxAgeDays * 86_400_000) continue
+          if (!request.preview) {
+            const at = isoNow()
+            const sha = review?.sha ?? run.subject.headSha
+            run.dryRunWrites = [
+              ...writes,
+              ...(pending.some((p) => p.startsWith('review')) ? [{ at, kind: 'published', sha, summary: `published review fake (by ${actor()})` }] : []),
+              ...(pending.includes('approval') ? [{ at, kind: 'published-approval', sha, summary: `published the approval (by ${actor()})` }] : []),
+            ]
+            touch(run)
+            emit(run.id)
+          }
+          items.push({
+            runId: run.id, repo: run.subject.repo, prNumber: run.subject.prNumber, title: run.subject.title, headSha: run.subject.headSha,
+            startedAt: run.startedAt, outcome, openFindings: run.openFindings, writes: pending,
+            result: request.preview ? 'would-publish' : 'published', detail: null,
+          })
+        }
+        const count = (result: string) => items.filter((i) => i.result === result).length
+        return {
+          preview: !!request.preview, approve: !!request.approve, items, wouldPublish: count('would-publish'), published: count('published'),
+          skippedStale: 0, skippedClosed: 0, skippedOther: 0, failed: 0, truncated: false,
+        }
       }),
 
     getTriggers: () =>

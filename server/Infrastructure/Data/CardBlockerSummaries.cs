@@ -1,6 +1,6 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
@@ -31,9 +31,4 @@ internal static class CardBlockerSummaries
                     r.Identifier, r.Status, CardBlockers.IsResolved(r.Status, r.ArchivedAt)))
                 .ToList());
     }
-
-    internal static CardDto Attach(CardDto dto, IReadOnlyDictionary<Guid, List<CardBlockerSummaryDto>> blockers) =>
-        blockers.TryGetValue(dto.Id, out var rows)
-            ? dto with { Blockers = rows, OpenBlockerCount = rows.Count(r => !r.Resolved) }
-            : dto;
 }

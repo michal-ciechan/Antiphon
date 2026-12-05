@@ -123,6 +123,10 @@ internal sealed record LandDeliveryOptions(
         var clock = new LandClock(Root);
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandService>(p, clock));
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandingProtocol>(p, clock));
+        services.TryAddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();
+        services.TryAddScoped<ILandingProtocolAdmissionReader, LandingProtocolAdmissionReader>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandMonitorService>(p, clock));
         services.TryAddScoped<ILandNotificationStore, LandNotificationStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();

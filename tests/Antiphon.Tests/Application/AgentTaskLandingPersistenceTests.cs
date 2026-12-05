@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -13,6 +14,43 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class AgentTaskLandingPersistenceTests
 {
+    [Test]
+    public async Task Protocol_transition_holds_the_task_fence_until_the_caller_rolls_back()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        await using var observer = new AppDbContext(options);
+        var taskId = Guid.NewGuid();
+        var operation = new AgentTaskLanding
+        {
+            Id = Guid.NewGuid(), TaskId = taskId, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+        };
+        db.AddRange(new AgentTask { Id = taskId, RootTaskId = taskId, CreatedAt = DateTime.UtcNow }, operation);
+        await db.SaveChangesAsync();
+
+        var work = new EfUnitOfWork(db);
+        var protocol = new AgentTaskLandingProtocol(new AgentTaskLandingProtocolStore(db),
+            new LandingProtocolAdmissionReader(db), work, new EfRowLocks(db), null!, null!, null!, null!, TimeProvider.System);
+        var transition = typeof(AgentTaskLandingProtocol).GetMethod("TransitionAsync",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        await using (await work.BeginAsync(default))
+        {
+            await (Task)transition.Invoke(protocol, [operation, LandPhase.Refused, CancellationToken.None])!;
+            operation.Phase.ShouldBe(LandPhase.Refused);
+
+            // NOWAIT observes the actual cross-connection row lock while the caller owns it.
+            var failure = await Should.ThrowAsync<PostgresException>(() => observer.Database
+                .ExecuteSqlInterpolatedAsync($"""SELECT 1 FROM "AgentTasks" WHERE "Id" = {taskId} FOR UPDATE NOWAIT"""));
+            failure.SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+            (await observer.AgentTaskLandings.AsNoTracking().SingleAsync()).Phase.ShouldBe(LandPhase.Inspected);
+        }
+
+        await observer.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT 1 FROM "AgentTasks" WHERE "Id" = {taskId} FOR UPDATE NOWAIT""");
+        (await observer.AgentTaskLandings.AsNoTracking().SingleAsync()).Phase.ShouldBe(LandPhase.Inspected);
+    }
+
     [Test]
     public async Task C448_V31_ConcurrentOperationsAreFenced()
     {

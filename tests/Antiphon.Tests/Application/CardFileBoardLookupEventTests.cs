@@ -63,7 +63,7 @@ public partial class CardFileBoardLookupTests
         {
             case "card-visibility":
                 var card = await db.Cards.SingleAsync(c => c.Id == cardId);
-                await new CardService(db, null!, null!, null!, events, TimeProvider.System, null!, cardFiles: Service(world, db))
+                await new CardService(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db), null!, null!, null!, events, TimeProvider.System, null!, cardFiles: Service(world, db))
                     .UpdateContentAsync(cardId, new(card.ConcurrencyToken, "revoke", CardFileVisibility: CardFileVisibility.Private), default);
                 break;
             case "board-create": await boards.CreateAsync(new(world.ProjectId, "Sibling"), default); break;

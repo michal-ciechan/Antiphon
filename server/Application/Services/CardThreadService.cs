@@ -4,9 +4,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -48,7 +45,8 @@ public sealed class CardThreadService
 
     private const int CheckDigestTailLines = 6;
 
-    private readonly AppDbContext _db;
+    private readonly ICardThreadStore _store;
+    private readonly ICardContextUsageReader _contextUsage;
     private readonly PlanCatalogService _plans;
     private readonly IGitWorkspace _git;
     private readonly TimeProvider _timeProvider;
@@ -56,14 +54,16 @@ public sealed class CardThreadService
     private readonly ContextWindowSettings _contextWindow;
 
     public CardThreadService(
-        AppDbContext db,
+        ICardThreadStore store,
+        ICardContextUsageReader contextUsage,
         PlanCatalogService plans,
         IGitWorkspace git,
         TimeProvider timeProvider,
         ILogger<CardThreadService> logger,
         IOptions<ContextWindowSettings>? contextWindow = null)
     {
-        _db = db;
+        _store = store;
+        _contextUsage = contextUsage;
         _plans = plans;
         _git = git;
         _timeProvider = timeProvider;
@@ -73,15 +73,7 @@ public sealed class CardThreadService
 
     public async Task<CardThreadDto> GetAsync(Guid cardId, CancellationToken ct)
     {
-        var card = await _db.Cards
-            .AsNoTracking()
-            .Include(c => c.AgentSessions)
-            .Include(c => c.AssignedAgent)
-            .Include(c => c.ActiveWorkflowRun)!.ThenInclude(r => r!.CurrentStage)
-            .Include(c => c.CurrentWorktree)
-            .Include(c => c.ExternalIssueRef)
-            .Include(c => c.Board).ThenInclude(b => b.Project)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        var card = await _store.FindCardAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
 
         var identifier = card.Identifier;
@@ -126,8 +118,8 @@ public sealed class CardThreadService
             }
         }
 
-        var cardDto = await SessionContextUsage.AttachToCardAsync(
-            _db, BoardService.ToCardDto(card), _contextWindow, _logger, ct);
+        var cardDto = await _contextUsage.AttachAsync(
+            BoardService.ToCardDto(card), _contextWindow, _logger, ct);
         return new CardThreadDto(
             cardDto,
             identifier,
@@ -164,14 +156,7 @@ public sealed class CardThreadService
         var second = patterns.Count > 1 ? $"%{patterns[1]}%" : null;
         var third = patterns.Count > 2 ? $"%{patterns[2]}%" : null;
 
-        var candidates = await _db.AgentTasks.AsNoTracking()
-            .Where(t =>
-                EF.Functions.ILike(t.Title, first) || EF.Functions.ILike(t.Goal, first)
-                || (second != null
-                    && (EF.Functions.ILike(t.Title, second) || EF.Functions.ILike(t.Goal, second)))
-                || (third != null
-                    && (EF.Functions.ILike(t.Title, third) || EF.Functions.ILike(t.Goal, third))))
-            .ToListAsync(ct);
+        var candidates = await _store.FindCandidatesAsync(first, second, third, ct);
         var matched = candidates
             .Select(t => (Task: t, Where: MatchedOn(t, citation)))
             .Where(m => m.Where is not null)
@@ -270,9 +255,7 @@ public sealed class CardThreadService
             return [];
 
         var rootIds = subjects.Select(t => t.RootTaskId).Distinct().ToList();
-        var family = await _db.AgentTasks.AsNoTracking()
-            .Where(t => rootIds.Contains(t.RootTaskId))
-            .ToListAsync(ct);
+        var family = await _store.LoadFamilyAsync(rootIds, ct);
         var byRoot = family.GroupBy(t => t.RootTaskId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<AgentTask>)[.. g]);
 
@@ -294,10 +277,7 @@ public sealed class CardThreadService
         if (taskIds.Count == 0)
             return readings;
 
-        var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => taskIds.Contains(e.AgentTaskId) && e.Type == AgentTaskEventType.Check)
-            .Select(e => new { e.AgentTaskId, e.Detail, e.At })
-            .ToListAsync(ct);
+        var events = await _store.LoadChecksAsync(taskIds, ct);
 
         foreach (var group in events.GroupBy(e => e.AgentTaskId))
         {

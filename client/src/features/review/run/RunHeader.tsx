@@ -1,5 +1,6 @@
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
-import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
+import { useState } from 'react'
+import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbPlayerPlay, TbRefresh, TbSend, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -25,6 +26,40 @@ function ReconcileButton({ runId }: { runId: string }) {
   )
 }
 import { failedExecution } from './workflow/overlay'
+import { canPublishDryRun } from './dryRunPublish'
+import { PublishDryRunModal } from './PublishDryRunModal'
+import { canPromoteDryRun } from './dryRunPromote'
+import { PromoteDryRunModal } from './PromoteDryRunModal'
+
+/** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
+function PromoteDryRunButton({ run }: { run: ReviewRunDetailDto }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <PromoteDryRunModal run={run} opened={open} onClose={() => setOpen(false)} />
+      <Tooltip label="Post what this dry run recorded and continue it as a live run from where it stopped" withArrow openDelay={300}>
+        <Button size="xs" variant="default" leftSection={<TbPlayerPlay size={14} />} onClick={() => setOpen(true)} data-testid="review-run-promote-dry-run">
+          Promote to live
+        </Button>
+      </Tooltip>
+    </>
+  )
+}
+
+/** GitHub #145 item 1: "Publish" on a settled dry run with writes left to post; the modal lists them and offers approve. */
+function PublishDryRunButton({ run }: { run: ReviewRunDetailDto }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <PublishDryRunModal run={run} opened={open} onClose={() => setOpen(false)} />
+      <Tooltip label="Post the review (and approval) this dry run recorded to the pull request" withArrow openDelay={300}>
+        <Button size="xs" variant="default" leftSection={<TbSend size={14} />} onClick={() => setOpen(true)} data-testid="review-run-publish-dry-run">
+          Publish dry run
+        </Button>
+      </Tooltip>
+    </>
+  )
+}
 
 /**
  * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
@@ -86,6 +121,13 @@ export function RunHeader({
               >
                 <Badge size="sm" variant="outline" color="yellow" data-testid="review-run-dry-run">
                   dry run · {(run.dryRunWrites ?? []).length} writes held
+                </Badge>
+              </Tooltip>
+            )}
+            {!run.dryRun && (run.dryRunWrites ?? []).some((w) => w.kind === 'promoted') && (
+              <Tooltip multiline w={420} withArrow label={(run.dryRunWrites ?? []).map((w) => `${w.kind}: ${w.summary}`).join('\n')} style={{ whiteSpace: 'pre-line' }}>
+                <Badge size="sm" variant="outline" color="teal" data-testid="review-run-promoted">
+                  promoted from a dry run
                 </Badge>
               </Tooltip>
             )}
@@ -166,6 +208,8 @@ export function RunHeader({
               Download artifacts
             </Button>
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
+            {canPublishDryRun(run) && <PublishDryRunButton run={run} />}
+            {canPromoteDryRun(run) && <PromoteDryRunButton run={run} />}
             {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (
               <Button size="xs" variant="default" leftSection={<TbMessagePlus size={14} />} onClick={onRequestRound} data-testid="review-run-request-round">
                 Request review round

@@ -178,6 +178,14 @@ public static class ReviewIntakeSteps
         if (open.Count > 0)
             return Normal($"{open.Count} findings are open from an earlier round: the normal review", new(false, [], [], "open findings"));
 
+        // GitHub #142: a file-convention finding (a line-ending flip, a missing final newline, ...) is never explained by a
+        // simple-change rule, so the change takes the normal review, which posts the finding.
+        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)) is { Findings.Count: > 0 } conventions)
+            return Normal($"{conventions.Findings.Count} file-convention findings ("
+                + string.Join(", ", conventions.Findings.Select(f => $"{f.File}: {f.Title}").Take(3))
+                + (conventions.Findings.Count > 3 ? ", ..." : "") + "): the normal review",
+                new(false, [], [], "file conventions"));
+
         var range = walk.WholeRange;
         var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct);
         var changes = new List<ReviewSimpleChange.FileChange>();

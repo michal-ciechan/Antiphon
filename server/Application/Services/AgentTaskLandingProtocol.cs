@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -17,7 +15,8 @@ namespace Antiphon.Server.Application.Services;
 /// verification build run in the one detached land worktree; the push comes first and the canonical
 /// checkout is fast-forwarded after publication. The task worktree is not touched until cleanup.
 /// </summary>
-public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
+public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore store, ILandingProtocolAdmissionReader admission, IUnitOfWork work,
+    IRowLocks locks, ILandingGit git,
     IRepositoryMutationLease leases, IWorktreeManager worktrees, ILandingVerifier verifier, TimeProvider clock,
     IWorktreeCleanupJournal? cleanupJournal = null, ILogger<AgentTaskLandingProtocol>? logger = null,
     IOptions<GitSettings>? gitSettings = null, ILandWorkspace? landWorkspace = null,
@@ -66,12 +65,11 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
         if (task.Role == AgentTaskRole.Mutation || task.SourceLandingOperationId is not null)
             throw new Application.Exceptions.ConflictException("Mutation snapshots cannot be landed.", "verification_publication_forbidden");
         AgentTaskLanding? op = task.ActiveLandingId is Guid id
-            ? await db.AgentTaskLandings.SingleAsync(o => o.Id == id && o.TaskId == task.Id, ct) : null;
+            ? await store.RequireOperationAsync(id, task.Id, ct) : null;
         // CARD-1463: a ticketed re-entry whose owner no longer points at the ticket's operation still records
         // its refusal on that operation, as the single-pass protocol did when the pointer moved mid-verification.
         if (ticket is not null && op is null)
-            op = await db.AgentTaskLandings.SingleOrDefaultAsync(
-                o => o.Id == ticket.Identity.OperationId && o.TaskId == task.Id, ct);
+            op = await store.FindOperationAsync(ticket.Identity.OperationId, task.Id, ct);
         AgentTaskLanding? previousToReplace = null;
         try
         {
@@ -84,11 +82,11 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                 // as task_coordinates_changed rather than as a lease or pending-operation mismatch measured
                 // against the moved coordinates.
                 Require(op is not null && request is not null, "verification_ticket_changed");
-                await db.Entry(op!).ReloadAsync(ct);
+                await store.ReloadAsync(op!, ct);
                 await RequireTaskIdentityAsync(op!, ct);
             }
             TaskWorkspaceContext context;
-            try { context = await new TaskWorkspaceContextResolver(db).ResolveAsync(task, ct); }
+            try { context = await admission.ResolveWorkspaceAsync(task, ct); }
             catch (Application.Exceptions.ConflictException ex) { throw new LandingRefusal(ex.Code!); }
             if (context.Kind == DesktopWorkspaceKind.RefOnly && context.PreparationState != TaskRefWorkspacePreparationState.Published)
                 throw new LandingRefusal("ref_only_preparation_incomplete");
@@ -105,12 +103,12 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
             Require(leases.Owns(lease, common), "repository_lease_required");
             if (ticket is not null)
             {
-                await db.Entry(request!).ReloadAsync(ct);
+                await store.ReloadAsync(request!, ct);
                 await ValidateTicketAsync(task, op!, request!, ticket, ct);
             }
             if (op is not null)
             {
-                await db.Entry(op).ReloadAsync(ct);
+                await store.ReloadAsync(op, ct);
                 Require(op.SchemaVersion is 1 or 2 or 3, "landing_schema_unsupported");
                 Require(op.Active, "landing_operation_inactive");
                 if (op.ChildOperation is not null)
@@ -188,16 +186,13 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                     await RecheckFinalVerificationAsync(task.Id, approval.ReviewEvidenceId, approval.ExpectedSourceSha, ct);
                 else
                 {
-                    var recoverySource = await db.AgentTasks.AsNoTracking()
-                        .SingleOrDefaultAsync(t => t.Id == approval.RecoverySourceTaskId, ct);
+                    var recoverySource = await store.FindTaskAsync(approval.RecoverySourceTaskId, ct);
                     Require(recoverySource is not null && approval.ReviewEvidenceId is not null,
                         "recovery_authority_changed");
                     try
                     {
-                        await LandApproval.LoadRecoveryEvidenceAsync(db, approval.ReviewEvidenceId!.Value,
-                            approval.ExpectedSourceSha!, recoverySource!, ct,
-                            approval.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
-                                ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);
+                        await admission.LoadRecoveryEvidenceAsync(approval.ReviewEvidenceId!.Value,
+                            approval.ExpectedSourceSha!, recoverySource!, approval.RecoveryMode, ct);
                     }
                     catch (Antiphon.Server.Application.Exceptions.ConflictException ex)
                     {
@@ -504,9 +499,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                     op.RepositoryPath, op.WorktreePath, op.CommonDirectory, op.GitDirectory,
                     op.SourceFullRef, op.TargetFullRef, op.ExpectedDeletionSha!, op.TargetBeforeSha), ct);
                 var context = new WorktreeCleanupContext(attempt.Id, request.Id, op.Id, op.TaskId);
-                var cardDone = request.CleanupOnly ? await db.CardWorktreeCleanupEndpoints.AsNoTracking()
-                    .SingleOrDefaultAsync(e => e.OperationId == request.Id && e.Target.TaskId == op.TaskId
-                        && e.Target.LandingOperationId == op.Id, ct) : null;
+                var cardDone = request.CleanupOnly ? await store.FindCleanupEndpointAsync(request.Id, op.TaskId, op.Id, ct) : null;
                 removed = await worktrees.TryRemoveAsync(new(WorktreeRemovalPurpose.Publication, Coordinates(op),
                     op.CommonDirectory, op.GitDirectory, op.ExpectedDeletionSha!, op.TargetBeforeSha, op.Id, lease,
                     CleanupContext: context, LandedSha: op.VerifiedSourceSha,
@@ -764,7 +757,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
     /// re-entry, so a task moved during the verification window refuses as task_coordinates_changed.</summary>
     private async Task RequireTaskIdentityAsync(AgentTaskLanding op, CancellationToken ct)
     {
-        var currentTask = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == op.TaskId, ct);
+        var currentTask = await store.FindTaskAsync(op.TaskId, ct);
         Require(currentTask is not null && currentTask.ActiveLandingId == op.Id
             && (op.RecoveryMode == LandRecoveryMode.None
                 ? currentTask.Status == AgentTaskStatus.Succeeded
@@ -779,7 +772,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
         TaskIdentityCompared?.Invoke(op.TaskId);
         try
         {
-            var context = await new TaskWorkspaceContextResolver(db).ResolveAsync(currentTask!, ct);
+            var context = await admission.ResolveWorkspaceAsync(currentTask!, ct);
             TaskWorkspaceContextResolver.RequireRepositoryIdentity(context, op.CommonDirectory);
         }
         catch (Application.Exceptions.ConflictException) { throw new LandingRefusal("task_coordinates_changed"); }
@@ -801,17 +794,17 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
     {
         // The unique active-operation constraint needs the old row updated first. Both saves
         // and the task pointer change commit together; failed preparation leaves the old row active.
-        await using var transaction = previous is null ? null : await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = previous is null ? null : await work.BeginAsync(ct, joinExisting: false);
         if (previous is not null)
         {
             previous.Active = false;
             previous.ConcurrencyToken = Guid.NewGuid();
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
         }
-        db.AgentTaskLandings.Add(operation);
+        store.Add(operation);
         task.ActiveLandingId = operation.Id;
         task.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         if (transaction is not null) await transaction.CommitAsync(ct);
     }
 
@@ -830,7 +823,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
     /// </summary>
     private async Task RecheckFinalVerificationAsync(Guid ownerId, Guid? evidenceId, string? expectedSha, CancellationToken ct)
     {
-        var refusal = await LandApproval.RevalidateFinalVerificationAsync(db, ownerId, evidenceId, expectedSha, ct);
+        var refusal = await admission.RevalidateFinalVerificationAsync(ownerId, evidenceId, expectedSha, ct);
         if (refusal is { } value) throw new LandingRefusal(value.Code, value.Detail);
     }
 
@@ -849,8 +842,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                 && request.RecoverySourceFullRef == op.RecoverySourceFullRef
                 && request.ReviewEvidenceId == op.ReviewEvidenceId,
                 "recovery_authority_changed");
-            var source = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == op.RecoverySourceTaskId, ct);
-            var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == op.TaskId, ct);
+            var source = await store.FindTaskAsync(op.RecoverySourceTaskId, ct);
+            var owner = await store.FindTaskAsync(op.TaskId, ct);
             Require(source is not null && source.Workspace == WorkspaceMode.Worktree
                 && source.Role == AgentTaskRole.Code && source.RepairSourceTaskId is null
                 && source.SourceLandingOperationId is null && owner is not null
@@ -858,10 +851,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                 "recovery_source_invalid");
             try
             {
-                await LandApproval.LoadRecoveryEvidenceAsync(db, op.ReviewEvidenceId!.Value,
-                    op.OriginalSourceSha, source!, ct,
-                    op.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
-                        ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);
+                await admission.LoadRecoveryEvidenceAsync(op.ReviewEvidenceId!.Value,
+                    op.OriginalSourceSha, source!, op.RecoveryMode, ct);
             }
             catch (Antiphon.Server.Application.Exceptions.ConflictException ex)
             {
@@ -882,8 +873,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
         if (op.ApprovalLandRequestId is Guid bound && bound != request.Id)
         {
             Require(request.ExpectedSourceSha == op.OriginalSourceSha, "land_request_identity_conflict");
-            var boundRequest = await db.AgentTaskLandRequests.AsNoTracking()
-                .SingleOrDefaultAsync(r => r.Id == bound && r.TaskId == op.TaskId, ct);
+            var boundRequest = await store.FindRequestAsync(bound, op.TaskId, ct);
             Require(boundRequest is not null && boundRequest.RequestedAt <= request.RequestedAt,
                 "land_request_identity_conflict");
         }
@@ -894,8 +884,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
         Require(request.VerifyFilter == op.VerificationFilter, "verification_filter_changed");
         if (!_state.HasPublication(op))
         {
-            var ownerFilter = await db.AgentTasks.AsNoTracking()
-                .Where(t => t.Id == op.TaskId).Select(t => t.LandVerifyFilter).SingleOrDefaultAsync(ct);
+            var ownerFilter = await store.FindTaskFilterAsync(op.TaskId, ct);
             Require(ownerFilter == op.VerificationFilter, "verification_filter_changed");
         }
     }
@@ -1354,11 +1343,11 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
 
     private async Task TransitionAsync(AgentTaskLanding op, LandPhase next, CancellationToken ct)
     {
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {op.TaskId} FOR UPDATE", ct);
+        await using var transaction = await work.BeginAsync(ct);
+        await locks.LockAsync<AgentTask>(op.TaskId, ct);
         _state.Transition(op, next, Now());
-        var request = await db.AgentTaskLandRequests.SingleOrDefaultAsync(r => r.TaskId == op.TaskId && r.IsPending, ct);
-        if (request is not null) await db.Entry(request).ReloadAsync(ct);
+        var request = await store.FindPendingRequestAsync(op.TaskId, ct);
+        if (request is not null) await store.ReloadAsync(request, ct);
         if (request is not null && next != LandPhase.Refused && (int)next > request.HighestProgress)
         {
             request.HighestProgress = (int)next;
@@ -1367,18 +1356,17 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
             request.WarningAt = request.ErrorAt = null;
             LandRequestWriteProvenance.Stamp(request, "protocol-progress", clock);
         }
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        await work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private async Task SaveAsync(AgentTaskLanding op, CancellationToken ct)
     {
         op.UpdatedAt = Now();
         op.ConcurrencyToken = Guid.NewGuid();
-        await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        await using var transaction = await work.BeginAsync(ct);
+        await work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private DateTime Now() => clock.GetUtcNow().UtcDateTime;
@@ -1473,20 +1461,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
             return;
         if (!GitObjectId.IsFull(op.TargetBeforeSha) || !GitObjectId.IsFull(op.RebasedSourceSha)) return;
         var cutoff = Now() - TimeSpan.FromMinutes(settings.KnownBrokenTargetMaxAgeMinutes);
-        var latest = await db.AgentTaskLandings.AsNoTracking()
-            .Where(row => row.Id != op.Id && row.TargetBeforeSha == op.TargetBeforeSha && row.UpdatedAt >= cutoff
-                && (row.VerificationFailureStep == "build" || row.VerificationPassed || row.VerificationFailureStep == "tests"))
-            .OrderByDescending(row => row.UpdatedAt).ThenByDescending(row => row.Id)
-            .Select(row => new
-            {
-                row.Id,
-                row.TaskId,
-                row.UpdatedAt,
-                row.VerificationFailureStep,
-                row.VerificationFailureOutput,
-                row.VerificationFailingProjects,
-            })
-            .FirstOrDefaultAsync(ct);
+        var latest = await store.FindLatestVerificationAsync(op.Id, op.TargetBeforeSha, cutoff, ct);
         if (latest?.VerificationFailureStep != "build" || string.IsNullOrWhiteSpace(latest.VerificationFailingProjects))
             return;
         bool? touches;
