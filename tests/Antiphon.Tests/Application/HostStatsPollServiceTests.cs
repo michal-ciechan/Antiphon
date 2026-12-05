@@ -265,6 +265,94 @@ public sealed class HostStatsPollServiceTests
     }
 
     [Test]
+    public async Task A_first_desktop_probe_failure_raises_one_warning_from_an_empty_cache()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake();
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+                { HoldFreeGiB = 30 }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            host.Local.HostStatsFault = new HttpRequestException("first desktop probe failed");
+            await poll.TickOnceAsync();
+            time.Advance(TimeSpan.FromMinutes(1));
+            await poll.TickOnceAsync();
+
+            cache.Latest("desktop").ShouldBeNull();
+            pressure.AdmissionRefusal("desktop").ShouldBeNull();
+            var warning = intake.Attempts.Where(attempt =>
+                attempt.Raise.DedupKey == "workspace-disk-telemetry:desktop").ShouldHaveSingleItem();
+            warning.Raise.Severity.ShouldBe(AlertSeverity.Warning);
+            warning.Raise.Detail!.ShouldContain("probe status");
+        }
+    }
+
+    [Test]
+    public async Task Pending_critical_crossings_replay_their_original_ids_after_restart_and_recovery()
+    {
+        var (host, peer, time, _, bus, _) = await SetupAsync();
+        using var scratch = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("disk-crossing-replay");
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake { AcceptCritical = false };
+            var settings = Options.Create(new WorkspaceDiskAlarmSettings { Runners = new() { [host.AllowedRunnerId] = "/work" } });
+            using var services = new ServiceCollection()
+                .AddSingleton<IAlertService>(intake)
+                .AddSingleton(Options.Create(new AgentSessionSettings { SessionLogPath = scratch.PathOf("session-logs") }))
+                .BuildServiceProvider();
+            var poll = Restart();
+            var freeGiB = 80L;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with
+                {
+                    Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 1000L << 30)] },
+                });
+            };
+
+            await poll.TickOnceAsync();
+            freeGiB = 90;
+            await poll.TickOnceAsync();
+            freeGiB = 79;
+            await poll.TickOnceAsync();
+            var original = Critical().Distinct().ToArray();
+            original.Length.ShouldBe(2);
+            original[0].Id.ShouldNotBe(original[1].Id);
+
+            freeGiB = 500;
+            intake.AcceptCritical = true;
+            intake.Attempts.Clear();
+            poll = Restart();
+            await poll.TickOnceAsync();
+            await poll.TickOnceAsync();
+            await Restart().TickOnceAsync();
+
+            Critical().ShouldBe(original, ignoreOrder: true);
+
+            (Guid Id, AlertRaise Raise)[] Critical() =>
+                intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical).ToArray();
+
+            HostStatsPollService Restart()
+            {
+                var cache = new HostStatsCache(new HostStatsSettings(), time);
+                return ActivatorUtilities.CreateInstance<HostStatsPollService>(services,
+                    host.Directory, cache, new EmptyCounters(), bus, Options.Create(new HostStatsSettings()),
+                    time, NullLogger<HostStatsPollService>.Instance,
+                    new WorkspaceDiskPressure(cache, settings, time), services.GetRequiredService<IServiceScopeFactory>());
+            }
+        }
+    }
+
+    [Test]
     public async Task A_pending_critical_crossing_does_not_hide_a_second_crossing()
     {
         var (host, peer, time, cache, bus, _) = await SetupAsync();

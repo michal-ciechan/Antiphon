@@ -153,6 +153,81 @@ public class ScheduleCardActionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task a_disk_retry_recovers_across_restart_on_either_side_of_task_creation(bool afterCreate)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        var fault = new InterruptDiskRetry(afterCreate);
+        await using var world = await World.CreateAsync(realDelegates: true, interceptor: fault, clock: clock);
+        var due = clock.GetUtcNow().UtcDateTime.AddMinutes(1);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            Repeat = ScheduleRepeat.Once, EveryMinutes = null, AnchorAt = null, FireAt = due, MissedGraceMinutes = 0,
+            Delegate = new CreateAgentTaskRequest("recover the disk retry", Title: "Disk retry", Role: AgentTaskRole.Code,
+                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        };
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await world.ClaimAndFireAsync(created.Id);
+        var deferred = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        deferred.Outcome.ShouldBe(ScheduleFireOutcome.DeferredForDisk, deferred.Detail);
+        (await world.ReloadScheduleAsync(created.Id)).NextFireAt.ShouldBeNull();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Should.ThrowAsync<OperationCanceledException>(() => world.ClaimAndFireAsync(created.Id));
+        var interrupted = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        interrupted.Outcome.ShouldBe(ScheduleFireOutcome.Claimed);
+        interrupted.CreatedTaskId.ShouldBeNull();
+        var tasksBeforeRestart = await world.TasksAsync();
+        tasksBeforeRestart.Count.ShouldBe(afterCreate ? 1 : 0);
+
+        await world.RestartAndSweepAsync();
+        (await world.FiresAsync(created.Id)).ShouldHaveSingleItem().Outcome.ShouldBe(ScheduleFireOutcome.Claimed);
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.RestartAndSweepAsync();
+        await world.RestartAndSweepAsync();
+
+        var recovered = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        recovered.Outcome.ShouldBe(ScheduleFireOutcome.Delegated, recovered.Detail);
+        recovered.Id.ShouldBe(deferred.Id);
+        recovered.DueAt.ShouldBe(due);
+        recovered.FireNumber.ShouldBe(1);
+        var task = (await world.TasksAsync()).ShouldHaveSingleItem();
+        recovered.CreatedTaskId.ShouldBe(task.Id);
+        if (afterCreate)
+            task.Id.ShouldBe(tasksBeforeRestart.ShouldHaveSingleItem().Id);
+    }
+
+    private sealed class InterruptDiskRetry(bool afterCreate) : SaveChangesInterceptor
+    {
+        private bool _deferred;
+        private bool _interrupted;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var createsTask = eventData.Context!.ChangeTracker.Entries<AgentTask>()
+                .Any(entry => entry.State == EntityState.Added);
+            if (createsTask && !_deferred)
+            {
+                _deferred = true;
+                throw new ConflictException("disk_floor_below: runner=desktop free=25 floor=30", "disk_floor_below");
+            }
+
+            var linksTask = eventData.Context.ChangeTracker.Entries<ScheduleFire>()
+                .Any(entry => entry.State == EntityState.Modified && entry.Entity.Outcome == ScheduleFireOutcome.Delegated);
+            if (!_interrupted && (afterCreate ? linksTask : createsTask))
+            {
+                _interrupted = true;
+                throw new OperationCanceledException("schedule worker stopped");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    [Test]
     public async Task delegate_fire_through_the_real_adapter_creates_the_task_and_a_blocked_task_counts_as_open()
     {
         // GitHub #98 (CARD-2192): the production ScheduledDelegates over AgentTaskService, not the fake.
@@ -710,6 +785,21 @@ public class ScheduleCardActionTests
             {
                 if (claim.ScheduleId == scheduleId)
                     await Schedules.FireAsync(claim, CancellationToken.None);
+            }
+        }
+
+        public async Task RestartAndSweepAsync()
+        {
+            var queue = new ScheduleFireQueue();
+            await using (var scope = _provider.CreateAsyncScope())
+                await ActivatorUtilities.CreateInstance<ScheduleService>(scope.ServiceProvider, queue)
+                    .ClaimDueAsync(CancellationToken.None);
+
+            while (queue.TryDequeue(out var claim))
+            {
+                await using var scope = _provider.CreateAsyncScope();
+                await ActivatorUtilities.CreateInstance<ScheduleService>(scope.ServiceProvider, queue)
+                    .FireAsync(claim, CancellationToken.None);
             }
         }
 

@@ -5,7 +5,9 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Nightly;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -336,6 +338,96 @@ public class AgentTaskPoolTests
     }
 
     // ---- selection guards ------------------------------------------------------------------
+
+    [Test]
+    public async Task A_warm_handoff_cannot_inherit_the_previous_tasks_build_disk_admission()
+    {
+        using var workspace = new TempWorkspace();
+        var (dispatcher, _, provider) = CreateHarness();
+        var (agentId, sessionId) = await SeedWarmAgentAsync(
+            workspace.Path, AgentModelLevel.Medium, idleMinutes: 3);
+        var rawToken = new string('a', 64);
+        var prior = await SeedSettledTaskOnAsync(
+            agentId, sessionId, workspace.Path, tokenHash: AgentTaskService.HashToken(rawToken));
+        var task = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium);
+        var probe = new BuildDiskProbe();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var broker = new Antiphon.SessionRunner.BuildSlotBroker(
+            Options.Create(new Antiphon.SessionRunner.BuildSlotSettings
+                { MinFreeGiB = 30, MinAvailableMemoryMb = 0, HolderLiveness = "renew" }),
+            new Antiphon.SessionRunner.SystemProcessLivenessProbe(), new Antiphon.SessionRunner.SystemHostMemoryProbe(),
+            clock, NullLogger<Antiphon.SessionRunner.BuildSlotBroker>.Instance, probe,
+            Options.Create(new Antiphon.SessionRunner.HostStatsSettings { AdmissionVolumes = ["/work"] }));
+        var vars = new Dictionary<string, string>
+        {
+            ["ANTIPHON_SESSION_ID"] = sessionId.ToString("D"),
+            ["ANTIPHON_TASK_ID"] = prior.Id.ToString("D"),
+            ["ANTIPHON_TASK_TOKEN"] = rawToken,
+            ["ANTIPHON_API"] = "http://assignment.test",
+            ["ANTIPHON_BUILD_SLOTS_URL"] = "http://slots.test/build-slots",
+        };
+        var processes = new FakeProcessTable();
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        Guid? acceptedTask = null;
+        var host = new BuildSlotHost
+        {
+            Out = TextWriter.Null, Error = TextWriter.Null, Clock = clock, Sleep = clock.Advance,
+            Variables = name => vars.GetValueOrDefault(name)!, Processes = processes,
+            Files = new System.IO.Abstractions.FileSystem(), Windows = false,
+            Children = new BuildSlotProcesses(null, null, CancellationToken.None),
+            Http = (method, uri, headers, body) =>
+            {
+                if (method == "GET")
+                {
+                    headers.GetValueOrDefault("X-Antiphon-Task-Token").ShouldBe(rawToken);
+                    using var scope = provider.CreateScope();
+                    var caller = scope.ServiceProvider.GetRequiredService<AgentTaskService>()
+                        .AuthenticateAsync(rawToken, CancellationToken.None).GetAwaiter().GetResult();
+                    return new(200, System.Text.Json.JsonSerializer.Serialize(caller.Task!.Id));
+                }
+                if (method == "DELETE")
+                    return new(broker.Release(Guid.Parse(uri.Split('/')[^1])) ? 204 : 404, "");
+                var request = System.Text.Json.JsonSerializer.Deserialize<BuildSlotRequest>(body, json).ShouldNotBeNull();
+                broker.TryAcquire(request, out var answer);
+                if (answer is Antiphon.SessionRunner.BuildSlotOutcome.DiskFloor disk)
+                    return new(409, System.Text.Json.JsonSerializer.Serialize(new { type = RunnerDiskFloor.Code, detail = disk.Refusal.Detail }));
+                var grant = ((Antiphon.SessionRunner.BuildSlotOutcome.Granted)answer).Grant;
+                acceptedTask = Guid.Parse(request.TaskId!);
+                return new(200, System.Text.Json.JsonSerializer.Serialize(grant, json));
+            },
+        };
+        var options = new BuildSlotOptions();
+        var initial = Enter(101);
+        initial.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted);
+        acceptedTask.ShouldBe(prior.Id);
+        BuildSlotBroker.Exit(initial, host);
+        probe.FreeGiB = 25;
+        var continued = Enter(102);
+        continued.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted);
+        acceptedTask.ShouldBe(prior.Id);
+        BuildSlotBroker.Exit(continued, host);
+
+        await dispatcher.TickAsync(CancellationToken.None);
+        await using var verify = CreateContext();
+        (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id)).AgentSessionId.ShouldBe(sessionId);
+        var firstForNewTask = Enter(103);
+        BuildSlotBroker.Exit(firstForNewTask, host);
+        firstForNewTask.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.DiskFloor);
+
+        BuildSlotLease Enter(int pid)
+        {
+            processes.CurrentPid = pid;
+            processes.Start(pid, clock.GetUtcNow().UtcDateTime);
+            return BuildSlotBroker.Enter("warm handoff", options, host);
+        }
+    }
+
+    private sealed class BuildDiskProbe : Antiphon.SessionRunner.IHostStatsProbe
+    {
+        public long FreeGiB { get; set; } = 30;
+        public Antiphon.SessionRunner.HostSample? Read() => null;
+        public IReadOnlyList<Antiphon.SessionRunner.HostDiskSample> ReadDisks() => [new("/work", FreeGiB << 30, 200L << 30)];
+    }
 
     [Test]
     public async Task a_warm_agent_reserved_for_another_run_is_not_taken_inside_the_window()
