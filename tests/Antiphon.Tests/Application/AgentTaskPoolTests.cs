@@ -414,7 +414,7 @@ public class AgentTaskPoolTests
         BuildSlotBroker.Exit(firstForNewTask, host);
         firstForNewTask.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.DiskFloor);
 
-        BuildSlotLease Enter(int pid)
+        Antiphon.Nightly.BuildSlotLease Enter(int pid)
         {
             processes.CurrentPid = pid;
             processes.Start(pid, clock.GetUtcNow().UtcDateTime);
