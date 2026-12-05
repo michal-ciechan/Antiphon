@@ -146,9 +146,9 @@ The table is `ByoaRouteScopes.Rules`; `GET /api/byoa/scopes` lists it per scope.
 |---|---|
 | (any key) | `GET /api/version`, `GET /api/byoa`, `/api/byoa/guides/*`, `/api/byoa/scopes`, `/api/byoa/auth`, `/api/byoa/me`, and paths outside `/api` and `/hubs` |
 | `reviews.read` | `GET` on `/api/review-runs/**`, `/api/review-queue`, `/api/review-me`, `/api/review-workflows/**`, `/api/review-triggers`, `/api/review-sources/**`, `/api/review-polling`, `/api/byoa/activity` |
-| `reviews.dryrun` | `POST /api/review-runs` with `"dryRun": true`, `POST /api/review-runs/resolve`, `POST /api/review-runs/{id}/publish-dry-run`, `POST /api/review-workflows/validate` |
-| `reviews.write` | `POST /api/review-runs` (not a dry run), `.../refresh`, `/reconcile`, `/close`, `/rounds`, `/responses`, `POST /api/review-findings/{id}/responses`, `POST /api/review-gates/{id}/assign`, `/pass`, `POST /api/review-workflows/revisions` |
-| `reviews.approve` | `POST /api/review-gates/{id}/decision` |
+| `reviews.dryrun` | `POST /api/review-runs` with `"dryRun": true`, `POST /api/review-runs/resolve`, `POST /api/review-workflows/validate` |
+| `reviews.write` | `POST /api/review-runs` for a live run, `POST /api/review-runs/{id}/publish-dry-run`, `.../refresh`, `/reconcile`, `/close`, `/rounds`, `/responses`, `POST /api/review-findings/{id}/responses`, `POST /api/review-gates/{id}/assign`, `/pass`, `POST /api/review-workflows/revisions` |
+| `reviews.approve` | `POST /api/review-gates/{id}/decision`, plus `POST /api/review-runs/{id}/publish-dry-run?approve=true` when the key also has `reviews.write` |
 | `experiments.read` | `GET /api/review-evals/**` |
 | `experiments.run` | `POST /api/review-evals/runs` |
 | `experiments.write` | `POST /api/review-evals/suites/{suite}/import` |

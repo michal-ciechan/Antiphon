@@ -29,9 +29,9 @@ public static class ByoaScopes
     public static IReadOnlyList<ByoaScopeInfo> All { get; } =
     [
         new(ReviewsRead, "reviews", "Read review runs, findings, dropped findings, the queue, workflows and the viewer."),
-        new(ReviewsDryRun, "reviews", "Start a dry-run review (POST /api/review-runs with dryRun: true), preview a publish, resolve intake text, validate a workflow."),
-        new(ReviewsWrite, "reviews", "Start real reviews, respond to findings, request rounds, refresh, close, assign and pass gates, save workflow revisions."),
-        new(ReviewsApprove, "reviews", "Decide gates (approve, reject, steer) as the key's owner."),
+        new(ReviewsDryRun, "reviews", "Start a dry-run review (POST /api/review-runs with dryRun: true), resolve intake text, validate a workflow."),
+        new(ReviewsWrite, "reviews", "Start real reviews, publish recorded dry-run reviews and inline comments to the code host, respond to findings, request rounds, refresh, close, assign and pass gates, save workflow revisions."),
+        new(ReviewsApprove, "reviews", "Decide gates (approve, reject, steer) as the key's owner. Publish a recorded dry-run approval with reviews.write."),
         new(ExperimentsRead, "experiments", "Read eval suites and eval runs."),
         new(ExperimentsWrite, "experiments", "Import cases into an eval suite."),
         new(ExperimentsRun, "experiments", "Start an eval run."),

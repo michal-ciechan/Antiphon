@@ -21,9 +21,11 @@ first when the contract changes. Owner design: [design.md](design.md).
 - Lists return `{ items: T[], total: number }`.
 - GitHub #113: a request may carry a BYOA key (`X-Antiphon-Api-Key`) instead of a session. It runs as
   the key's owner and needs the scope its route names: `reviews.read` for reads, `reviews.dryrun` for
-  `POST /api/review-runs` with `dryRun: true`, `resolve`, `publish-dry-run` and workflow `validate`,
-  `reviews.write` for other BYOA-enabled writes (including a run that is not a dry run), and `reviews.approve` for
-  `POST /api/review-gates/{id}/decision`. Otherwise 403 `byoa_scope_required`. The BYOA requests made
+  `POST /api/review-runs` with `dryRun: true`, `resolve` and workflow `validate`, `reviews.write` for live
+  runs and other BYOA-enabled writes, and `reviews.approve` for `POST /api/review-gates/{id}/decision`.
+  Publishing a dry run posts the recorded review and inline comments to the code host and requires
+  `reviews.write`. With `approve=true`, the key also needs `reviews.approve` to include the recorded approval.
+  A missing scope returns 403 `byoa_scope_required` before any code-host write. The BYOA requests made
   against a run are `GET /api/byoa/activity?reviewRunId=`. Contract: [BYOA API](../014-byoa/api.md).
 - GitHub #133: the key may also be sent as `Authorization: Bearer byoa_...`. A finding response or gate
   decision made with a key is stored "via BYOA" (`FindingEventDto.viaByoa`, `ReviewGateDto.decidedViaByoa`),

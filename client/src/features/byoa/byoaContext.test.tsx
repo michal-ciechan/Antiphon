@@ -62,6 +62,9 @@ describe('byoa context provider', () => {
     expect(contribution.items?.length).toBe(Math.min(findings.length, 50))
     expect(contribution.links?.[0]).toEqual({ label: 'This run', href: `/reviews/${run.id}` })
     expect(contribution.apiRoutes?.some((r) => r.path === `/api/review-runs/${run.id}/findings/dropped`)).toBe(true)
+    const publication = contribution.apiRoutes?.find((r) => r.path === `/api/review-runs/${run.id}/publish-dry-run`)
+    expect(publication).toMatchObject({ method: 'POST', scope: 'reviews.write' })
+    expect(publication?.description).toContain('?approve=true also requires reviews.approve')
 
     if (findings[0]) {
       const selected = findingSelection(findings[0], run.id)

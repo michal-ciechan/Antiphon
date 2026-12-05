@@ -341,8 +341,13 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
 
         // GitHub #88: post a dry run's recorded review now, without re-running the models.
-        runs.MapPost("/{id:guid}/publish-dry-run", async (Guid id, bool? approve, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.PublishDryRunAsync(id, approve == true, ct))).AllowRepositoryReview();
+        runs.MapPost("/{id:guid}/publish-dry-run", async (Guid id, bool? approve, HttpContext http, ReviewService service, CancellationToken ct) =>
+        {
+            var includeApproval = approve == true;
+            if (includeApproval)
+                ByoaRequest.RequireScope(http, ByoaScopes.ReviewsApprove);
+            return Results.Ok(await service.PublishDryRunAsync(id, includeApproval, ct));
+        }).AllowRepositoryReview();
 
         // GitHub #66: close out the PR's review conversations, also on a merged or closed run.
         runs.MapPost("/{id:guid}/reconcile", async (Guid id, bool? comment, ReviewService service, CancellationToken ct) =>

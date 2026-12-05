@@ -96,7 +96,7 @@ public static class ByoaGuides
 
             ## Dry runs
 
-            A dry run sends nothing to the code host. Prefer it whenever you only need to see what a review would say.
+            A dry run records proposed writes without posting them to the code host. Prefer it whenever you only need to see what a review would say.
 
             ```
             curl -X POST -H "X-Antiphon-Api-Key: $ANTIPHON_API_KEY" -H "Content-Type: application/json" \
@@ -107,7 +107,6 @@ public static class ByoaGuides
             | Action | Request | Scope |
             |---|---|---|
             | Start a dry-run review | `POST {{BASE_URL}}/api/review-runs` with `"dryRun": true` | reviews.dryrun |
-            | Preview what publishing would post | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run` | reviews.dryrun |
             | Read typed intake text (a PR link) | `POST {{BASE_URL}}/api/review-runs/resolve` | reviews.dryrun |
             | Validate a workflow graph | `POST {{BASE_URL}}/api/review-workflows/validate` | reviews.dryrun |
 
@@ -116,6 +115,8 @@ public static class ByoaGuides
             | Action | Request | Scope |
             |---|---|---|
             | Start a real review | `POST {{BASE_URL}}/api/review-runs` | reviews.write |
+            | Publish a dry run's recorded review and inline comments to the code host | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run` | reviews.write |
+            | Publish the recorded review, inline comments and approval to the code host | `POST {{BASE_URL}}/api/review-runs/{id}/publish-dry-run?approve=true` | reviews.write and reviews.approve |
             | Respond to one finding (`action`: WillFix, Fixed, Dismiss, Dispute, Question, Defer, NotABlocker, Reply) | `POST {{BASE_URL}}/api/review-findings/{id}/responses` | reviews.write |
             | Respond to several findings | `POST {{BASE_URL}}/api/review-runs/{id}/responses` | reviews.write |
             | Ask for another round | `POST {{BASE_URL}}/api/review-runs/{id}/rounds` | reviews.write |

@@ -54,7 +54,7 @@ function runRoutes(runId: string): ByoaApiRoute[] {
     { method: 'GET', path: `/api/review-runs/${runId}/findings`, description: 'the findings', scope: 'reviews.read' },
     { method: 'GET', path: `/api/review-runs/${runId}/findings/dropped`, description: 'candidates dropped by collate or the verifier, and why', scope: 'reviews.read' },
     { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
-    { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'what publishing would post, without posting', scope: 'reviews.dryrun' },
+    { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'publish the recorded review and inline comments to the code host. Adding ?approve=true also requires reviews.approve and includes the recorded approval', scope: 'reviews.write' },
     { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
   ]
 }

@@ -147,4 +147,21 @@ describe('ByoaDrawer', () => {
     expect(screen.queryByTestId('byoa-one-off')).toBeNull()
     expect(preview()).toContain('Authorization: Bearer $ANTIPHON_TOKEN')
   })
+
+  it('requests write access without approval for a one-off review change key', async () => {
+    const requests: unknown[] = []
+    server.use(http.post('/api/byoa/keys', async ({ request }) => {
+      requests.push(await request.json())
+      return HttpResponse.json({ secret: 'fake-key', key: { scopes: ['reviews.write'], expiresAt: null } }, { status: 201 })
+    }))
+    const user = userEvent.setup()
+    renderWithProviders(<ByoaDrawer opened onClose={() => undefined} />)
+
+    await user.click(screen.getByText('May change things'))
+    await user.click(screen.getByTestId('byoa-one-off'))
+
+    await waitFor(() => expect(requests).toEqual([
+      expect.objectContaining({ oneOff: true, scopes: ['reviews.read', 'reviews.dryrun', 'reviews.write'] }),
+    ]))
+  })
 })
