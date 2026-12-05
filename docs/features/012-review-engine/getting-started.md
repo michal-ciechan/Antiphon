@@ -353,12 +353,30 @@ and every other event is dropped before any GitHub call.
 | `issue_comment` created on a PR, starting with the command prefix | Polls that repo now. The command goes through the poller's trust rule and claim rows, so it is acted on once even if a poll also sees it. |
 | `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Refreshes the PR's open run, which syncs its threads (#64). |
 | `push` to a branch | Refreshes the open runs whose base is that branch. |
-| anything else, or a redacted event | Ignored. |
+| Unused types, known irrelevant actions and redacted events | Ignored. |
 
 A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
 repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the
 state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the
 handled, ignored and failed counts by event type, and the polling interval in force. It also gives the lag per partition and the last catch-up. When a partition is assigned and its committed offset is older than the topic's oldest message, events were lost to retention while Antiphon was away, so it runs one full poll pass to catch up. The runs page strip shows the event state, the last event and how many are waiting, with the counts on hover.
+
+### Event coverage
+
+An unrecognised event for a configured repository can trigger a fallback poll. The note records whether
+the poll started or refreshed a run or handled a command. Timer, manual, catch-up and fallback polls
+also report changes made after the Kafka consumer started for which no matching event was seen.
+A matching event received during the grace period produces a late note. Otherwise the note records
+a miss and the consumer state at observation time.
+
+| `Review:Triggers:Kafka` setting | Default | Meaning |
+|---|---|---|
+| `FallbackCoalescingSeconds` | 60 | Minimum time between fallback poll starts per repository. |
+| `MissGraceSeconds` | 300 | How long to wait for a matching event before reporting a miss. |
+
+The runs page shows unrecognised, fallback poll, missed and late counts. With instance-wide review
+access, query `GET /api/review-triggers/coverage?since=<ISO-8601>&kind=<kind>` for grouped counts,
+first and last sightings, the fraction of fallback polls that changed something, and up to three samples.
+The optional kind is `unrecognised`, `fallback_poll`, `missed` or `late`. Notes are kept for 30 days.
 
 **`Review:Intake`** (the "New review" text box)
 

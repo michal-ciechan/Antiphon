@@ -15,6 +15,8 @@ public sealed class ReviewTriggerSettings
 public sealed class ReviewKafkaTriggerSettings
 {
     public bool Enabled { get; set; }
+    public int MissGraceSeconds { get; set; } = 300;
+    public int FallbackCoalescingSeconds { get; set; } = 60;
     public string BootstrapServers { get; set; } = "";
     public string Topic { get; set; } = "";
     public string GroupId { get; set; } = "antiphon-review";

@@ -40,7 +40,8 @@ public sealed class ReviewPoller(
     IOptions<ReviewPollingSettings> options,
     TimeProvider time,
     ILogger<ReviewPoller> logger,
-    ReviewTriggerHealth? triggers = null) : BackgroundService
+    ReviewTriggerHealth? triggers = null,
+    ReviewTriggerLedger? ledger = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =
@@ -160,7 +161,7 @@ public sealed class ReviewPoller(
         try
         {
             var repoStart = Now();
-            var (result, key) = await PollRepoAsync(repo, settings, grant, repository, ct);
+            var (result, key) = await PollRepoAsync(repo, settings, trigger, grant, repository, ct);
             var completed = new ReviewPollingPassDto(trigger, repoStart, Now(), result.Error is null, [result]);
             repository.Record(completed, key);
             return result;
@@ -173,11 +174,11 @@ public sealed class ReviewPoller(
     }
 
     private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey)> PollRepoAsync(
-        ReviewPollingRepo repo, ReviewPollingSettings settings, string? grantedKey,
+        ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger, string? grantedKey,
         ReviewPollingState.RepositoryState repositoryState, CancellationToken ct)
     {
         var name = repo.Repo.Trim();
-        var tally = new Tally(name);
+        var tally = new Tally(name, trigger, repo.Host == ReviewHost.GitHub ? ledger : null);
         string? repositoryKey = null;
         try
         {
@@ -244,6 +245,9 @@ public sealed class ReviewPoller(
                 await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
                     new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
                 tally.Started++;
+                // Creation is the earliest eligibility change. UpdatedAt also covers reopen and filter changes.
+                tally.Observe(pr.Number, ReviewTriggerChange.Open, pr.HeadSha,
+                    pr.UpdatedAt != DateTime.MinValue ? pr.UpdatedAt : pr.CreatedAt);
             }, ct);
         }
 
@@ -261,14 +265,26 @@ public sealed class ReviewPoller(
             {
                 // GitHub #64: a run with nothing to refresh still picks up replies, resolved threads and other reviewers' comments.
                 if (settings.SyncThreads)
-                    await ActAsync(tally, $"#{run.PrNumber} threads", () => WithServiceAsync(PollerActor, s => s.SyncRunThreadsAsync(run.Id, ct)), ct);
+                    await ActAsync(tally, $"#{run.PrNumber} threads", async () =>
+                    {
+                        var started = time.GetUtcNow();
+                        var sync = await WithServiceAsync(PollerActor, s => s.SyncRunThreadsAsync(run.Id, ct));
+                        if (sync is null)
+                            return;
+                        tally.ObserveSync(run.PrNumber, started, sync);
+                    }, ct);
                 continue;
             }
             await ActAsync(tally, $"#{run.PrNumber}", async () =>
             {
                 await WithServiceAsync(PollerActor, async s =>
                 {
-                    await s.RefreshAsync(run.Id, ct);
+                    await s.RefreshAsync(run.Id, pr =>
+                    {
+                        var closed = pr.State is CodeHostPullRequestState.Closed or CodeHostPullRequestState.Merged;
+                        tally.Observe(run.PrNumber, closed ? ReviewTriggerChange.Close : ReviewTriggerChange.Head,
+                            pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? listed?.UpdatedAt);
+                    }, ct, (_, started, sync) => tally.ObserveSync(run.PrNumber, new DateTimeOffset(started), sync));
                     return true;
                 });
                 tally.Refreshed++;
@@ -313,7 +329,10 @@ public sealed class ReviewPoller(
             try
             {
                 if (await TryHandleCommandAsync(store, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct))
+                {
                     tally.Commands++;
+                    tally.Observe(comment.PrNumber, ReviewTriggerChange.Command, comment.Id, comment.CreatedAt);
+                }
                 memory.Remember(comment.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -638,7 +657,7 @@ public sealed class ReviewPoller(
 
     private DateTime Now() => time.GetUtcNow().UtcDateTime;
 
-    private sealed class Tally(string repo)
+    private sealed class Tally(string repo, string trigger, ReviewTriggerLedger? ledger)
     {
         public string Repo { get; } = repo;
         public int Open { get; set; }
@@ -647,6 +666,16 @@ public sealed class ReviewPoller(
         public int Commands { get; set; }
         public int PathSkipped { get; set; }
         public string? Error { get; set; }
+
+        public void ObserveSync(int pr, DateTimeOffset started, ReviewThreadSyncResult sync)
+        {
+            var since = ledger?.RecordSync(Repo, pr, started);
+            if (sync.Imported + sync.Replies + sync.Resolved > 0)
+                Observe(pr, ReviewTriggerChange.Threads, null, sync.HasUntimedChange ? null : sync.LatestChangeAt, since);
+        }
+
+        public void Observe(int pr, ReviewTriggerChange change, string? value, DateTime? changedAt, DateTimeOffset? since = null) =>
+            ledger?.Observe(Repo, trigger, pr, change, value, changedAt, since);
 
         public ReviewPollingRepoPassDto ToDto() => new(Repo, Open, Started, Refreshed, Commands, Error, PathSkipped);
     }

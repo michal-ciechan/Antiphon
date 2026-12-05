@@ -60,6 +60,9 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
             ["XDG_CONFIG_HOME"] = Path.Combine(scratch, "xdg"),
             ["NUGET_PACKAGES"] = _packages,
             ["DOTNET_CLI_HOME"] = _cliHome,
+            // Without these the SDK's first run adds <DOTNET_CLI_HOME>\.dotnet\tools to the user's persistent PATH.
+            ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false",
+            ["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false",
             ["RestoreConfigFile"] = restoreConfig,
         };
     }
@@ -242,6 +245,8 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
                 var info = new ProcessStartInfo("dotnet");
                 info.ArgumentList.Add("--info");
                 info.Environment["DOTNET_CLI_HOME"] = _cliHome;
+                info.Environment["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false";
+                info.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
                 info.Environment["NUGET_PACKAGES"] = _packages;
                 var ran = CheckpointFixtureProcess.Run(info, 30_000);
                 ran.Exit.ShouldBe(0, "dotnet-cli-home-init");

@@ -23,6 +23,7 @@ export function TriggerText({ t, now }: { t: ReviewTriggerStatusDto; now: number
         events {t.state}
         {t.lastMessageAt ? ` · last ${fmtAgo(t.lastMessageAt, now)}` : ''}
         {t.lag > 0 ? ` · ${t.lag} waiting` : ''}
+        { ` · ${t.unrecognised} unrecognised · ${t.fallbackPolls} fallback polls · ${t.missed} missed · ${t.late} late` }
       </Text>
     </Tooltip>
   )

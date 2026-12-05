@@ -25,7 +25,8 @@ public sealed record ReviewTriggerStatusDto(
     IReadOnlyDictionary<string, int> Handled,
     IReadOnlyDictionary<string, int> Ignored,
     IReadOnlyDictionary<string, int> Failed,
-    int PollingIntervalSeconds);
+    int PollingIntervalSeconds,
+    int Unrecognised, int FallbackPolls, int Missed, int Late);
 
 /// <summary>
 /// GitHub #100: the Kafka trigger source's health, shared with the poller. Healthy means the consumer is running, has a
@@ -42,6 +43,24 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
     private readonly ConcurrentDictionary<string, int> _ignored = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _failed = new(StringComparer.Ordinal);
     private int _decodeFailures;
+    private int _unrecognised, _fallbackPolls, _missed, _late;
+    private long _generation;
+
+    private long _startedAtTicks;
+    public DateTimeOffset? StartedAt => Volatile.Read(ref _startedAtTicks) is var ticks && ticks != 0
+        ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+    internal long Generation => Volatile.Read(ref _generation);
+
+    internal void CountCoverage(string kind)
+    {
+        switch (kind)
+        {
+            case "unrecognised": Interlocked.Increment(ref _unrecognised); break;
+            case "fallback_poll": Interlocked.Increment(ref _fallbackPolls); break;
+            case "missed": Interlocked.Increment(ref _missed); break;
+            case "late": Interlocked.Increment(ref _late); break;
+        }
+    }
 
     public DateTime? LastMessageAt { get; private set; }
     public DateTime? LastMessageTimestamp { get; private set; }
@@ -75,7 +94,12 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    public void Started() => (Running, AssignedPartitions) = (true, 0);
+    public void Started()
+    {
+        Volatile.Write(ref _startedAtTicks, time.GetUtcNow().UtcTicks);
+        Interlocked.Increment(ref _generation);
+        (Running, AssignedPartitions) = (true, 0);
+    }
     public void Stopped(string? error) => (Running, AssignedPartitions, LastError) = (false, 0, error ?? LastError);
     public void Error(string error) => (LastError, LastErrorAt) = (error, Now);
 
@@ -87,13 +111,16 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
         LastConsumeAt = Now;
         LastConsumedAt = Now;
         Lag = lag;
-        if (messageTimestamp is { } at)
-            (LastMessageAt, LastMessageTimestamp, LastError) = (Now, at, null);
+        (LastMessageAt, LastMessageTimestamp, LastError) = (Now, messageTimestamp, null);
     }
 
     public void Idle(long lag) => (LastConsumeAt, Lag) = (Now, lag);
 
-    public void DecodeFailed(string error) => (_decodeFailures, LastError) = (_decodeFailures + 1, $"decode: {error}");
+    public void DecodeFailed(string error)
+    {
+        Interlocked.Increment(ref _decodeFailures);
+        LastError = $"decode: {error}";
+    }
 
     public void Count(ReviewTriggerAction action, bool? ok)
     {
@@ -128,7 +155,7 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
         !settings.Value.Kafka.Enabled ? "off" : !Running ? "stopped" : Healthy ? "healthy" : "unhealthy",
         LastMessageAt, LastConsumeAt, Lag, LastError, _decodeFailures, new Dictionary<int, long>(_partitionLag), LastCatchUpAt, LastCatchUpReason,
         new Dictionary<string, int>(_handled), new Dictionary<string, int>(_ignored), new Dictionary<string, int>(_failed),
-        (int)PollingInterval.TotalSeconds);
+        (int)PollingInterval.TotalSeconds, _unrecognised, _fallbackPolls, _missed, _late);
 }
 
 /// <summary>What the dispatcher does for an action (GitHub #100); the production one drives the poller and Refresh.</summary>
@@ -138,6 +165,7 @@ public interface IReviewTriggerActions
     ReviewPollingRepo? Allowlisted(string? fullName, long? repositoryId);
 
     Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct);
+    Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct);
     Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct);
     Task<int> BaseMovedAsync(ReviewPollingRepo repo, string branch, CancellationToken ct);
 
@@ -150,36 +178,60 @@ public interface IReviewTriggerActions
 /// checked before any code host call. A delivery seen recently is skipped; every action is idempotent anyway, because it
 /// re-reads the code host and comment commands keep the poller's claim rows.
 /// </summary>
-public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, ReviewTriggerHealth health, ILogger<ReviewTriggerDispatcher> logger)
+public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, ReviewTriggerHealth health,
+    ILogger<ReviewTriggerDispatcher> logger, ReviewTriggerLedger? ledger = null, ReviewTriggerCoverage? coverage = null)
 {
     private const int MaxRemembered = 10_000;
     private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _order = new();
 
-    /// <summary>Whether the action was applied (false when ignored, filtered, a duplicate, or failed).</summary>
-    public async Task<bool> HandleAsync(ReviewTriggerAction action, CancellationToken ct)
+    internal Task DecodeFailedAsync(string reason, ReviewWebhookEvent? partial, CancellationToken ct)
     {
+        health.DecodeFailed(reason);
+        // A missing type can leave the configured payload and repository readable.
+        var mapped = partial is not null && reason == "no event type in the message"
+            ? ReviewWebhookEvents.Map(partial, "") : null;
+        var action = new ReviewTriggerAction(ReviewTriggerKind.Unrecognised, partial?.EventType ?? "undecodable",
+            mapped?.Repo, mapped?.RepositoryId, mapped?.PrNumber, null, reason, "", partial?.Action, partial?.DeliveryId);
+        return UnrecognisedAsync(action, partial, actions.Allowlisted(action.Repo, action.RepositoryId), ct);
+    }
+
+    /// <summary>Whether the action was applied (false when ignored, filtered, a duplicate, or failed).</summary>
+    public async Task<bool> HandleAsync(ReviewTriggerAction action, CancellationToken ct, ReviewWebhookEvent? evt = null)
+    {
+        var repo = actions.Allowlisted(action.Repo, action.RepositoryId);
+        if (action.Kind == ReviewTriggerKind.Unrecognised)
+        {
+            var outsideScope = repo is null && (action.Repo is not null || action.RepositoryId is not null);
+            if (outsideScope || (action.DeliveryId is not null && !Remember(action.DedupeKey)))
+            {
+                health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
+                return false;
+            }
+            await UnrecognisedAsync(action, evt, repo, ct);
+            return false;
+        }
+
         if (action.Kind == ReviewTriggerKind.Ignore)
         {
             health.Count(action, null);
             return false;
         }
 
-        if (actions.Allowlisted(action.Repo, action.RepositoryId) is not { } repo)
+        if (repo is null)
         {
             health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
             return false;
         }
 
-        if (!_seen.TryAdd(action.DedupeKey, 0))
+        if (!Remember(action.DedupeKey))
         {
             health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
             return false;
         }
 
-        _order.Enqueue(action.DedupeKey);
-        while (_order.Count > MaxRemembered && _order.TryDequeue(out var old))
-            _seen.TryRemove(old, out _);
+        if (evt is not null && ledger is not null)
+            await ledger.EventAsync(repo.Repo.Trim(), evt, action, ct, repo.RequireLabel);
 
         try
         {
@@ -210,17 +262,58 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             return false;
         }
     }
+
+    private bool Remember(string key)
+    {
+        if (!_seen.TryAdd(key, 0))
+            return false;
+        _order.Enqueue(key);
+        while (_order.Count > MaxRemembered && _order.TryDequeue(out var old))
+            _seen.TryRemove(old, out _);
+        return true;
+    }
+
+    private async Task UnrecognisedAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, ReviewPollingRepo? repo, CancellationToken ct)
+    {
+        if (coverage is null)
+        {
+            health.CountCoverage("unrecognised");
+            return;
+        }
+        var name = repo?.Repo.Trim() ?? action.Repo;
+        await coverage.RecordAsync(coverage.Note("unrecognised", action.EventType, action.Action, name, action.PrNumber,
+            action.Reason, action.DeliveryId, new
+            {
+                repositoryId = action.RepositoryId,
+                shape = evt is null || evt.Payload.ValueKind == System.Text.Json.JsonValueKind.Undefined
+                    ? null : ReviewTriggerCoverage.Shape(evt.Payload),
+            }), ct);
+
+        if (repo is null || ledger?.TryStartFallback(repo.Repo.Trim()) != true)
+            return;
+        var result = await actions.PollFallbackAsync(repo, ct);
+        await coverage.RecordAsync(coverage.Note("fallback_poll", action.EventType, action.Action, name, action.PrNumber,
+            action.Reason, action.DeliveryId, new
+            {
+                changed = result.RunsStarted + result.RunsRefreshed + result.CommandsHandled > 0,
+                succeeded = result.Error is null,
+            }), ct);
+    }
 }
 
 /// <summary>GitHub #100: the production trigger actions: the poller for a repository pass, Refresh for runs.</summary>
-public sealed class ReviewTriggerActions(IServiceScopeFactory scopes, ReviewPoller poller, IOptions<ReviewPollingSettings> polling) : IReviewTriggerActions
+public sealed class ReviewTriggerActions(IServiceScopeFactory scopes, ReviewPoller poller, IOptions<ReviewPollingSettings> polling,
+    ReviewTriggerLedger ledger) : IReviewTriggerActions
 {
     public ReviewPollingRepo? Allowlisted(string? fullName, long? repositoryId) =>
-        ReviewPollingState.ConfiguredRepositories(polling.Value).FirstOrDefault(r =>
+        ReviewPollingState.ConfiguredRepositories(polling.Value).Where(r => r.Host == ReviewHost.GitHub).FirstOrDefault(r =>
             (fullName is not null && string.Equals(r.Repo.Trim(), fullName, StringComparison.OrdinalIgnoreCase))
             || (repositoryId is { } id && poller.KnownRepositoryId(r) == id));
 
     public Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct) => poller.PollRepositoryAsync(repo, "event", ct);
+
+    public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct) =>
+        poller.PollRepositoryAsync(repo, "fallback", ct);
 
     public Task PollAllAsync(CancellationToken ct) => poller.PollOnceAsync("catch-up", ct);
 
@@ -245,7 +338,11 @@ public sealed class ReviewTriggerActions(IServiceScopeFactory scopes, ReviewPoll
         {
             await using var runScope = scopes.CreateAsyncScope();
             var service = ActivatorUtilities.CreateInstance<ReviewService>(runScope.ServiceProvider, new ReviewViewer(ReviewPoller.PollerActor, null, []));
-            await service.RefreshAsync(id, ct);
+            await service.RefreshAsync(id, null, ct, (pr, started, _) =>
+            {
+                if (pr.Number is { } number)
+                    ledger.RecordSync(name, number, new DateTimeOffset(started));
+            });
         }
 
         return ids.Count;

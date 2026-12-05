@@ -942,6 +942,10 @@ export interface ReviewTriggerStatusDto {
   ignored: Record<string, number>
   failed: Record<string, number>
   pollingIntervalSeconds: number
+  unrecognised: number
+  fallbackPolls: number
+  missed: number
+  late: number
 }
 
 /** `GET /api/review-polling` (contract v0.5): the polling settings and the last pass, kept in memory. */
