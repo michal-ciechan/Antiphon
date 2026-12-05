@@ -39,6 +39,7 @@ public sealed class BuildSlotBroker
     private readonly object _gate = new();
     private readonly List<Lease> _leases = [];
     private readonly List<Waiter> _waiters = [];
+    private readonly Dictionary<(bool IsTask, string Id), DateTime> _recentOwners = [];
     private readonly BuildSlotMetricsRecorder _metrics;
 
     public BuildSlotBroker(
@@ -100,7 +101,10 @@ public sealed class BuildSlotBroker
             }
 
             var waiter = _waiters.FirstOrDefault(w => w.Pid == request.Pid && w.ProcessStartUtc == start.Value);
-            if (DiskRefusal() is { } disk)
+            var owner = Owner(request.TaskId, request.SessionId);
+            var admitted = request.ForLanding || owner is { } key && (_recentOwners.ContainsKey(key)
+                || _leases.Any(lease => Owner(lease.TaskId, lease.SessionId) == key));
+            if (DiskRefusal(admitted) is { } disk)
             {
                 if (waiter is not null)
                     _waiters.Remove(waiter);
@@ -145,19 +149,33 @@ public sealed class BuildSlotBroker
         }
     }
 
-    private RunnerDiskFloor? DiskRefusal()
+    private RunnerDiskFloor? DiskRefusal(bool admitted)
     {
         if (_settings.MinFreeGiB == 0 || _hostStats is null || _hostStatsSettings is null)
             return null;
+        var floor = admitted ? Math.Min(_settings.EmergencyFreeGiB, _settings.MinFreeGiB) : _settings.MinFreeGiB;
         var lowest = _hostStats.ReadDisks()
             .Where(disk => _hostStatsSettings.AdmissionVolumes.Contains(disk.Path, StringComparer.Ordinal)
-                && RunnerDiskFloor.IsBelow(disk.FreeBytes, disk.TotalBytes, _settings.MinFreeGiB))
+                && RunnerDiskFloor.IsBelow(disk.FreeBytes, disk.TotalBytes, floor))
             .OrderBy(disk => disk.FreeBytes).FirstOrDefault();
         return lowest.Path is null ? null
             : new RunnerDiskFloor(
                 _hostStatsSettings.RunnerId == PhoneHomeProtocol.LocalRunnerId
                     ? RunnerPlatformWire.DesktopId : _hostStatsSettings.RunnerId,
-                lowest.FreeBytes, _settings.MinFreeGiB);
+                lowest.FreeBytes, floor);
+    }
+
+    // A new task can reuse a standing session. Only use the session as the owner when
+    // the driver has no task ID, and keep the two identity domains independent.
+    private static (bool IsTask, string Id)? Owner(string? taskId, string? sessionId) =>
+        !string.IsNullOrWhiteSpace(taskId) ? (true, taskId)
+        : !string.IsNullOrWhiteSpace(sessionId) ? (false, sessionId)
+        : null;
+
+    private void RememberOwner(Lease lease, DateTime now)
+    {
+        if (_settings.MinFreeGiB > 0 && Owner(lease.TaskId, lease.SessionId) is { } owner)
+            _recentOwners[owner] = now.AddMinutes(_settings.LeaseTtlMinutes);
     }
 
     /// <summary>False when the lease is unknown (already released, reaped, or never granted).</summary>
@@ -170,6 +188,7 @@ public sealed class BuildSlotBroker
                 return false;
             var now = UtcNow;
             _leases.Remove(lease);
+            RememberOwner(lease, now);
             _metrics.Released(now, now - lease.GrantedAtUtc);
             _logger.LogInformation("Build slot lease {LeaseId} released by {Label} (pid {Pid}) after {HeldSeconds:0}s",
                 lease.Id, lease.Label, lease.Pid, (now - lease.GrantedAtUtc).TotalSeconds);
@@ -249,11 +268,15 @@ public sealed class BuildSlotBroker
             if (reason is null)
                 continue;
             _leases.Remove(lease);
+            RememberOwner(lease, now);
             reaped++;
             _metrics.Reaped(now, now - lease.GrantedAtUtc);
             _logger.LogWarning("Build slot lease {LeaseId} held by {Label} (pid {Pid}) reaped: {Reason}; held {HeldSeconds:0}s",
                 lease.Id, lease.Label, lease.Pid, reason, (now - lease.GrantedAtUtc).TotalSeconds);
         }
+
+        foreach (var owner in _recentOwners.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToArray())
+            _recentOwners.Remove(owner);
 
         var silence = TimeSpan.FromMilliseconds(_settings.WaiterSilenceMs);
         foreach (var waiter in _waiters.Where(w => now - w.LastSeenUtc > silence).ToList())

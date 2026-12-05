@@ -27,6 +27,9 @@ public sealed class BuildSlotSettings
     /// <summary>Free GiB required on the runner work and temp filesystems. Zero disables the floor.</summary>
     public int MinFreeGiB { get; set; } = RunnerDiskFloor.DefaultGiB;
 
+    /// <summary>Minimum free GiB for an admitted task or landing, capped by MinFreeGiB.</summary>
+    public int EmergencyFreeGiB { get; set; } = 2;
+
     /// <summary>Above the 25.5-min full Antiphon.Tests run and the 21-min pathological build (CARD-0222).</summary>
     public int LeaseTtlMinutes { get; set; } = 90;
 
@@ -59,6 +62,8 @@ public sealed class BuildSlotSettings
             throw new InvalidOperationException($"{SectionName}:MinAvailableMemoryMb must not be negative.");
         if (MinFreeGiB < 0)
             throw new InvalidOperationException($"{SectionName}:MinFreeGiB must not be negative.");
+        if (EmergencyFreeGiB < 1)
+            throw new InvalidOperationException($"{SectionName}:EmergencyFreeGiB must be positive.");
         if (LeaseTtlMinutes < 1)
             throw new InvalidOperationException($"{SectionName}:LeaseTtlMinutes must be at least 1.");
         if (LeaseMaxHoldHours < 0)

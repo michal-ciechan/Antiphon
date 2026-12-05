@@ -54,7 +54,7 @@ public sealed class LandVerificationBuildSlotTests
     public async Task Disk_floor_refusal_stops_the_verifier_before_starting_msbuild()
     {
         var f = new Fixture();
-        const string reason = "disk_floor_below: runner=desktop free=25 floor=30";
+        const string reason = "disk_floor_below: runner=desktop free=1 floor=2";
         f.Client.BuildSlotAcquire = _ => new RunnerBuildSlotAnswer(null, DiskRefusal: reason);
 
         var result = await f.VerifyAsync("/*/*/SomeTests/*");
@@ -72,8 +72,7 @@ public sealed class LandVerificationBuildSlotTests
         var f = new Fixture();
         f.Client.BuildSlotAcquire = request =>
         {
-            var wire = System.Text.Json.JsonSerializer.SerializeToElement(request, PhoneHomeFraming.Json);
-            return wire.TryGetProperty("forLanding", out var purpose) && purpose.GetBoolean()
+            return request.ForLanding
                 ? new RunnerBuildSlotAnswer(new BuildSlotGrant(Lease, 3, 1, 2, DateTime.UtcNow.AddMinutes(90)))
                 : new RunnerBuildSlotAnswer(null, DiskRefusal: "disk_floor_below: runner=desktop free=25 floor=30");
         };

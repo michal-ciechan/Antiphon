@@ -16,6 +16,10 @@ public interface IBuildSlotGate
     Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, Action<BuildSlotMemoryWait>? memoryWait, CancellationToken ct)
         => AcquireAsync(label, report, ct);
 
+    /// <summary>Acquires a slot against the completion floor for an admitted landing operation.</summary>
+    Task<BuildSlotHold> AcquireForLandingAsync(string label, Action<string> report, Action<BuildSlotMemoryWait>? memoryWait, CancellationToken ct)
+        => AcquireAsync(label, report, memoryWait, ct);
+
     /// <summary>Releases a granted lease; a no-op for any other outcome. Never throws for a runner fault.</summary>
     Task ReleaseAsync(BuildSlotHold hold, Action<string> report, CancellationToken ct);
 }

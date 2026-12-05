@@ -1985,7 +1985,7 @@ public sealed class AgentTaskLandService
             var name = Path.GetFileName(worktree.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             // CARD-1470/1467: each memory-floor refusal reaches the observer (the land status), and
             // the fallback build stays visible while it runs; a held slot clears it.
-            slot = await buildSlots.AcquireAsync("land-verify " + name, Report, MemoryWait, ct);
+            slot = await buildSlots.AcquireForLandingAsync("land-verify " + name, Report, MemoryWait, ct);
             MemoryWait(slot.MemoryWait is { Fallback: true } fallback ? fallback : null);
             if (slot.Outcome == BuildSlotHoldOutcome.DiskFloor)
                 return LandVerification.Failure("build-slot", slot.DiskRefusal ?? RunnerDiskFloor.Code);

@@ -14,7 +14,11 @@ public sealed record BuildSlotRequest(
     DateTime? ProcessStartUtc,
     string Label,
     string? SessionId = null,
-    string? TaskId = null);
+    string? TaskId = null)
+{
+    /// <summary>A server driver finishing an admitted landing operation.</summary>
+    public bool ForLanding { get; init; }
+}
 
 /// <summary>
 /// 200 answer. <see cref="Unlimited"/> (with a null <see cref="LeaseId"/>) means the broker is

@@ -162,6 +162,20 @@ public sealed class BuildSlotEndpointTests
         using var expired = await host.Http.PostAsJsonAsync("build-slots", sameTask);
         expired.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         host.Broker.List().Occupied.ShouldBe(0);
+
+        var landing = new BuildSlotRequest(103, T0, "land-verify") { ForLanding = true };
+        using var landGrant = await host.Http.PostAsJsonAsync("build-slots", landing);
+        landGrant.StatusCode.ShouldBe(HttpStatusCode.OK, await landGrant.Content.ReadAsStringAsync());
+        var landLease = (await landGrant.Content.ReadFromJsonAsync<BuildSlotGrant>()).ShouldNotBeNull();
+        using var landRelease = await host.Http.DeleteAsync($"build-slots/{landLease.LeaseId}");
+        landRelease.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        probe.TempFreeGiB = 1;
+        using var landEmergency = await host.Http.PostAsJsonAsync("build-slots", landing);
+        landEmergency.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var landProblem = JsonDocument.Parse(await landEmergency.Content.ReadAsStringAsync());
+        landProblem.RootElement.GetProperty("detail").GetString().ShouldBe("disk_floor_below: runner=runner-a free=1 floor=2");
+        host.Broker.List().Occupied.ShouldBe(0);
     }
 
     [Test]

@@ -102,7 +102,7 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         BuildSlotHold? slot = null;
         try
         {
-            slot = await slots.AcquireAsync("land-index-regen " + name, static _ => { }, ct);
+            slot = await slots.AcquireForLandingAsync("land-index-regen " + name, static _ => { }, null, ct);
             if (slot.Outcome == BuildSlotHoldOutcome.DiskFloor)
                 return new(false, false, slot.DiskRefusal ?? RunnerDiskFloor.Code, Elapsed());
             if (slot.Outcome == BuildSlotHoldOutcome.Timeout)

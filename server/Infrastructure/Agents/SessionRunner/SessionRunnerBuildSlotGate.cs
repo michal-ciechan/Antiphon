@@ -37,7 +37,14 @@ public sealed class SessionRunnerBuildSlotGate(
     public Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, CancellationToken ct)
         => AcquireAsync(label, report, null, ct);
 
-    public async Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, Action<BuildSlotMemoryWait>? memoryWait, CancellationToken ct)
+    public Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, Action<BuildSlotMemoryWait>? memoryWait, CancellationToken ct)
+        => AcquireAsync(label, report, memoryWait, forLanding: false, ct);
+
+    public Task<BuildSlotHold> AcquireForLandingAsync(string label, Action<string> report, Action<BuildSlotMemoryWait>? memoryWait, CancellationToken ct)
+        => AcquireAsync(label, report, memoryWait, forLanding: true, ct);
+
+    private async Task<BuildSlotHold> AcquireAsync(string label, Action<string> report, Action<BuildSlotMemoryWait>? memoryWait,
+        bool forLanding, CancellationToken ct)
     {
         var options = settings.Value;
         var wait = TimeSpan.FromMinutes(Math.Max(0, options.BuildSlotWaitMinutes));
@@ -49,7 +56,7 @@ public sealed class SessionRunnerBuildSlotGate(
         DateTime processStart;
         using (var self = Process.GetCurrentProcess())
             processStart = self.StartTime.ToUniversalTime();
-        var request = new BuildSlotRequest(Environment.ProcessId, processStart, label);
+        var request = new BuildSlotRequest(Environment.ProcessId, processStart, label) { ForLanding = forLanding };
 
         var started = time.GetTimestamp();
         TimeSpan? unreachableSince = null;
