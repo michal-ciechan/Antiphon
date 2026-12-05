@@ -158,7 +158,9 @@ public class WorktreeManagerSafetyTests
 
 [Category("GitIntegration")]
 [Category("Integration")]
-[ParallelLimiter<Antiphon.Tests.TestHelpers.ProcessSpawnLimit>]
+// CARD-1421 git lane: every child here, the manager's and the fixture's, is git in a repository the fixture owns.
+// The one test whose git runs a non-git child (a smudge filter through the shell) is WorktreeManagerFilterChildTests.
+[ParallelLimiter<Antiphon.Tests.TestHelpers.GitProcessSpawnLimit>]
 [Category("Slow")]
 public class WorktreeManagerGitIntegrationTests
 {
@@ -470,31 +472,6 @@ public class WorktreeManagerGitIntegrationTests
         (await GitTestEnvironment.RunGitAsync(env.RepoPath, "rev-parse", "refs/heads/feat/card-task-deadbeef")).Trim()
             .ShouldBe(baseSha, "branch-kept");
         (await manager.ReadVerificationCreationAsync(first.Path, default)).ShouldBeNull("intent-kept-incomplete");
-    }
-
-    [Test]
-    public async Task C1502_RollbackWarnsWhenItSkipsALockedRegistration()
-    {
-        // CARD-1448 D-3: a real `worktree add` killed mid-checkout (a slow smudge filter past a 1 s
-        // add timeout) leaves `locked initializing`; the rollback skips it and says so.
-        using var env = await GitTestEnvironment.CreateAsync();
-        await File.WriteAllTextAsync(Path.Combine(env.RepoPath, ".gitattributes"), "*.slow filter=slow\n");
-        await File.WriteAllTextAsync(Path.Combine(env.RepoPath, "a.slow"), "slow\n");
-        await GitTestEnvironment.RunGitAsync(env.RepoPath, "add", ".gitattributes", "a.slow");
-        await GitTestEnvironment.RunGitAsync(env.RepoPath, "commit", "-m", "slow");
-        await GitTestEnvironment.RunGitAsync(env.RepoPath, "config", "filter.slow.smudge", "sleep 60; cat");
-        var logger = new RecordingLogger<WorktreeManager>();
-        var manager = new WorktreeManager(
-            Options.Create(new GitSettings { WorktreeBasePath = env.WorktreeRoot, WorktreeAddTimeoutSeconds = 1 }),
-            TimeProvider.System,
-            logger);
-
-        await Should.ThrowAsync<System.TimeoutException>(() => manager.CreateAsync(env.RepoPath, "task-deadbeef", "HEAD", default));
-
-        var path = Path.Combine(env.WorktreeRoot, "card-task-deadbeef");
-        File.ReadAllText(Path.Combine(InterruptedWorktreeCreation.AdminDirectory(path), "locked")).Trim().ShouldBe("initializing");
-        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
-            && e.Message.Contains("left a locked registration; rollback skipped"), "rollback-skip-warned");
     }
 
     [Test]
@@ -990,7 +967,7 @@ public class WorktreeManagerGitIntegrationTests
         }
     }
 
-    private sealed class GitTestEnvironment : IDisposable
+    internal sealed class GitTestEnvironment : IDisposable
     {
         private GitTestEnvironment(string tempRoot, string repoPath, string worktreeRoot)
         {
@@ -1136,5 +1113,41 @@ public class WorktreeManagerGitIntegrationTests
                 // Best-effort cleanup.
             }
         }
+    }
+}
+
+/// <summary>
+/// CARD-1421 strict lane: the worktree test whose git starts a non-git child (a smudge filter run through the shell),
+/// kept apart so the rest of the manager's git integration tests share the git-only lane.
+/// </summary>
+[Category("GitIntegration")]
+[Category("Integration")]
+[ParallelLimiter<Antiphon.Tests.TestHelpers.ProcessSpawnLimit>]
+[Category("Slow")]
+public class WorktreeManagerFilterChildTests
+{
+    [Test]
+    public async Task C1502_RollbackWarnsWhenItSkipsALockedRegistration()
+    {
+        // CARD-1448 D-3: a real `worktree add` killed mid-checkout (a slow smudge filter past a 1 s
+        // add timeout) leaves `locked initializing`; the rollback skips it and says so.
+        using var env = await WorktreeManagerGitIntegrationTests.GitTestEnvironment.CreateAsync();
+        await File.WriteAllTextAsync(Path.Combine(env.RepoPath, ".gitattributes"), "*.slow filter=slow\n");
+        await File.WriteAllTextAsync(Path.Combine(env.RepoPath, "a.slow"), "slow\n");
+        await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "add", ".gitattributes", "a.slow");
+        await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "commit", "-m", "slow");
+        await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "config", "filter.slow.smudge", "sleep 60; cat");
+        var logger = new RecordingLogger<WorktreeManager>();
+        var manager = new WorktreeManager(
+            Options.Create(new GitSettings { WorktreeBasePath = env.WorktreeRoot, WorktreeAddTimeoutSeconds = 1 }),
+            TimeProvider.System,
+            logger);
+
+        await Should.ThrowAsync<System.TimeoutException>(() => manager.CreateAsync(env.RepoPath, "task-deadbeef", "HEAD", default));
+
+        var path = Path.Combine(env.WorktreeRoot, "card-task-deadbeef");
+        File.ReadAllText(Path.Combine(InterruptedWorktreeCreation.AdminDirectory(path), "locked")).Trim().ShouldBe("initializing");
+        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.Message.Contains("left a locked registration; rollback skipped"), "rollback-skip-warned");
     }
 }
