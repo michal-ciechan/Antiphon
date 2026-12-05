@@ -149,9 +149,17 @@ namespace Antiphon.Nightly
                 }
             }
 
-            if (terminal?.IsVerified != true)
+            var gap = !schedule.Prepared || schedule.Chunks.Values.Any(chunk => IsOutstanding(chunks, chunk));
+            var confirmedFailure = schedule.Chunks.Keys.Any(chunk => chunks[chunk].IsFailure
+                || (IsOutstanding(chunks, schedule.Chunks[chunk]) && state.Chunks.GetValueOrDefault(chunk)?.Status == "failed"));
+            var runDiagnostic = terminal?.UnverifiedReason;
+            if (terminal is { IsVerified: true, AbortReason: null, Exit: 0 } && !confirmedFailure && gap)
+                runDiagnostic = "incomplete-chunk-evidence exit=0";
+
+            if (terminal?.IsVerified != true || runDiagnostic != null)
             {
-                var active = Observe(() => inputs.ReadRunningChunk(schedule), "active-chunk.json", errors);
+                var active = terminal?.IsVerified == true ? null
+                    : Observe(() => inputs.ReadRunningChunk(schedule), "active-chunk.json", errors);
                 if (active != null && chunks.TryGetValue(active.Chunk.Name, out var chunk) && chunk.Result != ChunkResult.Pending && !chunk.IsUnverified)
                     active = null;
                 active ??= chunks.Values.Select(result => result.Running).FirstOrDefault(running => running != null);
@@ -191,7 +199,7 @@ namespace Antiphon.Nightly
                     EmitHeartbeat(schedule.Chunks.Count, outstanding.Length, active?.Chunk.Name, lowerBound, unpriced);
                 }
             }
-            else if ((_terminalReported || state.RunDiagnostic != null) && Elapsed >= _nextHeartbeat)
+            else if (_terminalReported && Elapsed >= _nextHeartbeat)
             {
                 // The never stop condition still owes a heartbeat after the terminal event.
                 var outstanding = schedule.Chunks.Values.Count(row => IsOutstanding(chunks, row));
@@ -199,12 +207,6 @@ namespace Antiphon.Nightly
             }
 
             foreach (var error in errors) Emit("POLLERR " + error);
-            var gap = !schedule.Prepared || schedule.Chunks.Values.Any(chunk => IsOutstanding(chunks, chunk));
-            var confirmedFailure = schedule.Chunks.Keys.Any(chunk => chunks[chunk].IsFailure
-                || (IsOutstanding(chunks, schedule.Chunks[chunk]) && state.Chunks.GetValueOrDefault(chunk)?.Status == "failed"));
-            var runDiagnostic = terminal?.UnverifiedReason;
-            if (terminal is { IsVerified: true, AbortReason: null, Exit: 0 } && !confirmedFailure && gap)
-                runDiagnostic = "incomplete-chunk-evidence exit=0";
             var diagnosticChanged = runDiagnostic != state.RunDiagnostic && (runDiagnostic != null || terminal?.IsVerified == true);
             if (diagnosticChanged && runDiagnostic != null)
             {

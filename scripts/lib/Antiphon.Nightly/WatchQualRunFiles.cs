@@ -348,8 +348,7 @@ namespace Antiphon.Nightly
             }
 
             Observe(() => ObserveTrx(chunk, now, minAgeSeconds), chunk.Name + ".trx", errors);
-            return runSettled || summary.IsCandidate && summary.Record != null && Member(summary.Record, "suites") != null
-                || timing?.IsTerminal == true
+            return runSettled || timing?.IsTerminal == true
                 ? ChunkObservation.Unverified(key.Attempt == null ? "missing-attempt" : "unbound-chunk-evidence")
                 : ChunkObservation.Pending with { Running = timing?.Running };
         }
@@ -405,16 +404,17 @@ namespace Antiphon.Nightly
 
         private static WatchQualVerdict? ReadLegacyChunk(WatchQualKey key, Chunk chunk, JsonElement summary)
         {
-            if (Time(Member(summary, "completedAt")) == null || !key.Matches(summary, requireRun: false, requireAttempt: false)
-                || Member(summary, "suites") is not { ValueKind: JsonValueKind.Array } suites)
+            if (Member(summary, "suites") is not { ValueKind: JsonValueKind.Array } suites)
                 return null;
             var candidates = suites.EnumerateArray().Where(row => StringField(row, "id") == chunk.Suite
                 && StringField(row, "chunk") == chunk.Id).Take(2).ToArray();
-            if (candidates.Length != 1) return null;
+            if (candidates.Length == 0) return null;
             var row = candidates[0];
-            if (!key.Matches(row, requireRun: false, requireAttempt: false)
+            if (candidates.Length != 1 || Time(Member(summary, "completedAt")) == null
+                || !key.Matches(summary, requireRun: false, requireAttempt: false)
+                || !key.Matches(row, requireRun: false, requireAttempt: false)
                 || !key.Matches(summary) && (Member(row, "attempt") == null || !key.Matches(row)))
-                return null;
+                return new(WatchQualDisposition.Unverified, "unbound-legacy-chunk");
 
             var digestField = Member(row, "trxDigest");
             var digest = Str(digestField);
@@ -429,12 +429,14 @@ namespace Antiphon.Nightly
                 return new(WatchQualDisposition.Failed,
                     WatchQualVerdict.BoundedReason(reason, timedOut == true ? "timeout" : "chunk-failed"), exit, digest);
             }
-            if (result != "pass" || timedOut != false) return null;
+            if (result != "pass" || timedOut != false)
+                return new(WatchQualDisposition.Unverified, "incomplete-legacy-chunk");
             if (!chunk.IsCommand && exit == 8 && Member(row, "processExitTolerated")?.ValueKind == JsonValueKind.True)
                 return new(WatchQualDisposition.ApprovedSkip, "legacy-approved-skip", exit, digest);
-            if (exit != 0) return null;
+            if (exit != 0) return new(WatchQualDisposition.Unverified, "incomplete-legacy-chunk");
             if (chunk.IsCommand) return new(WatchQualDisposition.CompletedCommand, "legacy-command", exit);
-            return digest == null ? null : new(WatchQualDisposition.Passed, "legacy-passed", exit, digest);
+            return digest == null ? new(WatchQualDisposition.Unverified, "missing-legacy-trx-digest")
+                : new(WatchQualDisposition.Passed, "legacy-passed", exit, digest);
         }
 
         private VerdictSlot ReadSlot(WatchQualKey key, string root)
@@ -448,14 +450,16 @@ namespace Antiphon.Nightly
                 return verdict != null ? new(verdict) : new(Fault: "invalid-verdict");
             }
             if (receipt.Status != "missing") return new(Fault: "unreadable-verdict");
+            var claim = stem + ".claim";
             try
             {
-                var claim = stem + ".claim";
                 return StampIfPresent(files, claim) != null ? new(ClaimPath: claim) : new();
             }
             catch (Exception error) when (WatchQualVerdict.StorageError(error))
             {
-                return new(Fault: "unreadable-verdict-claim");
+                // Only terminal evidence makes a missing receipt actionable. An unreadable claim
+                // can still belong to a live producer and also prevents legacy substitution.
+                return new(ClaimPath: claim);
             }
         }
 
