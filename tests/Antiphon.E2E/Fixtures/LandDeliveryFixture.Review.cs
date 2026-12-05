@@ -18,6 +18,11 @@ namespace Antiphon.E2E.Fixtures;
 
 public sealed partial class LandDeliveryFixture
 {
+    private const int ReviewDiagnosticRowLimit = 8;
+    private const int ReviewObservationCountLimit = 32;
+    private const int ReviewObservationFileLimit = 256;
+    private const int ReviewDiagnosticMessageLimit = 4096;
+
     public Guid ReviewTaskId { get; private set; }
     public Guid HeldReviewQueueId { get; private set; }
     public string ReviewReportText { get; private set; } = "";
@@ -191,66 +196,139 @@ public sealed partial class LandDeliveryFixture
     /// C488: Review-task, note, queue and outcome projection. Null before the Review is created.
     /// Metadata only: no body, wire text or error prose.
     /// </summary>
-    internal async Task<JsonElement?> CaptureReviewDeliveryStateAsync(AppDbContext db, CancellationToken ct = default)
+    private async Task<JsonElement?> CaptureReviewDeliveryStateAsync(AppDbContext db, CancellationToken ct = default,
+        bool bounded = false)
     {
         if (ReviewTaskId == Guid.Empty) return null;
         var task = await db.AgentTasks.AsNoTracking()
             .Where(t => t.Id == ReviewTaskId)
             .Select(t => new { t.Status, t.AgentSessionId, t.CompletedAt })
             .SingleOrDefaultAsync(ct);
-        var notes = await db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(n => n.TaskId == ReviewTaskId)
+        var noteRows = db.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == ReviewTaskId);
+        var queueRows = db.SessionQueuedMessages.AsNoTracking().Where(m => m.SourceTaskId == ReviewTaskId);
+        var outcomeRows = db.StageOutcomes.AsNoTracking().Where(o => o.StageTaskId == ReviewTaskId);
+        if (bounded)
+        {
+            // Read one extra row to detect truncation without an unbounded count query.
+            noteRows = noteRows.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id)
+                .Take(ReviewDiagnosticRowLimit + 1);
+            queueRows = queueRows.OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
+                .Take(ReviewDiagnosticRowLimit + 1);
+            outcomeRows = outcomeRows.OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id)
+                .Take(ReviewDiagnosticRowLimit + 1);
+        }
+        var notes = await noteRows
             .Select(n => new { n.Id, n.Kind, n.State, n.QueueMessageId, n.LastErrorCode, n.LastErrorAt,
                 n.EnqueueAttempts, n.NextAttemptAt, n.EnqueuedAt, n.ConfirmedAt })
             .ToListAsync(ct);
-        var queue = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.SourceTaskId == ReviewTaskId)
+        var queue = await queueRows
             .Select(m => new { m.Id, m.SourceLandNotificationId, m.CreatedAt, m.Status, m.DeliveryAttempts,
                 m.DeliveryVerdict, m.LastDeliveryStartedAt, m.HoldUntil })
             .ToListAsync(ct);
-        var outcomes = await db.StageOutcomes.AsNoTracking()
-            .Where(o => o.StageTaskId == ReviewTaskId)
+        var outcomes = await outcomeRows
             .Select(o => new { o.Id, o.Stage, o.Outcome, o.StageTaskId, o.SubjectTaskId, o.RecordedAt })
             .ToListAsync(ct);
-        return JsonSerializer.SerializeToElement(new { task, notes, queue, outcomes }, ApiJson);
+        if (!bounded)
+            return JsonSerializer.SerializeToElement(new { task, notes, queue, outcomes }, ApiJson);
+
+        return JsonSerializer.SerializeToElement(new
+        {
+            notesCount = notes.Count,
+            queueCount = queue.Count,
+            outcomesCount = outcomes.Count,
+            truncated = notes.Count > ReviewDiagnosticRowLimit || queue.Count > ReviewDiagnosticRowLimit
+                || outcomes.Count > ReviewDiagnosticRowLimit,
+            task,
+            notes = notes.Take(ReviewDiagnosticRowLimit),
+            queue = queue.Take(ReviewDiagnosticRowLimit),
+            outcomes = outcomes.Take(ReviewDiagnosticRowLimit),
+        }, ApiJson);
     }
 
     private async Task<TimeoutException> ReviewDeliveryTimeoutAsync(TimeoutException original, string? barrierPath = null)
     {
-        var held = barrierPath is null ? null : new
-        {
-            barrierPresent = File.Exists(barrierPath),
-            reportHeld = File.Exists(Path.Combine(Root, "review-report-hold.held")),
-            reportReleased = File.Exists(Path.Combine(Root, "review-report-hold.release")),
-            childPid = _child?.Id,
-            childExited = ReadReviewChildExited?.Invoke() ?? _child?.HasExited,
-        };
-        var completionScanCount = CountReviewObservations("completion-scan");
-        var notificationScanCount = CountReviewObservations("notification-scan");
-        var queueRelinkCount = CountReviewObservations("queue-existing-key");
-        var droppedScheduleCount = CountReviewObservations("wakeup-dropped-completion-schedule");
-        JsonElement? review = null;
-        string? captureError = null;
         try
         {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var held = barrierPath is null ? null : new
+            {
+                barrierPresent = File.Exists(barrierPath),
+                reportHeld = File.Exists(Path.Combine(Root, "review-report-hold.held")),
+                reportReleased = File.Exists(Path.Combine(Root, "review-report-hold.release")),
+                childPid = _child?.Id,
+                childExited = ReadReviewChildExited?.Invoke() ?? _child?.HasExited,
+            };
+            var completionScans = new ReviewObservationSample("completion-scan-");
+            var notificationScans = new ReviewObservationSample("notification-scan-");
+            var queueRelinks = new ReviewObservationSample("queue-existing-key-");
+            var droppedSchedules = new ReviewObservationSample("wakeup-dropped-completion-schedule-");
+            ReviewObservationSample[] observations = [completionScans, notificationScans, queueRelinks, droppedSchedules];
+            var scanTruncated = CaptureReviewObservations(observations, deadline.Token);
+
+            JsonElement? review = null;
             if (ReviewTaskId != Guid.Empty)
             {
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 await using var db = CreateContext();
-                review = await CaptureReviewDeliveryStateAsync(db, deadline.Token);
+                review = await CaptureReviewDeliveryStateAsync(db, deadline.Token, bounded: true);
             }
-        }
-        catch (Exception ex) { captureError = ex.GetType().Name; }
+            deadline.Token.ThrowIfCancellationRequested();
 
-        var state = JsonSerializer.Serialize(new { held, completionScanCount, notificationScanCount,
-            queueRelinkCount, droppedScheduleCount, review, captureError }, ApiJson);
-        return new TimeoutException($"{original.Message} | reviewTaskId={ReviewTaskId} evidenceRoot={Root} | reviewState={state}", original);
+            // Put counts before the samples so the message preview retains them even when clipped.
+            var state = JsonSerializer.Serialize(new
+            {
+                held,
+                completionScanCount = completionScans.Count,
+                notificationScanCount = notificationScans.Count,
+                queueRelinkCount = queueRelinks.Count,
+                droppedScheduleCount = droppedSchedules.Count,
+                truncated = scanTruncated || observations.Any(sample => sample.Count > ReviewObservationCountLimit),
+                scanTruncated,
+                review,
+                observationFiles = new { completionScans = completionScans.Files, notificationScans = notificationScans.Files,
+                    queueRelinks = queueRelinks.Files, droppedSchedules = droppedSchedules.Files },
+            }, ApiJson);
+            var message = $"{original.Message} | reviewTaskId={ReviewTaskId} evidenceRoot={Root} | reviewState={state}";
+            const string clipped = " ... (message truncated)";
+            if (message.Length > ReviewDiagnosticMessageLimit)
+                message = message[..(ReviewDiagnosticMessageLimit - clipped.Length)] + clipped;
+            return new TimeoutException(message, original);
+        }
+        catch (Exception ex)
+        {
+            return new TimeoutException($"{original.Message} | diagnostics unavailable: {ex.GetType().Name}", original);
+        }
     }
 
-    private int? CountReviewObservations(string boundary)
+    private bool CaptureReviewObservations(ReviewObservationSample[] samples, CancellationToken ct)
     {
-        try { return Directory.GetFiles(Root, $"{boundary}-*.observation.json").Length; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        var scanned = 0;
+        foreach (var path in Directory.EnumerateFiles(Root))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (scanned++ == ReviewObservationFileLimit) return true;
+            var name = Path.GetFileName(path);
+            if (!name.EndsWith(".observation.json", StringComparison.Ordinal)) continue;
+            foreach (var sample in samples)
+            {
+                if (!name.StartsWith(sample.Prefix, StringComparison.Ordinal)) continue;
+                sample.Observe(name);
+                break;
+            }
+        }
+        return false;
+    }
+
+    private sealed class ReviewObservationSample(string prefix)
+    {
+        public string Prefix { get; } = prefix;
+        public int Count { get; private set; }
+        public List<string> Files { get; } = [];
+
+        public void Observe(string name)
+        {
+            if (Count <= ReviewObservationCountLimit) Count++;
+            if (Files.Count < 3) Files.Add(name);
+        }
     }
 
     public async Task WaitForUnattemptedReviewQueueAsync()
