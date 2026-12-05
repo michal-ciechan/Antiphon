@@ -118,6 +118,53 @@ public sealed class BuildSlotEndpointTests
     }
 
     [Test]
+    public async Task A_recent_build_owner_can_reacquire_below_the_soft_floor()
+    {
+        var probe = new DiskProbe { TempFreeGiB = 30 };
+        var time = new FakeTimeProvider(T0);
+        var liveness = new BuildSlotBrokerTests.FakeLiveness();
+        foreach (var pid in new[] { 101, 102, 103 })
+            liveness.Start(pid, T0);
+        await using var host = await BuildSlotTestHost.StartAsync(new()
+        {
+            ["SessionRunner:BuildSlots:MaxConcurrent"] = "1",
+            ["SessionRunner:BuildSlots:MinAvailableMemoryMb"] = "0",
+            ["SessionRunner:HostStats:AdmissionVolumes:0"] = "/tmp",
+            ["PhoneHome:RunnerId"] = "runner-a",
+        }, liveness: liveness, time: time, hostStats: probe);
+
+        using var first = await host.Http.PostAsJsonAsync("build-slots", Request(101, "first checkpoint"));
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var lease = (await first.Content.ReadFromJsonAsync<BuildSlotGrant>()).ShouldNotBeNull();
+        using var released = await host.Http.DeleteAsync($"build-slots/{lease.LeaseId}");
+        released.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        probe.TempFreeGiB = 25;
+
+        using var newTask = await host.Http.PostAsJsonAsync("build-slots",
+            Request(103, "new task") with { SessionId = "session-101" });
+        newTask.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var sameTask = Request(102, "next checkpoint") with { TaskId = "task-101", SessionId = "session-101" };
+        using var next = await host.Http.PostAsJsonAsync("build-slots", sameTask);
+        next.StatusCode.ShouldBe(HttpStatusCode.OK, await next.Content.ReadAsStringAsync());
+        var continued = (await next.Content.ReadFromJsonAsync<BuildSlotGrant>()).ShouldNotBeNull();
+        continued.LeaseId.ShouldNotBe(lease.LeaseId);
+        using var secondRelease = await host.Http.DeleteAsync($"build-slots/{continued.LeaseId}");
+        secondRelease.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        probe.TempFreeGiB = 1;
+        using var emergency = await host.Http.PostAsJsonAsync("build-slots", sameTask);
+        emergency.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var problem = JsonDocument.Parse(await emergency.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("detail").GetString().ShouldBe("disk_floor_below: runner=runner-a free=1 floor=2");
+
+        probe.TempFreeGiB = 25;
+        time.Advance(TimeSpan.FromHours(3));
+        using var expired = await host.Http.PostAsJsonAsync("build-slots", sameTask);
+        expired.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        host.Broker.List().Occupied.ShouldBe(0);
+    }
+
+    [Test]
     public async Task Production_disk_probe_refuses_against_an_existing_temp_filesystem()
     {
         var temp = Path.GetTempPath();

@@ -67,6 +67,25 @@ public sealed class LandVerificationBuildSlotTests
     }
 
     [Test]
+    public async Task Land_verification_acquires_a_completion_slot_below_the_soft_floor()
+    {
+        var f = new Fixture();
+        f.Client.BuildSlotAcquire = request =>
+        {
+            var wire = System.Text.Json.JsonSerializer.SerializeToElement(request, PhoneHomeFraming.Json);
+            return wire.TryGetProperty("forLanding", out var purpose) && purpose.GetBoolean()
+                ? new RunnerBuildSlotAnswer(new BuildSlotGrant(Lease, 3, 1, 2, DateTime.UtcNow.AddMinutes(90)))
+                : new RunnerBuildSlotAnswer(null, DiskRefusal: "disk_floor_below: runner=desktop free=25 floor=30");
+        };
+
+        var result = await f.VerifyAsync("/*/*/SomeTests/*");
+
+        result.Ok.ShouldBeTrue(result.Tail);
+        f.Commands.Single(c => c[0] == "build").ShouldContain("-maxcpucount:3");
+        f.Client.ReleasedBuildSlots.ShouldBe([Lease]);
+    }
+
+    [Test]
     public async Task The_test_run_reuses_the_capped_build_artifacts()
     {
         var f = new Fixture();
