@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -267,7 +268,7 @@ public sealed class StandingStartClaimInterleavingTests
             .Where(row => row.AgentSessionId == h.SessionId).ToListAsync(ct);
         var old = rows.Single(row => row.Id == armId);
         var active = rows.Where(row => row.MaintenanceSlotActive).ShouldHaveSingleItem();
-        active.Id.ShouldBe(old.Id == active.Id ? Guid.Empty : active.Id,
+        active.Id.ShouldNotBe(old.Id,
             "V-05: boot and health must receive a fresh reservation, even with a legacy active slot");
         reservations.ShouldBe([active.Id, active.Id]);
         active.MaintenanceAcceptedStartedAt.ShouldBe(h.Generation);
@@ -282,7 +283,7 @@ public sealed class StandingStartClaimInterleavingTests
     private static async Task TerminalClassificationAsync(RemoteControlRecoveryHarness h, CancellationToken ct)
     {
         var armId = (await h.ReserveAsync(QueuedMessageOrigin.System, ct)).ShouldNotBeNull();
-        h.Adapter.ConditionalOutcomeOverride = Antiphon.SessionRunner.Contracts.ConditionalInputOutcomes.Unknown;
+        h.Adapter.ConditionalOutcomeOverride = ConditionalInputOutcomes.Unknown;
         (await h.ExecuteAsync(armId, ct)).ShouldBe(RemoteControlArmResult.ArmUnconfirmed);
         h.Adapter.ConditionalOutcomeOverride = null;
 
