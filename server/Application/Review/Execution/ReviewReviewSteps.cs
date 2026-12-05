@@ -158,14 +158,19 @@ public static class ReviewReviewSteps
                     admissionBusy = result.Status == ReviewAgentStatus.Retry;
                     if (admissionBusy)
                     {
-                        WaitForReviewer(child, new ReviewerOutput([], [], null, [], Attempts: attempt), handle: null);
+                        const string retrySummary = AdmissionWaitSummary;
+                        child.Status = ReviewNodeStatus.Waiting;
+                        child.Summary = retrySummary;
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
                         break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
                     {
                         // Attaching a handle after an admission park does not change the completed count.
                         unchanged = resumingAdmission || previous?.Handle is { } polled && polled == result.Handle;
-                        WaitForReviewer(child, new ReviewerOutput([], [], null, [], Attempts: attempt), result.Handle);
+                        child.Status = ReviewNodeStatus.Waiting;
+                        child.Summary = $"reviewer running ({result.Handle})";
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt));
                         break;
                     }
 
