@@ -32,7 +32,7 @@ public partial class StandingSessionSwitchConcurrencyTests
         adapter.OnSubmitted = async body =>
         {
             var sessionId = adapter.StartedSessionId!.Value;
-            await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.UserPrompt, body);
+            await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow);
             await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.TurnEnd, stopReason: "end_turn");
         };
 
