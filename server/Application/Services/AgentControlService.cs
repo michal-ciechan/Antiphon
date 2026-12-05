@@ -275,6 +275,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         {
             if (policyRefresh is not null)
                 throw PolicyRefreshSourceChanged();
+            if (!alreadyLive && hasLaunchBody)
+                throw StartOvertaken();
             if (!automatic && !request.CapacityRecovery && herdrState.ContinuityHeldAt is null)
                 await ClearSupervisionLatchAsync(agent, ct);
             return await _agentService.GetByIdAsync(agent.Id, ct);
@@ -620,6 +622,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (previous is not null && previous.Id != sourceId && _launchQueue.Owns(previous.Id))
                 throw new ConflictException("A launch still owns the selected conversation.", "standing_resume_target_active");
             var liveAtReservation = await HasLiveSessionAsync(agent, ct);
+            // A concurrent resume can keep the session ID while taking the launch.
+            if (liveAtReservation && hasLaunchBody)
+                throw StartOvertaken();
             if (!liveAtReservation && sourceId is Guid reservationSource && _landBoundary is not null)
                 await _landBoundary.ReachedAsync("standing-start-reservation-ownership", agent.Id, reservationSource, ct);
             // Use the same ownership observation for cleanup refusal and the idempotent return.
@@ -1633,6 +1638,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
     private static ConflictException StartCleanupPending() => new(
         "The previous launch is still cleaning up. Retry the same Start request.", StandingStartCleanupPendingCode);
+
+    private static ConflictException StartOvertaken() => new(
+        "Another Start made this conversation active. Retry the same Start request when the session is stopped.",
+        StandingStartCleanupPendingCode);
 
     private static ConflictException PolicyRefreshSourceChanged() =>
         new("The policy refresh source generation changed.", "standing_resume_current_changed");
