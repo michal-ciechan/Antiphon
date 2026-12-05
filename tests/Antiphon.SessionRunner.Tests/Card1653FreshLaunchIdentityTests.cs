@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -28,7 +29,7 @@ public class Card1653FreshLaunchIdentityTests
     [Test]
     public async Task Fake_host_reaps_the_child_when_pid_publication_fails(CancellationToken ct)
     {
-        var root = TestSessionLogRoot.Create("c1653-publish");
+        var root = TestSessionLogRoot.Create("c1653-launch");
         var source = PtyHostFakeHost.WriteFakeHostSource(root);
         var pidFile = Path.Combine(root, "fake-host.pid");
         // POSIX mv treats a directory destination as a container. Put a directory at the
