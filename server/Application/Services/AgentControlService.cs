@@ -1641,7 +1641,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
     private static ConflictException StartOvertaken() => new(
         "Another Start made this conversation active. Retry the same Start request when the session is stopped.",
-        StandingStartCleanupPendingCode);
+        "standing_resume_current_active");
 
     private static ConflictException PolicyRefreshSourceChanged() =>
         new("The policy refresh source generation changed.", "standing_resume_current_changed");

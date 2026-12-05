@@ -37,6 +37,7 @@ public partial class StandingSessionSwitchConcurrencyTests
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();
         }, supervisorAdapter, retryAdapter);
+        f.Harness.Provider.GetRequiredService<IOptions<AgentSessionSettings>>().Value.BootProbeEnabled = false;
         await f.SeedAsync();
         var runtime = f.Harness.Provider.GetRequiredService<AgentSessionRuntime>();
         supervisorAdapter.RegisterOnStart = runtime;
@@ -87,7 +88,7 @@ public partial class StandingSessionSwitchConcurrencyTests
             releaseRetry.TrySetResult();
             var conflict = await Should.ThrowAsync<ConflictException>(retry);
             conflict.StatusCode.ShouldBe(409);
-            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            conflict.Code.ShouldBe("standing_resume_current_active");
             (await f.StartAsync(new(Prompt: "This Start initially observes a live session.")))
                 .PersistentSessionId.ShouldBe(f.B.Id.ToString("D"));
 
