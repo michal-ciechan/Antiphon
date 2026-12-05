@@ -1245,6 +1245,7 @@ internal static class AntiphonComposition
         // CARD-0166 S2: tracker token_key -> ApiKeys resolution (project then global), env-var fallback.
         builder.Services.AddScoped<TrackerTokenResolver>();
         // CARD-0347: per-card close/reopen state push, shared with the bidirectional run.
+        builder.Services.AddScoped<ITrackerCardStatePushStore, TrackerCardStatePushStore>();
         builder.Services.AddScoped<TrackerCardStatePushService>();
         builder.Services.AddScoped<ICardStatePush>(sp => sp.GetRequiredService<TrackerCardStatePushService>());
         // CARD-0166 S4+: bidirectional sync (never on the orchestrator tick — trigger endpoints in S7).

@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,7 +16,8 @@ public sealed class TrackerCardStatePushService : ICardStatePush
 {
     internal const string TrackerActor = "external-tracker";
 
-    private readonly AppDbContext _db;
+    private readonly ITrackerCardStatePushStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly TrackerTokenResolver _tokenResolver;
     private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
     private readonly TrackerSettings _settings;
@@ -26,14 +25,16 @@ public sealed class TrackerCardStatePushService : ICardStatePush
     private readonly TimeProvider _timeProvider;
 
     public TrackerCardStatePushService(
-        AppDbContext db,
+        ITrackerCardStatePushStore store,
+        IUnitOfWork unitOfWork,
         TrackerTokenResolver tokenResolver,
         IEnumerable<IIssueTracker> trackers,
         IOptions<TrackerSettings>? settings,
         ILogger<TrackerCardStatePushService> logger,
         TimeProvider timeProvider)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _tokenResolver = tokenResolver;
         _trackers = trackers.ToDictionary(t => t.Kind);
         _settings = settings?.Value ?? new TrackerSettings();
@@ -48,13 +49,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         Card? card = null;
         try
         {
-            card = await _db.Cards
-                .Include(c => c.ExternalIssueRef)
-                .Include(c => c.BoardColumn)
-                .Include(c => c.Board).ThenInclude(b => b.Columns)
-                .Include(c => c.Board).ThenInclude(b => b.WorkflowDefinitions)
-                .Include(c => c.Revisions)
-                .FirstOrDefaultAsync(c => c.Id == cardId, ct);
+            card = await _store.FindCardForPushAsync(cardId, ct);
 
             if (card?.ExternalIssueRef is null)
                 return null;
@@ -117,7 +112,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
                 }
             }
 
-            await _db.SaveChangesAsync(timeout.Token);
+            await _unitOfWork.SaveAsync(timeout.Token);
 
             if (changes.Any(c => c.Kind == TrackerSyncChangeKind.ClosedOnGitHub))
                 return Ok(issueRef, TrackerCardStatePushOutcome.Closed);
