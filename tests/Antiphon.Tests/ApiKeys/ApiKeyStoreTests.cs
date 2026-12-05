@@ -176,22 +176,6 @@ public partial class ApiKeyStoreTests
         listed.Select(k => k.Name).ShouldBe([scopedName]);
     }
 
-    [Test]
-    public async Task a_value_over_the_environment_ceiling_is_refused_at_write_time()
-    {
-        // 4000 is the same ceiling AgentTuiLaunchResolver enforces on a managed environment value.
-        // Refused HERE so the operator hears it while typing, rather than at a launch weeks later.
-        await using var db = NewDb();
-        var service = NewService(db);
-
-        var ex = await Should.ThrowAsync<ValidationException>(service.PutAsync(
-            NewName(), null, new string('x', ApiKeyNaming.MaxValueLength + 1), Ct));
-
-        ex.StatusCode.ShouldBe(422);
-        ex.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("4000"));
-        // The length is the operator's own input; the value itself never appears.
-        ex.Errors.Values.SelectMany(e => e).ShouldNotContain(e => e.Contains("xxxxxxxxxx"));
-    }
 
     [Test]
     public async Task a_value_exactly_at_the_ceiling_is_accepted()
@@ -205,40 +189,8 @@ public partial class ApiKeyStoreTests
         dto.Id.ShouldNotBe(Guid.Empty);
     }
 
-    [Test]
-    public async Task an_empty_value_is_refused()
-    {
-        await using var db = NewDb();
-        var service = NewService(db);
 
-        await Should.ThrowAsync<ValidationException>(service.PutAsync(NewName(), null, "", Ct));
-    }
 
-    [Test]
-    [Arguments("has space")]
-    [Arguments("has/slash")]
-    [Arguments("{{key:nested}}")]
-    [Arguments("")]
-    public async Task a_name_that_no_placeholder_could_spell_is_refused(string name)
-    {
-        // A name storable here but unspellable in {{key:NAME}} would be a key nothing can ever
-        // reference — it would save cleanly and then never resolve.
-        await using var db = NewDb();
-        var service = NewService(db);
-
-        await Should.ThrowAsync<ValidationException>(service.PutAsync(name, null, "value", Ct));
-    }
-
-    [Test]
-    public async Task a_key_written_against_a_project_that_does_not_exist_is_a_404_not_a_global_key()
-    {
-        // Falling back to global here would silently widen a secret's scope.
-        await using var db = NewDb();
-        var service = NewService(db);
-
-        await Should.ThrowAsync<NotFoundException>(
-            service.PutAsync(NewName(), Guid.NewGuid(), "value", Ct));
-    }
 
     [Test]
     public async Task deleting_a_key_removes_it_and_deleting_an_unknown_id_is_a_404()
@@ -253,30 +205,13 @@ public partial class ApiKeyStoreTests
         await Should.ThrowAsync<NotFoundException>(service.DeleteAsync(Guid.NewGuid(), Ct));
     }
 
-    [Test]
-    public async Task a_protection_failure_reports_the_key_name_and_never_the_value()
-    {
-        await using var db = NewDb();
-        var service = new ApiKeyService(
-            db, new ThrowingApiKeyProtector(), NullLogger<ApiKeyService>.Instance);
-        var name = NewName();
-
-        var ex = await Should.ThrowAsync<ServiceUnavailableException>(
-            service.PutAsync(name, null, "sk-canary-protect", Ct));
-
-        ex.StatusCode.ShouldBe(503);
-        ex.Message.ShouldContain(name);
-        ex.Message.ShouldNotContain("sk-canary-protect");
-        (await db.ApiKeys.AnyAsync(k => k.Name == name, Ct))
-            .ShouldBeFalse("nothing is stored when the value could not be encrypted");
-    }
 
     private static string NewName() => $"test-{Guid.NewGuid():N}";
 
     private static AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions());
 
     private static ApiKeyService NewService(AppDbContext db) =>
-        new(db, new FakeApiKeyProtector(), NullLogger<ApiKeyService>.Instance);
+        new(new ApiKeyStore(db), new EfUnitOfWork(db), new FakeApiKeyProtector(), NullLogger<ApiKeyService>.Instance);
 
     private static ApiKey NewRow(string name, Guid? projectId) => new()
     {
@@ -304,14 +239,5 @@ public partial class ApiKeyStoreTests
         db.Projects.Add(project);
         await db.SaveChangesAsync(Ct);
         return project;
-    }
-
-    private sealed class ThrowingApiKeyProtector : IApiKeyProtector
-    {
-        public string Protect(Guid keyId, string plaintext) =>
-            throw new System.Security.Cryptography.CryptographicException("not ready");
-
-        public string Unprotect(Guid keyId, string protectedValue) =>
-            throw new System.Security.Cryptography.CryptographicException("not ready");
     }
 }

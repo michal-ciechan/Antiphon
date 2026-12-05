@@ -34,39 +34,6 @@ public class CardThreadServiceTests
     // ---- 1. correlation by citation --------------------------------------------------------------
 
     [Test]
-    public async Task A_task_that_names_the_card_in_its_title_is_on_the_thread()
-    {
-        await using var scenario = new Scenario("CARD-0701");
-        var task = await scenario.AddTaskAsync(
-            title: "CARD-0701 - the reply route out of an agent", goal: "Make the route durable.");
-
-        var thread = await scenario.ThreadAsync();
-
-        var row = scenario.Owned(thread).Single();
-        row.Id.ShouldBe(task);
-        row.MatchedOn.ShouldBe("title");
-        thread.Identifier.ShouldBe("CARD-0701");
-        thread.Card.Identifier.ShouldBe("CARD-0701");
-    }
-
-    [Test]
-    public async Task A_citation_in_the_goal_alone_still_correlates_and_the_row_says_where()
-    {
-        // A goal often names OTHER cards as context, so which field carried the citation is a real
-        // difference in confidence and belongs on the row rather than being flattened away.
-        await using var scenario = new Scenario("CARD-0702");
-        var goalOnly = await scenario.AddTaskAsync(
-            title: "durable channel replies", goal: "Implement slices 1-3 of CARD-0702 and report.");
-        var both = await scenario.AddTaskAsync(
-            title: "CARD-0702 slice 4", goal: "Finish CARD-0702.");
-
-        var rows = scenario.Owned(await scenario.ThreadAsync());
-
-        rows.Single(r => r.Id == goalOnly).MatchedOn.ShouldBe("goal");
-        rows.Single(r => r.Id == both).MatchedOn.ShouldBe("both");
-    }
-
-    [Test]
     public async Task The_display_form_of_the_identifier_correlates_too()
     {
         // CARD-0042 made "#704" a stable citation and it is what the orchestrator's own status
@@ -79,27 +46,6 @@ public class CardThreadServiceTests
 
         ids.ShouldContain(hash);
         ids.ShouldContain(unpadded);
-    }
-
-    [Test]
-    public async Task A_longer_identifier_is_never_mistaken_for_this_one()
-    {
-        // THE test. With no foreign key anywhere, a substring match is the only thing standing
-        // between this thread and another card's work, and nothing downstream would notice. Both
-        // decoys are returned by the database's ILIKE narrowing, so this proves the in-memory
-        // boundary guard and not merely the SQL.
-        await using var scenario = new Scenario("CARD-0705");
-        var real = await scenario.AddTaskAsync(title: "CARD-0705 - the real one", goal: "work");
-        var longerCanonical = await scenario.AddTaskAsync(
-            title: "CARD-07050 - a different card entirely", goal: "work");
-        var longerDisplay = await scenario.AddTaskAsync(title: "#7051 - also not this card", goal: "work");
-
-        var thread = await scenario.ThreadAsync();
-        var ids = thread.Tasks.Select(t => t.Id).ToList();
-
-        scenario.Owned(thread).Single().Id.ShouldBe(real);
-        ids.ShouldNotContain(longerCanonical, "CARD-0705 must not be read out of CARD-07050");
-        ids.ShouldNotContain(longerDisplay, "#705 must not be read out of #7051");
     }
 
     // ---- 2. what each task row carries -----------------------------------------------------------
@@ -183,24 +129,6 @@ public class CardThreadServiceTests
     }
 
     // ---- 3. plans and commits, and degrading honestly when there is no repo ----------------------
-
-    [Test]
-    public async Task A_card_with_no_repository_says_nobody_asked_rather_than_reporting_nothing()
-    {
-        // The runnerConsulted distinction (CARD-0035 slice 1): "no commits cite this card" and "the
-        // checkout is gone" are different answers, and a client that collapses them shows a
-        // confident empty timeline over a broken lookup.
-        await using var scenario = new Scenario("CARD-0709");
-        await scenario.AddTaskAsync(title: "CARD-0709 - work with no checkout", goal: "work");
-
-        var thread = await scenario.ThreadAsync();
-
-        thread.ReposConsulted.ShouldBeFalse();
-        thread.RepoRoot.ShouldBeNull();
-        thread.Commits.ShouldBeEmpty();
-        thread.Plans.ShouldBeEmpty();
-        scenario.Owned(thread).Count.ShouldBe(1, "the task half comes from the database and still works");
-    }
 
     [Test]
     public async Task Plans_and_commits_come_from_the_cards_own_worktree()
@@ -306,8 +234,9 @@ public class CardThreadServiceTests
         public async Task<CardThreadDto> ThreadAsync()
         {
             await SeedAsync();
+            await using var db = CreateContext();
             var service = new CardThreadService(
-                CreateContext(),
+                new CardThreadStore(db), new CardContextUsageReader(db),
                 new PlanCatalogService(
                     TimeProvider.System,
                     NullLogger<PlanCatalogService>.Instance,

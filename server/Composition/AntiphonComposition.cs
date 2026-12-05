@@ -841,6 +841,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardCommentService>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.
+        builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
         builder.Services.AddScoped<CardThreadService>();
         builder.Services.AddScoped<CardWorkflowRunFactory>();
         builder.Services.AddScoped<AgentService>();
@@ -1222,6 +1223,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTuiLaunchResolver>();
         // CARD-0106: API key store CRUD. The protector itself is registered by
         // DataProtectionKeyRingSetup.Configure, alongside the key ring both stores share.
+        builder.Services.AddScoped<IApiKeyStore, ApiKeyStore>();
         builder.Services.AddScoped<ApiKeyService>();
         builder.Services.AddScoped<DelegationCapabilityService>();
         // CARD-0106 S2: launch-time placeholder resolution. Scoped, because it reads the key store.
