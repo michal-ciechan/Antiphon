@@ -163,10 +163,13 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public ReviewIteration Iteration { get; private set; } = iteration;
     internal ReviewIterationClaim Claim { get; set; } = null!;
 
-    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct, bool nowait = false) =>
-        db.Database.ExecuteSqlInterpolatedAsync(nowait
+    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct, bool nowait = false)
+    {
+        FormattableString sql = nowait
             ? $"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE NOWAIT"
-            : $"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
+            : $"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE";
+        return db.Database.ExecuteSqlInterpolatedAsync(sql, ct);
+    }
 
     internal Task SaveOwnedAsync(CancellationToken ct) => SaveOwnedAsync(null, null, ct);
 
