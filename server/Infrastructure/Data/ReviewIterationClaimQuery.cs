@@ -57,7 +57,7 @@ internal static class ReviewIterationClaimQuery
         string ChildKey, string? OutputJson, AgentTask? ExistingTask);
 
     internal static Task<ReviewerDecision?> ReadReviewerAsync(AppDbContext db, ReviewIterationClaim claim, Guid childId,
-        string group, int attempt, Guid taskId, bool parking, CancellationToken ct)
+        string groupKey, int attempt, Guid taskId, bool parking, CancellationToken ct)
     {
         var frontier = db.ReviewNodeExecutions.AsNoTracking()
             .Where(n => n.RunId == claim.RunId && n.Iteration == claim.Iteration && n.ItemKey == null)
@@ -68,7 +68,7 @@ internal static class ReviewIterationClaimQuery
                     && (parent.Status == ReviewNodeStatus.Running || !parking && parent.Status == ReviewNodeStatus.Waiting)
                 from child in db.ReviewNodeExecutions.AsNoTracking()
                 where child.Id == childId && child.RunId == claim.RunId && child.Iteration == claim.Iteration
-                    && child.ItemKey == group && child.Kind == ReviewNodeKind.Agent
+                    && child.ItemKey == groupKey && child.Kind == ReviewNodeKind.Agent
                     && (child.Status == ReviewNodeStatus.Running || !parking && child.Status == ReviewNodeStatus.Waiting)
                 select new ReviewerDecision(row.WorkflowRevisionId, parent.Id, parent.NodeId, child.NodeId, child.OutputJson,
                     db.AgentTasks.AsNoTracking().FirstOrDefault(t => t.Id == taskId && t.ReviewerRunId == claim.RunId
