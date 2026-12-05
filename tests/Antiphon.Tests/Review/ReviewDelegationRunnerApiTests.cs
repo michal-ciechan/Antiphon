@@ -748,6 +748,34 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     [Test]
+    public async Task A_delayed_gate_approval_cannot_reverse_a_same_head_withdrawal()
+    {
+        const string id = "A-9b";
+        await using var world = await factory.RaceAsync(id);
+        await using (var held = await world.HoldWorkspaceAsync())
+            (await world.Pass("prepare")).ShouldBe(1, id);
+        var head = await world.PrepareDecidedGateAsync();
+        var fenced = world.Cuts.Arm("old", "approval-committed");
+        var old = world.Pass("old");
+        await world.ReachAsync(fenced, old);
+        world.ApprovalStatuses(head).ShouldNotContain(CodeHostStatusState.Success, id);
+
+        world.ExpireLease();
+        (await world.PassWithoutMergeAsync()).ShouldBe(1, id);
+        world.ApprovalStatuses(head).Last().ShouldBe(CodeHostStatusState.Success, id);
+        (await world.ReadAsync()).Status.ShouldBe(ReviewRunStatus.AwaitingMerge, id);
+
+        await world.RequestRoundAsync("withdraw", "Review the same head again");
+        world.HeadSha.ShouldBe(head, id);
+        world.ApprovalStatuses(head).Last().ShouldBe(CodeHostStatusState.Pending, id);
+        var withdrawn = await world.ReadAsync();
+        fenced.Release();
+        await old;
+        world.ApprovalStatuses(head).Last().ShouldBe(CodeHostStatusState.Pending, id + " delayed approval must leave the same SHA pending");
+        (await world.ReadAsync()).AssertSame(withdrawn, id);
+    }
+
+    [Test]
     public async Task Reclaimed_template_render_survives_the_losing_executor()
     {
         const string id = "A-10";
@@ -757,9 +785,15 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         var old = world.Pass("old");
         await world.ReachAsync(model, old);
         var prior = await world.ReadAsync();
+        await world.SeedLegacyCategoriseArtifactAsync("render left by an interrupted older server");
         await world.SetSteerAsync(winningSteer);
         world.ExpireLease();
-        (await world.Pass("winner")).ShouldBe(1, id);
+        var committed = world.Cuts.Arm("winner", "categorise-committed");
+        var replacement = world.Pass("winner");
+        await world.ReachAsync(committed, replacement);
+        (await world.CategoriseArtifactAsync()).ShouldBeNull(id + " the committed execution cannot serve the legacy render while replacement bytes are unavailable");
+        committed.Release();
+        (await replacement).ShouldBe(1, id);
         var winner = await world.ReadAsync();
         winner.Status.ShouldBe(ReviewRunStatus.Queued, id);
         winner.Owner.IterationId.ShouldBe(prior.Owner.IterationId, id);
@@ -810,6 +844,43 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     [Test]
+    public async Task Failed_resume_requeue_preserves_the_admitted_reviewer()
+    {
+        const string id = "A-8g";
+        await using var world = await factory.RaceAsync(id, kafka: true);
+        await using (var held = await world.HoldWorkspaceAsync())
+            (await world.Pass("prepare")).ShouldBe(1, id);
+        var parked = await world.ReadAsync();
+        parked.AssertParked(parked, null, id);
+        var requeue = world.Cuts.Arm("resume-fault", "park-commit");
+        var fallback = world.Cuts.Arm("resume-fault", "recovery-lock");
+        var pass = world.Pass("resume-fault");
+        await world.ReachAsync(requeue, pass);
+
+        var admitted = await world.ReadAsync();
+        admitted.Status.ShouldBe(ReviewRunStatus.Running, id);
+        admitted.Parent!.Status.ShouldBe(ReviewNodeStatus.Running, id);
+        admitted.TaskId.ShouldBe(parked.TaskId, id);
+        admitted.TaskCount.ShouldBe(1, id);
+        admitted.TaskStatus.ShouldBe(AgentTaskStatus.Queued, id);
+        (await world.LaunchReservationsAsync(admitted.TaskId!.Value)).ShouldBe(1, id);
+
+        requeue.Release(new InvalidOperationException("abort the handle-bearing requeue commit"));
+        await world.ReachAsync(fallback, pass);
+        (await world.ReadAsync()).AssertSame(admitted, id + " requeue rollback precedes the real fallback");
+        fallback.Release();
+        await pass;
+
+        var recovered = await world.ReadAsync();
+        recovered.AssertParked(parked, admitted.TaskId.Value.ToString("D"), id);
+        recovered.TaskStatus.ShouldBe(AgentTaskStatus.Queued, id);
+        recovered.Reservations.ShouldBe(admitted.Reservations, id);
+        (await world.LaunchReservationsAsync(admitted.TaskId.Value)).ShouldBe(1, id);
+        recovered.Events.ShouldBe(parked.Events, id);
+        await world.ResumeAsync(recovered, alreadyCreated: true);
+    }
+
+    [Test]
     public async Task Late_create_releases_the_shared_gate_when_the_review_row_is_held()
     {
         const string id = "A-7n";
@@ -845,6 +916,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     [Arguments("A-8c", "kafka-abort")]
     [Arguments("A-8d", "kafka-stale")]
     [Arguments("A-8e", "kafka-interrupted-resume")]
+    [Arguments("A-8h", "kafka-graceful-resume")]
     public async Task Park_visibility_and_notification_follow_commit(string id, string mode)
     {
         await using var world = await factory.RaceAsync(id, kafka: mode != "off");
@@ -898,10 +970,10 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             var detail = await world.DetailAsync();
             AssertParkedReviewer(detail, "Pending", "reviewer creation waiting for workspace admission");
             Node(detail, "reviewer").GetProperty("id").GetGuid().ShouldBe(parked.Child!.Id, id);
-            if (mode is "kafka-on" or "kafka-interrupted-resume")
+            if (mode is "kafka-on" or "kafka-interrupted-resume" or "kafka-graceful-resume")
             {
                 await held.RollbackAsync(world.Token);
-                if (mode == "kafka-interrupted-resume")
+                if (mode is "kafka-interrupted-resume" or "kafka-graceful-resume")
                 {
                     using var stop = CancellationTokenSource.CreateLinkedTokenSource(world.Token);
                     var runner = world.Cuts.Arm("interrupted", "runner");
@@ -915,12 +987,22 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                     starting.Events.ShouldBe(before.Events, id);
                     await stop.CancelAsync();
                     await world.ReachAsync(fallback, interrupted);
-                    fallback.Release(new InvalidOperationException("model an abruptly stopped executor"));
+                    fallback.Release(mode == "kafka-interrupted-resume"
+                        ? new InvalidOperationException("model an abruptly stopped executor") : null);
                     await Should.ThrowAsync<OperationCanceledException>(async () => { await interrupted; });
-                    (await world.ReadAsync()).AssertSame(starting, id);
-                    world.ExpireLease();
+                    var released = await world.ReadAsync();
+                    if (mode == "kafka-interrupted-resume")
+                    {
+                        released.AssertSame(starting, id);
+                        world.ExpireLease();
+                    }
+                    else
+                    {
+                        released.Status.ShouldBe(ReviewRunStatus.Queued, id);
+                        released.Parent!.Status.ShouldBe(ReviewNodeStatus.Pending, id);
+                    }
                 }
-                await world.ResumeAsync(parked, fresh: mode == "kafka-interrupted-resume");
+                await world.ResumeAsync(parked, fresh: mode != "kafka-on");
                 var resumed = await world.ReadAsync();
                 resumed.Events.Except(before.Events).ShouldBeEmpty(id + " poll resume must not enqueue");
                 resumed.Events.ShouldBe(before.Events, id);
@@ -1089,6 +1171,14 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 && db.ChangeTracker.Entries<ReviewNodeExecution>().Any(e => e.Entity.RunId == RunId && e.Entity.Kind == ReviewNodeKind.FanOut
                     && e.State == EntityState.Modified && e.Entity.Status == ReviewNodeStatus.Waiting))
                 _commits[tx.TransactionId] = "park";
+            else if (db.ChangeTracker.Entries<ReviewNodeExecution>().Any(e => e.Entity.RunId == RunId && e.Entity.NodeId == "categorise"
+                && e.State == EntityState.Modified && e.Entity.Status == ReviewNodeStatus.Succeeded))
+                _commits[tx.TransactionId] = "categorise";
+            else if (_cuts.ContainsKey((_actor.Value, "approval-committed"))
+                && db.ChangeTracker.Entries<ReviewRun>().Any(e => e.Entity.Id == RunId)
+                && db.ChangeTracker.Entries<ReviewNodeExecution>().Any(e => e.Entity.RunId == RunId
+                    && e.Entity.NodeId == "human-approve" && e.Entity.Outcome == "approve"))
+                _commits[tx.TransactionId] = "approval";
             else if (db.ChangeTracker.Entries<ReviewIteration>().Any(e => e.Entity.RunId == RunId && e.State == EntityState.Added))
                 _commits[tx.TransactionId] = "iteration-created";
             else if (db.ChangeTracker.Entries<ReviewIteration>().Any(e => e.Entity.RunId == RunId && e.State == EntityState.Modified))
@@ -1236,6 +1326,18 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         public string[] ApprovalSuccesses => _pr.Statuses.Where(status => status.Status.Context == ReviewWalk.ApprovalStatusContext
             && status.Status.State == CodeHostStatusState.Success).Select(status => status.Sha).ToArray();
 
+        public CodeHostStatusState[] ApprovalStatuses(string sha) => _pr.Statuses
+            .Where(status => status.Status.Context == ReviewWalk.ApprovalStatusContext && status.Sha == sha)
+            .Select(status => status.Status.State).ToArray();
+
+        public async Task<int> PassWithoutMergeAsync()
+        {
+            var capabilities = _host.Host.Capabilities;
+            _host.Host.Capabilities = capabilities with { CanMerge = false };
+            try { return await Pass("replacement"); }
+            finally { _host.Host.Capabilities = capabilities; }
+        }
+
         public RaceWorld(RaceFactory host, HttpClient client, ScriptedPr pr, string pushedHead, string @case, Guid runId)
         {
             _host = host;
@@ -1321,12 +1423,24 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         public Task<string?> CategoriseArtifactAsync() => InDbAsync(async db =>
         {
-            var run = await db.ReviewRuns.AsNoTracking().Include(row => row.Subject).SingleAsync(row => row.Id == Id, Token);
-            var execution = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(row => row.RunId == Id
-                && row.NodeId == "categorise", Token);
-            return await _host.Services.GetRequiredService<IReviewArtifactStore>().ReadAsync(
-                ReviewArtifactLocation.For(run, execution), 1, ReviewArtifactParts.TemplateRender, Token);
+            var execution = await CategoriseExecutionAsync(db);
+            await using var scope = _host.Services.CreateAsyncScope();
+            var reader = ActivatorUtilities.CreateInstance<ReviewExecutionArtifactReadService>(scope.ServiceProvider,
+                new ReviewViewer("fixture", null, []));
+            return await reader.ReadTemplateRenderAsync(Id, execution.Id, Token);
         });
+
+        public Task SeedLegacyCategoriseArtifactAsync(string text) => InDbAsync(async db =>
+        {
+            var run = await db.ReviewRuns.AsNoTracking().Include(row => row.Subject).SingleAsync(row => row.Id == Id, Token);
+            var execution = await CategoriseExecutionAsync(db);
+            await _host.Services.GetRequiredService<IReviewArtifactStore>().WriteAsync(
+                ReviewArtifactLocation.For(run, execution), 1, ReviewArtifactParts.TemplateRender, text, Token);
+            return execution.Id;
+        });
+
+        private Task<ReviewNodeExecution> CategoriseExecutionAsync(AppDbContext db) =>
+            db.ReviewNodeExecutions.AsNoTracking().SingleAsync(row => row.RunId == Id && row.NodeId == "categorise", Token);
 
         public async Task<string?> ClosePreviousStatusAsync()
         {
