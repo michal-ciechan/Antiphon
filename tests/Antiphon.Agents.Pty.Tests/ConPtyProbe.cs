@@ -1,3 +1,5 @@
+using Antiphon.Tests.TestHelpers;
+
 namespace Antiphon.Agents.Pty.Tests;
 
 /// <summary>
@@ -37,9 +39,7 @@ internal static class ConPtyProbe
             NodeStdinProbe.NodeExe, [NodeStdinProbe.ProbePath], AppContext.BaseDirectory, env,
             cols, rows, conptyDll, inputPipeBytes);
 
-        if (!await WaitForFileAsync(outFile, "PROBE-READY", TimeSpan.FromSeconds(30)))
-            throw new InvalidOperationException(
-                FailureDetails(host, outFile, "probe never announced readiness"));
+        await WaitForReportAsync(host, outFile, "PROBE-READY ", "probe never announced readiness");
 
         if (chunkBytes <= 0)
         {
@@ -54,38 +54,31 @@ internal static class ConPtyProbe
             }
         }
 
-        if (!await WaitForFileAsync(outFile, "PROBE-SUMMARY ", TimeSpan.FromSeconds(30)))
-            throw new InvalidOperationException(FailureDetails(host, outFile, "no PROBE-SUMMARY"));
-
-        return NodeStdinProbe.ParseSummaryFile(outFile);
+        var report = await WaitForReportAsync(host, outFile, "PROBE-SUMMARY ", "no PROBE-SUMMARY");
+        return NodeStdinProbe.ParseSummary(report);
     }
 
-    private static async Task<bool> WaitForFileAsync(string path, string needle, TimeSpan timeout)
+    private static async Task<string> WaitForReportAsync(ConPtyHost host, string path, string marker, string problem)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
+        var lastReport = "<not read>";
+        try
         {
-            try
+            return await LiveFixtureText.WaitForTextAsync(path, text =>
             {
-                if (File.Exists(path) && File.ReadAllText(path).Contains(needle, StringComparison.Ordinal))
-                    return true;
-            }
-            catch (IOException) { /* the probe is appending */ }
-            await Task.Delay(50);
+                lastReport = text;
+                return text.EndsWith('\n') && text.Contains(marker, StringComparison.Ordinal);
+            }, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(50));
         }
-        return false;
+        catch (TimeoutException error)
+        {
+            throw new InvalidOperationException(FailureDetails(host, lastReport, problem), error);
+        }
     }
 
-    private static string FailureDetails(ConPtyHost host, string outFile, string problem) =>
+    private static string FailureDetails(ConPtyHost host, string report, string problem) =>
         $"{problem} under {host.Backend}; pid={host.Pid}; exit={host.ExitCode?.ToString() ?? "running"}; "
         + $"da1Queries={host.Da1QueriesSeen}; da1Answered={host.Da1AnsweredAt?.ToString("O") ?? "never"}; "
-        + $"host={ConPtyHost.Diagnostics}; probe file:\n{TailFile(outFile)}\npty said:\n{Tail(host.OutputText)}";
-
-    private static string TailFile(string path)
-    {
-        try { return File.Exists(path) ? Tail(File.ReadAllText(path)) : "<not created>"; }
-        catch (IOException) { return "<locked while reading diagnostics>"; }
-    }
+        + $"host={ConPtyHost.Diagnostics}; probe file:\n{Tail(report)}\npty said:\n{Tail(host.OutputText)}";
 
     private static string Tail(string text, int maxChars = 4_000) =>
         text.Length <= maxChars ? text : text[^maxChars..];

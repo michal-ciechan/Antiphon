@@ -52,14 +52,14 @@ public sealed class NodeStdinProbe : IAsyncDisposable
     public static string NodeExe => ResolveNode() ?? throw new InvalidOperationException("node.exe not on PATH");
 
     /// <summary>
-    /// Reads a summary the probe wrote to its <c>PROBE_OUT</c> file. The pty's own output is a
+    /// Parses a snapshot of the probe's <c>PROBE_OUT</c> report. The pty's own output is a
     /// RENDERED SCREEN — line-wrapped and interleaved with cursor sequences — so a summary scraped
     /// from it is only as good as the de-wrapping. A file is the raw thing.
     /// </summary>
-    public static ProbeResult ParseSummaryFile(string path)
+    public static ProbeResult ParseSummary(string report)
     {
-        var line = File.ReadAllLines(path).LastOrDefault(l => l.StartsWith("PROBE-SUMMARY ", StringComparison.Ordinal))
-            ?? throw new InvalidOperationException("no PROBE-SUMMARY line in " + path);
+        var line = report.Split('\n').LastOrDefault(l => l.StartsWith("PROBE-SUMMARY ", StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("no PROBE-SUMMARY line in the probe report");
         return ParseJson(line["PROBE-SUMMARY ".Length..]);
     }
 

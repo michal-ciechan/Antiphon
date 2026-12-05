@@ -99,7 +99,7 @@ public class DirectSessionRunnerClientDisposalTests
                 OperatingSystem.IsWindows() ? ["/d", "/q"] : [], new Dictionary<string, string>(), root, 120, 30, 0, false,
                 Path.Combine(root, "ansi.log")), deadline.Token);
             await pipe.AttachAsync(0, deadline.Token);
-            witness = OwnedPtyWitness.Capture(manifestDir, session);
+            witness = await OwnedPtyWitness.CaptureAsync(manifestDir, session, deadline.Token);
             owned.Capture(session, SessionBackends.PtyHost, false);
             var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             pipe.OnExited += _ => exited.TrySetResult();
@@ -248,7 +248,7 @@ internal sealed class OwnedPtyWitness : IAsyncDisposable
     internal sealed record Entry(Process Process, DateTime Start, string Image, string Role, int Parent);
     internal readonly List<Entry> Entries = [];
     private string? _logPath;
-    public static OwnedPtyWitness Capture(string manifestDir, Guid sessionId)
+    public static async Task<OwnedPtyWitness> CaptureAsync(string manifestDir, Guid sessionId, CancellationToken ct)
     {
         var witness = new OwnedPtyWitness();
         try
@@ -256,7 +256,8 @@ internal sealed class OwnedPtyWitness : IAsyncDisposable
             var manifest = PtyHostManifest.TryLoad(PtyHostManifest.PathFor(manifestDir, sessionId));
             manifest.ShouldNotBeNull("independent manifest witness");
             manifest.SessionId.ShouldBe(sessionId);
-            witness._logPath = Path.Combine(Path.GetDirectoryName(manifestDir)!, "logs", sessionId.ToString("N") + ".log");
+            var log = Path.Combine(Path.GetDirectoryName(manifestDir)!, "logs", sessionId.ToString("N") + ".log");
+            witness._logPath = log;
             Console.WriteLine($"C1020 platform={System.Runtime.InteropServices.RuntimeInformation.OSDescription} session={sessionId:D} manifest={PtyHostManifest.PathFor(manifestDir, sessionId)} linger-hours=0.02 build={typeof(OwnedPtyWitness).Assembly.Location}");
             witness.Add(manifest.HostPid, "host", 0);
             manifest.ChildPid.ShouldNotBeNull("nonempty child witness");
@@ -303,8 +304,8 @@ internal sealed class OwnedPtyWitness : IAsyncDisposable
                 command.ShouldNotBeNull();
                 command.ShouldContain("--linger-hours 0.02", customMessage: "actual-linger-argument");
                 Console.WriteLine("C1020 host-command=" + command);
-                var log = Path.Combine(Path.GetDirectoryName(manifestDir)!, "logs", sessionId.ToString("N") + ".log");
-                File.ReadAllText(log).ShouldContain("pty backend: ModernConPty (requested 'modern')");
+                (await LiveFixtureText.ReadAsync(log, cancellationToken: ct))
+                    .ShouldContain("pty backend: ModernConPty (requested 'modern')");
             }
             TestOwnedPtyHost.ValidateWitnesses(witness.Entries.Select(x => (x.Role, !Exited(x.Process))), OperatingSystem.IsWindows());
             foreach (var entry in witness.Entries)
@@ -409,7 +410,8 @@ internal sealed class OwnedPtyFixture : IAsyncDisposable
                     ["ANTIPHON_FAKE_GROK_LINUX_COMPOSER"] = "0",
                     ["ANTIPHON_FAKE_LF_ENTER"] = OperatingSystem.IsWindows() ? "0" : "1",
                 }, Path.Combine(fixture.Root, "cwd"), 120, 30, SessionId: fixture.SessionId), deadline.Token);
-            fixture.Witness = OwnedPtyWitness.Capture(fixture.Client.PtyHostManifestDir, fixture.SessionId);
+            fixture.Witness = await OwnedPtyWitness.CaptureAsync(
+                fixture.Client.PtyHostManifestDir, fixture.SessionId, deadline.Token);
             fixture.ConsoleImages = fixture.Witness.Entries.Where(x => x.Role == "console")
                 .Select(x => new OwnedPtyFixtureCleanup.Image(x.Image, File.GetAttributes(x.Image))).ToArray();
             fixture.Cleanup = new(fixture.Root, fixture.ConsoleImages,

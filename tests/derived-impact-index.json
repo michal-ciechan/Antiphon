@@ -49555,7 +49555,11 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LiveFixtureText.cs",
       "classes": [
+        "BuildSlotEndToEndTests",
         "ChannelOutboundRecoveryTests",
+        "FakeClaudeContractTests",
+        "FakeGrokContractTests",
+        "LiveFixtureFileSharingTests",
         "LiveFixtureTextTests",
         "NightlyNativeOwnershipTests"
       ]
