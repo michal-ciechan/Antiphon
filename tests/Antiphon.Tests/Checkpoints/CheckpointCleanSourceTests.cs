@@ -53,9 +53,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Report.Source.Start.DirtyFiles.ShouldBe(0);
         ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
         Directory.GetFiles(cache).Length.ShouldBe(2048);
-        // Red witness: replace only the test fixture's alias, preserving its bytes.
-        File.Delete(alias);
-        File.Copy(outside, alias);
         File.ReadAllText(alias).ShouldBe("external bytes");
         File.ReadAllText(outside).ShouldBe("external bytes");
         NativeHardLink.Observe(alias).ShouldBe(originalAlias, "the earlier output alias must retain its identity and link count");
