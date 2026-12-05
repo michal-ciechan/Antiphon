@@ -12,6 +12,7 @@ import {
   Loader,
   Paper,
   ScrollArea,
+  SegmentedControl,
   Stack,
   Text,
   Tooltip,
@@ -40,6 +41,7 @@ import {
   type SessionTranscriptPayload,
   type TranscriptEntryDto,
 } from '../../api/sessions'
+import { SessionTranscriptTrace } from './SessionTranscriptTrace'
 import { SmartComposer } from './SmartComposer'
 import {
   buildTurns,
@@ -159,6 +161,7 @@ export function SessionTranscriptPanel({
   liveStatus = null,
   startedAt = null,
   agentId = null,
+  traceToggle = initialEntries == null,
 }: {
   sessionId: string
   /** Show a message-entry composer at the bottom (send now / queue when idle / raw keystrokes). */
@@ -175,7 +178,13 @@ export function SessionTranscriptPanel({
   /** The live session's existing start timestamp, used only for the neutral waiting copy. */
   startedAt?: string | null
   agentId?: string | null
+  /**
+   * GitHub #147: offer the "Trace view" toggle (the stored transcript as a span tree). Off by default for static
+   * `initialEntries`, which have no server behind them.
+   */
+  traceToggle?: boolean
 }) {
+  const [view, setView] = useState<'live' | 'trace'>('live')
   const [entries, setEntries] = useState<TranscriptEntryDto[]>(initialEntries ?? [])
   const [loading, setLoading] = useState(initialEntries == null)
   // Merge bookkeeping lives in refs (NOT inside a setEntries updater — StrictMode double-invokes
@@ -352,119 +361,138 @@ export function SessionTranscriptPanel({
             </Tooltip>
           )}
         </Group>
-        <Tooltip label="Copy the latest answer (including any that scrolled off the terminal)">
-          <ActionIcon variant="subtle" disabled={!latestAnswer} onClick={copyAnswer} aria-label="Copy final output">
-            <TbCopy size={16} />
-          </ActionIcon>
-        </Tooltip>
+        <Group gap="xs">
+          {traceToggle && (
+            <SegmentedControl
+              size="xs"
+              value={view}
+              onChange={(value) => setView(value === 'trace' ? 'trace' : 'live')}
+              data={[
+                { value: 'live', label: 'Live' },
+                { value: 'trace', label: 'Trace view' },
+              ]}
+              aria-label="Transcript view"
+              data-testid="session-view-toggle"
+            />
+          )}
+          <Tooltip label="Copy the latest answer (including any that scrolled off the terminal)">
+            <ActionIcon variant="subtle" disabled={!latestAnswer} onClick={copyAnswer} aria-label="Copy final output">
+              <TbCopy size={16} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
       </Group>
 
-      <ScrollArea
-        h={fitHeight ? undefined : 460}
-        type="auto"
-        offsetScrollbars
-        viewportRef={viewportRef}
-        onScrollPositionChange={() => {
-          const viewport = viewportRef.current
-          if (viewport)
-            stickToBottom.current =
-              viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120
-        }}
-        style={fitHeight ? { flexGrow: 1, minHeight: 0 } : undefined}
-      >
-        {loading && entries.length === 0 ? (
-          <Group justify="center" py="xl">
-            <Loader size="sm" />
-          </Group>
-        ) : entries.length === 0 && unboundLive ? (
-          <Alert color="orange" variant="light" data-testid="unbound-banner">
-            This session has no transcript bound. Messages are typed into the terminal but nothing
-            can be read back — the agent will look idle with 0 turns regardless of what it does.{' '}
-            {agentId ? (
-              <Anchor component={Link} to={`/agents/${agentId}?tab=incidents`} size="sm">
-                See incidents.
-              </Anchor>
-            ) : (
-              'See incidents.'
-            )}
-          </Alert>
-        ) : entries.length === 0 && awaitingInput ? (
-          <Text size="sm" c="dimmed" ta="center" py="xl" data-testid="awaiting-input-message">
-            Nothing has been sent to this session since it started{awaitingInputAge ? ` (${awaitingInputAge} ago)` : ''}.
-            {' '}The transcript is created at the first prompt — send one and it will bind.
-          </Text>
-        ) : entries.length === 0 ? (
-          <Text size="sm" c="dimmed" ta="center" py="xl">
-            No transcript yet. Send the agent a prompt and the structured turn-by-turn flow appears here.
-          </Text>
-        ) : (
-          <Stack gap="md" pr="xs">
-            {turns.map((turn, i) => (
-              <Paper key={turn.key} withBorder p="sm" radius="md">
-                <Stack gap="xs">
-                  {turn.prompt && (
-                    <Group gap={6} align="flex-start" wrap="nowrap">
-                      <TbUser size={15} style={{ marginTop: 3, flexShrink: 0 }} color="var(--mantine-color-blue-4)" />
-                      <Text size="sm" fw={500} style={{ whiteSpace: 'pre-wrap' }}>
-                        {turn.prompt.text}
-                      </Text>
-                    </Group>
-                  )}
-                  {turn.title && (
-                    <Badge size="xs" variant="dot" color="gray" style={{ alignSelf: 'flex-start' }}>
-                      {turn.title}
-                    </Badge>
-                  )}
-
-                  {turn.items.map((item) => {
-                    if (item.kind === 'QueuedUserPrompt')
-                      return (
-                        <Group key={item.sequence} gap={6} align="flex-start" wrap="nowrap">
-                          <TbUser size={15} style={{ marginTop: 3, flexShrink: 0 }} color="var(--mantine-color-blue-4)" />
-                          <Stack gap={2} style={{ flexGrow: 1 }}>
-                            <Badge size="xs" variant="light" color="blue" style={{ alignSelf: 'flex-start' }}>
-                              queued
-                            </Badge>
-                            <Text size="sm" fw={500} style={{ whiteSpace: 'pre-wrap' }}>
-                              {item.text}
-                            </Text>
-                          </Stack>
-                        </Group>
-                      )
-                    if (item.kind === 'Thinking') return <ThinkingRow key={item.sequence} entry={item} />
-                    if (item.kind === 'ToolCall')
-                      return (
-                        <ToolRow
-                          key={item.sequence}
-                          call={item}
-                          result={item.toolUseId ? resultsByToolUse.get(item.toolUseId) : undefined}
-                        />
-                      )
-                    if (item.kind === 'AssistantText')
-                      return (
-                        <Text key={item.sequence} size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                          {item.text}
+      {view === 'trace' ? (
+        <SessionTranscriptTrace sessionId={sessionId} fitHeight={fitHeight} />
+      ) : (
+        <ScrollArea
+          h={fitHeight ? undefined : 460}
+          type="auto"
+          offsetScrollbars
+          viewportRef={viewportRef}
+          onScrollPositionChange={() => {
+            const viewport = viewportRef.current
+            if (viewport)
+              stickToBottom.current =
+                viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120
+          }}
+          style={fitHeight ? { flexGrow: 1, minHeight: 0 } : undefined}
+        >
+          {loading && entries.length === 0 ? (
+            <Group justify="center" py="xl">
+              <Loader size="sm" />
+            </Group>
+          ) : entries.length === 0 && unboundLive ? (
+            <Alert color="orange" variant="light" data-testid="unbound-banner">
+              This session has no transcript bound. Messages are typed into the terminal but nothing
+              can be read back — the agent will look idle with 0 turns regardless of what it does.{' '}
+              {agentId ? (
+                <Anchor component={Link} to={`/agents/${agentId}?tab=incidents`} size="sm">
+                  See incidents.
+                </Anchor>
+              ) : (
+                'See incidents.'
+              )}
+            </Alert>
+          ) : entries.length === 0 && awaitingInput ? (
+            <Text size="sm" c="dimmed" ta="center" py="xl" data-testid="awaiting-input-message">
+              Nothing has been sent to this session since it started{awaitingInputAge ? ` (${awaitingInputAge} ago)` : ''}.
+              {' '}The transcript is created at the first prompt — send one and it will bind.
+            </Text>
+          ) : entries.length === 0 ? (
+            <Text size="sm" c="dimmed" ta="center" py="xl">
+              No transcript yet. Send the agent a prompt and the structured turn-by-turn flow appears here.
+            </Text>
+          ) : (
+            <Stack gap="md" pr="xs">
+              {turns.map((turn, i) => (
+                <Paper key={turn.key} withBorder p="sm" radius="md">
+                  <Stack gap="xs">
+                    {turn.prompt && (
+                      <Group gap={6} align="flex-start" wrap="nowrap">
+                        <TbUser size={15} style={{ marginTop: 3, flexShrink: 0 }} color="var(--mantine-color-blue-4)" />
+                        <Text size="sm" fw={500} style={{ whiteSpace: 'pre-wrap' }}>
+                          {turn.prompt.text}
                         </Text>
-                      )
-                    if (item.kind === 'CompactBoundary')
-                      return (
-                        <Divider
-                          key={item.sequence}
-                          label={item.text ?? 'Context compacted'}
-                          labelPosition="center"
-                          color="grape"
-                        />
-                      )
-                    return null
-                  })}
+                      </Group>
+                    )}
+                    {turn.title && (
+                      <Badge size="xs" variant="dot" color="gray" style={{ alignSelf: 'flex-start' }}>
+                        {turn.title}
+                      </Badge>
+                    )}
 
-                  <TurnFooter turn={turn} metrics={metrics[i]} />
-                </Stack>
-              </Paper>
-            ))}
-          </Stack>
-        )}
-      </ScrollArea>
+                    {turn.items.map((item) => {
+                      if (item.kind === 'QueuedUserPrompt')
+                        return (
+                          <Group key={item.sequence} gap={6} align="flex-start" wrap="nowrap">
+                            <TbUser size={15} style={{ marginTop: 3, flexShrink: 0 }} color="var(--mantine-color-blue-4)" />
+                            <Stack gap={2} style={{ flexGrow: 1 }}>
+                              <Badge size="xs" variant="light" color="blue" style={{ alignSelf: 'flex-start' }}>
+                                queued
+                              </Badge>
+                              <Text size="sm" fw={500} style={{ whiteSpace: 'pre-wrap' }}>
+                                {item.text}
+                              </Text>
+                            </Stack>
+                          </Group>
+                        )
+                      if (item.kind === 'Thinking') return <ThinkingRow key={item.sequence} entry={item} />
+                      if (item.kind === 'ToolCall')
+                        return (
+                          <ToolRow
+                            key={item.sequence}
+                            call={item}
+                            result={item.toolUseId ? resultsByToolUse.get(item.toolUseId) : undefined}
+                          />
+                        )
+                      if (item.kind === 'AssistantText')
+                        return (
+                          <Text key={item.sequence} size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+                            {item.text}
+                          </Text>
+                        )
+                      if (item.kind === 'CompactBoundary')
+                        return (
+                          <Divider
+                            key={item.sequence}
+                            label={item.text ?? 'Context compacted'}
+                            labelPosition="center"
+                            color="grape"
+                          />
+                        )
+                      return null
+                    })}
+
+                    <TurnFooter turn={turn} metrics={metrics[i]} />
+                  </Stack>
+                </Paper>
+              ))}
+            </Stack>
+          )}
+        </ScrollArea>
+      )}
 
       {/* Status lives at the BOTTOM, where the newest turn lands. With a composer it joins the
           composer's action row (below the textbox) instead of spending a row of its own. */}

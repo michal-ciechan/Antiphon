@@ -1,3 +1,4 @@
+import type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
 import { apiGet, apiPost } from './client'
 
 /**
@@ -299,6 +300,17 @@ export interface RetainedReviewTranscriptDto {
 export interface RetainedReviewTranscriptEventsDto {
   events: string[]
   nextOffset: number | null
+}
+
+/**
+ * GitHub #147: `GET /api/review-runs/{id}/executions/{executionId}/trace?format=otlp`, one execution's retained
+ * attempts and transcripts as an OTLP/JSON trace. `content` adds the redacted, capped text (off by default); `attempt`
+ * (1 or more) and `part` (`transcript`, `transcript-native` or `transcript-range-{id}`) narrow it.
+ */
+export interface ExecutionTraceOptions {
+  content: boolean
+  attempt?: number
+  part?: ExecutionArtifactPart
 }
 
 export interface ExecutionArtifactDto {
@@ -970,6 +982,8 @@ export interface ReviewApi {
   getExecutionTranscriptEvents(
     runId: string, executionId: string, transcript: RetainedReviewTranscriptDto, offset: number,
   ): Promise<RetainedReviewTranscriptEventsDto>
+  /** GitHub #147: the execution's transcripts as an OTLP trace. 404 (masked) outside the viewer's scope. */
+  getExecutionTrace(runId: string, executionId: string, options: ExecutionTraceOptions): Promise<OpenTelemetryDocument>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   /** Candidates collate and the verifier dropped, newest iteration first. */
   listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
@@ -1075,6 +1089,9 @@ export const httpReviewApi: ReviewApi = {
   getExecutionTranscriptEvents: (runId, executionId, transcript, offset) =>
     apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/transcripts/${enc(transcript.part)}${
       query({ attempt: transcript.attempt.toString(), taskId: transcript.taskId ?? undefined, offset: offset.toString() })}`),
+  getExecutionTrace: (runId, executionId, { content, attempt, part }) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/trace${
+      query({ format: 'otlp', attempt: attempt?.toString(), part, content: content ? 'true' : undefined })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),

@@ -19,7 +19,7 @@ import {
   type WorkflowGraphDto,
   type WorkflowScope,
 } from '../../api/reviewEngine'
-import { getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
+import { getReviewRunOtlpTrace, getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
 import { reviewProblem, notifyReviewError } from './reviewErrors'
 import { currentReviewApiMode, reviewApi } from './reviewApi'
 import { IN_REVIEW_STATUSES } from './runs/runFilters'
@@ -373,10 +373,36 @@ export function useSaveWorkflowRevision() {
  * sessions), for the Trace tab. Keyed under the run, so `ReviewRunChanged` refetches it while the tab is open. The fake
  * API keeps no trace, so it is off in fake mode.
  */
-export function useReviewRunTrace(runId: string, sessions: boolean) {
+export function useReviewRunTrace(runId: string, sessions: boolean, enabled = true) {
   return useQuery({
     queryKey: reviewTraceKeys.run(runId, sessions),
     queryFn: () => getReviewRunTrace(runId, sessions),
-    enabled: !!runId && isHttp(),
+    enabled: enabled && !!runId && isHttp(),
+  })
+}
+
+/**
+ * GitHub #147: the run trace as OTLP/JSON for the span tree (`sessions`, `content`). The previous answer stays on screen
+ * while a toggle refetches. Off in fake mode, like the waterfall.
+ */
+export function useReviewRunOtlpTrace(runId: string, sessions: boolean, content: boolean, enabled = true) {
+  return useQuery({
+    queryKey: reviewTraceKeys.otlp(runId, sessions, content),
+    queryFn: () => getReviewRunOtlpTrace(runId, sessions, content),
+    enabled: enabled && !!runId && isHttp(),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * GitHub #147: one execution's transcripts as an OTLP trace, for the node panel's Transcript tab. Content is off unless
+ * asked for; turning it on refetches with `content=true` and keeps the tree on screen meanwhile.
+ */
+export function useExecutionTrace(runId: string, executionId: string, content: boolean, enabled = true) {
+  return useQuery({
+    queryKey: reviewTraceKeys.execution(runId, executionId, content),
+    queryFn: () => reviewApi().getExecutionTrace(runId, executionId, { content }),
+    enabled: enabled && !!runId && !!executionId,
+    placeholderData: keepPreviousData,
   })
 }

@@ -76,6 +76,7 @@ describe('Execution raw input and output (GH-61)', () => {
 
     expect(screen.queryByRole('button', { name: 'Show raw input and output' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Raw parts' }))
     expect(list).toHaveBeenCalledWith('run-1', 'review-execution')
     await userEvent.click(await screen.findByRole('button', { name: 'Open input, attempt 1' }))
     const raw = await screen.findByRole('region', { name: 'input, attempt 1' })
@@ -98,6 +99,7 @@ describe('Execution raw input and output (GH-61)', () => {
     renderPanel(reviewer, execution(reviewer, { status: 'Running', transport: 'OneShot' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Raw parts' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Open transcript, attempt 2' }))
     const transcript = await screen.findByRole('region', { name: 'transcript, attempt 2' })
     expect(within(transcript).getByText(snapshot)).toBeInTheDocument()
@@ -116,6 +118,7 @@ describe('Execution raw input and output (GH-61)', () => {
     try {
       renderPanel(reviewer, execution(reviewer, { status: 'Running', itemKey: 'security', transport: 'Seat' }))
       await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+      await userEvent.click(await screen.findByRole('tab', { name: 'Raw parts' }))
       await userEvent.click(screen.getByRole('button', { name: 'Show transcript timeline' }))
       await userEvent.click(await screen.findByRole('button', { name: 'Native transcript 1' }))
       expect(await screen.findByText('response_item · function_call')).toBeInTheDocument()
@@ -136,6 +139,7 @@ describe('Execution raw input and output (GH-61)', () => {
     renderPanel(categorise, execution(categorise, { summary: 'feature' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Raw parts' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Open input, attempt 1' }))
     expect(await screen.findByText('the decision request')).toBeInTheDocument()
     expect(page).toHaveBeenLastCalledWith('run-1', 'categorise-execution', 'input', 1, 0)

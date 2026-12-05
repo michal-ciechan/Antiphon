@@ -1,4 +1,4 @@
-import { Box, Button, Group, Paper, Stack, Text } from '@mantine/core'
+import { Box, Button, Group, Paper, Stack, Tabs, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
@@ -7,6 +7,7 @@ import { SectionLabel } from '../../components/SectionLabel'
 import { reviewApi } from '../../reviewApi'
 import { ServerPagedText } from './ServerPagedText'
 import { ExecutionTranscriptTimeline } from './ExecutionTranscriptTimeline'
+import { ExecutionTranscriptTrace } from './ExecutionTranscriptTrace'
 
 const REASONS: Record<string, string> = {
   expired: 'expired: retention removed the reviewer task',
@@ -75,10 +76,21 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
     <Box role="group" aria-label={`Raw parts of ${label}`}>
       <Text size="xs" fw={600} mb={2}>{label}</Text>
       {shown ? (
-        <Stack gap={4}>
-          <PartList runId={runId} executionId={execution.id} status={execution.status} />
-          <ExecutionTranscriptTimeline runId={runId} executionId={execution.id} />
-        </Stack>
+        <Tabs defaultValue="transcript" keepMounted={false}>
+          <Tabs.List>
+            <Tabs.Tab value="transcript">Transcript</Tabs.Tab>
+            <Tabs.Tab value="raw">Raw parts</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="transcript" pt={6}>
+            <ExecutionTranscriptTrace runId={runId} executionId={execution.id} />
+          </Tabs.Panel>
+          <Tabs.Panel value="raw" pt={6}>
+            <Stack gap={4}>
+              <PartList runId={runId} executionId={execution.id} status={execution.status} />
+              <ExecutionTranscriptTimeline runId={runId} executionId={execution.id} />
+            </Stack>
+          </Tabs.Panel>
+        </Tabs>
       ) : (
         <Button variant="subtle" size="compact-xs" onClick={() => setShown(true)}>Show raw input and output</Button>
       )}
@@ -87,7 +99,8 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
 }
 
 /**
- * Model call artifacts and reviewer transcript snapshots.
+ * Model call artifacts and reviewer transcript snapshots. Each execution opens on its Transcript tab (GitHub #147: the
+ * retained transcripts as a span tree); the raw parts and the raw JSON-line event timeline are on Raw parts.
  */
 export function ExecutionRawArtifacts({ runId, executions }: { runId: string; executions: NodeExecutionDto[] }) {
   return (

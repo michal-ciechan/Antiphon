@@ -1,4 +1,5 @@
-import { apiGetText } from './client'
+import type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
+import { apiGet, apiGetText } from './client'
 
 /**
  * GitHub #112 / #124: a review run as one trace, read as JSONL (`GET /api/review-runs/{id}/trace?format=jsonl`): one
@@ -59,9 +60,10 @@ export function parseReviewTraceJsonl(text: string): ReviewTraceDocument {
   return { header, spans }
 }
 
-export function reviewRunTraceUrl(runId: string, format: 'otlp' | 'jsonl', sessions: boolean): string {
+export function reviewRunTraceUrl(runId: string, format: 'otlp' | 'jsonl', sessions: boolean, content = false): string {
   const params = new URLSearchParams({ format })
   if (sessions) params.set('sessions', 'true')
+  if (content) params.set('content', 'true')
   return `/review-runs/${encodeURIComponent(runId)}/trace?${params.toString()}`
 }
 
@@ -70,11 +72,21 @@ export async function getReviewRunTrace(runId: string, sessions: boolean): Promi
 }
 
 /**
+ * GitHub #147: the run trace as OTLP/JSON for the span tree. `sessions=true` nests reviewer session transcripts and
+ * one-shot reviewers' retained attempts; `content=true` adds their redacted, capped text.
+ */
+export async function getReviewRunOtlpTrace(runId: string, sessions: boolean, content: boolean): Promise<OpenTelemetryDocument> {
+  return apiGet<OpenTelemetryDocument>(reviewRunTraceUrl(runId, 'otlp', sessions, content))
+}
+
+/**
  * Under the run's key (`reviewEngineKeys.run`), so a `ReviewRunChanged` refetches the trace while the Trace tab is open;
  * a closed tab's query is only marked stale.
  */
 export const reviewTraceKeys = {
   run: (runId: string, sessions: boolean) => ['reviewRun', runId, 'trace', sessions] as const,
+  otlp: (runId: string, sessions: boolean, content: boolean) => ['reviewRun', runId, 'trace', 'otlp', sessions, content] as const,
+  execution: (runId: string, executionId: string, content: boolean) => ['reviewRun', runId, 'executionTrace', executionId, content] as const,
 }
 
 /** GitHub #124: the external viewer's link for one trace, from the `Review:Trace:ViewerUrl` template. */

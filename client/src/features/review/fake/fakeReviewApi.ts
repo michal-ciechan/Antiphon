@@ -1,4 +1,5 @@
 import { ApiError } from '../../../api/client'
+import { oneShotReviewerSpans, otlpDocument } from '../../trace-viewer/traceFixtures'
 import { WORKFLOW_REVISION_NAME_MAX, WORKFLOW_REVISION_NOTE_MAX } from '../../../api/reviewEngine'
 import type {
   CloseReviewRunRequest,
@@ -752,6 +753,12 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     getExecutionTranscriptEvents: (runId, executionId) => respond(() => {
       requireExecution(runId, executionId)
       throw problem(404, `No transcript for execution ${executionId}.`)
+    }),
+    // GitHub #147: the fake keeps no transcripts, so every execution answers with the same synthetic one-shot trace
+    // (a chat call with thinking and a compaction, a sub-agent with a failed tool call), with text only on request.
+    getExecutionTrace: (runId, executionId, { content }) => respond(() => {
+      requireExecution(runId, executionId)
+      return otlpDocument(oneShotReviewerSpans(content, executionId))
     }),
 
     listFindings: (runId, status) =>
