@@ -33,6 +33,7 @@ public partial class AppDbContext
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        ConfigureReviewTriggerModel(model);
         model.Entity<ReviewTriggerCoverageEntry>(e =>
         {
             e.ToTable("review_trigger_coverage_note");

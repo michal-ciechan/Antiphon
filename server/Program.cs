@@ -461,6 +461,7 @@ try
     app.MapFileSystemEndpoints();
     app.MapReviewEndpoints();
     app.MapReviewRunEndpoints();
+    app.MapReviewTriggerEndpoints();
     app.MapReviewWorkflowEditorEndpoints();
     app.MapReviewAuthEndpoints();
     app.MapByoaEndpoints();

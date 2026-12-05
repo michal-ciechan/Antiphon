@@ -918,7 +918,7 @@ public sealed class GitHubCodeHost(
         return null;
     }
 
-    public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new(
+    public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new CodeHostOpenPullRequest(
         pr.GetProperty("number").GetInt32(),
         Text(pr, "title") ?? "",
         pr.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") ?? "" : "",
@@ -928,7 +928,10 @@ public sealed class GitHubCodeHost(
         pr.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
             ? labels.EnumerateArray().Select(l => l.ValueKind == JsonValueKind.Object ? Text(l, "name") : null).OfType<string>().ToList()
             : [],
-        Time(pr, "updated_at") ?? DateTime.MinValue, Time(pr, "created_at"));
+        Time(pr, "updated_at") ?? DateTime.MinValue, Time(pr, "created_at"))
+    {
+        AuthorAssociation = Text(pr, "author_association"),
+    };
 
     /// <summary>A comment on a PR, or null for a comment on an issue.</summary>
     public static CodeHostConversationComment? ParseConversationComment(JsonElement comment)
@@ -986,7 +989,10 @@ public sealed class GitHubCodeHost(
             root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
             Labels: root.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
                 ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null,
-            UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"));
+            UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
+        {
+            AuthorAssociation = Text(root, "author_association"),
+        };
     }
 
     public static CodeHostChangedFile ParseFile(JsonElement file) => new(
@@ -1040,15 +1046,15 @@ public sealed class GitHubCodeHost(
     /// GitHub #96: a login's permission on a repository, by login alone, for a viewer a trusted proxy named (there is no
     /// signed-in user id to verify). Null when GitHub knows no such collaborator.
     /// </summary>
-    public async Task<string?> GetLoginPermissionAsync(CodeHostTarget target, string login, CancellationToken ct)
+    public async Task<string?> GetLoginPermissionAsync(CodeHostTarget target, string login, CancellationToken ct, string? repositoryKey = null)
     {
         try
         {
             var repository = await GetRepositoryIdentityAsync(target, ct);
-            if (repository is null)
+            if (repository is null || (repositoryKey is not null && repository.Key != repositoryKey))
                 return null;
             var path = FormattableString.Invariant($"repositories/{repository.Id}/collaborators/{Uri.EscapeDataString(login)}/permission");
-            var body = await GetAsync(target, path, JsonMediaType, ct);
+            var body = await GetAsync(target, path, JsonMediaType, ct, issuer: repositoryKey is null ? null : repository.Issuer, requireExactEndpoint: repositoryKey is not null);
             using var doc = Parse(body, "permission");
             return doc.RootElement.ValueKind == JsonValueKind.Object ? PermissionOf(doc.RootElement) : null;
         }

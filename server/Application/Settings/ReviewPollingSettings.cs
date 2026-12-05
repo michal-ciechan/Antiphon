@@ -55,7 +55,14 @@ public sealed class ReviewPollingRepo
     /// <summary>The base branches whose PRs are reviewed; empty means every base branch.</summary>
     public List<string> BaseBranches { get; set; } = [];
 
-    public bool IncludeDrafts { get; set; }
+    internal bool? ConfiguredIncludeDrafts { get; private set; }
+    internal string? ConfiguredPathMatch { get; private set; }
+
+    public bool IncludeDrafts
+    {
+        get => ConfiguredIncludeDrafts ?? false;
+        set => ConfiguredIncludeDrafts = value;
+    }
 
     /// <summary>A PR with any of these labels gets no run. Absent: <c>antiphon:skip</c>.</summary>
     public List<string>? SkipLabels { get; set; }
@@ -73,7 +80,11 @@ public sealed class ReviewPollingRepo
     public List<string> ExcludePaths { get; set; } = [];
 
     /// <summary><c>any</c> (the default): one remaining file matches <see cref="IncludePaths"/>; <c>all</c>: every remaining file does.</summary>
-    public string PathMatch { get; set; } = "any";
+    public string PathMatch
+    {
+        get => ConfiguredPathMatch ?? "any";
+        set => ConfiguredPathMatch = value;
+    }
 
     [JsonIgnore]
     public bool HasPathFilter => IncludePaths.Any(p => !string.IsNullOrWhiteSpace(p));

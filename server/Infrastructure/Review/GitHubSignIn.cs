@@ -105,4 +105,7 @@ public sealed class GitHubReviewRepoAccess(CodeHostRouter router, GitHubCodeHost
 
     public Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct) =>
         gitHub.GetLoginPermissionAsync(router.Resolve(ReviewHost.GitHub, repo, null, null, null).Target, login, ct);
+
+    public Task<string?> GetLoginPermissionAsync(string repo, string repositoryKey, string login, CancellationToken ct) =>
+        gitHub.GetLoginPermissionAsync(router.Resolve(ReviewHost.GitHub, repo, null, null, null).Target, login, ct, repositoryKey);
 }

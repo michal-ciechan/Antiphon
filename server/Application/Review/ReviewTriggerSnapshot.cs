@@ -1,0 +1,193 @@
+using System.Collections.Concurrent;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Review;
+
+public sealed class ReviewTriggerSnapshot(
+    IServiceScopeFactory scopes, IOptions<ReviewPollingSettings> polling, IOptions<ReviewTriggerRuleSettings> defaults,
+    TimeProvider time, ILogger<ReviewTriggerSnapshot> logger) : BackgroundService
+{
+    private readonly SemaphoreSlim _reload = new(1, 1);
+    private readonly ConcurrentDictionary<(ReviewHost, string), string> _configuredIds = new();
+    private Snapshot? _current;
+    private DateTimeOffset _prunedAt = DateTimeOffset.MinValue;
+
+    public async Task<Snapshot> GetAsync(CancellationToken ct) =>
+        Volatile.Read(ref _current) ?? await ReloadAsync(ct, initializeOnly: true);
+
+    public void Identify(ReviewPollingRepo repo, string repositoryId) =>
+        _configuredIds[(repo.Host, repo.Repo.Trim().ToLowerInvariant())] = repositoryId;
+
+    public async Task<Snapshot> ReloadAsync(CancellationToken ct, bool initializeOnly = false)
+    {
+        await _reload.WaitAsync(ct);
+        try
+        {
+            if (initializeOnly && _current is { } current)
+                return current;
+            await using var scope = scopes.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+            var dbRepos = await store.RepositoriesAsync(ct);
+            var rules = await store.RulesAsync(ct);
+            var tracked = await store.TrackedAsync(time.GetUtcNow() - ReviewTriggerCoverage.Retention, ct);
+            var next = new Snapshot(dbRepos, rules, tracked.ToDictionary(r => (r.RepositoryId, r.Pr), r => r.State));
+            Volatile.Write(ref _current, next);
+            return next;
+        }
+        finally
+        {
+            _reload.Release();
+        }
+    }
+
+    public IReadOnlyList<ReviewTriggerRepository> Repositories(Snapshot snapshot)
+    {
+        var rows = snapshot.Repositories.ToDictionary(r => r.RepositoryId, StringComparer.Ordinal);
+        foreach (var repo in ReviewPollingState.ConfiguredRepositories(polling.Value))
+        {
+            if (_configuredIds.TryGetValue((repo.Host, repo.Repo.Trim().ToLowerInvariant()), out var id))
+                rows.TryAdd(id, Configured(repo, id));
+        }
+        return rows.Values.ToArray();
+    }
+
+    public ReviewTriggerRepository? FindByName(Snapshot snapshot, ReviewHost host, string name) =>
+        snapshot.ByName(host, name) ?? (_configuredIds.TryGetValue((host, name.Trim().ToLowerInvariant()), out var id)
+            ? snapshot.ById(id) ?? new(host, id, name, Owner(name), true, Source: "configuration") : null);
+
+    public IEnumerable<ReviewPollingRepo> PollingRepositories(Snapshot snapshot)
+    {
+        var configured = ReviewPollingState.ConfiguredRepositories(polling.Value).ToArray();
+        foreach (var repo in configured)
+        {
+            var known = FindByName(snapshot, repo.Host, repo.Repo);
+            if (known is null || (known.Enrolled && known.FullName.Equals(repo.Repo.Trim(), StringComparison.OrdinalIgnoreCase)))
+                yield return repo;
+        }
+        foreach (var repo in snapshot.Repositories.Where(r => r.Enrolled))
+        {
+            if (!configured.Any(c => c.Host == repo.Host && c.Repo.Trim().Equals(repo.FullName, StringComparison.OrdinalIgnoreCase)))
+                yield return new ReviewPollingRepo { Host = repo.Host, Repo = repo.FullName };
+        }
+    }
+
+    public bool IsEnrolled(Snapshot snapshot, string repositoryId, ReviewPollingRepo repo) =>
+        snapshot.ById(repositoryId)?.Enrolled ?? FindConfigured(repo, repositoryId) is not null;
+
+    public IReadOnlyList<ReviewTriggerRule> Rules(Snapshot snapshot, ReviewPollingRepo repo, string repositoryId, string author)
+    {
+        var owner = Owner(repo.Repo);
+        var rules = new List<ReviewTriggerRule>
+        {
+            new(Guid.Empty, new(ReviewTriggerScope.Instance, "default", "configuration"), defaults.Value),
+        };
+        if (FindConfigured(repo, repositoryId) is { } configured)
+            rules.Add(ConfigRule(configured, repositoryId));
+        rules.AddRange(snapshot.Rules.Where(r => r.Origin.Scope switch
+        {
+            ReviewTriggerScope.Instance => true,
+            ReviewTriggerScope.Org => r.Origin.Key.Equals(owner, StringComparison.OrdinalIgnoreCase),
+            ReviewTriggerScope.Repo => r.Origin.Key == repositoryId,
+            ReviewTriggerScope.User => r.Origin.Key.Equals(author, StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        }).Select(r => r.Origin.Scope == ReviewTriggerScope.Repo
+            ? r with { Origin = r.Origin with { DisplayName = repo.Repo } } : r));
+        return rules;
+    }
+
+    public ReviewTriggerRule? ConfiguredRule(ReviewTriggerScope scope, string key)
+    {
+        if (scope == ReviewTriggerScope.Instance)
+            return new(Guid.Empty, new(scope, "default", "configuration"), defaults.Value);
+        var repo = ReviewPollingState.ConfiguredRepositories(polling.Value).FirstOrDefault(r =>
+            _configuredIds.TryGetValue((r.Host, r.Repo.Trim().ToLowerInvariant()), out var id) && id == key);
+        return scope == ReviewTriggerScope.Repo && repo is not null ? ConfigRule(repo, key) : null;
+    }
+
+    public async Task DiscoverConfiguredAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+        foreach (var repo in ReviewPollingState.ConfiguredRepositories(polling.Value))
+        {
+            if (_configuredIds.ContainsKey((repo.Host, repo.Repo.Trim().ToLowerInvariant())))
+                continue;
+            try
+            {
+                var binding = router.Resolve(repo.Host, repo.Repo.Trim(), null, null, null);
+                if (await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct) is { } identity)
+                    Identify(repo, identity.Key);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not resolve configured review repository {Repo}", repo.Repo);
+            }
+        }
+    }
+
+    private ReviewPollingRepo? FindConfigured(ReviewPollingRepo repo, string repositoryId)
+    {
+        var configured = ReviewPollingState.ConfiguredRepositories(polling.Value).Where(r => r.Host == repo.Host);
+        return configured.FirstOrDefault(r => r.Repo.Trim().Equals(repo.Repo.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? configured.FirstOrDefault(r => _configuredIds.TryGetValue((r.Host, r.Repo.Trim().ToLowerInvariant()), out var id)
+                && id == repositoryId);
+    }
+
+    public static string Owner(string repo) => repo.Split('/')[0].Trim();
+
+    private static ReviewTriggerRepository Configured(ReviewPollingRepo repo, string id) =>
+        new(repo.Host, id, repo.Repo.Trim(), Owner(repo.Repo), true, Source: "configuration");
+
+    internal static ReviewTriggerRule ConfigRule(ReviewPollingRepo repo, string id) =>
+        new(Guid.Empty, new(ReviewTriggerScope.Repo, id, "configuration", DisplayName: repo.Repo), new()
+        {
+            BaseBranches = repo.BaseBranches.Count > 0 ? repo.BaseBranches : null,
+            IncludeDrafts = repo.ConfiguredIncludeDrafts, SkipLabels = repo.SkipLabels is null ? null : repo.EffectiveSkipLabels,
+            RequireLabel = repo.RequireLabel,
+            IncludePaths = repo.IncludePaths.Count > 0 ? repo.IncludePaths : null,
+            ExcludePaths = repo.ExcludePaths.Count > 0 ? repo.ExcludePaths : null,
+            PathMatch = repo.ConfiguredPathMatch,
+        });
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60), time);
+        do
+        {
+            try
+            {
+                await ReloadAsync(stoppingToken);
+                await DiscoverConfiguredAsync(stoppingToken);
+                var now = time.GetUtcNow();
+                if (now - _prunedAt >= TimeSpan.FromHours(1))
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+                    while (await store.PruneAsync(now - ReviewTriggerCoverage.Retention, stoppingToken) > 0) { }
+                    _prunedAt = now;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Review trigger snapshot refresh failed");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    public sealed record Snapshot(IReadOnlyList<ReviewTriggerRepository> Repositories, IReadOnlyList<ReviewTriggerRule> Rules,
+        IReadOnlyDictionary<(string RepositoryId, int Pr), ReviewTrackedState> Tracked)
+    {
+        public ReviewTriggerRepository? ById(string id) => Repositories.FirstOrDefault(r => r.RepositoryId == id);
+
+        public ReviewTriggerRepository? ByName(ReviewHost host, string name) =>
+            Repositories.FirstOrDefault(r => r.Host == host && r.FullName.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+}

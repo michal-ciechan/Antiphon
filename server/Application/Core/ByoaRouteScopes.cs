@@ -84,6 +84,13 @@ public static class ByoaRouteScopes
         new("GET", "/api/review-workflows/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-triggers", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-triggers/coverage", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-triggers/repos", ByoaScopes.ReviewsRead),
+        new("PUT", "/api/review-triggers/repos/{repositoryId}/enrollment", ByoaScopes.ReviewsWrite),
+        new("GET", "/api/review-triggers/rules/{scope}/{key}", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-triggers/rules/{scope}/{key}/revisions", ByoaScopes.ReviewsRead),
+        new("PUT", "/api/review-triggers/rules/{scope}/{key}", ByoaScopes.ReviewsWrite),
+        new("DELETE", "/api/review-triggers/rules/{scope}/{key}", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-triggers/explain", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-sources/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-polling", ByoaScopes.ReviewsRead),
 

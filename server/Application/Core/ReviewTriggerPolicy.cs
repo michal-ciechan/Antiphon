@@ -1,0 +1,49 @@
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Core;
+
+public enum ReviewTriggerScope { Instance, Org, Team, Repo, User }
+public enum ReviewStartMode { Auto, Label, Command, Off }
+public enum ReviewUpdateMode { Auto, Command, Off }
+public enum ReviewBaseMovedMode { Auto, Off }
+public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Synchronize, Closed, Review, Recheck, BaseMoved, Other }
+public enum ReviewTrackedState { None, Open, ClosedWithPr }
+public enum ReviewTriggerResult { StartRun, NewRound, UpdateRun, Refuse, Ignore }
+
+public sealed record ReviewTriggerRuleSettings
+{
+    public ReviewStartMode? Start { get; init; }
+    public ReviewUpdateMode? Updates { get; init; }
+    public int? UpdateDebounceSeconds { get; init; }
+    public bool? IncludeDrafts { get; init; }
+    public IReadOnlyList<string>? BaseBranches { get; init; }
+    public IReadOnlyList<string>? SkipLabels { get; init; }
+    public string? RequireLabel { get; init; }
+    public string? OptInLabel { get; init; }
+    public IReadOnlyList<string>? IncludePaths { get; init; }
+    public IReadOnlyList<string>? ExcludePaths { get; init; }
+    public string? PathMatch { get; init; }
+    public ReviewBaseMovedMode? BaseMoved { get; init; }
+    public bool? AllowSkipLabel { get; init; }
+    public bool? CommandsOnUnenrolledRepos { get; init; }
+}
+
+public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
+public sealed record ReviewTriggerRule(Guid Id, ReviewRuleOrigin Origin, ReviewTriggerRuleSettings Settings,
+    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false);
+
+public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryId, string FullName, string Owner,
+    bool Enrolled, string? EnrolledBy = null, DateTimeOffset? EnrolledAt = null, string? LayerTeam = null,
+    DateTimeOffset? LastEventAt = null, int PrEvents7d = 0, string Source = "database");
+
+public sealed record ReviewTriggerFacts(string AuthorLogin, bool IsDraft, string BaseRef, IReadOnlyList<string> Labels,
+    string HeadSha, IReadOnlyList<string>? ChangedPaths = null, string? AuthorAssociation = null);
+
+public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Reason, ReviewRuleOrigin? DecidingRule,
+    ReviewTriggerRuleSettings Effective, IReadOnlyDictionary<string, ReviewRuleOrigin> Provenance,
+    IReadOnlyList<ReviewTriggerRule> Contributions, bool NeedsChangedPaths = false);
+
+public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, ReviewHost Host, string RepositoryId,
+    string Repo, int Pr, string HeadSha, ReviewTriggerEvent Event, ReviewTriggerOutcome Outcome);
+
+public sealed record ReviewTrackedPr(string RepositoryId, int Pr, ReviewTrackedState State);

@@ -12491,6 +12491,228 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewOutboxEvents");
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+DecisionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DecidingKey")
+                        .HasColumnType("text")
+                        .HasColumnName("deciding_key");
+
+                    b.Property<int?>("DecidingRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("deciding_revision");
+
+                    b.Property<string>("DecidingScope")
+                        .HasColumnType("text")
+                        .HasColumnName("deciding_scope");
+
+                    b.Property<string>("DecidingSource")
+                        .HasColumnType("text")
+                        .HasColumnName("deciding_source");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("details");
+
+                    b.Property<string>("Event")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("event");
+
+                    b.Property<string>("HeadSha")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("head_sha");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("host");
+
+                    b.Property<int>("Pr")
+                        .HasColumnType("integer")
+                        .HasColumnName("pr");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Repo")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("repo");
+
+                    b.Property<string>("RepositoryId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("repository_id");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("result");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("RepositoryId", "Pr", "CreatedAt");
+
+                    b.HasIndex("RepositoryId", "Pr", "HeadSha", "Result")
+                        .IsUnique();
+
+                    b.ToTable("review_trigger_decision", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+RepositoryRow", b =>
+                {
+                    b.Property<string>("RepositoryId")
+                        .HasColumnType("text")
+                        .HasColumnName("repository_id");
+
+                    b.Property<bool>("Enrolled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enrolled");
+
+                    b.Property<DateTimeOffset?>("EnrolledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enrolled_at");
+
+                    b.Property<string>("EnrolledBy")
+                        .HasColumnType("text")
+                        .HasColumnName("enrolled_by");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("host");
+
+                    b.Property<DateTimeOffset?>("LastEventAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_event_at");
+
+                    b.Property<string>("LayerTeam")
+                        .HasColumnType("text")
+                        .HasColumnName("layer_team");
+
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("owner");
+
+                    b.Property<int>("PrEvents7d")
+                        .HasColumnType("integer")
+                        .HasColumnName("pr_events_7d");
+
+                    b.HasKey("RepositoryId");
+
+                    b.ToTable("review_repository", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+RevisionRow", b =>
+                {
+                    b.Property<Guid>("RuleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rule_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("Settings")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("settings");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("RuleId", "Revision");
+
+                    b.ToTable("review_trigger_rule_revision", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+RuleRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("LockedFields")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("locked_fields");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scope_key");
+
+                    b.Property<string>("ScopeKind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scope_kind");
+
+                    b.Property<string>("Settings")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("settings");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScopeKind", "ScopeKey")
+                        .IsUnique();
+
+                    b.ToTable("review_trigger_rule", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Agent", b =>
                 {
                     b.HasOne("Antiphon.Server.Domain.Entities.Board", "Board")
@@ -13952,6 +14174,15 @@ namespace Antiphon.Server.Migrations
                     b.HasOne("Antiphon.Server.Domain.Entities.WorktreeResidueRun", null)
                         .WithMany()
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+RevisionRow", b =>
+                {
+                    b.HasOne("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+RuleRow", null)
+                        .WithMany()
+                        .HasForeignKey("RuleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

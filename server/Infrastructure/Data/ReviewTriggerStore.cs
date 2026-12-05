@@ -1,0 +1,201 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Antiphon.Server.Infrastructure.Data;
+
+public sealed class ReviewTriggerStore(AppDbContext db,
+    Microsoft.Extensions.Options.IOptions<ReviewKafkaEventSettings> kafka) : IReviewTriggerStore
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    public async Task<IReadOnlyList<ReviewTriggerRepository>> RepositoriesAsync(CancellationToken ct) =>
+        await db.Set<RepositoryRow>().AsNoTracking().Select(r => new ReviewTriggerRepository(r.Host, r.RepositoryId, r.FullName,
+            r.Owner, r.Enrolled, r.EnrolledBy, r.EnrolledAt, r.LayerTeam, r.LastEventAt, r.PrEvents7d, "database")).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(CancellationToken ct) =>
+        (await db.Set<RuleRow>().AsNoTracking().Where(r => !r.Deleted).ToListAsync(ct))
+        .Select(r => Materialize(r, r.Settings, r.Revision, r.UpdatedBy, r.UpdatedAt, r.Deleted)).ToArray();
+
+    public async Task<IReadOnlyList<ReviewTrackedPr>> TrackedAsync(DateTimeOffset floor, CancellationToken ct)
+    {
+        var rows = await db.ReviewRuns.AsNoTracking()
+            .Where(r => !r.DryRun && r.GitHubRepositoryKey != null && r.GitHubPrNumber != null)
+            .GroupBy(r => new { r.GitHubRepositoryKey, r.GitHubPrNumber })
+            .Select(g => g.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
+                .Select(r => new { r.Id, r.GitHubRepositoryKey, r.GitHubPrNumber, r.Status, r.UpdatedAt }).First())
+            .ToListAsync(ct);
+        var closedIds = rows.Where(r => r.Status == ReviewRunStatus.Closed && r.UpdatedAt >= floor.UtcDateTime)
+            .Select(r => r.Id).ToArray();
+        var closedWithPr = (await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => closedIds.Contains(n.RunId) && n.Outcome == "closed" && (n.NodeId == "intake" || n.NodeId == "review-run-finish"))
+            .Select(n => n.RunId).Distinct().ToListAsync(ct)).ToHashSet();
+        return rows.Where(r => r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) || closedWithPr.Contains(r.Id))
+            .Select(r => new ReviewTrackedPr(r.GitHubRepositoryKey!, r.GitHubPrNumber!.Value,
+                r.Status == ReviewRunStatus.Closed ? ReviewTrackedState.ClosedWithPr : ReviewTrackedState.Open)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<ReviewTriggerRule>> RevisionsAsync(ReviewTriggerScope scope, string key, CancellationToken ct)
+    {
+        var rule = await db.Set<RuleRow>().AsNoTracking().SingleOrDefaultAsync(r => r.ScopeKind == scope && r.ScopeKey == key, ct);
+        if (rule is null)
+            return [];
+        return (await db.Set<RevisionRow>().AsNoTracking().Where(r => r.RuleId == rule.Id)
+            .OrderByDescending(r => r.Revision).ToListAsync(ct))
+            .Select(r => Materialize(rule, r.Settings, r.Revision, r.UpdatedBy, r.UpdatedAt, r.Deleted)).ToArray();
+    }
+
+    public async Task<ReviewTriggerRule?> WriteRuleAsync(ReviewTriggerScope scope, string key, ReviewTriggerRuleSettings? settings,
+        string actor, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"review-trigger-rule:{scope}:{key}"}, 0))", ct);
+        var rule = await db.Set<RuleRow>().SingleOrDefaultAsync(r => r.ScopeKind == scope && r.ScopeKey == key, ct);
+        if (settings is null && (rule is null || rule.Deleted))
+            return null;
+        if (rule is null)
+        {
+            rule = new RuleRow { Id = Guid.NewGuid(), ScopeKind = scope, ScopeKey = key };
+            db.Add(rule);
+        }
+        rule.Settings = JsonSerializer.Serialize(settings ?? new ReviewTriggerRuleSettings(), Json);
+        rule.Revision++;
+        rule.Deleted = settings is null;
+        rule.UpdatedBy = actor;
+        rule.UpdatedAt = now;
+        db.Add(new RevisionRow
+        {
+            RuleId = rule.Id, Revision = rule.Revision, Settings = rule.Settings, UpdatedBy = actor,
+            UpdatedAt = now, Deleted = rule.Deleted,
+        });
+        var result = Materialize(rule, rule.Settings, rule.Revision, actor, now, rule.Deleted);
+        Enqueue("review.settings.changed", JsonSerializer.SerializeToElement(result, Json), scope == ReviewTriggerScope.Repo ? "repo:" + key : "review:instance");
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    public async Task SetEnrollmentAsync(ReviewTriggerRepository repository, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO review_repository (repository_id, host, full_name, owner, enrolled, enrolled_by, enrolled_at, pr_events_7d)
+            VALUES ({repository.RepositoryId}, {repository.Host.ToString()}, {repository.FullName}, {repository.Owner},
+                    {repository.Enrolled}, {repository.EnrolledBy}, {repository.EnrolledAt}, 0)
+            ON CONFLICT (repository_id) DO UPDATE SET full_name = excluded.full_name, owner = excluded.owner,
+                enrolled = excluded.enrolled, enrolled_by = excluded.enrolled_by, enrolled_at = excluded.enrolled_at
+            """, ct);
+        Enqueue("review.settings.changed", repository, "repo:" + repository.RepositoryId, repository.FullName);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task RecordAsync(ReviewTriggerDecision decision, CancellationToken ct)
+    {
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        var origin = decision.Outcome.DecidingRule;
+        var details = JsonSerializer.Serialize(decision.Outcome.Provenance, Json);
+        var result = decision.Outcome.Result.ToString();
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO review_trigger_decision (id, created_at, host, repository_id, repo, pr, head_sha, event, result,
+                reason, deciding_scope, deciding_key, deciding_source, deciding_revision, details)
+            VALUES ({decision.Id}, {decision.CreatedAt}, {decision.Host.ToString()}, {decision.RepositoryId}, {decision.Repo},
+                {decision.Pr}, {decision.HeadSha}, {decision.Event.ToString()}, {result}, {decision.Outcome.Reason},
+                {origin?.Scope.ToString()}, {origin?.Key}, {origin?.Source}, {origin?.Revision}, CAST({details} AS jsonb))
+            ON CONFLICT (repository_id, pr, head_sha, result) DO NOTHING
+            """, ct);
+        if (inserted != 0)
+        {
+            Enqueue("review.trigger.decided", new
+            {
+                decision.Id, decision.CreatedAt, host = decision.Host.ToString(), decision.RepositoryId, decision.Repo,
+                decision.Pr, decision.HeadSha, @event = decision.Event.ToString(), result, decision.Outcome.Reason,
+                decidingRule = origin is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(origin, Json),
+                details = JsonSerializer.SerializeToElement(decision.Outcome.Provenance, Json),
+            }, "repo:" + decision.RepositoryId, decision.Repo, decision.Pr);
+            await db.SaveChangesAsync(ct);
+        }
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+    }
+
+    public Task<int> PruneAsync(DateTimeOffset floor, CancellationToken ct) =>
+        db.Set<DecisionRow>().Where(r => db.Set<DecisionRow>().Where(d => d.CreatedAt < floor)
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct);
+
+    private void Enqueue(string type, object data, string key, string? repo = null, int? pr = null)
+    {
+        if (kafka.Value.Enabled)
+            ReviewOutboxCapture.Enqueue(db, Guid.Empty, type, data, key, repo, pr);
+    }
+
+    private static ReviewTriggerRule Materialize(RuleRow row, string settings, int revision, string actor, DateTimeOffset when, bool deleted) =>
+        new(row.Id, new ReviewRuleOrigin(row.ScopeKind, row.ScopeKey, "database", revision),
+            JsonSerializer.Deserialize<ReviewTriggerRuleSettings>(settings, Json)!, actor, when, deleted);
+
+    internal sealed class RepositoryRow
+    {
+        public ReviewHost Host { get; set; }
+        public string RepositoryId { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string Owner { get; set; } = "";
+        public bool Enrolled { get; set; }
+        public string? EnrolledBy { get; set; }
+        public DateTimeOffset? EnrolledAt { get; set; }
+        public string? LayerTeam { get; set; }
+        public DateTimeOffset? LastEventAt { get; set; }
+        public int PrEvents7d { get; set; }
+    }
+
+    internal sealed class RuleRow
+    {
+        public Guid Id { get; set; }
+        public ReviewTriggerScope ScopeKind { get; set; }
+        public string ScopeKey { get; set; } = "";
+        public string Settings { get; set; } = "{}";
+        public string LockedFields { get; set; } = "[]";
+        public string? Reason { get; set; }
+        public int Revision { get; set; }
+        public string UpdatedBy { get; set; } = "";
+        public DateTimeOffset UpdatedAt { get; set; }
+        public bool Deleted { get; set; }
+    }
+
+    internal sealed class RevisionRow
+    {
+        public Guid RuleId { get; set; }
+        public int Revision { get; set; }
+        public string Settings { get; set; } = "{}";
+        public string UpdatedBy { get; set; } = "";
+        public DateTimeOffset UpdatedAt { get; set; }
+        public bool Deleted { get; set; }
+    }
+
+    internal sealed class DecisionRow
+    {
+        public Guid Id { get; set; }
+        public DateTimeOffset CreatedAt { get; set; }
+        public string Host { get; set; } = "";
+        public string RepositoryId { get; set; } = "";
+        public string Repo { get; set; } = "";
+        public int Pr { get; set; }
+        public string HeadSha { get; set; } = "";
+        public string Event { get; set; } = "";
+        public string Result { get; set; } = "";
+        public string Reason { get; set; } = "";
+        public string? DecidingScope { get; set; }
+        public string? DecidingKey { get; set; }
+        public string? DecidingSource { get; set; }
+        public int? DecidingRevision { get; set; }
+        public string Details { get; set; } = "{}";
+    }
+}

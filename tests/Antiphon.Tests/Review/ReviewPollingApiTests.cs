@@ -625,7 +625,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
                 && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null);
 
     /// <summary>The real host with the code host, decision model, reviewers and verifier scripted, and polling configured but its timer off.</summary>
-    public sealed class Factory : AntiphonWebAppFactory
+    public class Factory : AntiphonWebAppFactory
     {
         public ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => DefaultIdentity };
         public ScriptedDecisions Decisions { get; } = new();

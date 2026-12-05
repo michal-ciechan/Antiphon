@@ -348,3 +348,8 @@ Decided (owner, 2026-12-05):
   so an unenrolled repo still costs no code host call until someone asks.
 
 No questions are open.
+
+Phase 1a accepts an optional repository full name in an enrollment request for an identity outside the
+catalogue. This allows direct enrolment before Phase 1b starts discovering repositories from events.
+The server verifies the name and identity through the code host. Repo routes use the URL-encoded,
+issuer-qualified identity to keep repository IDs from different code hosts distinct.

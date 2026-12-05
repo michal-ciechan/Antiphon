@@ -321,6 +321,35 @@ How it works:
 
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 
+**Review trigger policy**
+
+`Review:Triggers:Defaults` sets the instance rule. The built-in defaults are `start: auto`,
+`updates: auto`, `updateDebounceSeconds: 120`, and `commandsOnUnenrolledRepos: true`.
+`Review:Polling:Repos` enrolls the configured repositories and supplies their existing filters as
+read-only repo rules. A database enrollment can turn polling off for a configured repository.
+Rules inherit field by field from instance, org, repo and PR author. Database values take
+precedence over configuration values at the same scope. `requireLabel` sets `start: label` and the
+label to require. The default opt-in label is `antiphon:review`.
+
+Use the same review sign-in or header/default viewer as the other review endpoints.
+
+| Endpoint | Request and result |
+|---|---|
+| `GET /api/review-triggers/repos?state=enrolled\|seen` | Lists enrolled or recorded unenrolled repositories. Event-based discovery arrives in Phase 1b. |
+| `PUT /api/review-triggers/repos/{repositoryId}/enrollment` | Sets `{"enrolled":true}` or `{"enrolled":false}`. For a repo absent from the catalogue, include `"repo":"owner/name"`; the server verifies that name against the supplied identity. |
+| `GET /api/review-triggers/rules/{scope}/{key}` | Reads the database rule or configuration rule at the requested scope. |
+| `PUT /api/review-triggers/rules/{scope}/{key}` | Replaces the scope's database settings with the supplied fields, for example `{"start":"label","optInLabel":"review-me"}`. |
+| `DELETE /api/review-triggers/rules/{scope}/{key}` | Removes the database settings at this scope and retains the revision history. |
+| `GET /api/review-triggers/rules/{scope}/{key}/revisions` | Lists database revisions with actor and timestamp. |
+| `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. |
+
+Use `default` for the `instance` key, the owner for `org`, the code-host login for `user`, and
+the URL-encoded repository ID returned by the repos endpoint for `repo`. Instance and org writes
+require instance review operator access. Enrollment and repo rules also accept a repository grant
+of write, maintain or admin. Users can write their own rule. Polling uses trigger policy for
+starting reviews and accepting commands. Updates to existing runs continue through their current
+refresh path. Decisions are retained for 30 days.
+
 **`Review:Polling`**
 
 | Key | Meaning |

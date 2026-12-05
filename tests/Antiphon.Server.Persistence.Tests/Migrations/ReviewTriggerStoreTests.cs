@@ -1,0 +1,98 @@
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Migrations;
+
+[Category("Integration")]
+public sealed class ReviewTriggerStoreTests
+{
+    [Test]
+    public async Task Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261205210601_AddReviewTriggerCoverageNotes");
+        await migrator.MigrateAsync();
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(id => id.EndsWith("_AddReviewTriggerPolicy"));
+
+        var store = new ReviewTriggerStore(db, Options.Create(new ReviewKafkaEventSettings { Enabled = true }));
+        var now = new DateTimeOffset(2026, 12, 5, 13, 0, 0, TimeSpan.Zero);
+        const string repoId = "https://github.example/api/v3/|404";
+        var repo = new ReviewTriggerRepository(ReviewHost.GitHub, repoId, "acme/docs", "acme", true, "ada", now);
+        await store.SetEnrollmentAsync(repo, default);
+        (await store.RepositoriesAsync(default)).ShouldHaveSingleItem().ShouldBe(repo);
+        await store.SetEnrollmentAsync(repo with { FullName = "acme/renamed", Enrolled = false }, default);
+        (await store.RepositoriesAsync(default)).ShouldHaveSingleItem().FullName.ShouldBe("acme/renamed");
+
+        var rule = await store.WriteRuleAsync(ReviewTriggerScope.Repo, repoId, new() { Start = ReviewStartMode.Label }, "ada", now, default);
+        var settings = new ReviewTriggerRuleSettings { Start = ReviewStartMode.Off };
+        var changed = await store.WriteRuleAsync(ReviewTriggerScope.Repo, repoId, settings, "bob", now, default);
+        changed!.Id.ShouldBe(rule!.Id);
+        (await store.RulesAsync(default)).ShouldHaveSingleItem().Settings.ShouldBe(settings);
+        await store.WriteRuleAsync(ReviewTriggerScope.Repo, repoId, null, "ada", now, default);
+        (await store.RulesAsync(default)).ShouldBeEmpty();
+        var revisions = await store.RevisionsAsync(ReviewTriggerScope.Repo, repoId, default);
+        revisions.Select(r => r.Origin.Revision).ShouldBe([3, 2, 1]);
+        revisions[0].Deleted.ShouldBeTrue();
+        revisions[1].UpdatedBy.ShouldBe("bob");
+        revisions[2].Settings.Start.ShouldBe(ReviewStartMode.Label);
+
+        db.ReviewRuns.AddRange(
+            Run(1, ReviewRunStatus.Queued, now),
+            Run(2, ReviewRunStatus.Closed, now, "review-run-finish"),
+            Run(3, ReviewRunStatus.Closed, now.AddDays(-31), "intake"),
+            Run(4, ReviewRunStatus.Closed, now, "review-run-close"),
+            Run(5, ReviewRunStatus.Merged, now, "review-run-finish"));
+        await db.SaveChangesAsync();
+        var tracked = await store.TrackedAsync(now.AddDays(-30), default);
+        tracked.OrderBy(r => r.Pr).ShouldBe([
+            new ReviewTrackedPr(repoId, 1, ReviewTrackedState.Open),
+            new ReviewTrackedPr(repoId, 2, ReviewTrackedState.ClosedWithPr),
+        ]);
+
+        ReviewRun Run(int pr, ReviewRunStatus status, DateTimeOffset when, string? node = null)
+        {
+            var run = new ReviewRun
+            {
+                Id = Guid.NewGuid(), GitHubRepositoryKey = repoId, GitHubPrNumber = pr, Status = status,
+                StartedAt = when.UtcDateTime, UpdatedAt = when.UtcDateTime,
+                Subject = new ReviewSubject
+                {
+                    Id = Guid.NewGuid(), Host = repo.Host, Repo = repo.FullName, ProviderRepositoryKey = repoId,
+                    PrNumber = pr, CreatedAt = when.UtcDateTime,
+                },
+            };
+            if (node is not null)
+            {
+                run.Nodes.Add(new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), NodeId = node, Outcome = "closed", Status = ReviewNodeStatus.Succeeded,
+                });
+            }
+            return run;
+        }
+
+        var outcome = new ReviewTriggerOutcome(ReviewTriggerResult.Ignore, "Not reviewed: start is off", changed.Origin,
+            settings, new Dictionary<string, ReviewRuleOrigin> { ["start"] = changed.Origin }, [changed]);
+        var decision = new ReviewTriggerDecision(Guid.NewGuid(), now, repo.Host, repoId, repo.FullName, 14, "sha",
+            ReviewTriggerEvent.Opened, outcome);
+        await store.RecordAsync(decision, default);
+        await store.RecordAsync(decision with { Id = Guid.NewGuid() }, default);
+        var events = await db.ReviewOutboxEvents.Where(e => e.Type == "review.trigger.decided").ToListAsync();
+        events.ShouldHaveSingleItem().Data.ShouldContain("Not reviewed: start is off");
+        (await store.PruneAsync(now.AddDays(-30), default)).ShouldBe(0);
+        (await store.PruneAsync(now.AddDays(1), default)).ShouldBe(1);
+        (await store.PruneAsync(now.AddDays(1), default)).ShouldBe(0);
+    }
+}

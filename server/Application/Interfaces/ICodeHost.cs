@@ -236,7 +236,10 @@ public sealed record CodeHostPullRequest(
     CodeHostRepositoryIdentity? Repository = null,
     IReadOnlyList<string>? Labels = null,
     DateTime? UpdatedAt = null,
-    DateTime? ClosedAt = null);
+    DateTime? ClosedAt = null)
+{
+    public string? AuthorAssociation { get; init; }
+}
 
 public enum CodeHostFileStatus
 {
@@ -286,7 +289,10 @@ public sealed record CodeHostOpenPullRequest(
     string HeadSha,
     IReadOnlyList<string> Labels,
     DateTime UpdatedAt,
-    DateTime? CreatedAt = null);
+    DateTime? CreatedAt = null)
+{
+    public string? AuthorAssociation { get; init; }
+}
 
 /// <summary>
 /// A comment on a PR's conversation. <see cref="AuthorAssociation"/> is GitHub's
