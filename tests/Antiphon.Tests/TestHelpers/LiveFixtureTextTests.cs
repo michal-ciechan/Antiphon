@@ -22,14 +22,14 @@ public sealed class LiveFixtureTextTests
     }
 
     [Test]
-    public void Negative_transcript_receipt_rejects_a_directory()
+    public async Task Negative_transcript_receipt_rejects_a_directory()
     {
         var root = Directory.CreateTempSubdirectory("transcript-receipt-");
         try
         {
-            SessionQueueTranscriptPump.FileUserPrompts(Path.Combine(root.FullName, "pending.jsonl")).ShouldBeEmpty();
-            Should.Throw<UnauthorizedAccessException>(() =>
-                SessionQueueTranscriptPump.FileUserPrompts(root.FullName).ShouldBeEmpty());
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(Path.Combine(root.FullName, "pending.jsonl"))).ShouldBeEmpty();
+            await Should.ThrowAsync<UnauthorizedAccessException>(async () =>
+                (await SessionQueueTranscriptPump.FileUserPromptsAsync(root.FullName)).ShouldBeEmpty());
         }
         finally { root.Delete(); }
     }

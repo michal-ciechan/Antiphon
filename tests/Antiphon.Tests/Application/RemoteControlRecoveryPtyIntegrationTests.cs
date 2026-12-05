@@ -77,7 +77,7 @@ public class RemoteControlRecoveryPtyIntegrationTests
 
         // An arm is not a work delivery: the child's own file holds exactly the one real body and
         // no command prompt, and nothing invented a UserPrompt receipt for /remote-control.
-        lane.ChildFileUserPrompts().ShouldBe([work]);
+        (await lane.ChildFileUserPromptsAsync()).ShouldBe([work]);
         (await lane.PersistedUserPromptsAsync()).ShouldNotContain("/remote-control");
     }
 
@@ -119,7 +119,7 @@ public class RemoteControlRecoveryPtyIntegrationTests
             .ShouldBeTrue("every queued body must reach the child. " + await lane.DeliveryEvidenceAsync());
 
         // The child wrote these; nothing in this test or its harness inserts a UserPrompt row.
-        var fromChildFile = lane.ChildFileUserPrompts();
+        var fromChildFile = await lane.ChildFileUserPromptsAsync();
         fromChildFile.ShouldBe(bodies);
         (await lane.PersistedUserPromptsAsync()).ShouldBe(bodies);
         foreach (var body in bodies)
@@ -158,7 +158,7 @@ public class RemoteControlRecoveryPtyIntegrationTests
             foreach (var body in bodies.Skip(1))
                 await lane.Queue.EnqueueAsync(lane.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
             await lane.Queue.FlushSessionAsync(lane.SessionId, CancellationToken.None);
-            lane.ChildFileUserPrompts().ShouldBe([bodies[0]], "a painted idle screen cannot override an uncommitted TurnEnd");
+            (await lane.ChildFileUserPromptsAsync()).ShouldBe([bodies[0]], "a painted idle screen cannot override an uncommitted TurnEnd");
         }
         finally
         {
@@ -166,7 +166,7 @@ public class RemoteControlRecoveryPtyIntegrationTests
         }
         (await lane.DrainQueuedPromptsAsync(bodies, TimeSpan.FromSeconds(30)))
             .ShouldBeTrue("the persisted turn end must wake the next queue delivery. " + await lane.DeliveryEvidenceAsync());
-        lane.ChildFileUserPrompts().ShouldBe(bodies);
+        (await lane.ChildFileUserPromptsAsync()).ShouldBe(bodies);
         (await lane.PersistedUserPromptsAsync()).ShouldBe(bodies);
     }
 

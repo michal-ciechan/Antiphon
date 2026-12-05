@@ -25,7 +25,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// proves the queue called the adapter and nothing about delivery. Nothing in THIS harness ever
 /// inserts a <c>UserPrompt</c> row: the only ones that exist are what
 /// <see cref="SessionQueueTranscriptPump"/> ingests from the child's own JSONL file, and
-/// <see cref="SessionQueueTranscriptPump.FileUserPrompts"/> reads that file directly. The plan's
+/// <see cref="SessionQueueTranscriptPump.FileUserPromptsAsync"/> reads that file directly. The plan's
 /// ingestion note stands (the pump substitutes for the provider tailer, which is off for
 /// ClaudeCode in this client) — but the record it ingests is the child's, not the test's.</para>
 /// </summary>
@@ -217,11 +217,14 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
     }
 
     /// <summary>The child's own JSONL, read from disk — never a row this process wrote.</summary>
-    public List<string> ChildFileUserPrompts() => SessionQueueTranscriptPump.FileUserPrompts(TranscriptPath);
+    public Task<List<string>> ChildFileUserPromptsAsync() => SessionQueueTranscriptPump.FileUserPromptsAsync(TranscriptPath);
 
     /// <summary>The ingested copy of that same file, after the harness baseline.</summary>
-    public Task<List<string>> PersistedUserPromptsAsync() =>
-        SessionQueueTranscriptPump.DestinationUserPromptsAsync(SessionId, Baseline);
+    public async Task<List<string>> PersistedUserPromptsAsync()
+    {
+        if (Pumping.IsFaulted) await Pumping;
+        return await SessionQueueTranscriptPump.DestinationUserPromptsAsync(SessionId, Baseline);
+    }
 
     public AppDbContext CreateDb() => new(TestDbFixture.CreateDbContextOptions());
 
@@ -277,6 +280,7 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
+            if (Pumping.IsFaulted) await Pumping;
             await using var db = CreateDb();
             if (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == SessionId
                     && t.Sequence > Baseline && t.Kind == TranscriptKinds.TurnEnd)
@@ -319,7 +323,7 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
                 m.MaintenanceEvidence }).ToArrayAsync();
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            child = ChildFileUserPrompts(), transcript, queue, screen = RawOutput(),
+            child = await ChildFileUserPromptsAsync(), transcript, queue, screen = RawOutput(),
         });
     }
 
@@ -388,22 +392,28 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await NativePtyDiagnostics.CaptureAsync(Client, SessionId, "remote-control");
-        await PumpCts.CancelAsync();
-        try { await Pumping; } catch (OperationCanceledException) { }
-        PumpCts.Dispose();
-        try { await Client.KillAsync(SessionId, CancellationToken.None); } catch { /* best effort */ }
-        await Client.DisposeAsync();
-        await Provider.DisposeAsync();
-        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+        try
         {
-            await db.RemoteControlModalEpisodes.Where(e => e.SessionId == SessionId).ExecuteDeleteAsync();
-            await db.SessionQueuedMessages.Where(m => m.AgentSessionId == SessionId).ExecuteDeleteAsync();
-            await db.TranscriptEntries.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
-            await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteDeleteAsync();
+            await PumpCts.CancelAsync();
+            try { await Pumping; } catch (OperationCanceledException) { }
         }
-        try { Directory.Delete(Cwd, recursive: true); } catch { /* best effort */ }
-        try { File.Delete(TranscriptPath); } catch { /* best effort */ }
-        try { File.Delete(TranscriptPath + ".timing"); } catch { /* best effort */ }
+        finally
+        {
+            PumpCts.Dispose();
+            try { await Client.KillAsync(SessionId, CancellationToken.None); } catch { /* best effort */ }
+            await Client.DisposeAsync();
+            await Provider.DisposeAsync();
+            await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+            {
+                await db.RemoteControlModalEpisodes.Where(e => e.SessionId == SessionId).ExecuteDeleteAsync();
+                await db.SessionQueuedMessages.Where(m => m.AgentSessionId == SessionId).ExecuteDeleteAsync();
+                await db.TranscriptEntries.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
+                await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteDeleteAsync();
+            }
+            try { Directory.Delete(Cwd, recursive: true); } catch { /* best effort */ }
+            try { File.Delete(TranscriptPath); } catch { /* best effort */ }
+            try { File.Delete(TranscriptPath + ".timing"); } catch { /* best effort */ }
+        }
     }
 }
 

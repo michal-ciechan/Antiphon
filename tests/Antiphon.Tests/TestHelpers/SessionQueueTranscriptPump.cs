@@ -12,57 +12,68 @@ internal static class SessionQueueTranscriptPump
     {
         var consumed = 0;
 
-        while (!ct.IsCancellationRequested)
+        try
         {
-            try
+            while (!ct.IsCancellationRequested)
             {
-                if (beforeRead is not null) await beforeRead();
-                if (hold is not null) await hold;
-                if (File.Exists(path))
+                string[] lines;
+                try
                 {
-                    var lines = await LiveFixtureText.ReadCompleteLinesWithRetryAsync(
-                        path, Timeout.InfiniteTimeSpan, ct);
-                    for (var i = consumed; i < lines.Length; i++)
+                    if (beforeRead is not null) await beforeRead();
+                    if (hold is not null) await hold;
+                    lines = await LiveFixtureText.ReadCompleteLinesWithRetryAsync(path, Timeout.InfiniteTimeSpan, ct);
+                }
+                catch (IOException error) when (error is FileNotFoundException || LiveFixtureText.IsTransientReadError(error))
+                {
+                    lines = [];
+                }
+
+                for (var i = consumed; i < lines.Length; i++)
+                {
+                    var parts = Antiphon.SessionRunner.TranscriptNormalizer.Normalize(lines[i]);
+                    await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+                    var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
+                        .Select(t => (long?)t.Sequence).MaxAsync(CancellationToken.None) ?? 0;
+                    // A normalizer line can contain several parts sharing a UUID.
+                    // Commit them together and consult durable UUIDs on every restart.
+                    var uuids = parts.Select(p => p.Uuid).Where(u => !string.IsNullOrEmpty(u)).ToArray();
+                    var persisted = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
+                            && uuids.Contains(t.Uuid)).Select(t => t.Uuid).ToListAsync(CancellationToken.None);
+                    foreach (var part in parts)
                     {
-                        var parts = Antiphon.SessionRunner.TranscriptNormalizer.Normalize(lines[i]);
-                        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-                        var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
-                            .Select(t => (long?)t.Sequence).MaxAsync(CancellationToken.None) ?? 0;
-                        // A normalizer line can contain several parts with the same UUID.
-                        // Commit them together and consult durable UUIDs on every restart.
-                        var uuids = parts.Select(p => p.Uuid).Where(u => !string.IsNullOrEmpty(u)).ToArray();
-                        var persisted = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
-                                && uuids.Contains(t.Uuid)).Select(t => t.Uuid).ToListAsync(CancellationToken.None);
-                        foreach (var part in parts)
+                        if (part.Uuid is { Length: > 0 } && persisted.Contains(part.Uuid))
+                            continue;
+                        db.TranscriptEntries.Add(new TranscriptEntry
                         {
-                            if (part.Uuid is { Length: > 0 } && persisted.Contains(part.Uuid))
-                                continue;
-                            db.TranscriptEntries.Add(new TranscriptEntry
-                            {
-                                Id = Guid.NewGuid(),
-                                AgentSessionId = sessionId,
-                                Sequence = ++sequence,
-                                Kind = part.Kind,
-                                Uuid = part.Uuid,
-                                Role = part.Role,
-                                Text = part.Text,
-                                StopReason = part.StopReason,
-                                Timestamp = part.Timestamp?.UtcDateTime,
-                                CreatedAt = DateTime.UtcNow,
-                            });
-                        }
+                            Id = Guid.NewGuid(),
+                            AgentSessionId = sessionId,
+                            Sequence = ++sequence,
+                            Kind = part.Kind,
+                            Uuid = part.Uuid,
+                            Role = part.Role,
+                            Text = part.Text,
+                            StopReason = part.StopReason,
+                            Timestamp = part.Timestamp?.UtcDateTime,
+                            CreatedAt = DateTime.UtcNow,
+                        });
+                    }
+
+                    try
+                    {
                         if (beforeSave is not null) await beforeSave();
                         await db.SaveChangesAsync(CancellationToken.None);
-                        consumed = i + 1;
                     }
+                    catch (Exception error) when (error is IOException or DbUpdateException)
+                    {
+                        break; // Retry this line with a fresh context on the next pass.
+                    }
+                    consumed = i + 1;
                 }
+
+                await Task.Delay(100, ct);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-            catch (IOException) { }
-            catch (DbUpdateException) { }
-            try { await Task.Delay(100, ct); }
-            catch (OperationCanceledException) { break; }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     public static async Task<List<string>> DestinationUserPromptsAsync(Guid sessionId, long afterSequence)
@@ -83,12 +94,20 @@ internal static class SessionQueueTranscriptPump
             .Select(t => (long?)t.Sequence).MaxAsync() ?? 0;
     }
 
-    public static List<string> FileUserPrompts(string transcriptPath, CancellationToken ct = default)
+    public static async Task<List<string>> FileUserPromptsAsync(string transcriptPath, CancellationToken ct = default)
     {
-        if (!File.Exists(transcriptPath)) return [];
+        string[] lines;
+        try
+        {
+            lines = await LiveFixtureText.ReadCompleteLinesWithRetryAsync(transcriptPath, cancellationToken: ct);
+        }
+        catch (FileNotFoundException)
+        {
+            return [];
+        }
+
         var prompts = new List<string>();
-        foreach (var line in LiveFixtureText.ReadCompleteLinesWithRetryAsync(
-                     transcriptPath, cancellationToken: ct).GetAwaiter().GetResult())
+        foreach (var line in lines)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             foreach (var part in Antiphon.SessionRunner.TranscriptNormalizer.Normalize(line))

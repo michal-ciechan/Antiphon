@@ -84,8 +84,7 @@ internal static class LiveFixtureText
             {
                 value = await read(cancellationToken).ConfigureAwait(false);
             }
-            catch (IOException error) when ((retryMissing && error is FileNotFoundException) || IsSharingViolation(error)
-                || error.HResult == LockViolation)
+            catch (IOException error) when ((retryMissing && error is FileNotFoundException) || IsTransientReadError(error))
             {
                 lastReadError = error;
             }
@@ -117,6 +116,7 @@ internal static class LiveFixtureText
         new FileStream(path, FileMode.Open, FileAccess.Read, share, 4096, useAsync: true);
 
     // On Linux an exclusive FileStream share is enforced with flock, which reports EWOULDBLOCK.
-    private static bool IsSharingViolation(IOException error) =>
-        error.HResult == SharingViolation || (OperatingSystem.IsLinux() && error.HResult == LinuxWouldBlock);
+    internal static bool IsTransientReadError(IOException error) =>
+        error.HResult is SharingViolation or LockViolation
+        || (OperatingSystem.IsLinux() && error.HResult == LinuxWouldBlock);
 }

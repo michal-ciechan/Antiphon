@@ -47,7 +47,7 @@ public sealed class SessionQueueReceiptPlumbingTests
                 world.Queue.EnqueueAsync(world.SessionId, text, MessageSendMode.WhenIdle, CancellationToken.None));
             (await world.RowsAsync()).ShouldBeEmpty();
             world.Forward.Writes.ShouldBeEmpty();
-            SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBeEmpty();
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBeEmpty();
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 0)).ShouldBeEmpty();
             world.Fault.FailNextInsert = false;
             world.RecreateQueue();
@@ -61,7 +61,7 @@ public sealed class SessionQueueReceiptPlumbingTests
             pending.Status.ShouldBe(QueuedMessageStatus.Pending);
             pending.DeliveryAttempts.ShouldBe(0);
             world.Forward.Writes.ShouldBeEmpty();
-            SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBeEmpty();
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBeEmpty();
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 0)).ShouldBeEmpty();
             world.RecreateQueue();
             await world.AddActivityAsync(TranscriptKinds.TurnEnd);
@@ -121,11 +121,11 @@ public sealed class SessionQueueReceiptPlumbingTests
             if (cut == "body-before-enter")
             {
                 (await world.Client.GetSnapshotAsync(world.SessionId, CancellationToken.None)).RawOutput.ShouldContain(text);
-                SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBeEmpty();
+                (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBeEmpty();
             }
             else
             {
-                await WaitUntilAsync(() => Task.FromResult(SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).Contains(text)));
+                await WaitUntilAsync(async () => (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).Contains(text));
                 if (cut == "recipient-before-ingestion")
                 {
                     (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 0)).ShouldBeEmpty();
@@ -148,7 +148,7 @@ public sealed class SessionQueueReceiptPlumbingTests
             world.Forward.Writes.Skip(writes).ShouldBe(cut == "body-before-enter" ? new[] { "\r" } : Array.Empty<string>());
         }
         await world.WaitForReceiptAsync(text);
-        SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBe([text]);
+        (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBe([text]);
         (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 0)).ShouldBe([text]);
         var delivered = (await world.RowsAsync()).ShouldHaveSingleItem();
         delivered.Status.ShouldBe(QueuedMessageStatus.Sent);
@@ -157,7 +157,7 @@ public sealed class SessionQueueReceiptPlumbingTests
         {
             cut, world.SessionId, delivered.Id, delivered.DeliveryAttempts, delivered.LastDeliveryBaselineSequence,
             delivered.DeliveryVerdict, body = text, inputs = world.Forward.Payloads,
-            file = SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath),
+            file = await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath),
             destination = await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 0),
         }));
     }
@@ -171,7 +171,7 @@ public sealed class SessionQueueReceiptPlumbingTests
         var dto = await world.Queue.EnqueueAsync(world.SessionId, "already idle", MessageSendMode.WhenIdle, CancellationToken.None);
         dto.Messages.ShouldBeEmpty();
         await world.WaitForReceiptAsync("already idle");
-        SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBe(["already idle"]);
+        (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBe(["already idle"]);
         (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 1)).ShouldBe(["already idle"]);
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var delivered = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == world.SessionId);
@@ -226,7 +226,7 @@ public sealed class SessionQueueReceiptPlumbingTests
                 pumping = SessionQueueTranscriptPump.RunAsync(path, sessionId, cts.Token, beforeRead: () =>
                 {
                     reads++;
-                    if (reads == 1) throw new IOException("injected read");
+                    if (reads == 1) throw new IOException("injected lock violation", unchecked((int)0x80070021));
                     return Task.CompletedTask;
                 });
                 await File.WriteAllTextAsync(path, line);
@@ -286,11 +286,17 @@ public sealed class SessionQueueReceiptPlumbingTests
         {
             cts.Cancel();
             cts2.Cancel();
-            await Task.WhenAll(pumping, pumping2);
-            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-            await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId || t.AgentSessionId == other).ExecuteDeleteAsync();
-            await db.AgentSessions.Where(s => s.Id == sessionId || s.Id == other).ExecuteDeleteAsync();
-            try { File.Delete(path); } catch { }
+            try
+            {
+                await Task.WhenAll(pumping, pumping2);
+            }
+            finally
+            {
+                await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+                await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId || t.AgentSessionId == other).ExecuteDeleteAsync();
+                await db.AgentSessions.Where(s => s.Id == sessionId || s.Id == other).ExecuteDeleteAsync();
+                try { File.Delete(path); } catch { }
+            }
         }
     }
 
@@ -419,7 +425,7 @@ public sealed class SessionQueueReceiptPlumbingTests
             world.Queue.EnqueueAsync(world.SessionId, "one esc complete body", MessageSendMode.Now, CancellationToken.None));
         world.Forward.Writes.Skip(baseline).Count(i => i == "\u001b").ShouldBe(1);
         world.Forward.Writes.Skip(baseline).ShouldNotContain("\r");
-        SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBeEmpty();
+        (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBeEmpty();
         (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 0)).ShouldBeEmpty();
     }
 
@@ -470,7 +476,7 @@ public sealed class SessionQueueReceiptPlumbingTests
                     owed.DeliveryVerdict.ShouldNotBe(DeliveryVerdict.LateConfirmed, "stale receipt is below the attempt baseline");
                     owed.DeliveryAttempts.ShouldBe(2, "stale receipt leaves the complete body owed");
                     world.Forward.Writes.ShouldBeEmpty();
-                    SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBeEmpty("no fabricated native receipt");
+                    (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBeEmpty("no fabricated native receipt");
                 }
                 finally
                 {
@@ -479,7 +485,7 @@ public sealed class SessionQueueReceiptPlumbingTests
                     await flush;
                 }
                 await world.WaitForReceiptAsync(body);
-                SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBe([body]);
+                (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBe([body]);
                 (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 1)).ShouldBe([body]);
                 (await world.RowsAsync()).Single().DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
             }
@@ -493,7 +499,7 @@ public sealed class SessionQueueReceiptPlumbingTests
                 parked.DeliveryAttempts.ShouldBe(new DeliveryVerificationSettings().MaxDeliveryAttempts);
                 parked.LastDeliveryBaselineSequence.ShouldBe(claimed.LastDeliveryBaselineSequence);
                 world.Forward.Writes.ShouldBeEmpty();
-                SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBeEmpty("no fabricated native receipt");
+                (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBeEmpty("no fabricated native receipt");
                 (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 1)).ShouldBe([body[..220]]);
             }
         }
@@ -566,7 +572,7 @@ public sealed class SessionQueueReceiptPlumbingTests
         var dto = await enqueue;
         dto.LastDelivery.ShouldNotBeNull().ConfirmedBy.ShouldBe(DeliveryConfirmedBy.Transcript);
         await world.WaitForReceiptAsync(normalized);
-        SessionQueueTranscriptPump.FileUserPrompts(world.TranscriptPath).ShouldBe([normalized]);
+        (await SessionQueueTranscriptPump.FileUserPromptsAsync(world.TranscriptPath)).ShouldBe([normalized]);
         (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 1)).ShouldBe([normalized]);
     }
 

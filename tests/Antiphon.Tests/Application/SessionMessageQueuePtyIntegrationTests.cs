@@ -134,22 +134,20 @@ public class SessionMessageQueuePtyIntegrationTests
                 client, sessionId, s => s.Contains("SUBMITTED:queued hello"), TimeSpan.FromSeconds(10));
             submitted.ShouldBeTrue("a queued message must submit through the real runtime -> runner -> PTY path");
             dto.LastDelivery.ShouldNotBeNull().ConfirmedBy.ShouldBe(DeliveryConfirmedBy.Transcript);
-            SessionQueueTranscriptPump.FileUserPrompts(transcriptPath).ShouldBe(["queued hello"]);
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBe(["queued hello"]);
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(sessionId, baseline)).ShouldBe(["queued hello"]);
         }
         finally
         {
             pump.Cancel();
-            if (pumping is not null) try { await pumping; } catch (OperationCanceledException) { }
-            await client.DisposeAsync();
-            await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+            try
             {
-                await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();
+                if (pumping is not null) try { await pumping; } catch (OperationCanceledException) { }
             }
-            try { Directory.Delete(cwd, recursive: true); } catch { /* best effort */ }
-            try { File.Delete(transcriptPath); } catch { /* best effort */ }
+            finally
+            {
+                await DisposeReceiptFixtureAsync(client, sessionId, cwd, transcriptPath);
+            }
         }
     }
 
@@ -252,7 +250,7 @@ public class SessionMessageQueuePtyIntegrationTests
             raw.Split("OVERLAY:closed", StringSplitOptions.None).Length.ShouldBe(2, "overlay closes once");
             raw.Split("SUBMITTED:hello after overlay", StringSplitOptions.None).Length.ShouldBe(2, "exactly one body submit");
             dto.LastDelivery.ShouldNotBeNull().ConfirmedBy.ShouldBe(DeliveryConfirmedBy.Transcript);
-            var filePrompts = SessionQueueTranscriptPump.FileUserPrompts(transcriptPath);
+            var filePrompts = await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath);
             filePrompts.ShouldBe(["hello after overlay"]);
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(sessionId, baseline))
                 .ShouldBe(["hello after overlay"]);
@@ -260,16 +258,14 @@ public class SessionMessageQueuePtyIntegrationTests
         finally
         {
             pump.Cancel();
-            if (pumping is not null) try { await pumping; } catch (OperationCanceledException) { }
-            await client.DisposeAsync();
-            await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+            try
             {
-                await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();
+                if (pumping is not null) try { await pumping; } catch (OperationCanceledException) { }
             }
-            try { Directory.Delete(cwd, recursive: true); } catch { /* best effort */ }
-            try { File.Delete(transcriptPath); } catch { /* best effort */ }
+            finally
+            {
+                await DisposeReceiptFixtureAsync(client, sessionId, cwd, transcriptPath);
+            }
         }
     }
 
@@ -368,7 +364,7 @@ public class SessionMessageQueuePtyIntegrationTests
                 alphaId = pending.Single(m => m.Body.EndsWith("[T] batched alpha", StringComparison.Ordinal)).Id;
                 omegaId = pending.Single(m => m.Body.EndsWith("[T] batched omega", StringComparison.Ordinal)).Id;
             }
-            SessionQueueTranscriptPump.FileUserPrompts(transcriptPath).ShouldBeEmpty();
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBeEmpty();
             (await client.GetSnapshotAsync(sessionId, CancellationToken.None)).RawOutput.ShouldNotContain("SUBMITTED:");
             await using (var scope = provider.CreateAsyncScope())
             {
@@ -393,7 +389,7 @@ public class SessionMessageQueuePtyIntegrationTests
             submitted.ShouldBeTrue("the batched body must pass verification and submit as one turn");
             var expected = ChannelPromptFormat.BatchContextMarker + $"\n[antiphon-channel:{alphaId:N}] [T] batched alpha\n\n"
                 + ChannelPromptFormat.BatchCurrentMarker + $"\n[antiphon-channel:{omegaId:N}] [T] batched omega";
-            SessionQueueTranscriptPump.FileUserPrompts(transcriptPath).ShouldBe([expected]);
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBe([expected]);
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(sessionId, baseline)).ShouldBe([expected]);
             await using var delivered = new AppDbContext(TestDbFixture.CreateDbContextOptions());
             var deliveredRows = await delivered.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ToListAsync();
@@ -403,16 +399,14 @@ public class SessionMessageQueuePtyIntegrationTests
         finally
         {
             pump.Cancel();
-            if (pumping is not null) await pumping;
-            await client.DisposeAsync();
-            await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+            try
             {
-                await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();
+                if (pumping is not null) await pumping;
             }
-            try { File.Delete(transcriptPath); } catch { /* best effort */ }
-            try { Directory.Delete(cwd, recursive: true); } catch { /* best effort */ }
+            finally
+            {
+                await DisposeReceiptFixtureAsync(client, sessionId, cwd, transcriptPath);
+            }
         }
     }
 
@@ -513,7 +507,7 @@ public class SessionMessageQueuePtyIntegrationTests
             pumping = SessionQueueTranscriptPump.RunAsync(transcriptPath, sessionId, pump.Token);
             var queue = provider.GetRequiredService<SessionMessageQueueService>();
             var receipt = await queue.EnqueueAsync(sessionId, body, MessageSendMode.Now, CancellationToken.None);
-            SessionQueueTranscriptPump.FileUserPrompts(transcriptPath).ShouldBe([body.ReplaceLineEndings("\n")]);
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBe([body.ReplaceLineEndings("\n")]);
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(sessionId, baseline)).ShouldBe([body.ReplaceLineEndings("\n")]);
             receipt.LastDelivery.ShouldNotBeNull().ConfirmedBy.ShouldBe(DeliveryConfirmedBy.Transcript);
 
@@ -535,16 +529,14 @@ public class SessionMessageQueuePtyIntegrationTests
         finally
         {
             pump.Cancel();
-            if (pumping is not null) await pumping;
-            await client.DisposeAsync();
-            await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+            try
             {
-                await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync();
-                await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();
+                if (pumping is not null) await pumping;
             }
-            try { File.Delete(transcriptPath); } catch { /* best effort */ }
-            try { Directory.Delete(cwd, recursive: true); } catch { /* best effort */ }
+            finally
+            {
+                await DisposeReceiptFixtureAsync(client, sessionId, cwd, transcriptPath);
+            }
         }
     }
 
@@ -714,7 +706,7 @@ public class SessionMessageQueuePtyIntegrationTests
             await pumping;
 
             // Ground truth: what Claude actually received. Not zero (stranded), not two (re-typed).
-            var prompts = SessionQueueTranscriptPump.FileUserPrompts(transcriptPath);
+            var prompts = await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath);
             prompts.Count.ShouldBe(1,
                 $"the body must reach the transcript exactly once — got {prompts.Count}: "
                 + string.Join(" | ", prompts));
@@ -723,8 +715,14 @@ public class SessionMessageQueuePtyIntegrationTests
         finally
         {
             pump.Cancel();
-            if (pumping is not null) await pumping;
-            await CleanupAsync(client, sessionId, cwd, transcriptPath);
+            try
+            {
+                if (pumping is not null) await pumping;
+            }
+            finally
+            {
+                await CleanupAsync(client, sessionId, cwd, transcriptPath);
+            }
         }
     }
 
@@ -791,14 +789,20 @@ public class SessionMessageQueuePtyIntegrationTests
                     "the stored baseline is what the next attempt's late-confirm reads");
             }
 
-            SessionQueueTranscriptPump.FileUserPrompts(transcriptPath).ShouldBeEmpty(
+            (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBeEmpty(
                 "nothing was submitted, so nothing may appear in Claude's transcript");
         }
         finally
         {
             pump.Cancel();
-            if (pumping is not null) await pumping;
-            await CleanupAsync(client, sessionId, cwd, transcriptPath);
+            try
+            {
+                if (pumping is not null) await pumping;
+            }
+            finally
+            {
+                await CleanupAsync(client, sessionId, cwd, transcriptPath);
+            }
         }
     }
 
@@ -895,6 +899,12 @@ public class SessionMessageQueuePtyIntegrationTests
     {
         await NativePtyDiagnostics.CaptureAsync(client, sessionId, "claude-queue");
         try { await client.KillAsync(sessionId, CancellationToken.None); } catch { /* best effort */ }
+        await DisposeReceiptFixtureAsync(client, sessionId, cwd, transcriptPath);
+    }
+
+    private static async Task DisposeReceiptFixtureAsync(
+        DirectSessionRunnerClient client, Guid sessionId, string cwd, string transcriptPath)
+    {
         await client.DisposeAsync();
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
         {
