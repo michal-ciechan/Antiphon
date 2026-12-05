@@ -36,6 +36,11 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-11 | Repair | CP-9 (-NoBuild) | repair-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | each named class, 0 failed | 10 | 7 |
 | CP-12 | Repair contracts | n/a | client-bundle | `npm --prefix client run build` | R-5 | fresh client bundle | n/a | 3 |
 | CP-13 | Repair contracts | `tests/Antiphon.E2E -> bin-c2248-r2-contracts/` | api-contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-5 | all six API contract cases, 0 failed | 6 | 12 |
+| CP-14 | Round 3 witnesses | `tests/Antiphon.Tests -> bin-c2248-r3-red/` | reservation-red | `/*/Antiphon.Tests.Application/StandingSessionSwitchConcurrencyTests/Recovery_registered_during_reservation_refuses_start_and_preserves_the_complete_retry_prompt` | V-8 | one failure at the expected conflict assertion | 1 | 11 |
+| CP-15 | Round 3 witnesses | CP-14 (-NoBuild) | policy-queue-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep` | V-9 | one failure at the retry assertion | 1 | 2 |
+| CP-16 | Round 3 repair | `tests/Antiphon.Tests -> bin-c2248-r3-green/` | retry-classes | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1 through V-6, V-8, V-9 | all three classes execute, 0 failed | 166 | 14 |
+| CP-17 | Round 3 repair | CP-16 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | all four classes execute, 0 failed | 4 | 5 |
+| CP-18 | Round 3 repair | `tests/Antiphon.Tests.Invariants -> bin-c2248-r3-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
 
 ### Pending positive control
 
@@ -61,3 +66,15 @@ PC-2, pending SourceLanding Mutation. Let the prompt-bearing worker register onl
 PC-3, pending SourceLanding Mutation. Filter out stopped policy generations from the sweep. `Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep` must fail at the retry assertion. Independently, drop the pending result while preserving retry. The same method must fail its pending-outcome assertion.
 
 PC-4, pending SourceLanding Mutation. Restrict the reservation cleanup refusal to providers with a native resume target. `Codex_start_admitted_while_starting_refuses_prompt_when_failure_cleanup_still_owns_the_session` must fail at the cleanup conflict code.
+
+## Round 3 repair
+
+Review `301910bf` reviewed `03793cca9ac37fcef9c73704b18a9ee2bc76c7fc`. CP-14 and CP-15 cover the two new failures. CP-16 repeats the complete CP-9 selection with the new reservation witness. The other original rows retain their historical source and outcomes. CP-17 and CP-18 cover the explicitly named round 3 guards.
+
+| ID | Acceptance | Evidence |
+|---|---|---|
+| V-8 | Recovery registration during reservation makes Start return 409 with the cleanup code. The stopped generation and queue stay intact. Resubmitting after release advances the same conversation and delivers one complete multiline transcript prompt. | CP-14, CP-16 |
+| V-9 | The stopped policy generation resumes with never-attempted WhenIdle input queued. Attempted input still blocks the sweep and Refresh now. The relaunch kills once in total and delivers both complete transcript prompts, including the specific changed-file delta. | CP-15, CP-16 |
+| R-6 | Review the shared reservation and policy gates and run the named category, fixture, plan selection and live-lane guard classes. | Source inspection, CP-17, CP-18 |
+
+The two red witnesses reuse one integration build and the existing PostgreSQL fixture. The green witnesses and four Antiphon.Tests guards also share one build. The server-free fixture guard uses its own project. All execution rows bound their filters by method or class.

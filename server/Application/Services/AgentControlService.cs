@@ -623,6 +623,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (!fresh && !liveAtReservation && sourceId is Guid ownedSource
                 && (resumeSessionId is null || resumeSessionId == ownedSource) && _launchQueue.Owns(ownedSource))
                 await RefuseStartDuringCleanupAsync(ownedSource, hasLaunchBody, resumeSessionId is not null || retryContinuity, ct);
+            if (!liveAtReservation && sourceId is Guid reservationSource && _landBoundary is not null)
+                await _landBoundary.ReachedAsync("standing-start-reservation-ownership", agent.Id, reservationSource, ct);
             if (liveAtReservation || involved.Any(id => _launchQueue.Owns(id)))
             {
                 if (!fresh && previous is not null && previous.Id == sourceId)

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -206,6 +207,7 @@ public class PolicyRefreshServiceTests
     [Test]
     public async Task Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep()
     {
+        const string queuedPrompt = "Keep this pending until the policy session resumes.\nDeliver the complete second line.";
         await using var h = await CreateHarnessAsync();
         await SeedRelaunchReadyAsync(h);
         var queue = h.Provider.GetRequiredService<AgentSessionLaunchQueue>();
@@ -239,6 +241,11 @@ public class PolicyRefreshServiceTests
             stopped.TerminationSource.ShouldBe(SessionTerminationSource.PolicyRefresh);
             stopped.StartedAt.ShouldBe(original.StartedAt);
             stopped.InstructionFileStamp.ShouldBe(original.InstructionFileStamp);
+            await h.Queue.EnqueueAsync(h.SessionId, queuedPrompt, MessageSendMode.WhenIdle, CancellationToken.None);
+            var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == h.SessionId);
+            pending.Body.ShouldBe(queuedPrompt);
+            pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+            pending.DeliveryAttempts.ShouldBe(0);
             (await db.AgentIncidents.AnyAsync(i => i.AgentId == h.AgentId
                 && (i.Kind == AgentIncidentKind.PolicyRefreshed
                     || i.Kind == AgentIncidentKind.PolicyDriftNotified
@@ -249,17 +256,38 @@ public class PolicyRefreshServiceTests
             queue.Unregister(h.SessionId);
         }
 
+        var attempted = await h.SeedPendingMessageAsync("Await the uncertain delivery verdict.", deliveryAttempts: 1);
+        (await SweepAsync(h)).ShouldBe(0);
+        await using (var scope = h.Provider.CreateAsyncScope())
+        {
+            var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
+            var conflict = await Should.ThrowAsync<ConflictException>(
+                () => control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None));
+            conflict.StatusCode.ShouldBe(409);
+            conflict.Code.ShouldBe(PolicyRefreshService.SessionWorkingCode);
+        }
+        await h.Queue.CancelAsync(h.SessionId, attempted, CancellationToken.None);
+
         (await SweepAsync(h)).ShouldBe(1, "releasing the cleanup owner must make the stopped policy relaunch retryable");
         await WaitForLaunchAsync(h);
+        await h.Queue.OnTurnEndAsync(h.SessionId, CancellationToken.None);
         (await SweepAsync(h)).ShouldBe(0);
         h.Adapter.KillCount.ShouldBe(1);
         var adapter = Factory(h).Created.ShouldHaveSingleItem();
         adapter.StartedArgs.ShouldContain("--resume");
-        var prompt = (await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
-            && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync()).ShouldHaveSingleItem();
-        prompt.ShouldNotBeNull();
-        prompt.ShouldContain("board-api");
-        prompt.ShouldContain("AGENTS.md");
+        adapter.KillCount.ShouldBe(0);
+        var resumed = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
+        resumed.StartedAt.ShouldBeGreaterThan(original.StartedAt);
+        resumed.Status.ShouldBe(SessionStatus.Running);
+        var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
+            && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync();
+        prompts.Count.ShouldBe(2);
+        var policyPrompt = prompts.Where(text => text != queuedPrompt).ShouldHaveSingleItem();
+        var boardApi = InstructionBundles.All[InstructionBundles.BoardApi];
+        var expected = ChannelPreamble.WithSessionTag(
+            "[resume-receipt] " + ChannelPreamble.PolicyRefreshResumeBody($"board-api added v{boardApi.Version}; AGENTS.md changed"),
+            h.SessionId);
+        Regex.Replace(policyPrompt!, @"\[resume-receipt:[0-9a-f]{32}\]", "[resume-receipt]").ShouldBe(expected);
         (await db.AgentIncidents.CountAsync(i => i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.PolicyRefreshed))
             .ShouldBe(1);
     }

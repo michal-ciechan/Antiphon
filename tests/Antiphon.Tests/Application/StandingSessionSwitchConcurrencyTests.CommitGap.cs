@@ -96,6 +96,71 @@ public partial class StandingSessionSwitchConcurrencyTests
         adapter.Started.ShouldBeTrue();
     }
 
+    [Test]
+    public async Task Recovery_registered_during_reservation_refuses_start_and_preserves_the_complete_retry_prompt()
+    {
+        const string prompt = "Retry the standing launch after recovery.\nKeep the complete second line.";
+        var adapter = new FakeAgentProtocolAdapter().WithClaudeDialogObservation();
+        var boundary = new ReservationOwnershipBoundary();
+        await using var f = new StandingRecoveryFixture(
+            s => s.AddSingleton<LandDeliveryBoundary>(boundary), adapter);
+        await f.SeedAsync();
+        adapter.RegisterOnStart = f.Harness.Provider.GetRequiredService<AgentSessionRuntime>();
+        adapter.OnSubmitted = async body =>
+        {
+            await BridgeQueueHarness.InsertEntryAsync(f.B.Id, TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow);
+            await BridgeQueueHarness.InsertEntryAsync(f.B.Id, TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        };
+
+        await using var db = f.Db();
+        var original = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+        boundary.Claim = id =>
+        {
+            id.ShouldBe(f.B.Id);
+            f.Harness.LaunchQueue.TryRegister(id).ShouldBeTrue();
+        };
+        var request = new StartAgentRequest(Prompt: prompt);
+        try
+        {
+            var conflict = await Should.ThrowAsync<ConflictException>(() => f.StartAsync(request));
+            conflict.StatusCode.ShouldBe(409);
+            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            f.Harness.LaunchQueue.Owns(f.B.Id).ShouldBeTrue();
+            var stopped = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+            stopped.StartedAt.ShouldBe(original.StartedAt);
+            stopped.Status.ShouldBe(SessionStatus.Stopped);
+            adapter.Started.ShouldBeFalse();
+            (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == f.B.Id)).ShouldBeFalse();
+        }
+        finally
+        {
+            f.Harness.LaunchQueue.Unregister(f.B.Id);
+        }
+
+        (await f.StartAsync(request)).PersistentSessionId.ShouldBe(f.B.Id.ToString("D"));
+        await f.IdleAsync();
+        var resumed = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+        resumed.StartedAt.ShouldBeGreaterThan(original.StartedAt);
+        resumed.Status.ShouldBe(SessionStatus.Running);
+        (await db.TranscriptEntries.Where(t => t.AgentSessionId == f.B.Id && t.Kind == TranscriptKinds.UserPrompt)
+            .Select(t => t.Text).ToListAsync()).ShouldBe([prompt]);
+    }
+
+    private sealed class ReservationOwnershipBoundary : LandDeliveryBoundary
+    {
+        public Action<Guid>? Claim { get; set; }
+
+        public override Task ReachedAsync(string boundary, Guid agentId, Guid sessionId, CancellationToken ct)
+        {
+            if (boundary == "standing-start-reservation-ownership" && Claim is { } claim)
+            {
+                Claim = null;
+                claim(sessionId);
+            }
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class ClaimBeforeInteractiveCommit : SaveChangesInterceptor
     {
         public Action? Claim { get; set; }
