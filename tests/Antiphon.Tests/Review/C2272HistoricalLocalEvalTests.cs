@@ -194,7 +194,9 @@ public sealed class C2272HistoricalLocalEvalTests
             AssertScore(live, eval.EvalId, run.Id, captured.State);
             AssertScore(replay, eval.EvalId, run.Id, captured.State);
             replay.Cases[0].Checks.ShouldBe(live.Cases[0].Checks);
-            live.CostUsd.ShouldBe(run.CostUsd);
+            live.CostUsd.ShouldBe(run.CostActualUsd);
+            run.CostEstimatedUsd.ShouldBe(run.Nodes.Single(node => node.NodeId == "reviewer").CostUsd);
+            run.CostUsd.ShouldBe(live.CostUsd + run.CostEstimatedUsd);
             live.SavedUsd.ShouldBe(run.CacheSavedUsd);
             live.SavedUsd.ShouldBe(0m);
             var emptyScore = ReviewEvals.Score(pilot, captured.State with { Findings = [] });
@@ -208,6 +210,8 @@ public sealed class C2272HistoricalLocalEvalTests
             (await db.ReviewRuns.CountAsync(ct)).ShouldBe(1);
             var storedNodes = await db.ReviewNodeExecutions.AsNoTracking().Where(n => n.RunId == run.Id)
                 .OrderBy(n => n.Sequence).ToListAsync(ct);
+            storedNodes.Single(n => n.NodeId == "reviewer").CostBasis.ShouldBe("api-equivalent");
+            live.CostUsd.ShouldBe(storedNodes.Where(n => n.ItemKey is null).Sum(n => n.CostUsd));
             var packs = ReviewWalk.Output<PacksOutput>(storedNodes.Single(n => n.NodeId == "packs")).ShouldNotBeNull();
             packs.Packs.ShouldHaveSingleItem().Hash.ShouldBe(reviewer.PackHash);
             var selected = ReviewWalk.Output<SelectOutput>(storedNodes.Single(n => n.NodeId == "select")).ShouldNotBeNull();
@@ -270,8 +274,11 @@ public sealed class C2272HistoricalLocalEvalTests
                 bundle.Version,
                 bundleSha256 = Hash(bundleBytes),
                 externalModelSpendUsd = 0m,
-                scriptedReportedCostUsd = live.CostUsd,
-                scriptedCostPerConfirmedCatchUsd = live.CostUsd / live.Passed,
+                scriptedEvalCostUsd = live.CostUsd,
+                scriptedGraphCostUsd = run.CostUsd,
+                scriptedGraphCostActualUsd = run.CostActualUsd,
+                scriptedGraphCostEstimatedUsd = run.CostEstimatedUsd,
+                scriptedGraphCostPerConfirmedCatchUsd = run.CostUsd / live.Passed,
                 savedUsd = live.SavedUsd,
                 recall = new { caught = 1, labelled = 1, defectClass = "checkpoint guard coverage" },
                 falsePositives = 0,

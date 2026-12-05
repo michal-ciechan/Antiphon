@@ -72,6 +72,7 @@ cases and show missing cases. Adjudicate each unmatched retained finding by its
 key as a false positive, an additional valid finding, a duplicate or unresolved.
 The pilot asserts that its one retained finding matches and leaves zero
 unmatched findings. It also scores an in-memory copy with no findings to prove
-the same label fails at recall `0/1`. Keep scripted dollar figures separate
-from billed spend. Cost per confirmed catch is undefined when there are no
-confirmed catches.
+the same label fails at recall `0/1`. For this pilot, the eval score carries
+the scripted decision and verifier subtotal. The run detail adds the reviewer's
+API-equivalent estimate. Evidence records both amounts and zero billed spend.
+Cost per confirmed catch is undefined when there are no confirmed catches.
