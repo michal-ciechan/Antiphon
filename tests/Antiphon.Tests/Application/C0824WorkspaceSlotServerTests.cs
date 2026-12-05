@@ -718,14 +718,16 @@ public sealed class C0824WorkspaceSlotServerTests
 
         var journal = new RunnerWorkspaceRemovalJournal(Path.Combine(world.Root, "removal-journal"),
             world.Rig.Host.StoreId.ToString("D"));
-        void InstallUseGate()
+        void EnableQuarantineRecovery()
         {
+            world.RunnerSettings.WorkspaceSlots.ScheduledExecute = true;
+            world.RunnerSettings.WorkspaceSlots.ColdResetSchedule = "Off";
             var gate = new RunnerWorkspaceUseGate(journal);
             gate.CompleteCensus();
             world.Workspace.WorkspaceUseGate = gate;
         }
 
-        InstallUseGate();
+        EnableQuarantineRecovery();
         world.RunnerSettings.WorkspaceSlots.LingerRetries = 0;
         PhoneHomeFrame? release = null;
         world.Intercept = frame =>
@@ -738,7 +740,7 @@ public sealed class C0824WorkspaceSlotServerTests
         async Task RestartAndReplayAsync()
         {
             world.StartRunner();
-            InstallUseGate();
+            EnableQuarantineRecovery();
             var reply = await world.Runner.DispatchAsync(release.ShouldNotBeNull() with { RequestId = Guid.NewGuid() }, ct);
             reply.Kind.ShouldBe(PhoneHomeFrameKind.Result);
             reply.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotReleaseResponse>(PhoneHomeFraming.Json)!
