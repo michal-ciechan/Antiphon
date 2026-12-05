@@ -227,8 +227,7 @@ public class LinuxCgroupCustodyTests
         (await launch).ChildPid.ShouldBe(proof.Pid);
         var daemon = await WaitForPidFileAsync(daemonPidFile);
         await world.WaitForRootExitAsync();
-        await LiveFixtureText.WaitForTextAsync(daemonNonce, static text => text.Trim() == "ready",
-            TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100), cancellationToken: payloadTimeout.Token);
+        (await LiveFixtureText.ReadPublishedAsync(daemonNonce)).Trim().ShouldBe("ready");
         SessionIdOf(daemon).ShouldBe(daemon);
         var draining = await world.CustodyAsync();
         draining.State.ShouldBe(VerificationCustodyState.Draining);

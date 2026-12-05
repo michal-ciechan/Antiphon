@@ -65,7 +65,7 @@ public class CheckCompactionWorkerLifetimeTests
             catch (OperationCanceledException)
             {
                 throw new TimeoutException(
-                    $"unowned root was still running after {CheckCompactionFixture.ReadyBudget}.{Environment.NewLine}{worker.Describe()}");
+                    $"unowned root was still running after {CheckCompactionFixture.ReadyBudget}.{Environment.NewLine}{await worker.DescribeAsync()}");
             }
 
             worker.Process.WaitForExit();

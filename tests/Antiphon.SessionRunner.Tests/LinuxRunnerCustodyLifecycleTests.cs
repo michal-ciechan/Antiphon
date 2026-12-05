@@ -4,6 +4,7 @@ using System.Text.Json;
 using Antiphon.Agents.Pty;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -441,17 +442,10 @@ public sealed class LinuxRunnerCustodyLifecycleTests
 
         public async Task WaitForDescendantAsync()
         {
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
-            while (DateTime.UtcNow < deadline)
-            {
-                if (File.Exists(DescendantPath) && int.TryParse((await File.ReadAllTextAsync(DescendantPath)).Trim(), out var pid) && pid > 0)
-                {
-                    DescendantPid = pid;
-                    return;
-                }
-                await Task.Delay(100);
-            }
-            throw new System.TimeoutException("descendant pid was not published");
+            var text = await LiveFixtureText.WaitForTextAsync(DescendantPath,
+                static value => value.EndsWith('\n') && int.TryParse(value, out var pid) && pid > 0,
+                TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100));
+            DescendantPid = int.Parse(text);
         }
 
         public async Task WaitForRootExitAsync()

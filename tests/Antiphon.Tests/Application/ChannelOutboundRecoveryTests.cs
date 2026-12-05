@@ -882,7 +882,7 @@ public sealed class ChannelOutboundRecoveryTests
                         + $"screenHasTask={buffer.Buffer.Contains(DelegationReportFormatter.TaskMarker(nativeTaskId))}; "
                         + $"screenHasReady={buffer.Buffer.Contains("Fake Grok ready")}; "
                         + $"screenHasToolFailure={buffer.Buffer.Contains("Outbound tool failed")}; "
-                        + $"inputShape={(File.Exists(nativeInputShape) ? await File.ReadAllTextAsync(nativeInputShape) : "absent")}; "
+                        + $"inputShape={(File.Exists(nativeInputShape) ? await LiveFixtureText.ReadWithRetryAsync(nativeInputShape) : "absent")}; "
                         + $"queuedTask={nativeTaskId:D}");
                 }
                 (await ReadNativeGateAsync(workerGate + ".held", nativeWatchdog.Token))
@@ -1574,7 +1574,7 @@ public sealed class ChannelOutboundRecoveryTests
                 + $"baseline={attempted.LastDeliveryBaselineSequence}; "
                 + $"nativeExact={observed.Entries.Where(e => e.Kind == TranscriptKinds.UserPrompt && e.Text?.Contains(probeText) == true).All(e => PromptSubmissionMatch.IsCompleteIn(probeText, e.Text))}; "
                 + $"screenHasProbe={buffer.Buffer.Contains(probeText)}; "
-                + $"inputShape={(inputShapePath is not null && File.Exists(inputShapePath) ? await File.ReadAllTextAsync(inputShapePath) : "absent")}", ex);
+                + $"inputShape={(inputShapePath is not null && File.Exists(inputShapePath) ? await LiveFixtureText.ReadWithRetryAsync(inputShapePath) : "absent")}", ex);
         }
         using var probeWatchdog = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (true)
