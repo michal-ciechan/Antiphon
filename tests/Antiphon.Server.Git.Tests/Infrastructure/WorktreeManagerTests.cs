@@ -159,7 +159,8 @@ public class WorktreeManagerSafetyTests
 [Category("GitIntegration")]
 [Category("Integration")]
 // CARD-1421 git lane: every child here, the manager's and the fixture's, is git in a repository the fixture owns.
-// The one test whose git runs a non-git child (a smudge filter through the shell) is WorktreeManagerFilterChildTests.
+// The tests whose git runs a non-git child (a smudge filter through the shell, a push into a local bare remote,
+// which runs git-receive-pack through `sh -c`) are WorktreeManagerFilterChildTests.
 [ParallelLimiter<Antiphon.Tests.TestHelpers.GitProcessSpawnLimit>]
 [Category("Slow")]
 public class WorktreeManagerGitIntegrationTests
@@ -1013,13 +1014,6 @@ public class WorktreeManagerGitIntegrationTests
             }
         }
 
-        private static readonly Lazy<string> EmptyGlobalConfig = new(() =>
-        {
-            var path = Path.Combine(Path.GetTempPath(), $"antiphon-worktree-tests-empty-{Environment.ProcessId}.gitconfig");
-            File.WriteAllText(path, "[user]\n\tname = Antiphon Tests\n\temail = tests@antiphon.local\n");
-            return path;
-        });
-
         private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
             string workingDirectory,
             string fileName,
@@ -1038,10 +1032,8 @@ public class WorktreeManagerGitIntegrationTests
 
             foreach (var argument in arguments)
                 psi.ArgumentList.Add(argument);
-            // The fixture's own git reads no user config (hooks, signing, fsmonitor would start non-git children)
-            // and starts no auto-maintenance child.
-            psi.Environment["GIT_CONFIG_GLOBAL"] = EmptyGlobalConfig.Value;
-            psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            // The fixture's own git starts no auto-maintenance child (as the manager's git does not). Config is the
+            // host's for both sides alike, as for every git-lane class.
             Antiphon.Server.Application.Services.ServerGitProcess.DisableAutoMaintenance(psi);
 
             using var process = Process.Start(psi)
@@ -1086,8 +1078,9 @@ public class WorktreeManagerGitIntegrationTests
 }
 
 /// <summary>
-/// CARD-1421 strict lane: the worktree test whose git starts a non-git child (a smudge filter run through the shell),
-/// kept apart so the rest of the manager's git integration tests share the git-only lane.
+/// CARD-1421 strict lane: the worktree tests whose git starts a non-git child (a smudge filter run through the shell,
+/// a push into a local bare remote through `sh -c git-receive-pack`), kept apart so the rest of the manager's git
+/// integration tests share the git-only lane.
 /// </summary>
 [Category("GitIntegration")]
 [Category("Integration")]
