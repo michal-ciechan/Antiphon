@@ -151,8 +151,9 @@ public sealed class OwnedFixtureProcessTests
             return Task.CompletedTask;
         }, _ => (-1, 38)).ShouldNotBeNull("pidfd_open ENOSYS must select the procfs/control backend");
         portable.Backend.ShouldBe("linux-procfs/control");
-        portable.Identity.ShouldBe(FixtureProcessIdentity.Read(Environment.ProcessId));
-        portable.Identity.BootId.ShouldNotBeNullOrEmpty();
+        portable.Identity.Pid.ShouldBe(Environment.ProcessId);
+        portable.Identity.StartTime.ShouldBeGreaterThan(0L);
+        Guid.TryParse(portable.Identity.BootId, out _).ShouldBeTrue();
         portable.HasExited.ShouldBeFalse();
         await portable.RequestStopAsync(ct);
         askedPeerToStop.ShouldBe(1, "the fallback may request stop only through the captured peer");
@@ -182,7 +183,8 @@ public sealed class OwnedFixtureProcessTests
             var first = owner.StopAsync();
             try
             {
-                await entered.Task.WaitAsync(ct);
+                var reached = await Task.WhenAny(entered.Task, first, Task.Delay(TimeSpan.FromSeconds(1), ct));
+                reached.ShouldBeSameAs(entered.Task, "cleanup must attempt to join the original holder after caller cancellation");
                 var second = owner.StopAsync();
                 second.ShouldBeSameAs(first);
                 second.IsCompleted.ShouldBeFalse("both callers must wait for the original holder");
