@@ -392,6 +392,7 @@ public class AgentTaskPoolTests
             OwnerAttempt = 1,
         }, workspace.Path, new() { SourceCapture = _ => CheckpointFixtures.CleanSource() });
         using var slots = new PidIdempotentSlotHandler();
+        using var holder = System.Diagnostics.Process.GetCurrentProcess();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var poll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -416,7 +417,9 @@ public class AgentTaskPoolTests
             OwnerHandler = handler,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = driver,
-            Slots = new CheckpointTool.BuildSlotClient(slots, "http://slots.test/build-slots"),
+            Slots = new CheckpointTool.BuildSlotClient(slots, "http://slots.test/build-slots", pid: holder.Id,
+                processStartUtc: holder.StartTime.ToUniversalTime().ToString("O"),
+                owner: (task.Id.ToString("D"), sessionId.ToString("D"))),
             Delay = (_, ct) =>
             {
                 if (Interlocked.Increment(ref delays) == 1)
@@ -427,7 +430,8 @@ public class AgentTaskPoolTests
         });
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            (await Task.WhenAny(entered.Task, execute).WaitAsync(TimeSpan.FromSeconds(5)))
+                .ShouldBe(entered.Task, "the granted slot must reach the row driver before requeue");
             slots.LiveCount.ShouldBe(1);
             await using (var scope = provider.CreateAsyncScope())
                 await scope.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(task.Id, CancellationToken.None);
