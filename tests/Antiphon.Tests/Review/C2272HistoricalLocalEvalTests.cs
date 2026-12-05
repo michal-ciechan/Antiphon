@@ -195,11 +195,16 @@ public sealed class C2272HistoricalLocalEvalTests
             AssertScore(replay, eval.EvalId, run.Id, captured.State);
             var zeroCostScore = replay with { CostUsd = 0m, Cases = [replay.Cases[0] with { CostUsd = 0m }] };
             var zeroCostState = captured.State with { CostUsd = 0m };
-            Should.Throw<ShouldAssertException>(() => AssertScore(zeroCostScore, eval.EvalId, run.Id, zeroCostState));
+            Should.Throw<ShouldAssertException>(() => AssertScore(zeroCostScore, eval.EvalId, run.Id, zeroCostState))
+                .Message.ShouldContain("Scripted actual eval cost");
             replay.Cases[0].Checks.ShouldBe(live.Cases[0].Checks);
+            run.Nodes.Single(node => node.NodeId == "categorise").CostUsd.ShouldBe(0.0007m, "Scripted categorisation charge");
+            run.Nodes.Single(node => node.NodeId == "select").CostUsd.ShouldBe(0.0006m, "Scripted selection charge");
+            run.Nodes.Single(node => node.NodeId == "verify").CostUsd.ShouldBe(0.0010m, "Scripted verification charge");
             live.CostUsd.ShouldBe(run.CostActualUsd);
             run.CostEstimatedUsd.ShouldBe(run.Nodes.Single(node => node.NodeId == "reviewer").CostUsd);
             run.CostUsd.ShouldBe(live.CostUsd + run.CostEstimatedUsd);
+            run.CostUsd.ShouldBe(0.0223m, "Run detail total including the API-equivalent reviewer estimate");
             live.SavedUsd.ShouldBe(run.CacheSavedUsd);
             live.SavedUsd.ShouldBe(0m);
             var emptyScore = ReviewEvals.Score(pilot, captured.State with { Findings = [] });
@@ -397,6 +402,7 @@ public sealed class C2272HistoricalLocalEvalTests
     {
         (score.EvalId, score.Suite, score.Passed, score.Failed, score.Pending).ShouldBe((evalId, Suite, 1, 0, 0));
         (score.Recall, score.Noise, score.CostUsd, score.SavedUsd).ShouldBe((1d, 0, state.CostUsd, state.SavedUsd));
+        score.CostUsd.ShouldBe(0.0023m, "Scripted actual eval cost from categorisation, selection and verification");
         var only = score.Cases.ShouldHaveSingleItem();
         (only.Case, only.RunId, only.State, only.Recall, only.Noise, only.CostUsd, only.SavedUsd)
             .ShouldBe((Pilot, runId, "scored", 1d, 0, state.CostUsd, state.SavedUsd));
