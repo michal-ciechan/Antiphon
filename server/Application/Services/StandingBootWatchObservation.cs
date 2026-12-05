@@ -96,10 +96,10 @@ internal sealed record StandingBootWatchObservation(
             return observation;
 
         var clock = BootReplyWatch.LaunchClock(session);
-        if (await BootReplyWatch.HasModelReplySinceAsync(db, session.Id, clock, ct))
+        if (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), session.Id, clock, ct))
             return observation with { ReplyObserved = true };
 
-        var turn = await BootReplyWatch.LoadPromptTurnAsync(db, session.Id, clock, ct);
+        var turn = await BootReplyWatch.LoadPromptTurnAsync(new BootReplyStore(db), session.Id, clock, ct);
         return observation with
         {
             ReplyObserved = false,

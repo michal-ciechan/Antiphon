@@ -63,6 +63,8 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
                 services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                services.AddScoped<IRowLocks, EfRowLocks>();
+                services.AddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
                 services.AddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
                 services.AddScoped<CardWorktreeCleanupService>();
                 services.AddSingleton(Options.Create(Residue));

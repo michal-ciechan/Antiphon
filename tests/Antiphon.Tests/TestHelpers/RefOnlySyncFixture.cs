@@ -17,7 +17,7 @@ internal sealed class RefOnlySyncFixture : IAsyncDisposable
     public AppDbContext Db { get; private init; } = null!;
     public TaskRefWorkspaceBinding Binding { get; private init; } = null!;
     public AgentTask Task => Git.Task;
-    public TaskWorkspaceContextResolver Contexts => new(Db);
+    public TaskWorkspaceContextResolver Contexts => new(new TaskWorkspaceContextStore(Db), new EfUnitOfWork(Db), new EfRowLocks(Db));
     public string Identity => Task.WorktreePath!;
 
     public static async Task<RefOnlySyncFixture> CreateAsync(bool modern = false, bool producerSeed = false)

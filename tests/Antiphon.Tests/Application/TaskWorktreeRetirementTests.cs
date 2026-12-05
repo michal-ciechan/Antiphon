@@ -604,7 +604,7 @@ public sealed class TaskWorktreeRetirementTests
             var settings = Options.Create(new WorktreeResidueSettings { MinSettledMinutes = 120, MaxActionsPerRun = 25, RunResultPageSize = 50 });
             var git = Options.Create(new GitSettings { WorktreeBasePath = root, DefaultBranch = "master" });
             return new TaskWorktreeRetirementService(new TaskWorktreeRetirementStore(db),
-                new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(db), TimeProvider.System, settings, git,
+                new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), TimeProvider.System, settings, git,
                 NullLogger<TaskWorktreeRetirementService>.Instance);
         }
 

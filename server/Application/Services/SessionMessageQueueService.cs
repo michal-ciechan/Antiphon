@@ -5205,7 +5205,7 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await BootReplyWatch.TryArmAsync(
-                db, sessionId, _delegationSettings.BootModelWaitDeadlineMinutes, ct);
+                new BootReplyStore(db), sessionId, _delegationSettings.BootModelWaitDeadlineMinutes, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

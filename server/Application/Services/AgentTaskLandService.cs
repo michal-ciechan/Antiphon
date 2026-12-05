@@ -516,7 +516,7 @@ public sealed class AgentTaskLandService
 
         if (task.DesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || task.TaskRefWorkspaceBindingId is not null)
         {
-            try { await new TaskWorkspaceContextResolver(_db).ResolveAsync(task, ct); }
+            try { await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveAsync(task, ct); }
             catch (ConflictException ex)
             {
                 await RefuseAsync(task, ex.Code!, ct);

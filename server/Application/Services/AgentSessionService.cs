@@ -1,4 +1,4 @@
-﻿using Antiphon.Agents.Pty;
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -4242,7 +4242,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             {
                 if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
                 {
-                    var context = await new TaskWorkspaceContextResolver(db).RequireRemoteExecutionAsync(task, ct);
+                    var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RequireRemoteExecutionAsync(task, ct);
                     if (task.AgentSessionId != session.Id || session.RunnerId != task.RunnerId
                         || session.RunnerCwd != context.ExecutionDirectory || session.RunnerStoreId is null)
                         throw new ConflictException("The session has no bound remote execution custody.",

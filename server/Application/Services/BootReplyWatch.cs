@@ -1,10 +1,7 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using NpgsqlTypes;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -82,29 +79,6 @@ internal static class BootReplyWatch
     internal const string ReplyExistsTag = "rt.boot-reply.exists";
 
     /// <summary>
-    /// CARD-1403 S1 (D-4): the reply predicate, once, over any number of (session, clock) pairs.
-    /// A row answers when it is one of the five <see cref="IsModelReply"/> kinds, at or after its
-    /// session's clock (<c>Timestamp ?? CreatedAt</c>), and not inside a Grok rules turn
-    /// (<c>RulesPromptSequence &lt; Sequence &lt;= RulesTurnEndSequence</c>, open-ended while the
-    /// turn has not ended). The kinds stay literal: a parameterized list hides the index filter.
-    /// </summary>
-    private const string ReplySinceSql = $"""
-        SELECT p."SessionId" AS "Value"
-        FROM unnest(@sessionIds, @clocks) AS p("SessionId", "Clock")
-        WHERE EXISTS (
-            SELECT 1 FROM "TranscriptEntries" AS t
-            WHERE t."AgentSessionId" = p."SessionId"
-              AND COALESCE(t."Timestamp", t."CreatedAt") >= p."Clock"
-              AND t."Kind" IN ('{TranscriptKinds.AssistantText}', '{TranscriptKinds.Thinking}',
-                  '{TranscriptKinds.ToolCall}', '{TranscriptKinds.ToolResult}', '{TranscriptKinds.TurnEnd}')
-              AND NOT EXISTS (
-                  SELECT 1 FROM "SessionQueuedMessages" AS m
-                  WHERE m."AgentSessionId" = p."SessionId" AND m."RulesRefreshKey" IS NOT NULL
-                    AND m."RulesPromptSequence" IS NOT NULL AND t."Sequence" > m."RulesPromptSequence"
-                    AND (m."RulesTurnEndSequence" IS NULL OR t."Sequence" <= m."RulesTurnEndSequence")))
-        """;
-
-    /// <summary>
     /// Cheap EXISTS: has the model produced anything on this session since
     /// <paramref name="clock"/>? The sweep's self-heal must ask this BEFORE loading rows — every
     /// healthy session after its first answer has null watch columns forever, and pulling every
@@ -112,29 +86,17 @@ internal static class BootReplyWatch
     /// A one-pair call of <see cref="HasModelReplySinceBatchAsync"/>, so the predicate has one source.
     /// </summary>
     internal static async Task<bool> HasModelReplySinceAsync(
-        AppDbContext db, Guid sessionId, DateTime clock, CancellationToken ct) =>
-        (await HasModelReplySinceBatchAsync(db, [(sessionId, clock)], ct)).Contains(sessionId);
+        IBootReplyStore store, Guid sessionId, DateTime clock, CancellationToken ct) =>
+        (await HasModelReplySinceBatchAsync(store, [(sessionId, clock)], ct)).Contains(sessionId);
 
     /// <summary>
     /// CARD-1403 S1: the sessions among <paramref name="sessions"/> the model has answered since
     /// their own clock, in ONE command however many sessions are asked about. Not cached (D-4):
     /// the rules-turn columns are stamped by another writer, so yesterday's answer is not proof.
     /// </summary>
-    internal static async Task<IReadOnlySet<Guid>> HasModelReplySinceBatchAsync(
-        AppDbContext db, IReadOnlyCollection<(Guid SessionId, DateTime Clock)> sessions, CancellationToken ct)
-    {
-        if (sessions.Count == 0) return new HashSet<Guid>();
-        var ids = new NpgsqlParameter("sessionIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
-        {
-            Value = sessions.Select(s => s.SessionId).ToArray()
-        };
-        var clocks = new NpgsqlParameter("clocks", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
-        {
-            Value = sessions.Select(s => s.Clock).ToArray()
-        };
-        return (await db.Database.SqlQueryRaw<Guid>(ReplySinceSql, ids, clocks)
-            .TagWith(ReplyExistsTag).ToListAsync(ct)).ToHashSet();
-    }
+    internal static Task<IReadOnlySet<Guid>> HasModelReplySinceBatchAsync(
+        IBootReplyStore store, IReadOnlyCollection<(Guid SessionId, DateTime Clock)> sessions, CancellationToken ct) =>
+        store.FindAnsweredAsync(sessions, ct);
 
     internal enum Status
     {
@@ -207,36 +169,32 @@ internal static class BootReplyWatch
     /// still-silent session therefore restarts the wait, which is right: it is a new request.</para>
     /// </summary>
     internal static async Task<BootTurn?> LoadBootTurnAsync(
-        AppDbContext db, Guid sessionId, DateTime clock, CancellationToken ct)
+        IBootReplyStore store, Guid sessionId, DateTime clock, CancellationToken ct)
     {
-        if (await GrokRulesUnsettledAsync(db, sessionId, ct)) return null;
+        if (await store.GrokRulesUnsettledAsync(sessionId, ct)) return null;
         // EXISTS first: do not load Sequence/Kind/Text/At for every row since the clock just to
         // discover the session already answered. Text is loaded only for the prompt rows the
         // housekeeping check actually needs.
-        if (await HasModelReplySinceAsync(db, sessionId, clock, ct))
+        if (await HasModelReplySinceAsync(store, sessionId, clock, ct))
             return null;
 
-        return (await LoadPromptTurnAsync(db, sessionId, clock, ct))?.Turn;
+        return (await LoadPromptTurnAsync(store, sessionId, clock, ct))?.Turn;
     }
 
-    private static Task<bool> GrokRulesUnsettledAsync(AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        db.AgentSessions.AnyAsync(s => s.Id == sessionId
-            && (s.GrokRulesState == GrokRulesState.Pending || s.GrokRulesState == GrokRulesState.Failed), ct);
-
     /// <summary>
-    /// CARD-1156: the same predicate as <see cref="LoadBootTurnAsync(AppDbContext, Guid, DateTime, CancellationToken)"/>
+    /// CARD-1156: the same predicate as <see cref="LoadBootTurnAsync(IBootReplyStore, Guid, DateTime, CancellationToken)"/>
     /// over a row the caller already loaded (the standing boot writer's locked row), so the Grok
     /// rules gate reads the row instead of costing its own round trip.
     /// </summary>
     internal static async Task<BootTurn?> LoadBootTurnAsync(
-        AppDbContext db, AgentSession session, DateTime clock, CancellationToken ct)
+        IBootReplyStore store, AgentSession session, DateTime clock, CancellationToken ct)
     {
         if (session.GrokRulesState is GrokRulesState.Pending or GrokRulesState.Failed)
             return null;
-        if (await HasModelReplySinceAsync(db, session.Id, clock, ct))
+        if (await HasModelReplySinceAsync(store, session.Id, clock, ct))
             return null;
 
-        return (await LoadPromptTurnAsync(db, session.Id, clock, ct))?.Turn;
+        return (await LoadPromptTurnAsync(store, session.Id, clock, ct))?.Turn;
     }
 
     /// <summary>
@@ -245,17 +203,9 @@ internal static class BootReplyWatch
     /// <see cref="HasModelReplySinceAsync"/>; this reads only prompt rows.
     /// </summary>
     internal static async Task<PromptTurn?> LoadPromptTurnAsync(
-        AppDbContext db, Guid sessionId, DateTime clock, CancellationToken ct)
+        IBootReplyStore store, Guid sessionId, DateTime clock, CancellationToken ct)
     {
-        var prompts = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && (t.Timestamp ?? t.CreatedAt) >= clock
-                && (t.Kind == TranscriptKinds.UserPrompt
-                    || t.Kind == TranscriptKinds.QueuedUserPrompt))
-            .Where(t => t.Text == null || !t.Text.StartsWith("[antiphon-grok-rules:"))
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Sequence, t.Kind, t.Text, At = t.Timestamp ?? t.CreatedAt, t.CreatedAt })
-            .ToListAsync(ct);
+        var prompts = await store.ReadPromptsAsync(sessionId, clock, ct);
         if (prompts.Count == 0)
             return null;
 
@@ -322,9 +272,9 @@ internal static class BootReplyWatch
     /// disarms it on the same pass.
     /// </param>
     internal static async Task<DateTime?> TryArmAsync(
-        AppDbContext db, Guid sessionId, int deadlineMinutes, CancellationToken ct, bool replyChecked = false)
+        IBootReplyStore store, Guid sessionId, int deadlineMinutes, CancellationToken ct, bool replyChecked = false)
     {
-        var session = await db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindTrackedSessionAsync(sessionId, ct);
         if (session is null)
             return null;
 
@@ -350,10 +300,10 @@ internal static class BootReplyWatch
 
         var clock = LaunchClock(session);
         var boot = !replyChecked
-            ? await LoadBootTurnAsync(db, sessionId, clock, ct)
-            : await GrokRulesUnsettledAsync(db, sessionId, ct)
+            ? await LoadBootTurnAsync(store, sessionId, clock, ct)
+            : await store.GrokRulesUnsettledAsync(sessionId, ct)
                 ? null
-                : (await LoadPromptTurnAsync(db, sessionId, clock, ct))?.Turn;
+                : (await LoadPromptTurnAsync(store, sessionId, clock, ct))?.Turn;
         if (boot is null)
         {
             session.BootPromptSequence = null;
@@ -371,9 +321,9 @@ internal static class BootReplyWatch
     /// the sweep sees it answered — the three disarm conditions CARD-0312 S1 names. The caller owns
     /// <c>SaveChangesAsync</c>; a session row that is already clear costs one no-op update.
     /// </summary>
-    internal static async Task DisarmAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
+    internal static async Task DisarmAsync(IBootReplyStore store, Guid sessionId, CancellationToken ct)
     {
-        var session = await db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindTrackedSessionAsync(sessionId, ct);
         if (session is null || (session.BootPromptSequence is null && session.BootReplyDueAt is null))
             return;
         session.BootPromptSequence = null;
@@ -386,16 +336,13 @@ internal static class BootReplyWatch
     /// <see cref="Status.Overdue"/> — the live stream is not a reliable clock (CARD-0055).
     /// </summary>
     internal static async Task<Status> EvaluateSessionAsync(
-        AppDbContext db, AgentSession session, DateTime now, CancellationToken ct)
+        IBootReplyStore store, AgentSession session, DateTime now, CancellationToken ct)
     {
         if (session.BootPromptSequence is not long sequence || session.BootReplyDueAt is null)
             return Status.Disarmed;
 
-        var rows = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == session.Id && t.Sequence > sequence)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new Row(t.Sequence, t.Kind))
-            .ToListAsync(ct);
+        var rows = (await store.ReadTailAsync(session.Id, sequence, ct))
+            .Select(row => new Row(row.Sequence, row.Kind)).ToList();
         return Evaluate(session.BootPromptSequence, session.BootReplyDueAt, now, rows);
     }
 

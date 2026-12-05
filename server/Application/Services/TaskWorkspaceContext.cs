@@ -1,15 +1,14 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
-public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspaceContextReader, ICurrentTaskWorkspaceReader
+public sealed class TaskWorkspaceContextResolver(
+    ITaskWorkspaceContextStore store, IUnitOfWork work, IRowLocks rowLocks) : ITaskWorkspaceContextReader, ICurrentTaskWorkspaceReader
 {
     internal Task<bool> MatchesParkAsync(AgentTask task, AgentTaskPark park, bool resumed, CancellationToken ct) =>
         SettlementSyncWorkspaceSnapshot.MatchesParkAsync(this, task, park, resumed, ct);
@@ -24,12 +23,11 @@ public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspa
             || string.IsNullOrWhiteSpace(context.ExecutionDirectory)
             || context.ExecutionDirectory.Any(char.IsControl) || task.AgentSessionId is null)
             throw Refuse("ref_only_execution_binding_required");
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == task.AgentSessionId, ct);
+        var session = await store.ReadSessionAsync(task.AgentSessionId, ct);
         if (session is null || session.RunnerId != task.RunnerId
             || session.RunnerStoreId is null || session.RunnerStoreId == Guid.Empty
             || session.StartedAt == default || session.RunnerCwd != context.ExecutionDirectory
-            || !await db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == task.Id
-                && t.AgentSessionId == task.AgentSessionId && t.AgentId == task.AgentId, ct))
+            || !await store.HasExecutionOwnerAsync(task, ct))
             throw Refuse("ref_only_execution_binding_required");
         return context;
     }
@@ -37,7 +35,7 @@ public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspa
     /// <summary>Re-read the persisted owner after an I/O/lease gap; a caller's stale row is never authority.</summary>
     public async Task<TaskWorkspaceContext> ResolveCurrentAsync(AgentTask task, CancellationToken ct)
     {
-        var current = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == task.Id, ct);
+        var current = await store.ReadTaskAsync(task.Id, ct);
         if (current is null || current.DesktopWorkspaceKind != task.DesktopWorkspaceKind
             || current.TaskRefWorkspaceBindingId != task.TaskRefWorkspaceBindingId
             || current.RepoPath != task.RepoPath || current.WorktreePath != task.WorktreePath
@@ -68,7 +66,7 @@ public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspa
             throw Refuse("ref_only_repository_required");
         if (task.TaskRefWorkspaceBindingId is not Guid id || id == Guid.Empty)
             throw Refuse("ref_only_binding_required");
-        var binding = await db.TaskRefWorkspaceBindings.AsNoTracking().SingleOrDefaultAsync(b => b.Id == id, ct);
+        var binding = await store.ReadBindingAsync(id, ct);
         if (binding is null)
             throw Refuse("ref_only_binding_identity_mismatch");
         if (binding.TaskId != task.Id)
@@ -129,24 +127,20 @@ public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspa
             || !GitObjectId.IsFull(task.WorktreeBaseSha) || string.IsNullOrWhiteSpace(task.WorktreeBaseRef)
             || task.WorktreeBaseSource == WorktreeBaseSource.Unset || !Enum.IsDefined(task.WorktreeBaseSource))
             throw Refuse("ref_only_selected_base_required");
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE", ct);
-        var persisted = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, ct);
+        await using var transaction = await work.BeginAsync(ct);
+        await rowLocks.LockAsync<AgentTask>(task.Id, ct);
+        var persisted = await store.RequireTaskAsync(task.Id, ct);
         if (persisted.DesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || persisted.TaskRefWorkspaceBindingId is not null
             || persisted.WorktreePath is not null || persisted.Attempt != task.Attempt
             || persisted.RunnerId != task.RunnerId || persisted.Status != task.Status
             || persisted.ConcurrencyToken != task.ConcurrencyToken)
             throw Refuse("ref_only_binding_state_changed");
-        if (await db.TaskRefWorkspaceBindings.AnyAsync(b => b.TaskId == task.Id, ct))
+        if (await store.HasBindingAsync(task.Id, ct))
             throw Refuse("ref_only_binding_state_changed");
-        var owners = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.Id != task.Id && t.RepoPath != null
-                && (t.WorktreeBranch == fullRef || t.WorktreeBranch == fullRef.Substring(11)))
-            .Select(t => new { t.RepoPath, t.WorktreeBranch }).ToListAsync(ct);
+        var owners = await store.ReadLegacyOwnersAsync(task.Id, fullRef, ct);
         if (owners.Any(t => SamePath(t.RepoPath!, repository) && FullRef(t.WorktreeBranch) == fullRef))
             throw Refuse("ref_only_legacy_ref_owner_conflict");
-        var bindingOwners = await db.TaskRefWorkspaceBindings.AsNoTracking()
-            .Where(b => b.FullRef == fullRef).Select(b => b.RepositoryPath).ToListAsync(ct);
+        var bindingOwners = await store.ReadBindingOwnersAsync(fullRef, ct);
         if (bindingOwners.Any(path => SamePath(path, repository)))
             throw Refuse("ref_only_binding_owner_conflict");
         var binding = new TaskRefWorkspaceBinding
@@ -162,22 +156,21 @@ public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspa
         task.TaskRefWorkspaceBindingId = binding.Id;
         task.WorktreePath = identity;
         task.ConcurrencyToken = Guid.NewGuid();
-        db.TaskRefWorkspaceBindings.Add(binding);
+        store.AddBinding(binding);
         try
         {
-            await db.SaveChangesAsync(ct);
-            if (transaction is not null) await transaction.CommitAsync(ct);
+            if (await work.TrySaveAsync(ct, captureConcurrencyConflict: false) is SaveOutcome.DuplicateKey)
+                throw Refuse("ref_only_binding_owner_conflict");
+            await transaction.CommitAsync(ct);
         }
-        catch (Exception ex)
+        catch
         {
-            db.Entry(binding).State = EntityState.Detached;
+            store.DetachBinding(binding);
             task.DesktopWorkspaceKind = DesktopWorkspaceKind.Checkout;
             task.TaskRefWorkspaceBindingId = null;
             task.WorktreePath = null;
             task.ConcurrencyToken = previousToken;
-            if (transaction is not null) await transaction.RollbackAsync(ct);
-            if (ex is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } })
-                throw Refuse("ref_only_binding_owner_conflict");
+            await transaction.RollbackAsync(ct);
             throw;
         }
         return await ResolveAsync(task, ct);

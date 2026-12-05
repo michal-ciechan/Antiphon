@@ -24,7 +24,7 @@ internal sealed class ProjectRuntimeStore(
 
         // One transaction: the cascade is a dozen separate statements, and a project half-deleted
         // is worse than one not deleted at all. The session-state fence stays across that commit.
-        await SessionStateDeletion.RunAsync(db, states, boardIds, async ct =>
+        await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(db), new EfUnitOfWork(db), states, boardIds, async ct =>
         {
             await ProjectCascade.DeleteBoardsAsync(db, boardIds, ct);
             await ProjectCascade.DeleteProjectEvidenceAsync(db, id, ct);

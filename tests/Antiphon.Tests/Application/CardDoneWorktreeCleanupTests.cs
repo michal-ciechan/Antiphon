@@ -452,7 +452,7 @@ public sealed class CardDoneWorktreeCleanupTests
     }
 
     private static CardWorktreeCleanupService Cleanup(AppDbContext db, Func<CancellationToken, Task>? beforeSave = null) =>
-        new(new CardWorktreeCleanupStore(db), new EfUnitOfWork(db), new TaskWorkspaceContextResolver(db), TimeProvider.System)
+        new(new CardWorktreeCleanupStore(db), new EfUnitOfWork(db), new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), TimeProvider.System)
         { BeforeInventorySaveAsync = beforeSave };
 
     private static AppDbContext Connect(IsolatedTestSchema schema) =>

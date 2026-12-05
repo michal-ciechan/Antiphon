@@ -214,7 +214,7 @@ public sealed class AgentTaskService
         {
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
-                var context = await new TaskWorkspaceContextResolver(_db).RequireRemoteExecutionAsync(task, ct);
+                var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).RequireRemoteExecutionAsync(task, ct);
                 var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
                 if (_landingGit is null || !RefOnlyCommittedSource.BaselineMatches(task, context, baseline))
                     throw new ConflictException("The recorded source cannot be proven.", "ref_only_source_unavailable");
@@ -401,7 +401,7 @@ public sealed class AgentTaskService
         {
             if (!caller.MayDelegate)
                 throw new ForbiddenException("A worker cannot create delegates.");
-            refOnlyParent = await new TaskWorkspaceContextResolver(_db).RequireRemoteExecutionAsync(recordedParent, ct);
+            refOnlyParent = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).RequireRemoteExecutionAsync(recordedParent, ct);
             if (caller.WorkspaceContext != refOnlyParent || !GitObjectId.IsFull(caller.FrozenSourceSha))
                 throw new ConflictException("The caller's recorded source changed.", "ref_only_source_unavailable");
             if (request.Workspace is WorkspaceMode.Shared or WorkspaceMode.ReadOnly
