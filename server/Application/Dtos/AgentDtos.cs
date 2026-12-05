@@ -1,4 +1,5 @@
-﻿using Antiphon.Server.Domain.Enums;
+﻿using System.Text.Json.Serialization;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Dtos;
 
@@ -154,7 +155,8 @@ public sealed record PolicyDrift(
     IReadOnlyList<string> Bundles,
     IReadOnlyList<string> Files,
     PolicyRefreshMode Mode = PolicyRefreshMode.Auto,
-    DateTime? LastRefreshedAt = null)
+    DateTime? LastRefreshedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RelaunchPending = false)
 {
     public static PolicyDrift None { get; } = new([], []);
 
@@ -427,12 +429,14 @@ public sealed record RefreshPolicyRequest(bool Force = false);
 /// <summary>
 /// CARD-0334 S3. Manual refresh result. <see cref="Agent"/> is the post-action detail DTO.
 /// A Notify-lane 200 is <c>refreshed: false, notified: true</c>; a no-op (already current,
-/// already notified of this drift, or idle/cooldown without force) is both false.
+/// already notified of this drift, or idle/cooldown without force) is all false.
+/// <see cref="Pending"/> means launch cleanup refused admission and the delta remains eligible for retry.
 /// </summary>
 public sealed record RefreshPolicyResultDto(
     bool Refreshed,
     bool Notified,
-    AgentDetailDto Agent);
+    AgentDetailDto Agent,
+    bool Pending = false);
 
 // Fresh forces a brand-new conversation; by default a cardless (interactive) start resumes the
 // agent's previous Claude session so the terminal picks up where it left off.

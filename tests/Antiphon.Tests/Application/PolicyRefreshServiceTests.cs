@@ -224,16 +224,25 @@ public class PolicyRefreshServiceTests
         try
         {
             await using var scope = h.Provider.CreateAsyncScope();
-            var response = await scope.ServiceProvider.GetRequiredService<AgentControlService>()
-                .RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None);
+            var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
+            var response = await control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None);
             response.Refreshed.ShouldBeFalse();
             response.Notified.ShouldBeFalse();
+            response.Pending.ShouldBeTrue();
+            response.Agent.LiveSession.ShouldBeNull();
+            response.Agent.PolicyDrift!.RelaunchPending.ShouldBeTrue();
+            (await control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None)).Pending.ShouldBeTrue();
+            h.Adapter.KillCount.ShouldBe(1);
             queue.Owns(h.SessionId).ShouldBeTrue();
             var stopped = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
             stopped.Status.ShouldBe(SessionStatus.Stopped);
             stopped.TerminationSource.ShouldBe(SessionTerminationSource.PolicyRefresh);
             stopped.StartedAt.ShouldBe(original.StartedAt);
             stopped.InstructionFileStamp.ShouldBe(original.InstructionFileStamp);
+            (await db.AgentIncidents.AnyAsync(i => i.AgentId == h.AgentId
+                && (i.Kind == AgentIncidentKind.PolicyRefreshed
+                    || i.Kind == AgentIncidentKind.PolicyDriftNotified
+                    || i.Kind == AgentIncidentKind.PolicyRefreshFailed))).ShouldBeFalse();
         }
         finally
         {

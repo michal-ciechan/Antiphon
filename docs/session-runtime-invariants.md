@@ -1390,6 +1390,29 @@ isolates each item and reports errors after processing the remaining batch.
   generation after Stop and resume. Locks release on rollback, and runner I/O stays
   outside the reservation transaction.
 
+- **Standing Start input and policy refresh (CARD-2248).** A Start carrying a prompt
+  or policy refresh delta claims the launch registration before committing the
+  generation. If recovery already owns the registration, Start returns HTTP 409
+  `standing_start_cleanup_pending` and rolls back the reservation. Retry the same
+  Start after the owner releases it. A terminal source owned by failed launch
+  cleanup gets this refusal even for providers that start a new conversation.
+  Policy refresh returns `pending: true` on this refusal. The current policy-stopped
+  generation retains its previous stamps so Refresh now or the sweep can recompute
+  the delta and retry without a second kill. An operator Stop revokes that source.
+  An ordinary resume of that generation can reconstruct the same delta before
+  restamping it.
+
+  The launch registration and its input bodies still live in server memory until
+  the worker enqueues input. A crash after commit can lose that body, including after
+  the worker publishes Running and before it writes the initial WhenIdle message.
+  Interrupted Starting recovery without a dispatched task stops the process. The
+  Running recovery query only selects dispatched brief debt and cannot reconstruct
+  a cardless prompt. Closing this window requires a durable launch-input record
+  keyed by session and accepted generation, written in the reservation and
+  converted into one ordered queue obligation by the worker or restart recovery.
+  Reconciliation must use the obligation's generation and original delivery
+  baseline so a complete UserPrompt confirms it without duplicate submission.
+
 - **An exit from launch A must never close launch B of the same standing conversation
   (CARD-0502).** Identity is `(SessionId, AcceptedStartedAt)` — the UTC microsecond-normalized
   value committed to `AgentSession.StartedAt` at reservation, echoed by the runner as an

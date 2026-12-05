@@ -762,7 +762,9 @@ function BundleDriftBadge({ agent }: { agent: AgentSummaryDto }) {
   const when = idleRefresh
     ? 'It refreshes at its next idle window.'
     : 'It restarts with the current ones at its next launch.'
-  const label = `Running with older standing instructions (${what}). ${when}`
+  const label = agent.policyDrift?.relaunchPending
+    ? `Policy relaunch is pending for ${what}.`
+    : `Running with older standing instructions (${what}). ${when}`
 
   return (
     <Group
@@ -790,7 +792,14 @@ function BundleDriftBadge({ agent }: { agent: AgentSummaryDto }) {
             refresh.mutate(
               { force: true },
               {
-                onSuccess: (result) =>
+                onSuccess: (result) => {
+                  if (result.pending) {
+                    notifications.show({
+                      color: 'yellow',
+                      message: 'Policy refresh is pending while the previous launch cleans up.',
+                    })
+                    return
+                  }
                   notifications.show({
                     color: 'green',
                     message: result.refreshed
@@ -798,7 +807,8 @@ function BundleDriftBadge({ agent }: { agent: AgentSummaryDto }) {
                       : result.notified
                         ? 'Refresh note queued'
                         : 'This drift was already notified',
-                  }),
+                  })
+                },
                 onError: (error) =>
                   notifications.show({
                     color: 'red',

@@ -20,9 +20,8 @@ namespace Antiphon.Server.Application.Services;
 /// the in-memory per-agent attempt stamp survives the hosted service's per-tick scope.
 ///
 /// <para>Kill uses <see cref="SessionTerminationSource.PolicyRefresh"/>, never
-/// <c>StopAsync</c> (that suspends supervision). A failed <c>StartAsync</c> leaves supervision
-/// untouched — the session is Stopped and the supervisor's next tick schedules its normal
-/// ladder restart, which also carries the new bundles.</para>
+/// <c>StopAsync</c> (that suspends supervision). A cleanup refusal retains the stopped
+/// generation's policy stamps as the source for the next refresh attempt.</para>
 /// </summary>
 public sealed class PolicyRefreshService
 {
@@ -56,8 +55,8 @@ public sealed class PolicyRefreshService
     }
 
     /// <summary>
-    /// Scan standing agents with a live PtyHost session; relaunch at most one idle drifted
-    /// AlwaysOn ClaudeCode per agent this pass. Returns how many relaunches
+    /// Scan standing agents with a live session or a policy-stopped generation awaiting relaunch.
+    /// Returns how many relaunches
     /// <c>StartAsync</c> accepted. Notify-lane deliveries are not counted — callers must not
     /// assert on this number as a global count.
     /// </summary>
@@ -102,8 +101,8 @@ public sealed class PolicyRefreshService
                     sessionIds.Add(id);
             }
 
-            sessions = await db.AgentSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id) && s.Status == SessionStatus.Running)
+            sessions = await RefreshCandidates(db)
+                .Where(s => sessionIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, ct);
         }
 
@@ -160,8 +159,8 @@ public sealed class PolicyRefreshService
                 "This agent has no live session to refresh.", NotResumableCode);
         }
 
-        var session = await db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct)
+        var session = await RefreshCandidates(db)
+            .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
             ?? throw new ConflictException(
                 "This agent has no live session to refresh.", NotResumableCode);
 
@@ -216,11 +215,12 @@ public sealed class PolicyRefreshService
             GrokRulesRefreshService.PreflightResume(session, composition.GrokRulesPayload);
         }
 
-        var lane = ResolveLane(agent, session, mode, IsTranscriptBound(session.Id));
-        if (lane == Lane.None)
+        var stoppedForRefresh = IsStoppedForRefresh(session);
+        var lane = ResolveLane(agent, session, mode, stoppedForRefresh || IsTranscriptBound(session.Id));
+        if (lane == Lane.None || (stoppedForRefresh && lane != Lane.Relaunch))
             return Refuse(throwOnBlock, "This agent cannot be policy-refreshed.");
 
-        if (!await PrepareToActAsync(scope, db, agent, session.Id, force, throwOnBlock, ct))
+        if (!await PrepareToActAsync(scope, db, agent, session, force, throwOnBlock, ct))
             return PolicyRefreshOutcome.None;
 
         if (lane == Lane.Notify)
@@ -239,19 +239,21 @@ public sealed class PolicyRefreshService
         IServiceScope scope,
         AppDbContext db,
         Agent agent,
-        Guid sessionId,
+        AgentSession session,
         bool force,
         bool throwOnBlock,
         CancellationToken ct)
     {
-        var block = await EvaluateGatesAsync(scope, db, agent, sessionId, force, ct);
+        var block = await EvaluateGatesAsync(scope, db, agent, session, force, ct);
         if (!ApplyBlock(block, throwOnBlock))
             return false;
+        if (IsStoppedForRefresh(session))
+            return true;
 
         // Pull before acting: never kill or notify on a stale working/idle read (gotchas #49/#50).
-        await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+        await _runtime.CatchUpTranscriptAsync(session.Id, ct);
 
-        block = await EvaluateGatesAsync(scope, db, agent, sessionId, force, ct);
+        block = await EvaluateGatesAsync(scope, db, agent, session, force, ct);
         return ApplyBlock(block, throwOnBlock);
     }
 
@@ -360,42 +362,43 @@ public sealed class PolicyRefreshService
             session.InstructionFileStamp,
             currentFiles);
 
-        var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
-        try
+        if (!IsStoppedForRefresh(session))
         {
-            await sessions.KillAsync(session.Id, SessionTerminationSource.PolicyRefresh, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            await RecordAsync(
-                scope, db, agent.Id, session.Id,
-                AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
-                $"Policy refresh kill failed: {ex.Message}",
-                raiseAlert: true, ct);
-            return PolicyRefreshOutcome.None;
-        }
+            var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
+            try
+            {
+                await sessions.KillAsync(session.Id, SessionTerminationSource.PolicyRefresh, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await RecordAsync(
+                    scope, db, agent.Id, session.Id,
+                    AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
+                    $"Policy refresh kill failed: {ex.Message}",
+                    raiseAlert: true, ct);
+                return PolicyRefreshOutcome.None;
+            }
 
-        if (!await WaitUntilStoppedAsync(session.Id, ct))
-        {
-            await RecordAsync(
-                scope, db, agent.Id, session.Id,
-                AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
-                "Policy refresh kill did not reach Stopped within 30s; not starting.",
-                raiseAlert: true, ct);
-            return PolicyRefreshOutcome.None;
+            if (!await WaitUntilStoppedAsync(session.Id, ct))
+            {
+                await RecordAsync(
+                    scope, db, agent.Id, session.Id,
+                    AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
+                    "Policy refresh kill did not reach Stopped within 30s; not starting.",
+                    raiseAlert: true, ct);
+                return PolicyRefreshOutcome.None;
+            }
         }
 
         var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
-        AgentDetailDto started;
         try
         {
-            started = await control.StartAsync(
-                agent.Id,
-                new StartAgentRequest(
-                    Fresh: false,
-                    IgnoreSubscriptionQuota: true,
-                    PolicyRefreshDelta: delta),
-                ct, automatic: true);
+            await control.StartPolicyRefreshAsync(agent.Id, session.Id, session.StartedAt, delta, ct);
+        }
+        catch (ConflictException ex) when (ex.Code == AgentControlService.StandingStartCleanupPendingCode)
+        {
+            _attempts.TryRemove(KeyValuePair.Create(agent.Id, now));
+            return PolicyRefreshOutcome.Deferred;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -407,20 +410,15 @@ public sealed class PolicyRefreshService
             return PolicyRefreshOutcome.None;
         }
 
-        var fresh = !string.Equals(
-            started.PersistentSessionId, session.Id.ToString("D"), StringComparison.OrdinalIgnoreCase);
-        var message = fresh
-            ? $"Policy refreshed (fresh: true): {delta}"
-            : $"Policy refreshed: {delta}";
         await RecordAsync(
             scope, db, agent.Id, session.Id,
             AgentIncidentKind.PolicyRefreshed, AlertSeverity.Info,
-            message,
+            $"Policy refreshed: {delta}",
             raiseAlert: false, ct);
 
         _logger.LogInformation(
-            "Policy-refresh relaunched agent {AgentName} ({AgentId}) session {SessionId} ({Mode}): {Delta}",
-            agent.Name, agent.Id, session.Id, fresh ? "fresh" : "resume", delta);
+            "Policy-refresh resumed agent {AgentName} ({AgentId}) session {SessionId}: {Delta}",
+            agent.Name, agent.Id, session.Id, delta);
         return new PolicyRefreshOutcome(Refreshed: true, Notified: false);
     }
 
@@ -456,6 +454,13 @@ public sealed class PolicyRefreshService
     internal static string ComposeNotifyStamp(string? bundles, string? files) =>
         $"{bundles ?? ""}\n{files ?? ""}";
 
+    internal static bool IsStoppedForRefresh(AgentSession session) =>
+        session.Status == SessionStatus.Stopped && session.TerminationSource == SessionTerminationSource.PolicyRefresh;
+
+    private static IQueryable<AgentSession> RefreshCandidates(AppDbContext db) =>
+        db.AgentSessions.AsNoTracking().Where(s => s.Status == SessionStatus.Running
+            || (s.Status == SessionStatus.Stopped && s.TerminationSource == SessionTerminationSource.PolicyRefresh));
+
     internal enum Lane
     {
         None,
@@ -476,16 +481,19 @@ public sealed class PolicyRefreshService
         IServiceScope scope,
         AppDbContext db,
         Agent agent,
-        Guid sessionId,
+        AgentSession session,
         bool force,
         CancellationToken ct)
     {
-        var notLive = !_runtime.ListLiveSessions().Contains(sessionId)
+        var sessionId = session.Id;
+        var stoppedForRefresh = IsStoppedForRefresh(session);
+        var notLive = !stoppedForRefresh && !_runtime.ListLiveSessions().Contains(sessionId)
             && !_runtime.TryGetLiveMetadata(sessionId, out _);
 
         var state = await db.AgentSupervisionStates.AsNoTracking()
             .FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct);
-        var suspended = state is { Suspended: true } || state?.NextRestartAt is not null;
+        var suspended = state is { Suspended: true } || state?.LivenessLatchedAt is not null
+            || (!stoppedForRefresh && state?.NextRestartAt is not null);
 
         var held = false;
         var availability = scope.ServiceProvider.GetService<IModelAvailability>()
@@ -499,10 +507,10 @@ public sealed class PolicyRefreshService
 
         var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
         var queueBusy = await HasBlockingQueueRowAsync(db, sessionId, ct);
-        var idleTooRecent = !force && !await HasBeenIdleLongEnoughAsync(db, sessionId, ct);
+        var idleTooRecent = !force && !stoppedForRefresh && !await HasBeenIdleLongEnoughAsync(db, sessionId, ct);
         var cooldown = !force
             && (RecentlyAttempted(agent.Id, UtcNow())
-                || await HasRecentPolicyActionAsync(db, agent.Id, ct));
+                || await HasRecentPolicyActionAsync(db, agent.Id, stoppedForRefresh ? session : null, ct));
 
         return new GateBlock(notLive, suspended, held, working, queueBusy, idleTooRecent, cooldown);
     }
@@ -540,15 +548,17 @@ public sealed class PolicyRefreshService
         return idleFor >= TimeSpan.FromMinutes(Math.Max(1, _settings.IdleMinutes));
     }
 
-    private async Task<bool> HasRecentPolicyActionAsync(AppDbContext db, Guid agentId, CancellationToken ct)
+    private async Task<bool> HasRecentPolicyActionAsync(
+        AppDbContext db, Guid agentId, AgentSession? stoppedForRefresh, CancellationToken ct)
     {
         var since = UtcNow() - Cooldown();
-        return await db.AgentIncidents.AsNoTracking()
-            .AnyAsync(i => i.AgentId == agentId
-                && (i.Kind == AgentIncidentKind.PolicyRefreshed
-                    || i.Kind == AgentIncidentKind.PolicyRefreshFailed
-                    || i.Kind == AgentIncidentKind.PolicyDriftNotified)
-                && i.CreatedAt >= since, ct);
+        var incidents = db.AgentIncidents.AsNoTracking().Where(i => i.AgentId == agentId && i.CreatedAt >= since);
+        if (stoppedForRefresh is { } stopped)
+            return await incidents.AnyAsync(i => i.SessionId == stopped.Id
+                && i.Kind == AgentIncidentKind.PolicyRefreshFailed && i.CreatedAt >= stopped.EndedAt, ct);
+
+        return await incidents.AnyAsync(i => i.Kind == AgentIncidentKind.PolicyRefreshed
+            || i.Kind == AgentIncidentKind.PolicyRefreshFailed || i.Kind == AgentIncidentKind.PolicyDriftNotified, ct);
     }
 
     private async Task<bool> WaitUntilStoppedAsync(Guid sessionId, CancellationToken ct)
@@ -602,7 +612,8 @@ public sealed class PolicyRefreshService
 }
 
 /// <summary>CARD-0334 S3. Result of one notify or relaunch attempt.</summary>
-public readonly record struct PolicyRefreshOutcome(bool Refreshed, bool Notified)
+public readonly record struct PolicyRefreshOutcome(bool Refreshed, bool Notified, bool Pending = false)
 {
     public static PolicyRefreshOutcome None { get; } = new(false, false);
+    public static PolicyRefreshOutcome Deferred { get; } = new(false, false, Pending: true);
 }

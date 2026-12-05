@@ -258,6 +258,7 @@ export interface PolicyDriftDto {
   files: string[]
   mode?: PolicyRefreshMode
   lastRefreshedAt?: string | null
+  relaunchPending?: boolean
 }
 
 export interface AgentSupervisionDto {
@@ -689,6 +690,7 @@ export interface RefreshPolicyRequest {
 export interface RefreshPolicyResultDto {
   refreshed: boolean
   notified: boolean
+  pending: boolean
   agent: AgentDetailDto
 }
 

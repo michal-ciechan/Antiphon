@@ -31,9 +31,11 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-6 | Repair witnesses | CP-5 (-NoBuild) | repair-red | `/*/Antiphon.Tests.Application/StandingSessionSwitchConcurrencyTests/Recovery_ownership_after_admission_refuses_the_prompt_before_accepting_a_generation` | V-4 | one assertion failure | 1 | 2 |
 | CP-7 | Repair witnesses | CP-5 (-NoBuild) | repair-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep` | V-5 | one assertion failure | 1 | 2 |
 | CP-8 | Repair witnesses | CP-5 (-NoBuild) | repair-red | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/Codex_start_admitted_while_starting_refuses_prompt_when_failure_cleanup_still_owns_the_session` | V-6 | one assertion failure | 1 | 2 |
-| CP-9 | Repair | `tests/Antiphon.Tests -> bin-c2248-r2-green/` | repair-green | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | each named class, 0 failed | 3 | 14 |
-| CP-10 | Repair | n/a | repair-client | `scripts/antiphon test-client AgentBundleAttachments.test.tsx` | V-7 | pending-result witness executes, 0 failed | n/a | 3 |
+| CP-9 | Repair | `tests/Antiphon.Tests -> bin-c2248-r2-green/` | repair-green | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | each named class, 0 failed | 106 | 14 |
+| CP-10 | Repair | n/a | repair-client | `scripts/antiphon test-client AgentBundleAttachments.test.tsx --reporter=verbose` | V-7 | pending-result witness executes, 0 failed | n/a | 3 |
 | CP-11 | Repair | CP-9 (-NoBuild) | repair-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | each named class, 0 failed | 10 | 7 |
+| CP-12 | Repair contracts | n/a | client-bundle | `npm --prefix client run build` | R-5 | fresh client bundle | n/a | 3 |
+| CP-13 | Repair contracts | `tests/Antiphon.E2E -> bin-c2248-r2-contracts/` | api-contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-5 | all six API contract cases, 0 failed | 6 | 12 |
 
 ### Pending positive control
 
@@ -50,8 +52,9 @@ Review `e057a02b` reviewed `45dcae050cbe4ab2003c328cbc04e30dbdf370b0`. The full 
 | V-6 | A Codex Start that observes Starting during admission and Failed at reservation returns the cleanup conflict while the failed worker holds its registration. | CP-8 and CP-9 |
 | V-7 | Refresh now displays the pending outcome and remains available while the stopped generation has policy drift. | CP-10 |
 | R-4 | Inspect queue ownership through transaction commit, conditional release on errors, current-generation and stop checks, and durable policy-stop eligibility. | Source inspection |
+| R-5 | Check the contract impact row matched by the server DTO and client API changes. | CP-12 and CP-13 |
 
-The four witness rows reuse one cold integration build. CP-9 builds once and selects only the three directly changed integration classes, including the existing switch and delivery assertions. Each class is bounded and uses the shared PostgreSQL fixture.
+The four witness rows reuse one cold integration build. CP-9 builds once and selects the three directly changed integration classes, including the existing switch and delivery assertions. CP-11 reuses that build for matched impact classes. The contract checkpoint uses one isolated app fixture for its shared scenarios and a separate owned host for the pipeline configuration case. Every filter names bounded classes or methods.
 
 PC-2, pending SourceLanding Mutation. Let the prompt-bearing worker register only after publishing its generation. `Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt` must fail at the accepted-generation assertion. Independently, discard any refused claim and commit anyway. `Recovery_ownership_after_admission_refuses_the_prompt_before_accepting_a_generation` must fail at the retryable-conflict assertion.
 

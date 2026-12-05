@@ -116,14 +116,14 @@ public sealed class AgentService
             .OrderBy(a => a.Name)
             .ToListAsync(ct);
 
-        var liveSessions = await LoadLiveSessionsAsync(agents.Select(a => a.PersistentSessionId), ct);
+        var sessions = await LoadDisplaySessionsAsync(agents.Select(a => a.PersistentSessionId), ct);
         var supervision = await LoadSupervisionAsync(agents.Select(a => a.Id), ct);
         // One query for every agent's attachments (CARD-0058 slice 6) — the list's drift badges are
         // otherwise N queries. Explicit rather than an Include for the same reason the launch paths
         // are: a missing include reads as "no attachments" and would clear every badge on the page.
         var attachments = await AgentBundleAttachments.LoadAsync(
             _db, [.. agents.Select(a => a.Id)], _logger, ct);
-        var runningSessionIds = liveSessions.Values
+        var runningSessionIds = sessions.Values
             .Where(session => session.Dto.Status == SessionStatus.Running)
             .Select(session => session.Dto.Id)
             .ToList();
@@ -134,14 +134,15 @@ public sealed class AgentService
         var result = new List<AgentSummaryDto>(agents.Count);
         foreach (var a in agents)
         {
-            var live = ResolveLiveSession(liveSessions, a.PersistentSessionId);
+            var session = ResolveDisplaySession(sessions, a.PersistentSessionId);
+            var live = session is { IsLive: true } ? session.Dto : null;
             result.Add(ToSummaryDto(
                 a,
-                live?.Dto,
+                live,
                 supervision.GetValueOrDefault(a.Id),
-                live is { Dto.Status: SessionStatus.Running } && working.GetValueOrDefault(live.Dto.Id),
+                live is { Status: SessionStatus.Running } && working.GetValueOrDefault(live.Id),
                 DriftOf(
-                    a, live, Compose(a, attachments.GetValueOrDefault(a.Id, [])),
+                    a, session, Compose(a, attachments.GetValueOrDefault(a.Id, [])),
                     lastRefreshed.TryGetValue(a.Id, out var refreshedAt) ? refreshedAt : null)));
         }
         return result;
@@ -156,28 +157,29 @@ public sealed class AgentService
         InstructionBundleComposer.Compose(attachedKeys, AgentReplyStyles.ComposedKey(agent.ReplyStyle));
 
     /// <summary>
-    /// Drift: the live session was launched carrying something other than what the repo composes
-    /// now (bundles) or than the instruction files under cwd (CARD-0334). No live session, or a
-    /// session with no recorded stamp, is NO EVIDENCE — never drift. CARD-0213: an attached
-    /// operator pane writes both stamps null on purpose; null here is "unknown", not out of date.
+    /// Use the launch stamps from the live session or the generation stopped for policy refresh.
+    /// CARD-0213 attached panes have null stamps, which carry no drift evidence.
     /// </summary>
     private PolicyDrift DriftOf(
-        Agent agent, LiveSession? live, ComposedInstructions current, DateTime? lastRefreshedAt = null)
+        Agent agent, DisplaySession? session, ComposedInstructions current, DateTime? lastRefreshedAt = null)
     {
         var mode = agent.PolicyRefreshMode ?? PolicyRefreshMode.Auto;
-        if (live is null)
+        if (session is null || (!session.IsLive && (!agent.AlwaysOn || agent.IsPoolDelegate
+                || agent.Kind is not (AgentKind.ClaudeCode or AgentKind.Grok)
+                || mode is PolicyRefreshMode.Off or PolicyRefreshMode.Notify)))
             return PolicyDrift.None with { Mode = mode, LastRefreshedAt = lastRefreshedAt };
 
         var files = InstructionFileStamps.Compute(
             agent.WorkingDirectory,
             _policyRefresh.InstructionFiles ?? PolicyRefreshSettings.DefaultInstructionFiles);
-        return PolicyDrift.Of(
-            live.BundleStamp,
+        var drift = PolicyDrift.Of(
+            session.BundleStamp,
             current.StampLine,
-            live.FileStamp,
+            session.FileStamp,
             files.StampLine,
             mode,
             lastRefreshedAt);
+        return drift with { RelaunchPending = !session.IsLive && drift.HasDrift };
     }
 
     /// <summary>
@@ -192,13 +194,14 @@ public sealed class AgentService
     public async Task<AgentDetailDto> GetByIdAsync(Guid id, CancellationToken ct)
     {
         var agent = await LoadAgentDetailAsync(id, asNoTracking: true, ct);
-        var liveSessions = await LoadLiveSessionsAsync([agent.PersistentSessionId], ct);
+        var sessions = await LoadDisplaySessionsAsync([agent.PersistentSessionId], ct);
         var supervision = (await LoadSupervisionAsync([agent.Id], ct)).GetValueOrDefault(agent.Id);
-        var live = ResolveLiveSession(liveSessions, agent.PersistentSessionId);
+        var session = ResolveDisplaySession(sessions, agent.PersistentSessionId);
+        var live = session is { IsLive: true } ? session.Dto : null;
         var attachedKeys = await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct);
         var lastRefreshed = await LoadLastRefreshedAtAsync([agent.Id], ct);
         return ToDetailDto(
-            agent, live?.Dto, supervision, await IsSessionWorkingAsync(live?.Dto, ct), live, attachedKeys,
+            agent, live, supervision, await IsSessionWorkingAsync(live, ct), session, attachedKeys,
             lastRefreshed.TryGetValue(agent.Id, out var refreshedAt) ? refreshedAt : null);
     }
 
@@ -275,18 +278,20 @@ public sealed class AgentService
     }
 
     /// <summary>
-    /// A live session as the DTO layer needs it, plus the stamps its launch recorded (CARD-0058
+    /// A session as the DTO layer needs it, plus the stamps its launch recorded (CARD-0058
     /// slice 6, CARD-0334 S1). Kept off <see cref="AgentSessionSummaryDto"/> deliberately — the
     /// stamps are inputs to a comparison the server makes, not facts the client has any use for.
     /// CARD-1235: <c>RemoteRunnerId</c> is the phone-home runner that owns the session, read from
     /// the same three columns as <c>ISessionRunnerDirectory.GetBindingAsync</c>; null is local.
     /// </summary>
-    private sealed record LiveSession(
-        AgentSessionSummaryDto Dto, string? BundleStamp, string? FileStamp, string? RemoteRunnerId = null);
+    private sealed record DisplaySession(
+        AgentSessionSummaryDto Dto, string? BundleStamp, string? FileStamp, string? RemoteRunnerId = null)
+    {
+        public bool IsLive => LiveSessionStatuses.Contains(Dto.Status);
+    }
 
-    // Loads the live (Starting/Running/Stopping) AgentSession for each agent's persistent session id,
-    // keyed by session id. Stale/ended sessions are excluded so the UI only offers to open a real terminal.
-    private async Task<Dictionary<Guid, LiveSession>> LoadLiveSessionsAsync(
+    // Also load a policy-stopped session's stamps so the refresh action remains visible during a retry.
+    private async Task<Dictionary<Guid, DisplaySession>> LoadDisplaySessionsAsync(
         IEnumerable<string?> persistentSessionIds, CancellationToken ct)
     {
         var ids = persistentSessionIds
@@ -300,8 +305,10 @@ public sealed class AgentService
 
         var sessions = await _db.AgentSessions
             .AsNoTracking()
-            .Where(s => ids.Contains(s.Id) && LiveSessionStatuses.Contains(s.Status))
-            .Select(s => new LiveSession(
+            .Where(s => ids.Contains(s.Id) && (LiveSessionStatuses.Contains(s.Status)
+                || (s.CardId == null && s.Status == SessionStatus.Stopped
+                    && s.TerminationSource == SessionTerminationSource.PolicyRefresh)))
+            .Select(s => new DisplaySession(
                 new AgentSessionSummaryDto(
                     s.Id,
                     s.DefinitionName,
@@ -330,7 +337,7 @@ public sealed class AgentService
 
         var fullness = await SessionContextUsage.LoadFullnessAsync(
             _db,
-            sessions.Select(s => (s.Dto.Id, s.Dto.EffectiveModelId, s.Dto.AgentKind)).ToList(),
+            sessions.Where(s => s.IsLive).Select(s => (s.Dto.Id, s.Dto.EffectiveModelId, s.Dto.AgentKind)).ToList(),
             _contextWindow,
             _logger,
             ct);
@@ -362,7 +369,7 @@ public sealed class AgentService
     /// A runner that does not answer leaves only its own sessions unknown.
     /// </summary>
     private async Task AttachRunnerLiveStateAsync(
-        Dictionary<Guid, LiveSession> liveSessions, CancellationToken ct)
+        Dictionary<Guid, DisplaySession> liveSessions, CancellationToken ct)
     {
         if (liveSessions.Count == 0)
             return;
@@ -370,7 +377,7 @@ public sealed class AgentService
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var timeoutSeconds = Math.Max(1, _runnerSettings.ListTimeoutSeconds);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-        var reads = liveSessions.Values
+        var reads = liveSessions.Values.Where(s => s.IsLive)
             .GroupBy(s => s.RemoteRunnerId)
             .Select(owner => ReadOwnerAsync(
                 owner.Key, owner.Select(s => s.Dto.Id).ToHashSet(), timeoutSeconds, timeoutCts.Token, ct))
@@ -446,9 +453,9 @@ public sealed class AgentService
         };
     }
 
-    private static LiveSession? ResolveLiveSession(
-        Dictionary<Guid, LiveSession> liveSessions, string? persistentSessionId)
-        => Guid.TryParse(persistentSessionId, out var id) && liveSessions.TryGetValue(id, out var session)
+    private static DisplaySession? ResolveDisplaySession(
+        Dictionary<Guid, DisplaySession> sessions, string? persistentSessionId)
+        => Guid.TryParse(persistentSessionId, out var id) && sessions.TryGetValue(id, out var session)
             ? session
             : null;
 
@@ -1460,7 +1467,7 @@ public sealed class AgentService
 
     private AgentDetailDto ToDetailDto(
         Agent agent, AgentSessionSummaryDto? liveSession, AgentSupervisionDto? supervision = null,
-        bool working = false, LiveSession? live = null, IReadOnlyList<string>? attachedKeys = null,
+        bool working = false, DisplaySession? session = null, IReadOnlyList<string>? attachedKeys = null,
         DateTime? lastRefreshedAt = null)
     {
         var queue = agent.QueueCards
@@ -1483,7 +1490,7 @@ public sealed class AgentService
         var (configured, liveSelection) = MapTuiSelection(agent, liveSession);
         var keys = attachedKeys ?? [];
         var composed = Compose(agent, keys);
-        var drift = DriftOf(agent, live, composed, lastRefreshedAt);
+        var drift = DriftOf(agent, session, composed, lastRefreshedAt);
 
         return new AgentDetailDto(
             agent.Id,

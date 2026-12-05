@@ -158,7 +158,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
         var outcome = await _policyRefresh.RefreshAgentAsync(agentId, force, ct);
         var detail = await _agentService.GetByIdAsync(agentId, ct);
-        return new RefreshPolicyResultDto(outcome.Refreshed, outcome.Notified, detail);
+        return new RefreshPolicyResultDto(outcome.Refreshed, outcome.Notified, detail, outcome.Pending);
     }
 
     /// <summary>
@@ -174,6 +174,12 @@ public sealed class AgentControlService : ICompactionContinuationResume
         Guid agentId, StartAgentRequest request, CancellationToken ct, bool automatic = false, Guid? compactionRecoveryId = null)
         => StartCoreAsync(agentId, request, automatic, compactionRecoveryId, null, ct);
 
+    internal Task<AgentDetailDto> StartPolicyRefreshAsync(
+        Guid agentId, Guid sessionId, DateTime generation, string delta, CancellationToken ct) =>
+        StartCoreAsync(agentId, new StartAgentRequest(IgnoreSubscriptionQuota: true, PolicyRefreshDelta: delta),
+            automatic: true, compactionRecoveryId: null, supervisedFresh: null, ct,
+            policyRefresh: new(sessionId, generation));
+
     internal Task<AgentDetailDto> StartForCapacityAsync(
         Guid agentId, StartAgentRequest request, CapacityStartAdmission admission, CancellationToken ct) =>
         StartCoreAsync(agentId, request, automatic: true, compactionRecoveryId: null, supervisedFresh: null, ct, admission);
@@ -187,10 +193,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private sealed record SupervisedFreshReservation(
         Guid SessionId, DateTime StartedAt, CapacityStartAdmission? Admission);
 
+    private sealed record PolicyRefreshReservation(Guid SessionId, DateTime StartedAt);
+
     private async Task<AgentDetailDto> StartCoreAsync(
         Guid agentId, StartAgentRequest request, bool automatic, Guid? compactionRecoveryId,
         SupervisedFreshReservation? supervisedFresh, CancellationToken ct,
-        CapacityStartAdmission? admission = null)
+        CapacityStartAdmission? admission = null,
+        PolicyRefreshReservation? policyRefresh = null)
     {
         var capacityAdmission = admission ?? supervisedFresh?.Admission;
         if ((request.Fresh ? 1 : 0) + (request.ResumeSessionId is not null ? 1 : 0) + (request.RetryContinuity ? 1 : 0) > 1)
@@ -218,6 +227,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
         var herdrState = await _herdr.ObserveSupervisionAsync(agentId, request.ResetHerdrFailureHold, false, ct);
         await _db.Entry(agent).ReloadAsync(ct);
         var alreadyLive = await HasLiveSessionAsync(agent, ct);
+        if (policyRefresh is not null && (alreadyLive || !Guid.TryParse(agent.PersistentSessionId, out var policySourceId)
+                || policySourceId != policyRefresh.SessionId))
+            throw PolicyRefreshSourceChanged();
         if (herdrState.ContinuityHeldAt is not null && !request.Fresh && request.ResumeSessionId is null && !request.RetryContinuity)
             throw new ConflictException(herdrState.ContinuityEvidence ?? "Conversation recovery needs a decision.", StandingContinuityState.HeldCode);
         if ((request.ResumeSessionId is { } selected && agent.PersistentSessionId != selected.ToString("D") || request.Fresh)
@@ -261,6 +273,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         // Already running — leave the existing process (and its remote-control state) untouched.
         if (await HasLiveSessionAsync(agent, ct))
         {
+            if (policyRefresh is not null)
+                throw PolicyRefreshSourceChanged();
             if (!automatic && !request.CapacityRecovery && herdrState.ContinuityHeldAt is null)
                 await ClearSupervisionLatchAsync(agent, ct);
             return await _agentService.GetByIdAsync(agent.Id, ct);
@@ -315,7 +329,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         }
         var remoteControlName = remoteControl ? agent.Name : null;
         var card = await ResolveStartCardAsync(agent, ct);
-        if (card is not null && (supervisedFresh is not null || request.ResumeSessionId is not null || request.RetryContinuity))
+        if (card is not null && (supervisedFresh is not null || policyRefresh is not null
+                || request.ResumeSessionId is not null || request.RetryContinuity))
             throw new ConflictException("Settle queued card work before conversation recovery.", "standing_resume_card_work_pending");
         var launchEnvOverride = AgentLaunchEnv.ValidateOverride(
             request.LaunchEnvOverride, "launchEnvOverride");
@@ -351,7 +366,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 agent, remoteControlName, request.Fresh, launchEnvOverride, initialPrompt,
                 request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, hasLaunchBody,
                 automatic || request.CapacityRecovery, ct,
-                compactionRecoveryId, supervisedFresh, capacityAdmission);
+                compactionRecoveryId, supervisedFresh, capacityAdmission, policyRefresh);
             agent.CurrentCardId = null;
         }
 
@@ -442,7 +457,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         CancellationToken ct,
         Guid? compactionRecoveryId = null,
         SupervisedFreshReservation? supervisedFresh = null,
-        CapacityStartAdmission? capacityAdmission = null)
+        CapacityStartAdmission? capacityAdmission = null,
+        PolicyRefreshReservation? policyRefresh = null)
     {
         var expectedAgentVersion = agent.UpdatedAt;
         if (string.IsNullOrWhiteSpace(agent.WorkingDirectory))
@@ -514,10 +530,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             // CARD-0334: an orchestrator seat without a channel preamble must still be told
             // why it was relaunched. Resume body is the policy note regardless of preamble;
             // an explicit Fresh request keeps BootstrapBody when one was already composed.
-            var policyBody = ChannelPreamble.PolicyRefreshResumeBody(policyRefreshDelta);
-            notes = new LaunchNotes(
-                FreshBody: notes?.FreshBody ?? ChannelPreamble.BootstrapBody,
-                ResumeBody: policyBody);
+            notes = WithPolicyRefreshNote(notes, policyRefreshDelta);
         }
 
         _phoneHome?.RefuseUnsupportedStart(
@@ -594,6 +607,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
             await _db.Entry(agent).ReloadAsync(ct);
             if (agent.PersistentSessionId != expectedPointer)
                 throw new ConflictException("The current conversation changed; refresh and retry.", "standing_resume_current_changed");
+            if (policyRefresh is { } refresh
+                && (!agent.AlwaysOn || agent.IsPoolDelegate || agent.SessionBackend == SessionBackend.Herdr
+                    || agent.PolicyRefreshMode is PolicyRefreshMode.Off or PolicyRefreshMode.Notify
+                    || previous?.Id != refresh.SessionId || sourceId != refresh.SessionId
+                    || !await _db.AgentSessions.AnyAsync(s => s.Id == refresh.SessionId
+                        && s.StartedAt == refresh.StartedAt && s.Status == SessionStatus.Stopped
+                        && s.TerminationSource == SessionTerminationSource.PolicyRefresh, ct)))
+                throw PolicyRefreshSourceChanged();
             if (supervisedFresh is not null && sourceId != supervisedFresh.SessionId)
                 throw new ConflictException("The supervised conversation changed.", "standing_resume_current_changed");
             if (previous is not null && previous.Id != sourceId && _launchQueue.Owns(previous.Id))
@@ -718,6 +739,19 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
             if (previous is not null)
             {
+                // The ordinary supervisor can win the retry. Rebuild the undelivered policy
+                // note from the stopped generation's stamps before this reservation updates them.
+                if (string.IsNullOrWhiteSpace(policyRefreshDelta) && !isStandingSpecialist && previous.Id == sourceId
+                    && PolicyRefreshService.IsStoppedForRefresh(previous)
+                    && agent.PolicyRefreshMode is not (PolicyRefreshMode.Off or PolicyRefreshMode.Notify)
+                    && PolicyDrift.Of(previous.ComposedBundleStamp, composition.ComposedStamp ?? "",
+                        previous.InstructionFileStamp, composition.InstructionFileStamp ?? "").HasDrift)
+                {
+                    var delta = PolicyRefreshDelta.Format(previous.ComposedBundleStamp, composition.ComposedStamp ?? "",
+                        previous.InstructionFileStamp, composition.InstructionFileStamp ?? "");
+                    notes = WithPolicyRefreshNote(notes, delta);
+                    hasLaunchBody = true;
+                }
                 GrokRulesLaunchValidation.Validate(spec with { Backend = agent.SessionBackend }, _grokRulesSettings);
                 GrokRulesRefreshService.PreflightResume(previous, spec.GrokRulesPayload);
                 var resumeNow = UtcNow();
@@ -1594,6 +1628,12 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
     private static ConflictException StartCleanupPending() => new(
         "The previous launch is still cleaning up. Retry the same Start request.", StandingStartCleanupPendingCode);
+
+    private static ConflictException PolicyRefreshSourceChanged() =>
+        new("The policy refresh source generation changed.", "standing_resume_current_changed");
+
+    private static LaunchNotes WithPolicyRefreshNote(LaunchNotes? notes, string delta) =>
+        new(notes?.FreshBody ?? ChannelPreamble.BootstrapBody, ChannelPreamble.PolicyRefreshResumeBody(delta));
 
     private async Task<bool> HasLiveSessionAsync(Agent agent, CancellationToken ct)
     {

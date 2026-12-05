@@ -1,4 +1,5 @@
 import { HttpResponse, http } from 'msw'
+import { notifications } from '@mantine/notifications'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   AgentDetailDto,
@@ -258,6 +259,7 @@ describe('bundle drift badge', () => {
         return HttpResponse.json({
           refreshed: true,
           notified: false,
+          pending: false,
           agent: { ...detail, id: 'agent-1', name: 'Drifted Claude', bundlesOutOfDate: false },
         })
       }),
@@ -270,6 +272,36 @@ describe('bundle drift badge', () => {
     await userEvent.click(buttons[0])
     await waitFor(() => expect(refreshBody).not.toBeNull())
     expect(refreshBody!.force).toBe(true)
+  })
+
+  it('reports a refused relaunch as pending and keeps Refresh now available', async () => {
+    const drifted = {
+      ...agent,
+      name: 'Drifted Claude',
+      bundlesOutOfDate: true,
+      policyDrift: { bundles: ['orchestrator'], files: ['AGENTS.md'], mode: 'Auto' as const },
+    }
+    server.use(
+      ...handlers([drifted]),
+      http.post('/api/agents/:id/refresh-policy', () =>
+        HttpResponse.json({
+          refreshed: false,
+          notified: false,
+          pending: true,
+          agent: { ...drifted, queue: [], policyDrift: { ...drifted.policyDrift, relaunchPending: true } },
+        }),
+      ),
+    )
+
+    renderWithProviders(<AgentsPage />)
+
+    const buttons = await screen.findAllByRole('button', { name: 'Refresh now' })
+    await userEvent.click(buttons[0])
+    await waitFor(() => expect(notifications.show).toHaveBeenCalledWith({
+      color: 'yellow',
+      message: 'Policy refresh is pending while the previous launch cleans up.',
+    }))
+    expect(screen.getAllByRole('button', { name: 'Refresh now' }).length).toBeGreaterThan(0)
   })
 
   it('does not offer Refresh now when policy refresh is Off', async () => {
