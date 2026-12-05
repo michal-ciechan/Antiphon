@@ -742,6 +742,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = HoldDelay,
             Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
         })).ShouldBe(0);
+        handler.AssignmentCalls.ShouldBe(1, "the executor uses the assignment pinned by the starter");
         foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "executor.log", "report.md", "report.json", "state.json" })
             File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
     }
@@ -1010,15 +1011,24 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         public System.Collections.Concurrent.ConcurrentQueue<string> Next { get; } = new();
         public List<TaskCompletionSource> HeldCanceled { get; } = [];
         public int Calls => Volatile.Read(ref _calls);
+        public int AssignmentCalls { get; private set; }
         public string? SeenToken { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             request.Method.ShouldBe(HttpMethod.Get);
-            request.RequestUri!.AbsoluteUri.ShouldBe("http://owner.invalid/api/agent-tasks/" + TaskId);
-            Interlocked.Increment(ref _calls);
             SeenToken = request.Headers.GetValues("X-Antiphon-Task-Token").Single();
             SeenToken.ShouldBe(Token);
+            if (request.RequestUri!.AbsoluteUri == "http://owner.invalid/api/agent-tasks/build-slot-owner/" + SessionId)
+            {
+                AssignmentCalls++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(TaskId), Encoding.UTF8, "application/json"),
+                });
+            }
+            request.RequestUri.AbsoluteUri.ShouldBe("http://owner.invalid/api/agent-tasks/" + TaskId);
+            Interlocked.Increment(ref _calls);
             var status = Next.TryDequeue(out var queued) ? queued : TaskStatus;
             if (status == "HTTP500")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));

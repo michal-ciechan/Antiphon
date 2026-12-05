@@ -423,12 +423,14 @@ public class AgentTaskPoolTests
         var options = new BuildSlotOptions();
         var initial = Enter(101);
         initial.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted);
+        var firstOwner = acceptedTask;
         BuildSlotBroker.Exit(initial, host);
         probe.FreeGiB = 25;
         var continued = Enter(102);
         BuildSlotBroker.Exit(continued, host);
         continued.Outcome.ShouldBe(Antiphon.Nightly.BuildSlotOutcome.Granted,
             "the same task may acquire a second lease below the soft floor");
+        firstOwner.ShouldBe(prior.Id);
         acceptedTask.ShouldBe(prior.Id);
 
         await verify.AgentTasks.Where(row => row.Id == prior.Id)

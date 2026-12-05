@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Antiphon.Build;
 
 namespace Antiphon.Checkpoints;
 
@@ -11,7 +12,7 @@ namespace Antiphon.Checkpoints;
 public sealed class TaskOwnerGuard : IDisposable
 {
     private readonly HttpClient _http;
-    private readonly string? _taskId;
+    private string? _taskId;
     private readonly string? _api;
     private readonly string? _token;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -50,7 +51,7 @@ public sealed class TaskOwnerGuard : IDisposable
             source.CancelAfter(span);
             return source;
         });
-        _http = new HttpClient(handler ?? new HttpClientHandler(), disposeHandler: handler is null)
+        _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }, disposeHandler: handler is null)
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
@@ -64,6 +65,14 @@ public sealed class TaskOwnerGuard : IDisposable
 
     /// <summary>Cancelled only for a definitively settled owner. Uncertainty does not cancel running work.</summary>
     public CancellationToken Settled => _settled.Token;
+
+    internal async Task BindCurrentAssignmentAsync(CancellationToken ct)
+    {
+        var uri = BuildSlotTaskOwner.LookupUri(_api, _sessionId, _token);
+        // Older servers may not expose the assignment route. The launch identity still
+        // goes through the existing liveness check when no assignment can be resolved.
+        _taskId = await BuildSlotClient.ReadTaskOwnerAsync(_http, uri, _token, ct).ConfigureAwait(false) ?? _taskId;
+    }
 
     public async Task<bool> EnsureLiveAsync(CancellationToken cancellationToken)
     {
@@ -168,7 +177,7 @@ public sealed class TaskOwnerGuard : IDisposable
             using var deadline = _deadline(TimeSpan.FromSeconds(12), cancellationToken);
             using var request = new HttpRequestMessage(HttpMethod.Get,
                 _api.TrimEnd('/') + "/api/agent-tasks/" + Uri.EscapeDataString(_taskId!));
-            request.Headers.TryAddWithoutValidation("X-Antiphon-Task-Token", _token);
+            request.Headers.TryAddWithoutValidation(BuildSlotTaskOwner.TokenHeader, _token);
             using var response = await _http.SendAsync(request, deadline.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return new("owner-unverified", "http " + (int)response.StatusCode);

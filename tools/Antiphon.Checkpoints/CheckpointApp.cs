@@ -175,7 +175,8 @@ public static class CheckpointApp
                 wait: TimeSpan.FromMinutes(manifest.Build.SlotWaitMinutes), clock: runtime.SlotClock, delay: runtime.SlotDelay, log: Note,
                 holders: new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
                 sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"), timeProvider: runtime.TimeProvider,
-                environment: runtime.EnvironmentLookup));
+                environment: runtime.EnvironmentLookup,
+                ownerTaskId: owner.Bound ? owner.TaskId : null, ownerSessionId: owner.SessionId));
         var platform = runtime.Platform ?? new RuntimePlatform();
         var width = request.Parallel is > 0 ? request.Parallel.Value : manifest.EffectiveMaxRows(platform.IsWindows);
         if (request.Serial)
@@ -678,6 +679,7 @@ public static class CheckpointApp
         using var owner = new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
             deadline: runtime.OwnerDeadline, now: runtime.OwnerClock,
             uncertaintyBudget: runtime.OwnerUncertaintyBudget);
+        await owner.BindCurrentAssignmentAsync(runtime.CancellationToken).ConfigureAwait(false);
         if (!await owner.EnsureLiveAsync(runtime.CancellationToken).ConfigureAwait(false))
         {
             output.WriteLine("CHECKPOINT owner " + owner.Reason);
