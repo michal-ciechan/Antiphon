@@ -11,15 +11,14 @@ internal static class LiveFixtureText
     internal static Task<string> ReadPublishedAsync(string path, Func<string, FileShare, Stream>? open = null,
         CancellationToken cancellationToken = default) =>
         WaitForTextCoreAsync(path, static text => !string.IsNullOrWhiteSpace(text), TimeSpan.FromSeconds(5),
-            TimeSpan.FromMilliseconds(10), open, cancellationToken, retryLockViolation: true);
+            TimeSpan.FromMilliseconds(10), open, cancellationToken);
 
     internal static Task<string> WaitForTextAsync(string path, Func<string, bool> ready, TimeSpan timeout,
         TimeSpan pollInterval, Func<string, FileShare, Stream>? open = null) =>
-        WaitForTextCoreAsync(path, ready, timeout, pollInterval, open, CancellationToken.None, retryLockViolation: false);
+        WaitForTextCoreAsync(path, ready, timeout, pollInterval, open, CancellationToken.None);
 
     private static async Task<string> WaitForTextCoreAsync(string path, Func<string, bool> ready, TimeSpan timeout,
-        TimeSpan pollInterval, Func<string, FileShare, Stream>? open, CancellationToken cancellationToken,
-        bool retryLockViolation)
+        TimeSpan pollInterval, Func<string, FileShare, Stream>? open, CancellationToken cancellationToken)
     {
         var clock = Stopwatch.StartNew();
         IOException? lastReadError = null;
@@ -32,7 +31,7 @@ internal static class LiveFixtureText
                 text = await ReadAsync(path, open, cancellationToken);
             }
             catch (IOException error) when (error is FileNotFoundException || IsSharingViolation(error)
-                || (retryLockViolation && error.HResult == LockViolation))
+                || error.HResult == LockViolation)
             {
                 lastReadError = error;
             }
