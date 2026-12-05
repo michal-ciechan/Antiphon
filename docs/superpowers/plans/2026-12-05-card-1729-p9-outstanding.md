@@ -1,0 +1,236 @@
+# CARD-1729 Phase 9 round (d): outstanding EF-using Application files
+
+Snapshot of origin/master on 2026-12-05 (commit 6ddce9b30c): every file under
+`server/Application` that still references `Microsoft.EntityFrameworkCore` or `AppDbContext` (204 files).
+Regenerate the live set with:
+
+    git grep -l -E 'Microsoft\.EntityFrameworkCore|AppDbContext' origin/master -- server/Application
+
+Some rows are interfaces, models or wiring rather than class-(d) services; skip a row that has no
+persistence to move and mark it `n/a`.
+
+## Two agents, two ends
+
+- **Top agent** (Codex in `C:\src\antiphon-wt-e`, branches `wip/card-1729-p9-dNN`) takes the ranked
+  candidate order carried in the plan doc's "Round (d) batch NN result" sections
+  (`docs/superpowers/plans/2026-12-01-card-1729-phase5-6.md`).
+- **Bottom agent** works UP this table from the last row, branches `wip/card-1729-p9-zNN`.
+
+## Claim protocol
+
+1. Before starting, `git fetch` and re-read this file on origin/master. Skip any row not `open`.
+2. Claim by changing the row's status to `claimed: bottom zNN` (or `top dNN`), commit only this
+   file, rebase on origin/master and push straight away, before writing code. If the push loses a race,
+   re-read and pick again.
+3. When the batch lands on master, set the row to `done: <commit>` in the same push.
+4. Conflicts: in this file keep both sides' status changes; `tests/derived-impact-index.json` is
+   generated (take master's copy and regenerate); in the plan doc's Phase 9 section keep both result
+   blocks; shared ports (`IUnitOfWork`, `IRowLocks`, `IAdvisoryLocks`, `ISetBasedWriter`), DI
+   registration and test helpers need a real merge.
+
+| File | Status |
+|---|---|
+| `server/Application/Interfaces/IReviewStore.cs` | open |
+| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | open |
+| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | open |
+| `server/Application/Review/DelegationReviewAgentRunner.cs` | open |
+| `server/Application/Review/Execution/ReviewDecideSteps.cs` | open |
+| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | open |
+| `server/Application/Review/Execution/ReviewGateSummary.cs` | open |
+| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | open |
+| `server/Application/Review/Execution/ReviewReviewSteps.cs` | open |
+| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | open |
+| `server/Application/Review/Execution/ReviewStateTemplate.cs` | open |
+| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | open |
+| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | open |
+| `server/Application/Review/Execution/ReviewWalk.cs` | open |
+| `server/Application/Review/ReviewDemoSeeder.cs` | open |
+| `server/Application/Review/ReviewEvalService.cs` | open |
+| `server/Application/Review/ReviewFindingSync.cs` | open |
+| `server/Application/Review/ReviewIntakeResolutionService.cs` | open |
+| `server/Application/Review/ReviewModelCacheReadService.cs` | open |
+| `server/Application/Review/ReviewService.cs` | open |
+| `server/Application/Review/ReviewSignIn.cs` | open |
+| `server/Application/Review/ReviewTaskGateway.cs` | open |
+| `server/Application/Review/ReviewTriggerDispatcher.cs` | open |
+| `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
+| `server/Application/Review/ReviewWorkflowService.cs` | open |
+| `server/Application/Review/ScheduledReviewRuns.cs` | open |
+| `server/Application/Services/AgedQueueRowExpiry.cs` | open |
+| `server/Application/Services/AgentBundleAttachments.cs` | open |
+| `server/Application/Services/AgentChannelService.cs` | open |
+| `server/Application/Services/AgentControlService.cs` | open |
+| `server/Application/Services/AgentFilesService.cs` | open |
+| `server/Application/Services/AgentPinSnapshotLoader.cs` | open |
+| `server/Application/Services/AgentReviewCheckpointService.cs` | open |
+| `server/Application/Services/AgentService.cs` | open |
+| `server/Application/Services/AgentSessionLaunchComposer.cs` | open |
+| `server/Application/Services/AgentSessionLaunchQueue.cs` | open |
+| `server/Application/Services/AgentSessionRuntime.cs` | open |
+| `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | open |
+| `server/Application/Services/AgentSessionService.cs` | open |
+| `server/Application/Services/AgentSupervisorService.cs` | open |
+| `server/Application/Services/AgentTaskCardBinder.cs` | open |
+| `server/Application/Services/AgentTaskCheckService.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.Admission.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.BootStall.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.CeilingHold.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.PermissionWait.cs` | open |
+| `server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs` | open |
+| `server/Application/Services/AgentTaskInputService.cs` | open |
+| `server/Application/Services/AgentTaskLandService.cs` | open |
+| `server/Application/Services/AgentTaskLandSourceResolver.cs` | open |
+| `server/Application/Services/AgentTaskPipelineStatusService.cs` | open |
+| `server/Application/Services/AgentTaskReplyService.CeilingHold.cs` | open |
+| `server/Application/Services/AgentTaskReplyService.cs` | open |
+| `server/Application/Services/AgentTaskService.cs` | open |
+| `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | open |
+| `server/Application/Services/AgentTuiMetrics.cs` | open |
+| `server/Application/Services/ApiErrorStubText.cs` | open |
+| `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | open |
+| `server/Application/Services/AttentionService.ChannelOutbound.cs` | open |
+| `server/Application/Services/AttentionService.cs` | open |
+| `server/Application/Services/AttentionService.Leaks.cs` | open |
+| `server/Application/Services/AttentionService.Seats.cs` | open |
+| `server/Application/Services/AttentionService.Supervision.cs` | open |
+| `server/Application/Services/AttentionService.TaskInputs.cs` | open |
+| `server/Application/Services/AwayDigestNotifier.cs` | open |
+| `server/Application/Services/AwayDigestProjection.cs` | open |
+| `server/Application/Services/BlockedSeatEscalationNotifier.cs` | open |
+| `server/Application/Services/BlockedTaskNotifier.cs` | open |
+| `server/Application/Services/BootPromptDeliveryHistory.cs` | open |
+| `server/Application/Services/BootReplyWatch.cs` | claimed: top d48 |
+| `server/Application/Services/BootReplyWatchdogService.cs` | claimed: top d48 |
+| `server/Application/Services/CapacityEvidence.cs` | open |
+| `server/Application/Services/CapacityRecoveryService.cs` | open |
+| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | open |
+| `server/Application/Services/CardCommentService.cs` | open |
+| `server/Application/Services/CardDiagnosisSweep.cs` | open |
+| `server/Application/Services/CardDoneArtifactRoots.cs` | open |
+| `server/Application/Services/CardLifecycleTransitions.cs` | open |
+| `server/Application/Services/CardReviewService.cs` | open |
+| `server/Application/Services/CardSiblingInspectionQueue.cs` | open |
+| `server/Application/Services/CardSiblingInspectionService.cs` | open |
+| `server/Application/Services/CardSiblingInventory.cs` | open |
+| `server/Application/Services/CardTaskSettlement.cs` | open |
+| `server/Application/Services/CardWorkTransitionService.cs` | open |
+| `server/Application/Services/CascadeService.cs` | open |
+| `server/Application/Services/CeilingHoldFacts.cs` | open |
+| `server/Application/Services/ChannelBridgeService.cs` | open |
+| `server/Application/Services/ChannelBridgeService.WithheldIncident.cs` | open |
+| `server/Application/Services/ChannelOutboundDiscoveryService.cs` | open |
+| `server/Application/Services/ChannelOutboundTerminalTranscript.cs` | open |
+| `server/Application/Services/ChannelReplyDispatcher.cs` | open |
+| `server/Application/Services/CheckCompactionContinuationService.cs` | open |
+| `server/Application/Services/CommitRecoveryObligations.cs` | open |
+| `server/Application/Services/ContextCompactionService.cs` | open |
+| `server/Application/Services/CostTrackingService.cs` | open |
+| `server/Application/Services/DecisionCardNotifier.cs` | open |
+| `server/Application/Services/DelegateBindRefusalRecovery.cs` | open |
+| `server/Application/Services/DelegateCheckProbe.cs` | open |
+| `server/Application/Services/DelegationCapabilityService.cs` | open |
+| `server/Application/Services/DelegationWorktreeService.cs` | open |
+| `server/Application/Services/DeliverableBundleService.cs` | open |
+| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | open |
+| `server/Application/Services/DiagnosticsBundleService.cs` | open |
+| `server/Application/Services/DispatchModelAlias.cs` | open |
+| `server/Application/Services/EntityArchive.cs` | open |
+| `server/Application/Services/ExpectationSnapshotReader.cs` | open |
+| `server/Application/Services/ExpectationWatchdogStatusService.cs` | open |
+| `server/Application/Services/ExternalTrackerSyncService.cs` | open |
+| `server/Application/Services/FailedTaskSessionOwnership.cs` | open |
+| `server/Application/Services/FeatureStatusService.cs` | open |
+| `server/Application/Services/GitHubMonitorService.cs` | open |
+| `server/Application/Services/HerdrLane.cs` | open |
+| `server/Application/Services/HerdrLaunchContextResolver.cs` | open |
+| `server/Application/Services/HerdrStatusCorroborationService.cs` | open |
+| `server/Application/Services/HomeTaskService.cs` | open |
+| `server/Application/Services/HostCleanupAttentionService.cs` | open |
+| `server/Application/Services/HostStatsAntiphonCounters.cs` | open |
+| `server/Application/Services/IncidentPageNotifier.cs` | open |
+| `server/Application/Services/LandApproval.cs` | open |
+| `server/Application/Services/LandCompletionFacts.cs` | open |
+| `server/Application/Services/LandFailureDiagnostic.cs` | open |
+| `server/Application/Services/LandNoteExpirySweepService.cs` | open |
+| `server/Application/Services/LandRecoveryWitness.cs` | open |
+| `server/Application/Services/LateFailedReportForwarder.cs` | open |
+| `server/Application/Services/LlmProviderService.cs` | open |
+| `server/Application/Services/MergeHelperOutcome.cs` | open |
+| `server/Application/Services/OperatorShutdownCoordinator.cs` | open |
+| `server/Application/Services/OrchestratorInstructionsService.cs` | open |
+| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | open |
+| `server/Application/Services/OrchestratorInvestigationSweepService.cs` | open |
+| `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | open |
+| `server/Application/Services/ParkedMessageSweepService.cs` | open |
+| `server/Application/Services/PipelineResolution.cs` | open |
+| `server/Application/Services/PolicyRefreshService.cs` | open |
+| `server/Application/Services/PoolDelegateRelease.cs` | open |
+| `server/Application/Services/ProjectCascade.cs` | open |
+| `server/Application/Services/ProviderEndpointSettings.cs` | open |
+| `server/Application/Services/PublishedBranchDeletionDependents.cs` | open |
+| `server/Application/Services/PublishedBranchDeletionService.cs` | open |
+| `server/Application/Services/PublishedCardCompletion.cs` | open |
+| `server/Application/Services/QueuedInputWatchdogService.cs` | open |
+| `server/Application/Services/RemoteControlModalWatchService.cs` | open |
+| `server/Application/Services/RemoteControlRecoveryService.cs` | open |
+| `server/Application/Services/RemoteSpillCourier.cs` | open |
+| `server/Application/Services/RemoteWorkspaceService.cs` | open |
+| `server/Application/Services/RetryScheduler.cs` | open |
+| `server/Application/Services/ReviewThreadService.cs` | open |
+| `server/Application/Services/RoutingPinService.cs` | open |
+| `server/Application/Services/RunAttemptStallDetector.cs` | open |
+| `server/Application/Services/RunnerAlarmCoordinator.cs` | open |
+| `server/Application/Services/RunnerRetireJob.cs` | open |
+| `server/Application/Services/RunnerRetireService.cs` | open |
+| `server/Application/Services/RunnerSlotReconcileJob.cs` | open |
+| `server/Application/Services/RunnerSlotService.cs` | open |
+| `server/Application/Services/RunnerSlotService.Custody.cs` | open |
+| `server/Application/Services/RunnerStateService.cs` | open |
+| `server/Application/Services/RunnerWorktreeRetentionService.cs` | open |
+| `server/Application/Services/ScheduledDelegates.cs` | open |
+| `server/Application/Services/SessionContextUsage.cs` | open |
+| `server/Application/Services/SessionDeliveryProfile.cs` | open |
+| `server/Application/Services/SessionHealthService.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.Abandon.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.CheckPublication.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.CodexPointers.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.DialogAdmission.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.DispatchBrief.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.Expectations.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs` | open |
+| `server/Application/Services/SessionMessageQueueService.Supervision.cs` | open |
+| `server/Application/Services/SessionOwnerLookup.cs` | open |
+| `server/Application/Services/SessionRunnerCatalogue.cs` | open |
+| `server/Application/Services/SessionStateDeletion.cs` | claimed: top d48 |
+| `server/Application/Services/SessionTranscriptTraceService.cs` | open |
+| `server/Application/Services/SlashCommandCatalogService.cs` | open |
+| `server/Application/Services/StaleWorkingTranscriptRecovery.cs` | open |
+| `server/Application/Services/StandingBootAttentionProjection.cs` | open |
+| `server/Application/Services/StandingBootWatchObservation.cs` | open |
+| `server/Application/Services/StandingContinuityState.cs` | open |
+| `server/Application/Services/StandingSessionOwnership.cs` | open |
+| `server/Application/Services/StandingSpecialistSeatPolicy.cs` | open |
+| `server/Application/Services/SubscriptionUsageMonitorService.cs` | open |
+| `server/Application/Services/TaskDeadlinePolicy.cs` | open |
+| `server/Application/Services/TaskProgressPolicy.cs` | open |
+| `server/Application/Services/TaskProviderWaitReader.cs` | open |
+| `server/Application/Services/TaskReportTurnSelector.cs` | open |
+| `server/Application/Services/TaskSupervisionNoticeService.cs` | open |
+| `server/Application/Services/TaskSupervisionNoticeWriter.cs` | open |
+| `server/Application/Services/TaskWorkspaceContext.cs` | claimed: top d48 |
+| `server/Application/Services/TerminalTaskResidue.cs` | open |
+| `server/Application/Services/TrackerBidirectionalSyncService.cs` | open |
+| `server/Application/Services/TrackerCardStatePushService.cs` | open |
+| `server/Application/Services/TrackerTokenResolver.cs` | open |
+| `server/Application/Services/TranscriptBindingIncidentService.cs` | open |
+| `server/Application/Services/WatchdogService.cs` | open |
+| `server/Application/Services/WorkflowEngine.cs` | open |
+| `server/Application/Services/WorkflowTemplateService.cs` | open |
+| `server/Application/Services/WorkspaceUseAdmission.cs` | open |
+| `server/Application/Services/WorktreeHealthService.cs` | open |
+| `server/Application/Services/WorktreeRemovalEvidence.cs` | claimed: top d48 |
+| `server/Application/Services/WorktreeResidueSweepService.cs` | open |
