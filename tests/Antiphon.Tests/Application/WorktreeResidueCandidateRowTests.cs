@@ -185,7 +185,7 @@ public sealed class WorktreeResidueCandidateRowTests
         var git = Options.Create(new GitSettings { DefaultBranch = "master" });
         var retirement = new TaskWorktreeRetirementService(new TaskWorktreeRetirementStore(db),
             new EfUnitOfWork(db), new EfRowLocks(db), new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), clock, settings, git, NullLogger<TaskWorktreeRetirementService>.Instance);
-        return new WorktreeResidueSweepService(db, new EmptyWorktrees(), settings, git, clock, logger, retirement);
+        return new WorktreeResidueSweepService(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), new EmptyWorktrees(), settings, git, clock, logger, retirement);
     }
 
     private static async Task<(List<AgentTask> Tasks, AgentTaskLanding Landing)> SeedAsync(AppDbContext db)

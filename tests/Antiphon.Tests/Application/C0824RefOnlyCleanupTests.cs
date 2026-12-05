@@ -122,7 +122,7 @@ public sealed class C0824RefOnlyCleanupTests
             var settings = Microsoft.Extensions.Options.Options.Create(new Antiphon.Server.Application.Settings.WorktreeResidueSettings { Execute = true, MinSettledMinutes = 120 });
             var gitSettings = Microsoft.Extensions.Options.Options.Create(new Antiphon.Server.Application.Settings.GitSettings { WorktreeBasePath = w.Root });
             var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
-            var persisted = new WorktreeResidueSweepService(db, manager, settings, gitSettings, w.Clock,
+            var persisted = new WorktreeResidueSweepService(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), manager, settings, gitSettings, w.Clock,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<WorktreeResidueSweepService>.Instance, retirement);
             var unsafeSettled = false;
             persisted.DesktopBoundaryAsync = (site, id, ct) => { if (id == residueHandle.Id && site == "unsafe:residue-settled") unsafeSettled = true; return Task.CompletedTask; };
@@ -132,7 +132,7 @@ public sealed class C0824RefOnlyCleanupTests
             var row = await db.WorktreeResidueRunCandidates.SingleAsync(r => r.RunId == run.Id && r.TaskId == residueHandle.Id);
             row.ReasonCode.ShouldBe("desktop_not_required", "desktop-not-required:residue-settled");
             row.DirectoryRemoved.ShouldBe(false); row.RegistrationRemoved.ShouldBe(false); row.BranchRemoved.ShouldBe(false);
-            var legacy = new WorktreeResidueSweepService(db, manager, settings, gitSettings, w.Clock,
+            var legacy = new WorktreeResidueSweepService(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), manager, settings, gitSettings, w.Clock,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<WorktreeResidueSweepService>.Instance);
             var inventory = await legacy.RunAsync(default);
             var snapshot = inventory.Rows.Single(r => r.TaskId == residueHandle.Id);
@@ -140,7 +140,7 @@ public sealed class C0824RefOnlyCleanupTests
             snapshot.DisplayLabel.ShouldBe("RefOnly");
             snapshot.Detail.ShouldContain(residueBinding.Id.ToString("D"));
             inventory.Removed.ShouldBe(0);
-            var health = new WorktreeHealthService(db, manager,
+            var health = new WorktreeHealthService(new WorktreeHealthStore(db), new EfUnitOfWork(db), manager,
                 Microsoft.Extensions.Options.Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings()),
                 w.Clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<WorktreeHealthService>.Instance);
             var report = await health.SweepAsync(default);

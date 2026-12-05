@@ -884,6 +884,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ZombieCensusState>();
         builder.Services.AddScoped<ZombieCensusService>();
         builder.Services.AddScoped<ZombieCensusJob>();
+        builder.Services.AddScoped<IWorktreeResidueSweepStore, WorktreeResidueSweepStore>();
         builder.Services.AddScoped<WorktreeResidueSweepService>();
         builder.Services.AddScoped<IAbandonedLandingStore, AbandonedLandingStore>();
         builder.Services.AddScoped<AbandonedLandingReconciler>();

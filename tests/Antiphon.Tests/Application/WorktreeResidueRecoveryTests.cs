@@ -246,7 +246,7 @@ public sealed class WorktreeResidueRecoveryTests
 
         await using var restarted = h.Host.CreateContext();
         var sweep = new WorktreeResidueSweepService(
-            restarted,
+            new WorktreeResidueSweepStore(restarted), new EfUnitOfWork(restarted),
             h.Host.Services.GetRequiredService<Antiphon.Server.Application.Interfaces.IWorktreeManager>(),
             Options.Create(new WorktreeResidueSettings { Execute = false, MaxActionsPerRun = 25 }),
             Options.Create(new GitSettings { WorktreeBasePath = Path.Combine(h.Host.Fixture.Root, "trees") }),
@@ -466,6 +466,6 @@ public sealed class WorktreeResidueRecoveryTests
             commands: new RetirementCommandJournal(scopes, TimeProvider.System),
             worktrees: h.Host.Services.GetRequiredService<Antiphon.Server.Application.Interfaces.IWorktreeManager>(),
             leases: h.Host.Services.GetRequiredService<Antiphon.Server.Application.Interfaces.IRepositoryMutationLease>(),
-            admission: new WorkspaceUseAdmission(journal, db));
+            admission: new WorkspaceUseAdmission(journal, new WorkspaceUseAdmissionStore(db)));
     }
 }

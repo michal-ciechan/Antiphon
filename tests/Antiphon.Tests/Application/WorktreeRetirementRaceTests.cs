@@ -1041,7 +1041,7 @@ public sealed class WorktreeRetirementRaceTests
         await using (var sweepDb = world.CreateDb())
         {
             var sweep = new WorktreeResidueSweepService(
-                sweepDb, new FixedWorktreeManager(world.Path),
+                new WorktreeResidueSweepStore(sweepDb), new EfUnitOfWork(sweepDb), new FixedWorktreeManager(world.Path),
                 Options.Create(new WorktreeResidueSettings()),
                 Options.Create(new GitSettings { DefaultBranch = "master" }),
                 TimeProvider.System, NullLogger<WorktreeResidueSweepService>.Instance,

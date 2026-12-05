@@ -1145,8 +1145,9 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
                     swept = true;
                     w.Host.RetirementCut.Cut = null;
                     await using var scope = w.Host.Services.CreateAsyncScope();
+                    var sweepDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                     var sweep = new WorktreeResidueSweepService(
-                        scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                        new WorktreeResidueSweepStore(sweepDb), new EfUnitOfWork(sweepDb),
                         scope.ServiceProvider.GetRequiredService<IWorktreeManager>(),
                         Options.Create(new WorktreeResidueSettings { Execute = true, MinSettledMinutes = 0, MaxActionsPerRun = 25 }),
                         Options.Create(new GitSettings { WorktreeBasePath = w.Root }),

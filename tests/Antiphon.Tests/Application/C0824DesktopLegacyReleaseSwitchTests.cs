@@ -1029,8 +1029,9 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
     private static async Task<WorktreeResidueRunCandidate> SweepAsync(DesktopLegacyWorld w, DesktopLegacyWorld.Handle handle)
     {
         await using var scope = w.Host.Services.CreateAsyncScope();
+        var sweepDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var sweep = new WorktreeResidueSweepService(
-            scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+            new WorktreeResidueSweepStore(sweepDb), new EfUnitOfWork(sweepDb),
             scope.ServiceProvider.GetRequiredService<IWorktreeManager>(),
             Options.Create(new WorktreeResidueSettings { Execute = true, MinSettledMinutes = 0, MaxActionsPerRun = 25 }),
             Options.Create(new GitSettings { WorktreeBasePath = w.Root }),

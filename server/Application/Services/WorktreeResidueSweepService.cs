@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -24,7 +22,8 @@ public sealed class WorktreeResidueSweepService
         AgentTaskStatus.Blocked
     ];
 
-    private readonly AppDbContext _db;
+    private readonly IWorktreeResidueSweepStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IWorktreeManager _worktrees;
     private readonly WorktreeResidueSettings _settings;
     private readonly GitSettings _git;
@@ -36,7 +35,8 @@ public sealed class WorktreeResidueSweepService
     internal Func<string, Guid, CancellationToken, Task>? DesktopBoundaryAsync { get; set; }
 
     public WorktreeResidueSweepService(
-        AppDbContext db,
+        IWorktreeResidueSweepStore store,
+        IUnitOfWork unitOfWork,
         IWorktreeManager worktrees,
         IOptions<WorktreeResidueSettings> settings,
         IOptions<GitSettings> git,
@@ -46,7 +46,8 @@ public sealed class WorktreeResidueSweepService
         AgentTaskLandService? lands = null,
         IWorkspaceReservationJournal? reservations = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _worktrees = worktrees;
         _settings = settings.Value;
         _git = git.Value;
@@ -161,12 +162,10 @@ public sealed class WorktreeResidueSweepService
             ProjectId = projectId,
             BoardId = boardId,
         };
-        _db.WorktreeResidueRuns.Add(run);
-        await _db.SaveChangesAsync(ct);
+        _store.AddRun(run);
+        await _unitOfWork.SaveAsync(ct);
 
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.WorktreePath != null || t.WorktreeBranch != null)
-            .ToListAsync(ct);
+        var tasks = await _store.LoadWorktreeTasksAsync(ct);
         if (projectId is Guid pid)
             tasks = tasks.Where(t => t.ProjectId == pid).ToList();
 
@@ -174,10 +173,7 @@ public sealed class WorktreeResidueSweepService
             .Distinct(PathComparer).ToList();
         var scan = await _worktrees.ScanResidueCandidatesAsync(extraRepos, ct);
         // CARD-1446 D-4 (S4c): an Abandoned cleanup has left the lane; only an explicit -Land retries it.
-        var landings = await _db.AgentTaskLandings.AsNoTracking()
-            .Where(o => o.Active && o.Cleanup != LandCleanupStatus.Complete && o.Cleanup != LandCleanupStatus.Abandoned
-                && (o.Publication == LandPublicationOutcome.Landed || o.Publication == LandPublicationOutcome.AlreadyPresent))
-            .ToListAsync(ct);
+        var landings = await _store.LoadCleanupLandingsAsync(ct);
         var landingKeys = landings.Select(o => PublicationLanePolicy.CursorKey(o.Id)).ToList();
         // CARD-1446 D-5 (S5): one cursor per candidate (task:<id:N>, landing:<opId:N>) carries the pacing
         // columns and LastOutcomeKey, the last non-preview verdict that decides whether a Held row is rewritten.
@@ -186,12 +182,8 @@ public sealed class WorktreeResidueSweepService
         var landingIds = landings.Select(o => o.Id).ToList();
         var queuedOutcome = nameof(WorktreeResidueCandidateOutcome.Queued);
         var queuedBefore = landingIds.Count == 0 ? new Dictionary<Guid, int>()
-            : await _db.WorktreeResidueRunCandidates.AsNoTracking()
-                .Where(c => c.LandingOperationId != null && landingIds.Contains(c.LandingOperationId.Value) && c.Outcome == queuedOutcome)
-                .GroupBy(c => c.LandingOperationId!.Value)
-                .Select(g => new { g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.Key, g => g.Count, ct);
-        var releases = await _db.TaskWorktreeRetirements.AsNoTracking().Where(r => r.Active).ToListAsync(ct);
+            : await _store.CountQueuedRetriesAsync(landingIds, queuedOutcome, ct);
+        var releases = await _store.LoadActiveRetirementsAsync(ct);
 
         var actions = 0;
         foreach (var task in tasks.OrderBy(t => t.CompletedAt ?? t.CreatedAt).ThenBy(t => t.Id))
@@ -265,7 +257,7 @@ public sealed class WorktreeResidueSweepService
             if (ShouldWriteRow(cursors, taskCursorKey, nameof(WorktreeResidueLane.SettledTask), outcome, code, preview, now))
             {
                 rows++;
-                _db.WorktreeResidueRunCandidates.Add(new Domain.Entities.WorktreeResidueRunCandidate
+                _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
                 {
                     Id = Guid.NewGuid(),
                     RunId = run.Id,
@@ -358,7 +350,7 @@ public sealed class WorktreeResidueSweepService
             if (ShouldWriteRow(cursors, cursorKey, nameof(WorktreeResidueLane.Publication), outcome, code, preview, now))
             {
                 rows++;
-                _db.WorktreeResidueRunCandidates.Add(new Domain.Entities.WorktreeResidueRunCandidate
+                _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
                 {
                     Id = Guid.NewGuid(),
                     RunId = run.Id,
@@ -384,7 +376,7 @@ public sealed class WorktreeResidueSweepService
             var matched = tasks.Count(t => PathsEqual(t.WorktreePath, entry.Path)
                 || BranchesEqual(t.WorktreeBranch, entry.Branch));
             if (matched == 1) continue;
-            _db.WorktreeResidueRunCandidates.Add(new Domain.Entities.WorktreeResidueRunCandidate
+            _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
             {
                 Id = Guid.NewGuid(),
                 RunId = run.Id,
@@ -405,12 +397,8 @@ public sealed class WorktreeResidueSweepService
             "Worktree residue run {RunId} preview={Preview} candidates={Candidates} rows={Rows} unchanged={Unchanged}",
             run.Id, preview, run.Candidates, rows, run.Candidates - rows);
         run.FinishedAt = _clock.GetUtcNow().UtcDateTime;
-        await _db.SaveChangesAsync(ct);
-        var page = await _db.WorktreeResidueRunCandidates.AsNoTracking()
-            .Where(c => c.RunId == run.Id)
-            .OrderBy(c => c.EvaluatedAt).ThenBy(c => c.Id)
-            .Take(Math.Max(1, _settings.RunResultPageSize))
-            .ToListAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
+        var page = await _store.LoadRunPageAsync(run.Id, Math.Max(1, _settings.RunResultPageSize), ct);
         return new WorktreeResidueRunDto(
             run.Id, run.StartedAt, run.FinishedAt, run.Execute, run.Preview, run.ActionBudget, run.ActionsAccepted,
             run.Candidates, run.Held, run.Deferred, run.Queued, run.Refused, run.Partial, run.Removed,
@@ -478,7 +466,7 @@ public sealed class WorktreeResidueSweepService
     {
         var cursors = new Dictionary<string, Domain.Entities.WorktreeResidueCandidateCursor>(StringComparer.Ordinal);
         if (keys.Count == 0) return cursors;
-        foreach (var cursor in await _db.WorktreeResidueCandidateCursors.Where(c => keys.Contains(c.CandidateKey)).ToListAsync(ct))
+        foreach (var cursor in await _store.LoadCursorsAsync(keys, ct))
             cursors[cursor.CandidateKey] = cursor;
         return cursors;
     }
@@ -488,7 +476,7 @@ public sealed class WorktreeResidueSweepService
     {
         if (cursors.TryGetValue(key, out var cursor)) return cursor;
         cursor = new Domain.Entities.WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = now };
-        _db.WorktreeResidueCandidateCursors.Add(cursor);
+        _store.AddCursor(cursor);
         cursors[key] = cursor;
         return cursor;
     }
@@ -652,38 +640,8 @@ public sealed class WorktreeResidueSweepService
     }
 
     private async Task<IReadOnlyList<WorktreeResidueTaskSnapshot>> LoadTasksAsync(
-        CancellationToken cancellationToken)
-    {
-        var rows = await _db.AgentTasks
-            .AsNoTracking()
-            .Where(t => t.WorktreePath != null || t.WorktreeBranch != null)
-            .Select(t => new
-            {
-                t.Id,
-                t.Status,
-                t.CompletedAt,
-                t.WorktreePath,
-                t.WorktreeBranch,
-                t.MergeTargetRef,
-                t.RepoPath,
-                t.DesktopWorkspaceKind,
-                t.TaskRefWorkspaceBindingId,
-                EventTypes = t.Events.Select(e => e.Type)
-            })
-            .ToListAsync(cancellationToken);
-
-        return rows
-            .Select(t => new WorktreeResidueTaskSnapshot(
-                t.Id,
-                t.Status,
-                t.CompletedAt,
-                t.WorktreePath,
-                t.WorktreeBranch,
-                t.MergeTargetRef,
-                t.RepoPath,
-                t.EventTypes.ToList()) { DesktopWorkspaceKind = t.DesktopWorkspaceKind, TaskRefWorkspaceBindingId = t.TaskRefWorkspaceBindingId })
-            .ToList();
-    }
+        CancellationToken cancellationToken) =>
+        await _store.LoadTaskSnapshotsAsync(cancellationToken);
 
     private static WorktreeResidueTaskSnapshot? MatchTask(
         WorktreeResidueScanEntry entry,

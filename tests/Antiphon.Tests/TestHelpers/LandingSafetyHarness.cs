@@ -240,7 +240,7 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
                 var row = await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == release.Id);
                 await service.TryRetireAsync(row, null, CancellationToken.None);
                 var sweep = new WorktreeResidueSweepService(
-                    db,
+                    new WorktreeResidueSweepStore(db), new EfUnitOfWork(db),
                     scope.ServiceProvider.GetRequiredService<IWorktreeManager>(),
                     Options.Create(new WorktreeResidueSettings { Execute = true, MinSettledMinutes = 0, MaxActionsPerRun = 25 }),
                     Options.Create(new GitSettings { WorktreeBasePath = Path.Combine(h.Fixture.Root, "trees") }),

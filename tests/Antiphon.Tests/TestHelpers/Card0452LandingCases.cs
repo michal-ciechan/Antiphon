@@ -82,8 +82,8 @@ internal static class Card0452LandingCases
             commands: new RetirementCommandJournal(scopes, h.Clock),
             worktrees: h.Services.GetRequiredService<IWorktreeManager>(),
             leases: h.Services.GetRequiredService<IRepositoryMutationLease>(),
-            admission: new WorkspaceUseAdmission(reservations, db));
-        var sweep = new WorktreeResidueSweepService(db, h.Services.GetRequiredService<IWorktreeManager>(),
+            admission: new WorkspaceUseAdmission(reservations, new WorkspaceUseAdmissionStore(db)));
+        var sweep = new WorktreeResidueSweepService(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), h.Services.GetRequiredService<IWorktreeManager>(),
             Options.Create(settings), Options.Create(gitSettings),
             h.Clock, NullLogger<WorktreeResidueSweepService>.Instance, retirement: retirement,
             reservations: reservations);

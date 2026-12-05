@@ -297,7 +297,7 @@ public sealed partial class CardWorktreeMirrorCleanupTests
         await using (var scope = f.Card.Host.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await new WorktreeResidueSweepService(db, scope.ServiceProvider.GetRequiredService<IWorktreeManager>(),
+            await new WorktreeResidueSweepService(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), scope.ServiceProvider.GetRequiredService<IWorktreeManager>(),
                 Options.Create(f.Card.Residue), Options.Create(new GitSettings { WorktreeBasePath = Path.Combine(f.Card.Host.Fixture.Root, "trees") }),
                 f.Card.Host.Clock, NullLogger<WorktreeResidueSweepService>.Instance,
                 scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>()).RunAsync(CancellationToken.None);
