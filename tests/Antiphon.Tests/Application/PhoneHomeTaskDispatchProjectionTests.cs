@@ -187,7 +187,12 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         });
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings()), telemetryClock);
         var sink = new RecordingLaunchSink();
-        var settings = new DelegationSettings { AllowedRoots = [workspace.Path] };
+        var settings = new DelegationSettings
+        {
+            AllowedRoots = [workspace.Path],
+            BriefInlineMaxBytes = 43_200,
+            PtySingleChunkBytes = 86_400,
+        };
         var taskId = Guid.NewGuid();
         var previousId = Guid.NewGuid();
         const string goal = "Check the queue handoff.\nReport both lines of this request.";
@@ -238,6 +243,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == taskId, ct);
             pending.Status.ShouldBe(QueuedMessageStatus.Pending);
             pending.DeliveryAttempts.ShouldBe(0);
+            pending.Body.ShouldContain(goal);
             first.Adapter.SubmittedBodies.ShouldBeEmpty();
             (await db.TranscriptEntries.AnyAsync(t => t.Text != null && t.Text.Contains(marker), ct)).ShouldBeFalse();
         });

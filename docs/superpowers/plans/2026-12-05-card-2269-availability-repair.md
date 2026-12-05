@@ -27,6 +27,7 @@ All selections are bounded by class or exact method. The runner build and loopba
 | CP-8 | Repair | `tests/Antiphon.Tests -> bin-c2269-r2-server/` | server | `/*/*/(LandVerificationBuildSlotTests*)\|(PhoneHomeTaskDispatchProjectionTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)\|(DelegateScriptRunnerSwitchTests*)\|(PhoneHomeTaskCreateTests*)\|(HostStatsCacheTests*)\|(SchedulePolicyTests*)/*` | V-1, V-3, V-4, V-9, V-10, V-11, V-12, V-13, R-9 | all selected classes pass | 30 | 9 | true |
 | CP-9 | WitnessFixture | `tests/Antiphon.Tests -> bin-c2269-r2-standing-red/` | standing-red | `/*/*/PhoneHomeTaskDispatchProjectionTests/Low_desktop_disk_allows_standing_delivery_once_through_a_queue_restart` | V-10 | assertion hold | 1 | 6 | true |
 | CP-10 | DeliveryFixture | `tests/Antiphon.Tests -> bin-c2269-r2-queue/` | standing-queue | `/*/*/PhoneHomeTaskDispatchProjectionTests/*` | V-1, V-10, R-9 | all selected methods pass | 20 | 9 | true |
+| CP-11 | InlineFixture | `tests/Antiphon.Tests -> bin-c2269-r2-inline/` | standing-inline | `/*/*/PhoneHomeTaskDispatchProjectionTests/*` | V-1, V-10, R-9 | all selected methods pass | 20 | 9 | true |
 
 CP-9 reruns CP-3 with the missing dispatcher fixture registration supplied. CP-3's
 original fixture failure remains in the first run's evidence.
@@ -34,3 +35,7 @@ original fixture failure remains in the first run's evidence.
 CP-10 reruns the affected class after binding the fake adapter's supported Claude dialog
 observation on both sides of the queue restart. The queue's normal input gate uses that
 observation to permit typing. The other seven classes use their CP-8 evidence.
+
+CP-11 uses the existing inline-delivery fixture ceilings so the complete goal stays in the
+UserPrompt. CP-10 reached a Delivered verdict with the default spill pointer and failed the
+inline-body assertion. The queue and its delivery gates use the same production code in both rows.
