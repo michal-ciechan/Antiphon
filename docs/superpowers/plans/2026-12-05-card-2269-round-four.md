@@ -30,15 +30,15 @@ classes.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-26 | Witnesses | `tests/Antiphon.Tests -> bin-c2269-r4-witness2/` | four-findings-red | `/*/*/(AgentTaskPoolTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)/(A_warm_handoff_cannot_inherit_the_previous_tasks_build_disk_admission*)\|(Pending_critical_crossings_replay_their_original_ids_after_restart_and_recovery*)\|(A_failed_disk_alert_backlog_is_replayed_in_bounded_rotating_batches*)\|(A_definitive_create_failure_completes_the_disk_retry_and_stops_the_sweep*)` | V-19–V-22 | each witness fails its guarded assertion | 6 | 9 | true |
-| CP-27 | Repair | `tests/Antiphon.Tests -> bin-c2269-r4-server-proof/` | affected-server | `/*/*/(AgentTaskPoolTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)/*` | V-19–V-22, R-13 | all selected classes pass | 6 | 9 | true |
-| CP-28 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r4-runner/` | build-slot-endpoint | `/*/*/BuildSlotEndpointTests/*` | V-22, R-13 | all endpoint cases pass | 1 | 4 | true |
+| CP-27 | Repair | `tests/Antiphon.Tests -> bin-c2269-r4-certified-server/` | affected-server | `/*/*/(AgentTaskPoolTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)/*` | V-19–V-22, R-13 | all selected classes pass | 6 | 9 | true |
+| CP-28 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r4-certified-runner/` | build-slot-endpoint | `/*/*/BuildSlotEndpointTests/*` | V-22, R-13 | all endpoint cases pass | 1 | 4 | true |
 | CP-29 | Repair | `CP-27` | named-invariants | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(ProcessSpawnLimitTests*)/*` | R-14 | all named invariant classes pass | 5 | 3 | true |
-| CP-30 | Repair | `tests/Antiphon.Tests.Invariants -> bin-c2269-r4-invariants/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-14 | fixture cleanup invariant passes | 1 | 3 | true |
-| CP-31 | Repair | `tests/Antiphon.Tests.Checkpoints -> bin-c2269-r4-checkpoints/` | checkpoint-ownership-and-receipts | `/*/*/(CheckpointTaskOwnershipTests*)\|(BuildSlotClientTests*)\|(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-21, R-13, R-14 | all selected classes pass | 4 | 5 | true |
+| CP-30 | Repair | `tests/Antiphon.Tests.Invariants -> bin-c2269-r4-certified-invariants/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-14 | fixture cleanup invariant passes | 1 | 3 | true |
+| CP-31 | Repair | `tests/Antiphon.Tests.Checkpoints -> bin-c2269-r4-certified-checkpoints/` | checkpoint-ownership-and-receipts | `/*/*/(CheckpointTaskOwnershipTests*)\|(BuildSlotClientTests*)\|(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-21, R-13, R-14 | all selected classes pass | 4 | 5 | true |
 | CP-32 | Repair | `CP-27` | recipient | `/*/*/AlertRoutingTests/C2126_Critical_disk_observation_reaches_recipient_after_intake_recovers` | V-19, R-13 | recipient receives the alert after intake recovers | 1 | 2 | true |
 | CP-33 | Repair | `CP-27` | host-cleanup-receipt | `/*/*/HostCleanupCheckpointReceiptTests/*` | R-14 | the receipt class passes | 1 | 1 | true |
 | CP-34 | Repair | `CP-28` | runner-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-14 | the runner spawn limiter roster passes | 1 | 1 | true |
-| CP-35 | Repair | `tests/Antiphon.Agents.Pty.Tests -> bin-c2269-r4-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-14 | the Pty spawn limiter roster passes | 1 | 3 | true |
+| CP-35 | Repair | `tests/Antiphon.Agents.Pty.Tests -> bin-c2269-r4-certified-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-14 | the Pty spawn limiter roster passes | 1 | 3 | true |
 
 The [candidate controls](../mutations/2026-12-04-card-2269-disk-admission-candidate.md)
 remain pending for SourceLanding Mutation.
