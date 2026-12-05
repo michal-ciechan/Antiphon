@@ -6,8 +6,6 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
 using Antiphon.Server.Domain.ValueObjects;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -19,7 +17,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public class WorkflowEngine
 {
-    private readonly AppDbContext _db;
+    private readonly IWorkflowEngineStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IStageExecutor _stageExecutor;
     private readonly IEventBus _eventBus;
     private readonly IGitService _gitService;
@@ -28,7 +27,8 @@ public class WorkflowEngine
     private readonly AuditService _auditService;
 
     public WorkflowEngine(
-        AppDbContext db,
+        IWorkflowEngineStore store,
+        IUnitOfWork unitOfWork,
         IStageExecutor stageExecutor,
         IEventBus eventBus,
         IGitService gitService,
@@ -36,7 +36,8 @@ public class WorkflowEngine
         ILogger<WorkflowEngine> logger,
         AuditService auditService)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _stageExecutor = stageExecutor;
         _eventBus = eventBus;
         _gitService = gitService;
@@ -62,12 +63,10 @@ public class WorkflowEngine
         var templateId = request.TemplateId;
         var projectId = request.ProjectId;
 
-        var template = await _db.WorkflowTemplates
-            .FirstOrDefaultAsync(t => t.Id == templateId, ct)
+        var template = await _store.FindTemplateAsync(templateId, ct)
             ?? throw new NotFoundException(nameof(WorkflowTemplate), templateId);
 
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == projectId, ct)
+        var project = await _store.FindProjectAsync(projectId, ct)
             ?? throw new NotFoundException(nameof(Project), projectId);
 
         var definition = ParseYamlDefinition(template.YamlDefinition);
@@ -82,9 +81,7 @@ public class WorkflowEngine
             : definition.Stages.ToList();
 
         // Load template model routings to resolve default models per stage
-        var templateRoutings = await _db.ModelRoutings
-            .Where(r => r.WorkflowTemplateId == templateId)
-            .ToListAsync(ct);
+        var templateRoutings = await _store.ListTemplateRoutingsAsync(templateId, ct);
 
         var workflow = new Workflow
         {
@@ -103,8 +100,8 @@ public class WorkflowEngine
 
         // Save workflow first with CurrentStageId null to avoid circular FK dependency
         // (Workflow.CurrentStageId -> Stage, Stage.WorkflowId -> Workflow)
-        _db.Workflows.Add(workflow);
-        await _db.SaveChangesAsync(ct);
+        _store.AddWorkflow(workflow);
+        await _unitOfWork.SaveAsync(ct);
 
         // Create Stage entities from definition (reindexed after any filtering)
         Stage? firstStage = null;
@@ -127,7 +124,7 @@ public class WorkflowEngine
                 CreatedAt = DateTime.UtcNow
             };
 
-            _db.Stages.Add(stage);
+            _store.AddStage(stage);
 
             if (i == 0)
             {
@@ -136,7 +133,7 @@ public class WorkflowEngine
         }
 
         workflow.CurrentStageId = firstStage?.Id;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         // Initialize git workflow branches (FR28)
         var repoPath = await ResolveLocalRepoPathAsync(project, ct);
@@ -147,7 +144,7 @@ public class WorkflowEngine
 
         // Transition to Running
         TransitionWorkflow(workflow, WorkflowStatus.Running);
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflow.Id}",
@@ -167,9 +164,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task ExecuteNextStageAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         // Ensure workflow is in Running state
@@ -190,7 +185,7 @@ public class WorkflowEngine
             TransitionWorkflow(workflow, WorkflowStatus.Completed);
             workflow.CompletedAt = DateTime.UtcNow;
             workflow.UpdatedAt = DateTime.UtcNow;
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
 
             await _auditService.RecordEventAsync(
                 AuditEventType.WorkflowCompleted,
@@ -230,8 +225,8 @@ public class WorkflowEngine
             Status = StageStatus.Running,
             StartedAt = DateTime.UtcNow
         };
-        _db.StageExecutions.Add(execution);
-        await _db.SaveChangesAsync(ct);
+        _store.AddExecution(execution);
+        await _unitOfWork.SaveAsync(ct);
 
         await _auditService.RecordEventAsync(
             AuditEventType.StageStarted,
@@ -247,7 +242,7 @@ public class WorkflowEngine
         );
 
         // Create stage branch for execution (FR29)
-        var project = await _db.Projects.FirstOrDefaultAsync(p => p.Id == workflow.ProjectId, ct)
+        var project = await _store.FindProjectAsync(workflow.ProjectId, ct)
             ?? throw new NotFoundException(nameof(Project), workflow.ProjectId);
 
         var repoPath = await ResolveLocalRepoPathAsync(project, ct);
@@ -264,14 +259,7 @@ public class WorkflowEngine
             ct);
 
         // Gather upstream artifacts (output from completed stages)
-        var upstreamArtifacts = await _db.StageExecutions
-            .Where(se => se.WorkflowId == workflowId
-                && se.Status == StageStatus.Completed
-                && se.StageId != nextStage.Id)
-            .OrderBy(se => se.StartedAt)
-            .Select(se => se.GitTagName ?? string.Empty)
-            .Where(tag => !string.IsNullOrEmpty(tag))
-            .ToListAsync(ct);
+        var upstreamArtifacts = await _store.ListUpstreamArtifactTagsAsync(workflowId, nextStage.Id, ct);
 
         // Build execution context
         var context = new StageExecutionContext(
@@ -304,7 +292,7 @@ public class WorkflowEngine
 
             TransitionWorkflow(workflow, WorkflowStatus.Failed);
             workflow.UpdatedAt = DateTime.UtcNow;
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
 
             await _auditService.RecordEventAsync(
                 AuditEventType.StageFailed,
@@ -352,7 +340,7 @@ public class WorkflowEngine
         nextStage.Status = StageStatus.Completed;
         nextStage.CompletedAt = DateTime.UtcNow;
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _auditService.RecordEventAsync(
             AuditEventType.StageCompleted,
@@ -380,7 +368,7 @@ public class WorkflowEngine
             // Pause at gate
             TransitionWorkflow(workflow, WorkflowStatus.GateWaiting);
             workflow.UpdatedAt = DateTime.UtcNow;
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
 
             await _eventBus.PublishToGroupAsync(
                 $"workflow-{workflowId}",
@@ -400,9 +388,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task ResumeAfterGateAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         if (workflow.Status != WorkflowStatus.GateWaiting)
@@ -412,7 +398,7 @@ public class WorkflowEngine
         }
 
         // Merge the approved stage branch into workflow master (FR32)
-        var project = await _db.Projects.FirstOrDefaultAsync(p => p.Id == workflow.ProjectId, ct)
+        var project = await _store.FindProjectAsync(workflow.ProjectId, ct)
             ?? throw new NotFoundException(nameof(Project), workflow.ProjectId);
 
         // Find the most recently completed stage (the one that triggered the gate)
@@ -429,7 +415,7 @@ public class WorkflowEngine
         // Transition back to Running
         TransitionWorkflow(workflow, WorkflowStatus.Running);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflowId}",
@@ -447,9 +433,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task ApproveGateAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         if (workflow.Status != WorkflowStatus.GateWaiting)
@@ -458,7 +442,7 @@ public class WorkflowEngine
                 $"Workflow must be in GateWaiting state to approve gate. Current: {workflow.Status}");
         }
 
-        var project = await _db.Projects.FirstOrDefaultAsync(p => p.Id == workflow.ProjectId, ct)
+        var project = await _store.FindProjectAsync(workflow.ProjectId, ct)
             ?? throw new NotFoundException(nameof(Project), workflow.ProjectId);
 
         // Find the completed stage that triggered the gate
@@ -480,7 +464,7 @@ public class WorkflowEngine
         // Transition back to Running and advance to next stage
         TransitionWorkflow(workflow, WorkflowStatus.Running);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _auditService.RecordEventAsync(
             AuditEventType.GateApproved,
@@ -511,9 +495,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task RejectGateAsync(Guid workflowId, string feedback, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         if (workflow.Status != WorkflowStatus.GateWaiting)
@@ -536,7 +518,7 @@ public class WorkflowEngine
         // Transition back to Running for re-execution
         TransitionWorkflow(workflow, WorkflowStatus.Running);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _auditService.RecordEventAsync(
             AuditEventType.GateRejected,
@@ -567,9 +549,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task PromptAgentAsync(Guid workflowId, string prompt, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         if (workflow.Status != WorkflowStatus.GateWaiting && workflow.Status != WorkflowStatus.Running)
@@ -599,7 +579,7 @@ public class WorkflowEngine
 
             TransitionWorkflow(workflow, WorkflowStatus.Running);
             workflow.UpdatedAt = DateTime.UtcNow;
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
 
             await ExecuteNextStageAsync(workflowId, ct);
         }
@@ -614,9 +594,7 @@ public class WorkflowEngine
     public async Task<GoBackResult> GoBackAsync(
         Guid workflowId, Guid targetStageId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         if (workflow.Status != WorkflowStatus.GateWaiting)
@@ -661,7 +639,7 @@ public class WorkflowEngine
         }
 
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         // Record go-back in audit trail (FR42, FR53)
         await _auditService.RecordEventAsync(
@@ -713,9 +691,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task ResumeAfterCascadeAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         if (workflow.Status != WorkflowStatus.CascadeWaiting)
@@ -726,7 +702,7 @@ public class WorkflowEngine
 
         TransitionWorkflow(workflow, WorkflowStatus.Running);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflowId}",
@@ -744,13 +720,12 @@ public class WorkflowEngine
     /// </summary>
     public async Task PauseWorkflowAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         TransitionWorkflow(workflow, WorkflowStatus.Paused);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflowId}",
@@ -765,14 +740,12 @@ public class WorkflowEngine
     /// </summary>
     public async Task ResumeWorkflowAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         TransitionWorkflow(workflow, WorkflowStatus.Running);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflowId}",
@@ -790,13 +763,12 @@ public class WorkflowEngine
     /// </summary>
     public async Task AbandonWorkflowAsync(Guid workflowId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         TransitionWorkflow(workflow, WorkflowStatus.Abandoned);
         workflow.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflowId}",
@@ -812,11 +784,7 @@ public class WorkflowEngine
     /// </summary>
     public async Task DeleteWorkflowAsync(Guid workflowId, bool deleteBranch, string? branchNameOverride, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages)
-                .ThenInclude(s => s.StageExecutions)
-            .Include(w => w.Project)
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowForDeleteAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         // Use the UI-resolved branch name (actual agent branch) if provided, else fall back to DB field
@@ -832,15 +800,11 @@ public class WorkflowEngine
 
         // Clear CurrentStageId to break the circular FK before deleting stages
         workflow.CurrentStageId = null;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
 
         // Remove stage executions, then stages, then workflow
-        foreach (var stage in workflow.Stages)
-            _db.StageExecutions.RemoveRange(stage.StageExecutions);
-
-        _db.Stages.RemoveRange(workflow.Stages);
-        _db.Workflows.Remove(workflow);
-        await _db.SaveChangesAsync(ct);
+        _store.RemoveWorkflowGraph(workflow);
+        await _unitOfWork.SaveAsync(ct);
 
         // Optionally delete the git branch (best-effort — only if no other workflows use it)
         if (deleteBranch && !string.IsNullOrEmpty(branchName))

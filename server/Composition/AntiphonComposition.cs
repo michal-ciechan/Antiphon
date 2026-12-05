@@ -967,6 +967,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<WorkflowDefinitionVersionGate>();
         builder.Services.AddScoped<IBoardWorkflowStore, BoardWorkflowStore>();
         builder.Services.AddScoped<WorkflowDefinitionLoader>();
+        builder.Services.AddScoped<IWorkflowEngineStore, WorkflowEngineStore>();
         builder.Services.AddScoped<WorkflowEngine>();
         builder.Services.AddScoped<CascadeService>();
     }
