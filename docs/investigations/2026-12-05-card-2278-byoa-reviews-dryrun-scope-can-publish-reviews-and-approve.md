@@ -17,6 +17,8 @@ already visible to the key's owner.
    [middleware](../../server/Api/Middleware/ByoaKeyMiddleware.cs#L30-L51),
    [route table](../../server/Application/Core/ByoaRouteScopes.cs#L58-L69),
    [scope grants](../../server/Application/Core/ByoaScopes.cs#L83-L118).
+   Git history attributes the rule to the original BYOA implementation,
+   `cc773a820292ee51d02c88e038958b020546d16f`.
 2. The handler binds a nullable `approve` and passes `approve == true` into
    `PublishDryRunAsync` without a second scope check. Its repository metadata
    admits a signed-in repository viewer to this endpoint and the service
@@ -68,14 +70,38 @@ skipped: 0
 duration: 725ms
 ```
 
-The checked-in scripted-host tests cover the other half of the mechanism.
-One expects the dry run to leave the fake host at zero reviews, followed by
-an HTTP 200 and one review with an inline comment after publication. The
-approval case expects one review, one approval at the recorded head and zero
-merges. These fixtures exercise publication as a regular viewer. The
-end-to-end BYOA scope gap is reconstructed from the scope test, middleware and
-handler above. [Inline comment test](../../tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.PublishDryRun.cs#L17-L42),
-[approval test](../../tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.PublishDryRunClaim.cs#L27-L57).
+The existing approval integration test passed on Linux against the real
+endpoint with a scripted code host. Its assertions observed zero host writes
+during the dry run, then HTTP 200, one review, one approval at the recorded
+head, and zero merges on publication. A repeat returned 409 and left the host
+counts at one review and one approval. The adjacent inline-comment test,
+inspected in source, asserts the posted body and the persisted thread link.
+The approval fixture uses a regular viewer. The BYOA authorization gap is
+reconstructed from the scope test, middleware and handler above.
+[Approval test](../../tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.PublishDryRunClaim.cs#L27-L57),
+[scripted host registration](../../tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.cs#L455-L475),
+[inline comment test](../../tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.PublishDryRun.cs#L17-L42).
+
+```sh
+scripts/antiphon build-slot --label card-2278-publish-fixture-build -- dotnet build tests/Antiphon.Tests
+scripts/antiphon build-slot --label card-2278-publish-approval-evidence -- dotnet run --no-build --project tests/Antiphon.Tests -- --treenode-filter '/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/A_clean_dry_run_stops_at_the_merge_gate_and_can_publish_the_recorded_review_and_approval' --report-trx --report-trx-filename card-2278-publish-approval.trx
+```
+
+Build and test both used `24c6060680c882f54150c2756ce79add317a2f7e`, which
+differs from the investigated revision only by this report. Build lease
+`fb09be5f-fb55-4e99-be73-d6fa4326cbd3` exited 0 with 2,501 warnings, zero
+errors and 536 seconds held. Test lease `517686d9-8338-4f7a-a835-59183c8110ba`
+exited 0 with 44 seconds held. The local fixture logged a refused connection
+to the local Kafka endpoint. Test count came from both the transcript and
+`tests/Antiphon.Tests/bin/Debug/net9.0/TestResults/card-2278-publish-approval.trx`:
+
+```text
+total: 1
+failed: 0
+succeeded: 1
+skipped: 0
+duration: 39s 960ms
+```
 
 ## Card accuracy and related work
 
@@ -117,15 +143,18 @@ that complete search.
   was used to demonstrate use of the defect.
 - Dry-run execution writes the same `DryRunWrites` entries through the
   recording host, and run details read them back. Publication appends to
-  that state and writes finding comment and thread references. The
-  existing publish transaction and freshness checks are relevant to scope
-  because an authorization refusal must precede the first host write.
+  that state and writes finding comment and thread references. Live reviews
+  also write those references, and finding sync uses them to reply to and
+  resolve code-host threads. An authorization refusal must precede the first
+  host write, which is in the review transaction.
   Authorization uses the authenticated request's key scopes. The observed
   defect is at admission, independent of a competing update to the run.
   [Recording host](../../server/Application/Review/ReviewDryRunCodeHost.cs#L19-L34),
   [review and finding save](../../server/Application/Review/ReviewService.cs#L718-L743),
   [approval save](../../server/Application/Review/ReviewService.cs#L746-L762),
-  [run projection](../../server/Application/Review/ReviewService.cs#L2113-L2116).
+  [run projection](../../server/Application/Review/ReviewService.cs#L2113-L2116),
+  [live review writer](../../server/Application/Review/Execution/ReviewReviewSteps.cs#L750-L766),
+  [finding sync](../../server/Application/Review/ReviewFindingSync.cs#L84-L94).
 - BYOA audit records the matched scope, path, response status and run ID.
   It does not retain the approval query flag. A route audit entry alone
   cannot establish whether publication approved a PR.
