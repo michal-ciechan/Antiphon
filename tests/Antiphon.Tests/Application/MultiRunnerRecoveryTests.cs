@@ -133,12 +133,13 @@ public sealed class MultiRunnerRecoveryTests
         peerA.Socket.Abort();
         await WaitUntilAsync(() =>
             host.Directory.SnapshotLive("runner-a") is null || !host.Directory.SnapshotLive("runner-a")!.SocketOpen);
+        // Join the observer before the reconnect cycle creates its separate teardown task.
+        await pump.EndPumpForTest().WaitAsync(LoadTimeoutBounds.PhoneHomeSignalWait);
         await using var nextA = await host.ConnectPeerAsync(runnerId: "runner-a", secret: secretA, storeId: storeA);
         nextA.Sessions.Add(new RunnerSessionDto(sessionA, 1, now, "Running", null, "", 1));
         nextA.Transcripts[sessionA] = Transcript(sessionA);
         // The first reconnect cycle starts teardown; a later cycle admits the replacement.
         (await pump.RunCycleAsync(CancellationToken.None)).ShouldBeFalse();
-        await pump.EndPumpForTest();
         (await pump.RunCycleAsync(CancellationToken.None)).ShouldBeTrue();
         nextA.RequestCount(PhoneHomeOperation.Transcript).ShouldBeGreaterThan(0);
         nextA.Incoming.Any(frame =>
