@@ -190,6 +190,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var settings = new DelegationSettings { AllowedRoots = [workspace.Path] };
         var taskId = Guid.NewGuid();
         var previousId = Guid.NewGuid();
+        const string goal = "Check the queue handoff.\nReport both lines of this request.";
         var ct = CancellationToken.None;
         var options = new BridgeQueueHarness.HarnessOptions
         {
@@ -253,6 +254,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             var sent = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == taskId, ct);
             sent.Status.ShouldBe(QueuedMessageStatus.Sent);
             sent.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+            sent.Body.ShouldContain(goal);
             var prompt = (await db.TranscriptEntries.Where(t => t.Text != null && t.Text.Contains(marker)
                 && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt)).ToListAsync(ct))
                 .ShouldHaveSingleItem();
@@ -266,7 +268,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         AgentTask NewTask(Guid id, AgentTaskStatus status, Guid? session) => new()
         {
             Id = id, RootTaskId = previousId, Title = "Standing disk floor witness",
-            Goal = "Check the queue handoff.\nReport both lines of this request.",
+            Goal = goal,
             Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Custom, AgentKind = AgentKind.ClaudeCode,
             ModelLevel = AgentModelLevel.Medium, Workspace = WorkspaceMode.Shared, WorkingDirectory = workspace.Path,
             AgentId = agentId, AgentSessionId = session, Status = status, ReplyTo = AgentTaskReplyTo.None,

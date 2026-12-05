@@ -52,6 +52,7 @@ public sealed partial class AgentTaskDispatcher
         public bool ClaimCommitted { get; set; }
         public bool LaunchAccepted { get; set; }
         public string? SkipReason { get; set; }
+        public string? DiskHoldDetail { get; set; }
 
         public bool OwnsTracking(object entity) => !_pending.ContainsKey(entity);
 

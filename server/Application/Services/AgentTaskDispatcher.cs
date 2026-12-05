@@ -359,6 +359,7 @@ public sealed partial class AgentTaskDispatcher
         SiblingObservationStale,
         /// <summary>CARD-1478: a new desktop worker is below the fresh memory floor. The claim was not kept.</summary>
         HeldOnMemory,
+        HeldOnDisk,
         HeldOnWorkspaceAdmission,
     }
 
@@ -1267,6 +1268,18 @@ public sealed partial class AgentTaskDispatcher
                 return;
             }
 
+            if (outcome == DispatchOneResult.HeldOnDisk)
+            {
+                heldThisTick.Add((task.Id, HoldKind.RunnerDisk));
+                if (await TraceHeldAsync(task, candidate.DiskHoldDetail!, lastHeld, ct))
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId} held: {Detail}",
+                        DelegationReportFormatter.Short(task.Id), candidate.DiskHoldDetail);
+                }
+                return;
+            }
+
             if (outcome == DispatchOneResult.HeldOnMemory)
             {
                 var detail = _desktopMemoryHoldDetail
@@ -1539,7 +1552,8 @@ public sealed partial class AgentTaskDispatcher
     private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
     {
         if (task.RunnerId is not { Length: > 0 } runnerId)
-            return _diskPressure?.AdmissionRefusal(null) is { } localDisk ? (HoldKind.RunnerDisk, localDisk.Detail) : null;
+            return task.Workspace != WorkspaceMode.Shared && _diskPressure?.AdmissionRefusal(null) is { } localDisk
+                ? (HoldKind.RunnerDisk, localDisk.Detail) : null;
         if (_runners is null)
             return null;
         // A mirror in flight belongs to the runner it was asked of. Rebinding first lets that
@@ -1571,10 +1585,11 @@ public sealed partial class AgentTaskDispatcher
             return (HoldKind.RunnerUnavailable, DispatchHoldDetails.RunnerUnavailable(runnerId, ex.Message));
         }
 
+        if (task.Workspace != WorkspaceMode.Shared && _diskPressure?.AdmissionRefusal(runnerId) is { } disk)
+            return (HoldKind.RunnerDisk, disk.Detail);
+
         // CARD-0653: declared seats, before any claim or remote prep. Failed and stopped
         // sessions do not reserve. In-flight mirrors and prepared-but-unlaunched tasks do.
-        if (_diskPressure?.AdmissionRefusal(runnerId) is { } disk)
-            return (HoldKind.RunnerDisk, disk.Detail);
         var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
         if ((runnerLimit?.Effective ?? _runners.DeclaredCapacity(runnerId)) is int capacity)
         {
@@ -6217,8 +6232,19 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        // CARD-1478: reuse declined, or this task never had a warm process. Recheck the floor
-        // before the program resolve, the session row, and the launch sink.
+        // Only a fresh launch consumes disk admission. Shared tasks may have reached here
+        // after reuse declined. Check before workspace or session creation begins.
+        if (_diskPressure?.AdmissionRefusal(claimed.RunnerId) is { } disk)
+        {
+            if (repositoryLease is not null)
+                await repositoryLease.DisposeAsync();
+            await AbandonClaimAsync(claimed, ct);
+            if (candidate is not null)
+                candidate.DiskHoldDetail = disk.Detail;
+            return DispatchOneResult.HeldOnDisk;
+        }
+
+        // CARD-1478: recheck memory before the program resolve, session row, and launch sink.
         if (DesktopMemoryApplies(claimed))
         {
             var (detail, _) = await _desktopMemory!.CheckAsync(
