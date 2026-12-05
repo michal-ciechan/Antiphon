@@ -357,7 +357,16 @@ public sealed class WatchQualTests
             context.ExpectedSkipRoster = new[] {ExpectedPlatformSkipRosterTests.Entry("windows", identity, skipReason) };
         var outcome = NightlyChunkRunner.Run(context, world.Suite(suite, native: !client), NightlyChunkWorld.Chunk());
         var passesQualification = scenario is 1 or 4 or 5 or 11;
-        outcome.OverallFailed.ShouldBe(!passesQualification, label + " qualification: " + string.Join(", ", outcome.Reasons));
+        if (scenario == 10)
+        {
+            outcome.Error.ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("synthetic launch refusal", label);
+            outcome.Row.ShouldBeNull(label);
+        }
+        else
+        {
+            outcome.Error.ShouldBeNull(label);
+            outcome.OverallFailed.ShouldBe(!passesQualification, label + " qualification: " + string.Join(", ", outcome.Reasons));
+        }
         if (scenario == 5) outcome.Row!["exitCode"].ShouldBe(8, label);
 
         if (early is { } before)
@@ -526,7 +535,7 @@ public sealed class WatchQualTests
         {
             var expected = scenario == 17 ? 7 : 0;
             lines.Where(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal)).ShouldHaveSingleItem()
-                .ShouldStartWith($"COMPLETED exit={expected} ", label);
+                .ShouldStartWith($"COMPLETED exit={expected} ", Case.Sensitive, label);
         }
         else lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), label);
         if (scenario is not (13 or 27 or 28))
