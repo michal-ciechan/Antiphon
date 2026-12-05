@@ -173,7 +173,8 @@ public static class CheckpointApp
             : new BuildSlotClient(runtime.SlotHandler ?? new HttpClientHandler(), BuildSlotClient.DefaultEndpoint(OperatingSystem.IsWindows()),
                 wait: TimeSpan.FromMinutes(manifest.Build.SlotWaitMinutes), clock: runtime.SlotClock, delay: runtime.SlotDelay, log: Note,
                 holders: new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
-                sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"), timeProvider: runtime.TimeProvider));
+                sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"), timeProvider: runtime.TimeProvider,
+                owner: (owner.TaskId, owner.SessionId)));
         var platform = runtime.Platform ?? new RuntimePlatform();
         var width = request.Parallel is > 0 ? request.Parallel.Value : manifest.EffectiveMaxRows(platform.IsWindows);
         if (request.Serial)
@@ -676,9 +677,10 @@ public static class CheckpointApp
         using var owner = new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
             deadline: runtime.OwnerDeadline, now: runtime.OwnerClock,
             uncertaintyBudget: runtime.OwnerUncertaintyBudget);
-        if (!await owner.EnsureLiveAsync(runtime.CancellationToken).ConfigureAwait(false))
+        if (!await owner.AdmitStarterAsync(runtime.CancellationToken).ConfigureAwait(false))
         {
-            output.WriteLine("CHECKPOINT owner " + owner.Reason);
+            var detail = owner.AssignmentFailure is null ? "" : ": " + owner.AssignmentFailure;
+            output.WriteLine("CHECKPOINT owner " + owner.Reason + detail);
             return new StartResult(ExitCodes.OwnerEnded, "");
         }
 

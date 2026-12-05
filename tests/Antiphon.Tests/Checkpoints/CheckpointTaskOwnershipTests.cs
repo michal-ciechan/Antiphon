@@ -415,6 +415,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         for (var i = 0; i < 4; i++) handler.Next.Enqueue("HTTP500");
         handler.Next.Enqueue("Working");
         using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, (_, _) => Task.CompletedTask,
+            expectedTaskId: TaskId.ToString("D"),
             deadline: (span, token) =>
             {
                 span.ShouldBe(TimeSpan.FromSeconds(12));
@@ -514,7 +515,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         foreach (var status in new[] { "Stopped", "Failed", "Stopping" })
         {
             var handler = new OwnerHandler { SessionStatus = status };
-            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, (_, _) => Task.CompletedTask);
+            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, (_, _) => Task.CompletedTask,
+                expectedTaskId: TaskId.ToString("D"));
             (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
             owner.Reason.ShouldBe("owner-ended");
             handler.Calls.ShouldBe(1);
@@ -522,7 +524,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         foreach (var status in new[] { "Dispatched", "Working", "Blocked" })
         {
             var handler = new OwnerHandler { TaskStatus = status };
-            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler);
+            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, expectedTaskId: TaskId.ToString("D"));
             (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeTrue();
         }
     }
@@ -535,6 +537,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             var handler = new OwnerHandler { WrongTask = wrongTask, WrongSession = wrongSession };
             var clock = new FastUncertaintyClock();
             using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, clock.Delay,
+                expectedTaskId: TaskId.ToString("D"),
                 now: clock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
             (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
             owner.Reason.ShouldBe("owner-unverified");
@@ -605,6 +608,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         handler.Next.Enqueue("Working");
         var clock = new FastUncertaintyClock();
         using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, clock.Delay,
+            expectedTaskId: TaskId.ToString("D"),
             now: clock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
         (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeTrue();
         handler.Next.Enqueue("HTTP500");
@@ -626,6 +630,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var index = 0;
         var timedClock = new FastUncertaintyClock();
         using var timed = new TaskOwnerGuard(OwnerEnvironment(), held, timedClock.Delay,
+            expectedTaskId: TaskId.ToString("D"),
             deadline: (span, token) =>
             {
                 span.ShouldBe(TimeSpan.FromSeconds(12));
@@ -644,6 +649,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         for (var i = 0; i < 3; i++) brokenBody.Next.Enqueue("IO");
         var brokenClock = new FastUncertaintyClock();
         using var unreadable = new TaskOwnerGuard(OwnerEnvironment(), brokenBody, brokenClock.Delay,
+            expectedTaskId: TaskId.ToString("D"),
             now: brokenClock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
         (await unreadable.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
         unreadable.Reason.ShouldBe("owner-unverified");
@@ -811,7 +817,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         {
             CleanupContext = image.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = HoldDelay,
+            EnvironmentLookup = OwnerEnvironment(OtherTaskId.ToString("D")), OwnerHandler = handler, Delay = HoldDelay,
             Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
         })).ShouldBe(0);
         handler.AssignmentCalls.ShouldBe(1, "the executor uses the assignment pinned by the starter");
