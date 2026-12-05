@@ -163,8 +163,10 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public ReviewIteration Iteration { get; private set; } = iteration;
     internal ReviewIterationClaim Claim { get; set; } = null!;
 
-    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
+    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct, bool nowait = false) =>
+        db.Database.ExecuteSqlInterpolatedAsync(nowait
+            ? $"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE NOWAIT"
+            : $"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
 
     internal Task SaveOwnedAsync(CancellationToken ct) => SaveOwnedAsync(null, null, ct);
 
@@ -184,17 +186,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         else
         {
             var output = Output<ReviewerOutput>(admissionChild)!;
-            var taskId = ReviewPackTaskIdentity.ForAttempt(Run.Id, Claim.Iteration, admissionChild.ItemKey!, admissionChild.Id, output.Attempts);
-            var decision = await ReviewIterationClaimQuery.ReadReviewerAsync(Db, Claim, admissionChild.Id,
-                admissionChild.ItemKey!, output.Attempts, taskId, parking: true, ct);
-            if (decision is null || decision.ParentId != parent!.Id || ReviewerAttempt(decision.OutputJson) != output.Attempts)
-                DiscardClaim();
-            if (decision.ExistingTask is { } task)
-            {
-                var handle = task.Id.ToString("D");
-                admissionChild.OutputJson = ToJson(output with { Handle = handle });
-                admissionChild.Summary = $"reviewer running ({handle})";
-            }
+            var taskId = await RequireAdmissionParkAsync(Db, Claim, parent!.Id, admissionChild, output.Attempts, ct);
+            if (taskId is { } existing)
+                ReviewReviewSteps.WaitForReviewer(admissionChild, output, existing.ToString("D"));
         }
 
         var renewed = Claim;
@@ -204,6 +198,22 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             renewed = (await ReviewIterationClaimQuery.Current(Db, Run.Id).SingleAsync(ct)).Claim(Run.Id);
         await transaction.CommitAsync(ct);
         Claim = renewed;
+    }
+
+    // The caller holds the run lock from this decision through commit.
+    internal static async Task<Guid?> RequireAdmissionParkAsync(AppDbContext db, ReviewIterationClaim claim,
+        Guid parentId, ReviewNodeExecution child, int attempt, CancellationToken ct)
+    {
+        var taskId = ReviewPackTaskIdentity.ForAttempt(claim.RunId, claim.Iteration, child.ItemKey!, child.Id, attempt);
+        var decision = await ReviewIterationClaimQuery.ReadReviewerAsync(db, claim, child.Id,
+            child.ItemKey!, attempt, taskId, parking: true, ct);
+        if (decision is null || decision.ParentId != parentId || ReviewerAttempt(decision.OutputJson) != attempt)
+        {
+            db.ChangeTracker.Clear();
+            throw new ReviewClaimLostException();
+        }
+
+        return decision.ExistingTask?.Id;
     }
 
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]

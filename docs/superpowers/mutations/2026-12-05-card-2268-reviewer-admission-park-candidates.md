@@ -37,3 +37,15 @@ Every control is pending. The [verification plan](../plans/2026-12-05-card-2268-
 | PC-30 | [AgentTaskService.cs:1862](../../../server/Application/Services/AgentTaskService.cs#L1862) | Drop the expected task ID equality from the authoritative decision. | `/*/*/ReviewDelegationRunnerApiTests/Invalid_pack_binding_has_no_create_effects` A-7l · a fresh arbitrary task ID for a valid binding causes zero journal calls. |
 | PC-31 | [ReviewWorkflowExecutor.cs:194](../../../server/Application/Review/ReviewWorkflowExecutor.cs#L194) | Restrict reclaim to Queued so a Running claim stranded by rollback can never expire into recovery. | `/*/*/ReviewDelegationRunnerApiTests/Restart_recovers_the_same_reviewer_attempt` A-4b · next pass with controlled time past lease obtains the claim and attaches the matching stable handle. |
 | PC-32 | [AgentTaskService.cs:1841](../../../server/Application/Services/AgentTaskService.cs#L1841) | Take the review row lock before taking the real create gate. | `/*/*/ReviewDelegationRunnerApiTests/Late_create_is_serialized_with_the_park` A-7m · independent connection obtains the review row while the creator genuinely waits on the held gate. |
+
+## Round two
+
+Code task `4b850e45` extends the pending controls at the round-two source. The original implementation pin above records PC-1 through PC-32 as proposed at that revision. Use the current function and guard in the sourced pack when binding every row.
+
+| ID | Production guard | Deliberate defect | Method and expected red |
+|---|---|---|---|
+| PC-33 | `ReviewWorkflowExecutor.RecoverWalkFailureAsync` | Route the failed park through the ordinary terminal failure branch. | `/*/*/ReviewDelegationRunnerApiTests/Failed_park_recovers_the_committed_reviewer` A-8f · recovered run is Failed instead of Queued despite the committed matching task and active reservation. |
+| PC-34 | `AgentTaskService.CreateCoreAsync` | Use the waiting review-row lock in pack create while holding the create gate. | `/*/*/ReviewDelegationRunnerApiTests/Late_create_releases_the_shared_gate_when_the_review_row_is_held` A-7n · the third connection's shared gate probe fails. |
+| PC-35 | `ReviewReviewSteps.FanOutAsync` | Decide whether admission is resuming from the child's Waiting status. | `/*/*/ReviewDelegationRunnerApiTests/Park_visibility_and_notification_follow_commit` A-8e · exact event-ID comparison detects the extra intent and status outcome. |
+| PC-36 | `ReviewDecideSteps.ApplyGateApprovalAsync` | Omit the ownership save before writing the captured approval SHA. | `/*/*/ReviewDelegationRunnerApiTests/A_push_after_claim_cannot_post_an_old_gate_approval_on_the_new_head` A-9 · the code host receives approval for the pushed head. |
+| PC-37 | `ReviewWorkflowExecutor.SaveAndPublishAsync` | Write the retained template render before the claim-fenced step save. | `/*/*/ReviewDelegationRunnerApiTests/Reclaimed_template_render_survives_the_losing_executor` A-10 · the old render overwrites the winning persisted render. |

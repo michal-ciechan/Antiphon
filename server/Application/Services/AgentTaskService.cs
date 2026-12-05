@@ -17,6 +17,7 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -1850,10 +1851,17 @@ public sealed class AgentTaskService
 
         if (reviewWorkflows is not null)
         {
-            // Pack creation takes the shared create gate before the review row. The row
-            // remains locked through the immediate journal attempt and the task commit.
+            // Pack creation takes the shared create gate before trying the review row.
+            // Contention unwinds the create transaction before the executor parks and retries.
             var pack = reviewerBinding!;
-            await ReviewWalk.LockIterationWriteAsync(_db, pack.RunId, ct);
+            try
+            {
+                await ReviewWalk.LockIterationWriteAsync(_db, pack.RunId, ct, nowait: true);
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+            {
+                throw new WorkspaceAdmissionBusyException(ex);
+            }
             if (pack.Claim is not { } claim || claim.RunId != pack.RunId || claim.Iteration != pack.Iteration)
                 throw new ReviewClaimLostException();
             var reviewer = await ReviewIterationClaimQuery.ReadReviewerAsync(_db, claim, pack.NodeId,

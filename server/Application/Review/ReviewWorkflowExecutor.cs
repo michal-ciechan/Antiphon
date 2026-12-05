@@ -144,10 +144,11 @@ public sealed class ReviewWorkflowExecutor(
     }
 
     /// <summary>
-    /// An error outside a node's own handling (a broken graph, a database failure): the running node
-    /// and the run are marked Failed from a fresh scope, so the lease does not retry it forever.
+    /// Recovers an interrupted admission park from persisted state. Other errors outside a node's
+    /// handling fail the owned run from a fresh scope.
     /// </summary>
-    private async Task FailRunAsync(ReviewIterationClaim claim, string reason, CancellationToken ct)
+    private async Task RecoverWalkFailureAsync(ReviewIterationClaim claim, string reason, CancellationToken ct,
+        (ReviewNodeExecution Parent, ReviewNodeExecution Child)? abortedPark = null)
     {
         var runId = claim.RunId;
         try
@@ -158,25 +159,47 @@ public sealed class ReviewWorkflowExecutor(
             var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
-            if (await ReviewIterationClaimQuery.ReadOwnedAsync(db, claim, allowApproved: true, ct) is null)
-                return;
-            var running = db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Iteration == claim.Iteration
-                && n.Status == ReviewNodeStatus.Running);
-            await ReviewOutboxCapture.UpdateNodesAsync(db, running, emitEvents,
-                nodes => nodes.ExecuteUpdateAsync(update => update.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
-                    .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct), ct);
+            var status = ReviewRunStatus.Failed;
+            ReviewWaitingOn? waitingOn = null;
+            if (abortedPark is { } park)
+            {
+                var output = ReviewWalk.Output<ReviewerOutput>(park.Child)!;
+                var taskId = await ReviewWalk.RequireAdmissionParkAsync(db, claim, park.Parent.Id, park.Child, output.Attempts, ct);
+                var nodes = await db.ReviewNodeExecutions.Where(n => n.Id == park.Parent.Id || n.Id == park.Child.Id)
+                    .ToDictionaryAsync(n => n.Id, ct);
+                var parent = nodes[park.Parent.Id];
+                parent.Status = ReviewNodeStatus.Waiting;
+                parent.Summary = park.Parent.Summary;
+                ReviewReviewSteps.WaitForReviewer(nodes[park.Child.Id], output, taskId?.ToString("D"));
+                status = ReviewRunStatus.Queued;
+                waitingOn = ReviewWaitingOn.Bot;
+            }
+            else
+            {
+                if (await ReviewIterationClaimQuery.ReadOwnedAsync(db, claim, allowApproved: true, ct) is null)
+                    return;
+                var running = db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Iteration == claim.Iteration
+                    && n.Status == ReviewNodeStatus.Running);
+                await ReviewOutboxCapture.UpdateNodesAsync(db, running, emitEvents,
+                    nodes => nodes.ExecuteUpdateAsync(update => update.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
+                        .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct), ct);
+            }
             var run = await db.ReviewRuns.SingleAsync(r => r.Id == runId, ct);
-            run.Status = ReviewRunStatus.Failed;
-            run.WaitingOn = null;
+            run.Status = status;
+            run.WaitingOn = waitingOn;
             run.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             await scope.ServiceProvider.GetRequiredService<IEventBus>()
                 .PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (ReviewClaimLostException)
         {
-            logger.LogError(ex, "Review run {RunId} could not be marked failed", runId);
+            // The original park committed or another actor owns the run.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Review run {RunId} could not recover from the executor failure", runId);
         }
     }
 
@@ -260,7 +283,7 @@ public sealed class ReviewWorkflowExecutor(
         catch (Exception ex)
         {
             logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
-            await FailRunAsync(walk?.Claim ?? claim, $"Executor error: {ex.Message}", ct);
+            await RecoverWalkFailureAsync(walk?.Claim ?? claim, $"Executor error: {ex.Message}", ct);
         }
     }
 
@@ -374,14 +397,6 @@ public sealed class ReviewWorkflowExecutor(
             execution.CacheSavedUsd = cached.SavedUsd;
         }
 
-        if (walk.TemplateRender is { } render && walk.Services.GetService<IReviewArtifactStore>() is { Enabled: true } artifactStore
-            && walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText != true)
-        {
-            var snapshot = ReviewWalk.ToJson(render);
-            if (System.Text.Encoding.UTF8.GetByteCount(snapshot) <= artifactStore.MaxBytes)
-                await artifactStore.WriteAsync(ReviewArtifactLocation.For(walk.Run, execution), 1, ReviewArtifactParts.TemplateRender, snapshot, ct);
-        }
-
         // onFailure: continue (Review:Policy:OnFailure or the workflow) turns a failure into a fallback:
         // the run goes on along the node's fallback output, else its unlabelled edge.
         if (result.Kind == NodeResultKind.Failed && walk.ContinuesOnFailure(node))
@@ -461,12 +476,21 @@ public sealed class ReviewWorkflowExecutor(
 
         if (result.AdmissionChild is { } child)
         {
-            await walk.ParkAdmissionAsync(execution, child, ct);
+            try
+            {
+                await walk.ParkAdmissionAsync(execution, child, ct);
+            }
+            catch (Exception ex) when (ex is not ReviewClaimLostException && (ex is not OperationCanceledException || !ct.IsCancellationRequested))
+            {
+                logger.LogError(ex, "Review run {RunId}: admission park failed", runId);
+                await RecoverWalkFailureAsync(walk.Claim, ex.Message, ct, (execution, child));
+                return false;
+            }
             await PublishAsync(walk, ct);
         }
         else
         {
-            await SaveAndPublishAsync(walk, ct);
+            await SaveAndPublishAsync(walk, ct, execution);
         }
         if (execution.Status == ReviewNodeStatus.Failed && !walk.Run.DryRun)
             await ReportFailureAsync(walk, node, result.Summary, ct);
@@ -722,9 +746,18 @@ public sealed class ReviewWorkflowExecutor(
         _ => current,
     };
 
-    private static async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct)
+    private static async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct, ReviewNodeExecution? renderedExecution = null)
     {
         await walk.SaveOwnedAsync(ct);
+        if (renderedExecution is not null && walk.TemplateRender is { } render
+            && walk.Services.GetService<IReviewArtifactStore>() is { Enabled: true } artifactStore
+            && walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText != true)
+        {
+            var snapshot = ReviewWalk.ToJson(render);
+            if (System.Text.Encoding.UTF8.GetByteCount(snapshot) <= artifactStore.MaxBytes)
+                await artifactStore.WriteAsync(ReviewArtifactLocation.For(walk.Run, renderedExecution), 1,
+                    ReviewArtifactParts.TemplateRender, snapshot, ct);
+        }
         await CaptureEvalStateAsync(walk, ct);
         await PublishAsync(walk, ct);
     }

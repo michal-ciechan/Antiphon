@@ -920,7 +920,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                     (await world.ReadAsync()).AssertSame(starting, id);
                     world.ExpireLease();
                 }
-                await world.ResumeAsync(parked);
+                await world.ResumeAsync(parked, fresh: mode == "kafka-interrupted-resume");
                 var resumed = await world.ReadAsync();
                 resumed.Events.Except(before.Events).ShouldBeEmpty(id + " poll resume must not enqueue");
                 resumed.Events.ShouldBe(before.Events, id);
@@ -1922,7 +1922,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             }
             finally
             {
-                _raceArtifacts?.Delete(recursive: true);
+                if (_raceArtifacts is not null)
+                    ReadOnlyDirectory.Delete(_raceArtifacts.FullName);
                 _raceRepo?.Dispose();
                 await base.DisposeAsync();
             }

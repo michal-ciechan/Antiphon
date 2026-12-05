@@ -93,6 +93,7 @@ public static class ReviewReviewSteps
 {
     /// <summary>A reviewer answer that does not parse is asked for once more, then the reviewer fails (design 4.7).</summary>
     public const int MaxReviewerAttempts = 2;
+    private const string AdmissionWaitSummary = "reviewer creation waiting for workspace admission";
 
     internal static string CollatedFanOutId(WorkflowNode node) => node.StringParam("from") ?? "review";
 
@@ -132,7 +133,9 @@ public static class ReviewReviewSteps
             }
 
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
-            var resumingAdmission = child.Status == ReviewNodeStatus.Waiting && previous is { Handle: null };
+            // The start save can survive a crashed poll. The admission summary belongs to the
+            // persisted attempt and is kept through that save.
+            var resumingAdmission = previous is { Handle: null } && child.Summary == AdmissionWaitSummary;
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
             await walk.SaveOwnedAsync(ct);
@@ -155,19 +158,14 @@ public static class ReviewReviewSteps
                     admissionBusy = result.Status == ReviewAgentStatus.Retry;
                     if (admissionBusy)
                     {
-                        const string retrySummary = "reviewer creation waiting for workspace admission";
-                        child.Status = ReviewNodeStatus.Waiting;
-                        child.Summary = retrySummary;
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
+                        WaitForReviewer(child, new ReviewerOutput([], [], null, [], Attempts: attempt), handle: null);
                         break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
                     {
                         // Attaching a handle after an admission park does not change the completed count.
                         unchanged = resumingAdmission || previous?.Handle is { } polled && polled == result.Handle;
-                        child.Status = ReviewNodeStatus.Waiting;
-                        child.Summary = $"reviewer running ({result.Handle})";
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt));
+                        WaitForReviewer(child, new ReviewerOutput([], [], null, [], Attempts: attempt), result.Handle);
                         break;
                     }
 
@@ -239,6 +237,13 @@ public static class ReviewReviewSteps
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
         return NodeResult.Ok(null, $"{children.Count} reviewers done: "
             + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")));
+    }
+
+    internal static void WaitForReviewer(ReviewNodeExecution child, ReviewerOutput output, string? handle)
+    {
+        child.Status = ReviewNodeStatus.Waiting;
+        child.Summary = handle is null ? AdmissionWaitSummary : $"reviewer running ({handle})";
+        child.OutputJson = ReviewWalk.ToJson(output with { Handle = handle });
     }
 
     /// <summary>
