@@ -1596,6 +1596,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         finally { gate.Release(); }
     }
 
+    public Task<RunnerConditionalInputFenceResult> FenceConditionalInputAsync(
+        Guid sessionId, RunnerConditionalInputFenceRequest request, CancellationToken ct) =>
+        Task.FromResult(new RunnerConditionalInputFenceResult(request.Version, request.SessionId,
+            SessionGeneration.Normalize(request.AcceptedStartedAt), request.RuntimeEpoch, request.ArmId,
+            request.ClaimInputRevision, ConditionalInputFenceOutcomes.Unsupported, "unsupported-version"));
+
     private sealed class DialogInputRefusedException(string outcome) : InvalidOperationException(outcome)
     {
         public string Outcome { get; } = outcome;

@@ -27,7 +27,43 @@ public sealed record RunnerConditionalInputRequest(
     long? ExpectedInputRevision = null,
     Guid? ExpectedRuntimeEpoch = null,
     ClaudeDialogInputIntent DialogIntent = ClaudeDialogInputIntent.None,
-    RunnerTaskLaunch? TaskLaunch = null);
+    RunnerTaskLaunch? TaskLaunch = null,
+    RunnerAutomaticArmInput? AutomaticArm = null);
+
+public sealed record RunnerAutomaticArmInput(Guid ArmId, long ClaimInputRevision);
+
+public sealed record RunnerConditionalInputFenceRequest(
+    int Version,
+    Guid SessionId,
+    DateTime AcceptedStartedAt,
+    Guid RuntimeEpoch,
+    Guid ArmId,
+    long ClaimInputRevision)
+{
+    public const int CurrentVersion = 1;
+}
+
+public static class ConditionalInputFenceOutcomes
+{
+    public const string Busy = "busy";
+    public const string Held = "held";
+    public const string Stale = "stale";
+    public const string Unsupported = "unsupported";
+    public const string Clear = "clear";
+}
+
+public sealed record RunnerConditionalInputFenceResult(
+    int Version,
+    Guid SessionId,
+    DateTime AcceptedStartedAt,
+    Guid RuntimeEpoch,
+    Guid ArmId,
+    long ClaimInputRevision,
+    string Outcome,
+    string? Reason,
+    long? FenceInputRevision = null,
+    long? InputRevision = null,
+    long? OutputSequence = null);
 
 // Finite internal maintenance actions; none can carry arbitrary task text into a dialog.
 public enum ClaudeDialogInputIntent { None, StartupTrust, StartupEffortKeep, StartupEffortSwitch, UnsafeDeleteNo, RemoteControlDismiss }
