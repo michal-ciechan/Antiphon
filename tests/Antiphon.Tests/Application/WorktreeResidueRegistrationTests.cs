@@ -111,6 +111,7 @@ public sealed class WorktreeResidueRegistrationTests
         services.AddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IRowLocks, EfRowLocks>();
+        services.AddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
         services.AddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
         services.AddScoped<TaskWorktreeRetirementService>();
         services.AddScoped<WorktreeResidueJob>();

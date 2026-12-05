@@ -129,7 +129,8 @@ public sealed class C0824RefOnlyPreparationTests
             var settings = new Antiphon.Server.Application.Settings.GitSettings { WorktreeBasePath = f.Git.Root };
             var graph = DelegationTestServices.CreateGitGraph(settings, fresh);
             var resumed = new RefOnlyDesktopProvisioner(new RefOnlyPreparationStore(fresh), new EfUnitOfWork(fresh),
-                new EfRowLocks(fresh), new(fresh), graph.Worktrees,
+                new EfRowLocks(fresh),
+                new(new TaskWorkspaceContextStore(fresh), new EfUnitOfWork(fresh), new EfRowLocks(fresh)), graph.Worktrees,
                 f.Git.Git, f.Git.Git, f.Git.Leases, Microsoft.Extensions.Options.Options.Create(settings));
             var result = await resumed.PublishAsync(durable, default);
             result.Pushed.ShouldBeTrue(cut + ": " + result.Warning);

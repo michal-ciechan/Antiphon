@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
@@ -45,7 +46,7 @@ public sealed class C0824RefOnlyNativeTests
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == first.Id);
         task.WorktreePath = task.WorktreePath!.ToUpperInvariant();
         task.RepoPath = task.RepoPath!.ToUpperInvariant();
-        var context = await new TaskWorkspaceContextResolver(db).ResolveAsync(task, default);
+        var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(task, default);
         context.Kind.ShouldBe(DesktopWorkspaceKind.RefOnly);
         context.BindingId.ShouldBe(first.TaskRefWorkspaceBindingId);
         context.IdentityPath.ShouldBe(first.WorktreePath);

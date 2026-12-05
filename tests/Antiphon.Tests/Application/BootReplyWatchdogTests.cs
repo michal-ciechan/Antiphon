@@ -360,7 +360,7 @@ public class BootReplyWatchdogTests
                 await scenario.SeedRowAsync(TranscriptKinds.AssistantText, minutesAgo: 29);
             }
 
-            var budget = new QueryBudget(null, BootReplyWatch.ReplyExistsTag);
+            var budget = new QueryBudget(null, BootReplyStore.ReplyExistsTag);
             using (var scope = budget.Begin())
             {
                 await scenarios[0].SweepAsync(interceptor: budget);
@@ -417,12 +417,12 @@ public class BootReplyWatchdogTests
             var clock = DateTime.UtcNow.AddMinutes(-30);
             await using var db = CreateContext();
             var batch = await BootReplyWatch.HasModelReplySinceBatchAsync(
-                db, all.Select(s => (s.SessionId, clock)).ToArray(), CancellationToken.None);
+                new BootReplyStore(db), all.Select(s => (s.SessionId, clock)).ToArray(), CancellationToken.None);
             batch.OrderBy(id => id).ToArray()
                 .ShouldBe(new[] { afterClock.SessionId, turnEndOnly.SessionId }.OrderBy(id => id).ToArray());
             foreach (var scenario in all)
             {
-                (await BootReplyWatch.HasModelReplySinceAsync(db, scenario.SessionId, clock, CancellationToken.None))
+                (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), scenario.SessionId, clock, CancellationToken.None))
                     .ShouldBe(batch.Contains(scenario.SessionId), $"session {Array.IndexOf(all, scenario)}");
             }
         }
@@ -531,7 +531,7 @@ public class BootReplyWatchdogTests
         public async Task ArmAsync()
         {
             await using var db = CreateContext();
-            await BootReplyWatch.TryArmAsync(db, SessionId, Deadline, CancellationToken.None);
+            await BootReplyWatch.TryArmAsync(new BootReplyStore(db), SessionId, Deadline, CancellationToken.None);
             await db.SaveChangesAsync();
         }
 

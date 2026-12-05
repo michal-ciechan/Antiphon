@@ -83,7 +83,7 @@ public sealed partial class AgentTaskDispatcher
     internal static BootStallWarningStore OpenBootStallWarningStore(AppDbContext db) =>
         new(db, async (sessionId, clock, ct) =>
         {
-            var turn = await BootReplyWatch.LoadBootTurnAsync(db, sessionId, clock, ct);
+            var turn = await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(db), sessionId, clock, ct);
             return turn is null ? null : (turn.AcceptedSequence, turn.AcceptedAt);
         });
 

@@ -40,7 +40,7 @@ public sealed class C0824RefOnlyContinuationTests
         {
             var workspace = new RemoteWorkspaceService(w.Directory, w.Git,
                 NullLogger<RemoteWorkspaceService>.Instance, new TaskParkPublicationTests.ParkGit(w.Leases), w.Leases, w.Reservations,
-                workspaceContexts: new TaskWorkspaceContextResolver(db));
+                workspaceContexts: new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)));
             var recovery = new BlockedTaskSyncRecoveryService(
                 new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
                 workspace, w.Service(db), new MockEventBus(), TimeProvider.System,
@@ -113,7 +113,7 @@ public sealed class C0824RefOnlyContinuationTests
                 RunnerId = f.Task.RunnerId, FullRef = f.Git.FullRef, SourceSha = source,
                 PublicationReceiptId = Guid.NewGuid(), EndpointFingerprint = BlockedTaskParkingService.Digest(f.Git.Origin) };
             park.BaselineSha = f.Git.Baseline; park.TaskConcurrencyToken = f.Task.ConcurrencyToken;
-            park.WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(f.Db), f.Task, default);
+            park.WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(f.Db), new EfUnitOfWork(f.Db), new EfRowLocks(f.Db)), f.Task, default);
             var registry = await f.Git.RunAsync(f.Git.Desktop, "worktree", "list", "--porcelain");
             f.Git.Git.Clear();
             (await f.Service().RefuseParkResumeAsync(f.Task, park, default)).ShouldBeNull("ref-only-resume-at-S");
@@ -261,7 +261,7 @@ public sealed class C0824RefOnlyContinuationTests
         await using var db = w.Fixture.Db();
         var workspace = new RemoteWorkspaceService(w.Directory, w.Git,
             NullLogger<RemoteWorkspaceService>.Instance, new TaskParkPublicationTests.ParkGit(w.Leases), w.Leases, w.Reservations,
-            workspaceContexts: new TaskWorkspaceContextResolver(db));
+            workspaceContexts: new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)));
         return await new BlockedTaskSyncRecoveryService(
             new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
             workspace, w.Service(db), new MockEventBus(), TimeProvider.System,

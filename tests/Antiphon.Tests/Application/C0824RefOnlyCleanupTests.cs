@@ -547,7 +547,7 @@ public sealed class C0824RefOnlyCleanupTests
         var result = await scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>()
             .EvaluateEligibilityAsync(task, release, default);
         result.Reason.ShouldNotBe("desktop_not_required", "no-false-NotRequired");
-        (await new TaskWorkspaceContextResolver(db).ResolveAsync(task, default)).Kind.ShouldBe(DesktopWorkspaceKind.Checkout, "legacy-kind=Checkout");
+        (await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(task, default)).Kind.ShouldBe(DesktopWorkspaceKind.Checkout, "legacy-kind=Checkout");
     }
 
     internal sealed record Binding(Guid Id, Guid TaskId, string Identity, string FullRef, string Common, string Sentinel, string SentinelBytes, string Pin);

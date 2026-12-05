@@ -6287,7 +6287,7 @@ public sealed partial class AgentTaskDispatcher
         string? previewChangeWarning = null;
         IReadOnlyList<string>? baseSelectionWarnings = null;
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
-            await new TaskWorkspaceContextResolver(_db).ResolveCurrentAsync(claimed, ct);
+            await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(claimed, ct);
         if (claimed.Workspace == WorkspaceMode.Worktree && claimed.WorktreePath is null)
         {
             CardWorktreeBaseSelection? selected = null;
@@ -6930,7 +6930,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var context = await new TaskWorkspaceContextResolver(_db).ResolveCurrentAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(task, ct);
             if (!RefOnlyCommittedSource.BaselineMatches(task, context, TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson))
                 || string.IsNullOrWhiteSpace(remoteCwd) || remoteCwd != task.RemoteWorktreePath
                 || session.RunnerCwd != remoteCwd || session.RunnerId != task.RunnerId
@@ -7088,7 +7088,7 @@ public sealed partial class AgentTaskDispatcher
             .FirstOrDefaultAsync(ct);
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var context = await new TaskWorkspaceContextResolver(_db).RequireRemoteExecutionAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).RequireRemoteExecutionAsync(task, ct);
             if (task.AgentSessionId != oldSessionId || previous is null
                 || previous.RunnerId != task.RunnerId || previous.RunnerCwd != context.ExecutionDirectory
                 || previous.RunnerStoreId is null || previous.RunnerStoreId == Guid.Empty
@@ -8359,7 +8359,7 @@ public sealed partial class AgentTaskDispatcher
             var baseline = TaskProgressJson.TryReadBaseline(owner.ProgressBaselineJson);
             if (baseline is not { SchemaVersion: 2 })
                 throw new ConflictException("ref_only_baseline_identity_mismatch");
-            var strategy = new RefOnlyDesktopWorkspaceService(new TaskWorkspaceContextResolver(_db),
+            var strategy = new RefOnlyDesktopWorkspaceService(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)),
                 _landingGit, _progressGit, _repositoryLeases);
             var source = await strategy.InspectAsync(owner, baseline.Primary, null, ct);
             var repo = await _progressGit.CanonicalDirectoryAsync(task.RepoPath!, ct);
@@ -8409,7 +8409,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var context = await new TaskWorkspaceContextResolver(_db).ResolveCurrentAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(task, ct);
             return RefOnlyCommittedSource.BaselineMatches(task, context, TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson))
                 ? new(task.ProgressBaselineJson, null, null)
                 : new(null, null, "ref_only_baseline_identity_mismatch");

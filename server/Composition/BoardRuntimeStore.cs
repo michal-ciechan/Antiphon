@@ -16,7 +16,7 @@ internal sealed class BoardRuntimeStore(
     public async Task<bool> DeleteCascadeAsync(Board board, CancellationToken ct)
     {
         var projectIsEmpty = false;
-        await SessionStateDeletion.RunAsync(db, states, [board.Id], async cancellationToken =>
+        await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(db), new EfUnitOfWork(db), states, [board.Id], async cancellationToken =>
         {
             await ProjectCascade.DeleteBoardsAsync(db, [board.Id], cancellationToken);
             projectIsEmpty = !await db.Boards.AnyAsync(b => b.ProjectId == board.ProjectId, cancellationToken)

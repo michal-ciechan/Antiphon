@@ -110,7 +110,7 @@ public sealed class C0824RefOnlyIdentityTests
             Workspace = WorkspaceMode.Worktree, RunnerId = "fixture-runner", Role = AgentTaskRole.Plan };
         fresh.AgentTasks.Add(proposed);
         await fresh.SaveChangesAsync();
-        (await Should.ThrowAsync<ConflictException>(() => new TaskWorkspaceContextResolver(fresh)
+        (await Should.ThrowAsync<ConflictException>(() => new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(fresh), new EfUnitOfWork(fresh), new EfRowLocks(fresh))
             .RecordPlannedAsync(proposed, binding.CommonDirectory, ScratchRoot(), CancellationToken.None), "legacy-collision-refused"))
             .Code.ShouldBe("ref_only_legacy_ref_owner_conflict");
 
@@ -130,7 +130,7 @@ public sealed class C0824RefOnlyIdentityTests
             WorktreeBaseRef = "refs/heads/master", WorktreeBaseSource = WorktreeBaseSource.Explicit,
         };
         owned.Db.AgentTasks.Add(collision); await owned.Db.SaveChangesAsync();
-        (await Should.ThrowAsync<ConflictException>(() => new TaskWorkspaceContextResolver(owned.Db)
+        (await Should.ThrowAsync<ConflictException>(() => new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(owned.Db), new EfUnitOfWork(owned.Db), new EfRowLocks(owned.Db))
             .RecordPlannedAsync(collision, owned.Binding.CommonDirectory, owned.Git.Root, default), "binding-only-canonical-owner"))
             .Code.ShouldBe("ref_only_binding_owner_conflict");
         (await owned.Db.TaskRefWorkspaceBindings.AsNoTracking().CountAsync(b => b.FullRef == owned.Git.FullRef)).ShouldBe(1, "one-canonical-ref-owner");
@@ -138,11 +138,47 @@ public sealed class C0824RefOnlyIdentityTests
     }
 
     [Test]
+    public async Task Planned_binding_is_fenced_by_the_callers_transaction()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var owner = NewDb(schema);
+        await using var observer = NewDb(schema);
+        var root = ScratchRoot();
+        var repo = Path.Combine(root, "repo");
+        var id = Guid.NewGuid();
+        var task = new AgentTask
+        {
+            Id = id, RootTaskId = id, WorkingDirectory = repo, RepoPath = repo,
+            Workspace = WorkspaceMode.Worktree, Role = AgentTaskRole.Plan, RunnerId = "fixture-runner",
+            WorktreeBranch = "feat/transaction-owner", WorktreeBaseSha = BaseSha,
+            WorktreeBaseRef = "refs/heads/master", WorktreeBaseSource = WorktreeBaseSource.Explicit,
+            ConcurrencyToken = Guid.NewGuid(),
+        };
+        owner.AgentTasks.Add(task);
+        await owner.SaveChangesAsync();
+        var resolver = new TaskWorkspaceContextResolver(
+            new TaskWorkspaceContextStore(owner), new EfUnitOfWork(owner), new EfRowLocks(owner));
+
+        await using var callerTransaction = await owner.Database.BeginTransactionAsync();
+        var context = await resolver.RecordPlannedAsync(task, Path.Combine(repo, ".git"), root, default);
+        context.Kind.ShouldBe(DesktopWorkspaceKind.RefOnly);
+        (await observer.TaskRefWorkspaceBindings.AnyAsync(row => row.TaskId == id)).ShouldBeFalse();
+        (await CapacityLockProbe.TryNowaitAsync(schema.ConnectionString, "AgentTasks", id, default)).ShouldBeFalse();
+
+        await callerTransaction.RollbackAsync();
+        (await CapacityLockProbe.TryNowaitAsync(schema.ConnectionString, "AgentTasks", id, default)).ShouldBeTrue();
+        var durable = await observer.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == id);
+        durable.DesktopWorkspaceKind.ShouldBe(DesktopWorkspaceKind.Checkout);
+        durable.TaskRefWorkspaceBindingId.ShouldBeNull();
+        (await observer.TaskRefWorkspaceBindings.AnyAsync(row => row.TaskId == id)).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task Identity_is_unique_stable_and_never_created()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = NewDb(schema);
-        var resolver = new TaskWorkspaceContextResolver(db);
+        var resolver = new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         var root = Path.Combine(Path.GetTempPath(), "c0824-identity-" + Guid.NewGuid().ToString("N"));
         var leftId = Guid.Parse("12345678-0000-0000-0000-000000000001");
         var rightId = Guid.Parse("12345678-0000-0000-0000-000000000002");
@@ -157,7 +193,7 @@ public sealed class C0824RefOnlyIdentityTests
         (await resolver.ResolveAsync(right, CancellationToken.None)).IdentityPath.ShouldBe(rightIdentity);
         await using var restarted = NewDb(schema);
         var changedRoot = root + "-changed";
-        var again = await new TaskWorkspaceContextResolver(restarted).ResolveAsync(
+        var again = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(restarted), new EfUnitOfWork(restarted), new EfRowLocks(restarted)).ResolveAsync(
             await restarted.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == leftId), CancellationToken.None);
         again.IdentityPath.ShouldBe(leftIdentity, "identity-stable");
         again.IdentityPath.ShouldNotBe(resolver.IdentityForNewBinding(changedRoot, leftId));
@@ -172,7 +208,7 @@ public sealed class C0824RefOnlyIdentityTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = NewDb(schema);
         var (task, binding) = await SeedAsync(db, Guid.NewGuid(), ScratchRoot());
-        var resolver = new TaskWorkspaceContextResolver(db);
+        var resolver = new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         var valid = await resolver.ResolveAsync(task, CancellationToken.None);
         valid.GitWorkingDirectory.ShouldBe(task.RepoPath, "no-identity-git");
         valid.ExecutionDirectory.ShouldBe("/runner/isolated/task", "runner-execution-coordinate");
@@ -201,7 +237,7 @@ public sealed class C0824RefOnlyIdentityTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = NewDb(schema);
         var (task, binding) = await SeedAsync(db, Guid.NewGuid(), ScratchRoot());
-        var resolver = new TaskWorkspaceContextResolver(db);
+        var resolver = new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         (await resolver.ResolveAsync(task, CancellationToken.None)).Kind.ShouldBe(DesktopWorkspaceKind.RefOnly, "kind-from-row");
         Directory.CreateDirectory(binding.IdentityPath);
         var sentinel = Path.Combine(binding.IdentityPath, "foreign.txt");
@@ -238,7 +274,7 @@ public sealed class C0824RefOnlyIdentityTests
         var binding = await RefOnlyWorkspaceTestSetup.BindAsync(h);
         await using var db = h.CreateContext();
         var task = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
-        var initial = await new TaskWorkspaceContextResolver(db).ResolveAsync(task, default);
+        var initial = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(task, default);
         initial.Kind.ShouldBe(DesktopWorkspaceKind.RefOnly, "existing-mode=RefOnly");
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit", "--allow-empty", "-m", "move main after base selection");
         var currentMain = (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", "HEAD")).Trim();
@@ -252,7 +288,7 @@ public sealed class C0824RefOnlyIdentityTests
         settings.Fault = new Microsoft.Extensions.Options.OptionsValidationException("",
             typeof(RefOnlyDesktopSettings), [RefOnlyDesktopSettings.SectionName + ":Roles invalid"]);
         gate.Admits(durable).ShouldBeFalse("invalid-admission-does-not-change-recorded-mode");
-        var resolver = new TaskWorkspaceContextResolver(fresh);
+        var resolver = new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(fresh), new EfUnitOfWork(fresh), new EfRowLocks(fresh));
         resolver.IdentityForNewBinding(h.Fixture.Root + "-new", task.Id).ShouldNotBe(binding.Identity);
         var resolved = await resolver.ResolveAsync(durable, default);
         resolved.ShouldBe(initial, "binding-unchanged");
@@ -271,7 +307,7 @@ public sealed class C0824RefOnlyIdentityTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = NewDb(schema);
-        var resolver = new TaskWorkspaceContextResolver(db);
+        var resolver = new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
         foreach (var variant in new[] { "task", "binding-id", "repository", "ref", "identity", "base" })
         {
             var (task, binding) = await SeedAsync(db, Guid.NewGuid(), ScratchRoot());
@@ -316,8 +352,8 @@ public sealed class C0824RefOnlyIdentityTests
         await using var scope = provider.CreateAsyncScope();
         var journal = scope.ServiceProvider.GetRequiredService<IWorkspaceReservationJournal>();
         var admission = new WorkspaceUseAdmission(journal, db);
-        var lc = await new TaskWorkspaceContextResolver(db).ResolveAsync(left, CancellationToken.None);
-        var rc = await new TaskWorkspaceContextResolver(db).ResolveAsync(right, CancellationToken.None);
+        var lc = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(left, CancellationToken.None);
+        var rc = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(right, CancellationToken.None);
         var lk = WorkspaceReservationKey.For(lc.IdentityPath, lc.FullRef, left.RepoPath!);
         var rk = WorkspaceReservationKey.For(rc.IdentityPath, rc.FullRef, right.RepoPath!);
         lk.CanonicalPath.ShouldBe(WorkspaceReservationKey.NormalizePath(left.WorktreePath), "reservation-distinct");

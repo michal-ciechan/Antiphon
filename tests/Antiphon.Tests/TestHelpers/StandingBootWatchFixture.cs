@@ -179,7 +179,7 @@ internal sealed class StandingBootWatchFixture : IAsyncDisposable
     public async Task ArmAsync()
     {
         await using var db = Read();
-        (await BootReplyWatch.TryArmAsync(db, SessionId, Settings.BootModelWaitDeadlineMinutes, CancellationToken.None))
+        (await BootReplyWatch.TryArmAsync(new BootReplyStore(db), SessionId, Settings.BootModelWaitDeadlineMinutes, CancellationToken.None))
             .ShouldNotBeNull("the fixture's prompt arms the session watch");
         await db.SaveChangesAsync();
     }

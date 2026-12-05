@@ -363,7 +363,7 @@ public sealed class DelegateCheckProbe
         if (task.DispatchedAt is not null)
         {
             var clock = await TaskDeadlinePolicy.LaunchClockAsync(_db, task, sessionId, ct);
-            if (await BootReplyWatch.LoadBootTurnAsync(_db, sessionId, clock, ct) is { } boot)
+            if (await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(_db), sessionId, clock, ct) is { } boot)
             {
                 var since = now - boot.PromptAt;
                 bootTurn = new CheckBootTurn(
@@ -530,7 +530,7 @@ public sealed class DelegateCheckProbe
     {
         try
         {
-            var context = await new TaskWorkspaceContextResolver(_db).ResolveCurrentAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(task, ct);
             var baseline = Antiphon.Server.Application.Dtos.TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
             if (!RefOnlyCommittedSource.BaselineMatches(task, context, baseline))
                 return Unknown("ref_only_baseline_invalid");

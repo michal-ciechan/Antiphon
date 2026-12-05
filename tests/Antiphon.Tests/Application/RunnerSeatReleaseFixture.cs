@@ -184,6 +184,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                         services.AddSingleton<RefOnlyDesktopGate>();
                     }
                     services.AddLogging(b => b.AddProvider(wire.Logs));
+                    services.AddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
                     services.AddScoped<TaskWorkspaceContextResolver>();
                     if (launchPolicy is not null) services.AddSingleton(launchPolicy);
                     services.AddSingleton<RemoteSpillCourier>();

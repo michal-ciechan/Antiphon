@@ -495,6 +495,9 @@ internal static class AntiphonComposition
         // CARD-0824 S1c: the role allow-list for slot leases, read from the options monitor at each decision.
         builder.Services.AddSingleton<WorkspaceSlotRoleGate>();
         builder.Services.AddSingleton<RefOnlyDesktopGate>();
+        builder.Services.AddScoped<IBootReplyStore, BootReplyStore>();
+        builder.Services.AddScoped<ISessionStateDeletionStore, SessionStateDeletionStore>();
+        builder.Services.AddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
         builder.Services.AddScoped<TaskWorkspaceContextResolver>();
         builder.Services.AddScoped<ITaskWorkspaceContextReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
         builder.Services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
@@ -681,6 +684,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<StartRefAvailability>();
         builder.Services.AddSingleton<ITaskProgressGit, TaskProgressGit>();
         builder.Services.AddScoped<TaskCompletionProgressService>();
+        builder.Services.AddScoped<IWorktreeRemovalEvidenceStore, WorktreeRemovalEvidenceStore>();
         builder.Services.AddSingleton<IWorktreeRemovalEvidence, WorktreeRemovalEvidence>();
         builder.Services.AddOptions<WorktreeLockSettings>().Bind(builder.Configuration.GetSection("WorktreeLockDiagnostics"));
         builder.Services.AddSingleton<IValidateOptions<WorktreeLockSettings>, WorktreeLockSettingsValidator>();

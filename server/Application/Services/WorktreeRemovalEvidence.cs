@@ -1,6 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,10 +17,10 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
     {
         // Independent context: unsaved tracked mutations cannot authorize deletion.
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var op = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == operationId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IWorktreeRemovalEvidenceStore>();
+        var op = await store.ReadLandingAsync(operationId, ct);
         if (op is null) return null;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == op.TaskId, ct);
+        var task = await store.ReadTaskAsync(op.TaskId, ct);
         if (task is null || task.ActiveLandingId != op.Id
             || task.SourceLandingOperationId is not null || task.Role == AgentTaskRole.Mutation
             || (op.RecoveryMode == LandRecoveryMode.None
@@ -38,12 +37,12 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
     public async Task<VerificationRemovalAuthority?> ReadVerificationAsync(WorktreeRemovalRequest request, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IWorktreeRemovalEvidenceStore>();
         var git = scope.ServiceProvider.GetRequiredService<ILandingGit>();
         var manager = scope.ServiceProvider.GetRequiredService<IWorktreeManager>();
         try
         {
-            var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.Source.TaskId, ct);
+            var task = await store.ReadTaskAsync(request.Source.TaskId, ct);
             if (request.Purpose != WorktreeRemovalPurpose.Verification || task is null
                 || task.Role != AgentTaskRole.Mutation || task.Workspace != WorkspaceMode.Worktree
                 || task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled)
@@ -61,7 +60,7 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
                 || !SamePath(creation.WorktreePath, request.Source.WorktreePath)
                 || !SamePath(creation.WorktreeGitDirectory, request.GitDirectory)
                 || !SamePath(creation.CommonGitDirectory, request.CommonDirectory)) return null;
-            var op = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == operationId, ct);
+            var op = await store.ReadLandingAsync(operationId, ct);
             if (op is null || !new AgentTaskLandingState().HasPublication(op) || op.VerifiedSourceSha != task.SourceLandingSha
                 || !SamePath(op.CommonDirectory, creation.CommonGitDirectory)) return null;
             // CARD-0604 D-19 / G-38. For a task bound to a remote runner the snapshot, its
@@ -86,7 +85,7 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
                     || metadata.Branch != creation.Branch || !SamePath(metadata.RepositoryPath, creation.RepositoryPath)
                     || !SamePath(metadata.WorktreePath, creation.WorktreePath) || !SamePath(metadata.GitDirectory, creation.WorktreeGitDirectory)) return null;
             }
-            var executions = await db.VerificationExecutions.AsNoTracking().Where(e => e.TaskId == task.Id).ToListAsync(ct);
+            var executions = await store.ReadExecutionsAsync(task.Id, ct);
             if (executions.Count != seal.Revision || !executions.Select(e => e.Id).Order().SequenceEqual(seal.Executions.Order())
                 || executions.Count == 0 && !seal.NeverReserved) return null;
             foreach (var row in executions)
@@ -101,19 +100,12 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
                 new VerificationReceiptPolicy().ValidateImported(row, binding);
             }
             var sessionIds = executions.Select(e => e.SessionId).ToList();
-            if (await db.AgentSessions.AsNoTracking().AnyAsync(s => sessionIds.Contains(s.Id)
-                    && (s.Status == SessionStatus.Running || s.Status == SessionStatus.Starting), ct)
-                || await db.Agents.AsNoTracking().AnyAsync(a => a.Id == task.AgentId
-                    && (a.Status == AgentStatus.Running || a.PoolIdleSince != null), ct)) return null;
-            var livePaths = await db.AgentSessions.AsNoTracking().Where(s => s.Status == SessionStatus.Running || s.Status == SessionStatus.Starting)
-                .Select(s => s.Cwd).ToListAsync(ct);
-            livePaths.AddRange(await db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id
-                    && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
-                .Select(t => t.WorktreePath ?? t.WorkingDirectory).ToListAsync(ct));
-            livePaths.AddRange(await db.Agents.AsNoTracking().Where(a => a.Status == AgentStatus.Running || a.PoolIdleSince != null)
-                .Select(a => a.WorkingDirectory).ToListAsync(ct));
-            foreach (var path in livePaths.Where(p => !string.IsNullOrWhiteSpace(p)))
+            if (await store.HasLiveSessionAsync(sessionIds, ct)
+                || await store.HasLiveAgentAsync(task.AgentId, ct)) return null;
+            var livePaths = await store.ReadLivePathsAsync(task.Id, ct);
+            foreach (var path in livePaths)
             {
+                if (string.IsNullOrWhiteSpace(path)) continue;
                 if (DelegationWorkspaceResolver.IsWithinRoot(path, creation.WorktreePath)) return null;
                 if (Directory.Exists(path) && DelegationWorkspaceResolver.IsWithinRoot(await git.CanonicalDirectoryAsync(path, ct), creation.WorktreePath)) return null;
             }
@@ -151,14 +143,11 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
     public async Task<TaskWorktreeRetirement?> ReadRetirementAsync(Guid retirementId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var row = await db.TaskWorktreeRetirements.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == retirementId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IWorktreeRemovalEvidenceStore>();
+        var row = await store.ReadRetirementAsync(retirementId, ct);
         if (row is null || !row.Active || row.SchemaVersion != 1) return null;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == row.TaskId, ct);
-        var cardDone = await db.CardWorktreeCleanupEndpoints.AsNoTracking().AnyAsync(e =>
-            e.Target.RetirementId == retirementId && e.OperationId != null && e.OperationId == row.CommandIntentId
-            && e.State != CardWorktreeCleanupEndpointState.Revoked, ct);
+        var task = await store.ReadTaskAsync(row.TaskId, ct);
+        var cardDone = await store.HasCardDoneIntentAsync(retirementId, row.CommandIntentId, ct);
         if (task is null || task.Attempt != row.TaskAttempt
             || !cardDone && (task.Role == AgentTaskRole.Mutation || task.SourceLandingOperationId is not null
                 || task.RepairSourceTaskId is not null)
@@ -171,9 +160,8 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
     {
         if (request.CardDoneEndpointId is not Guid endpointId || !request.HasDeletionIntent) return false;
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var endpoint = await db.CardWorktreeCleanupEndpoints.AsNoTracking()
-            .Include(e => e.Target).ThenInclude(t => t.Cleanup).SingleOrDefaultAsync(e => e.Id == endpointId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IWorktreeRemovalEvidenceStore>();
+        var endpoint = await store.ReadEndpointAsync(endpointId, ct);
         if (endpoint?.OperationId is not Guid operationId || endpoint.IntentAt is null
             || endpoint.State is CardWorktreeCleanupEndpointState.Pending or CardWorktreeCleanupEndpointState.Revoked
             || endpoint.Target.TaskId != request.Source.TaskId || endpoint.Target.RetirementId != request.RetirementId
@@ -182,7 +170,7 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
             || !SamePath(endpoint.WorktreePath, request.Source.WorktreePath)
             || !SamePath(endpoint.CommonDirectory, request.CommonDirectory)
             || !SamePath(endpoint.GitDirectory, request.GitDirectory)) return false;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == endpoint.Target.TaskId, ct);
+        var task = await store.ReadTaskAsync(endpoint.Target.TaskId, ct);
         if (task is null || task.CardId != endpoint.Target.Cleanup.CardId || task.Attempt != endpoint.Target.TaskAttempt
             || task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled)
             || CardDoneArtifactPreservation.Digest(task.Result) != endpoint.ReportDigest
@@ -197,46 +185,43 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
         {
             if (request.Purpose != WorktreeRemovalPurpose.Publication || request.LandingId != publicationId
                 || task.ActiveLandingId != publicationId || request.CleanupContext?.RequestId != operationId
-                || !await db.AgentTaskLandRequests.AsNoTracking().AnyAsync(r => r.Id == operationId
-                    && r.TaskId == task.Id && r.IsPending && r.CleanupOnly && r.RequiredLandingOperationId == publicationId, ct)) return false;
-            var fences = await db.WorkspaceUseReservations.AsNoTracking().Where(r => r.Active
-                && r.TaskId == task.Id && r.Kind == WorkspaceReservationKind.HistoricalFence).ToListAsync(ct);
+                || !await store.HasPendingCleanupAsync(operationId, task.Id, publicationId, ct)) return false;
+            var fences = await store.ReadHistoricalFencesAsync(task.Id, ct);
             var key = WorkspaceReservationKey.For(endpoint.WorktreePath, endpoint.SourceFullRef, endpoint.RepositoryPath);
             if (!fences.Any(r => WorkspaceReservationKey.Same(r.CanonicalPath, r.SourceFullRef, r.CommonDirectory, key))) return false;
         }
         else
         {
-            var retirement = await db.TaskWorktreeRetirements.AsNoTracking().SingleOrDefaultAsync(r => r.Id == request.RetirementId, ct);
+            var retirement = await store.ReadRetirementAsync(request.RetirementId, ct);
             if (request.Purpose != WorktreeRemovalPurpose.SettledTask || retirement?.CommandIntentId != operationId || !retirement.Active
-                || !await db.WorkspaceUseReservations.AsNoTracking().AnyAsync(r => r.Active
-                    && r.RetirementId == retirement.Id && r.Kind == WorkspaceReservationKind.Retirement, ct)) return false;
+                || !await store.HasRetirementReservationAsync(retirement.Id, ct)) return false;
             missingReviewed = retirement.MissingReportReviewed;
         }
         var artifacts = scope.ServiceProvider.GetService<CardDoneArtifactPreservation>();
         return artifacts is not null && await artifacts.VerifyAsync(task,
-            await CardDoneArtifactRoots.ReadAsync(db, endpoint.Target.CleanupId, ct), missingReviewed, ct);
+            CardDoneArtifactRoots.Expand(await store.ReadArtifactRootPathsAsync(endpoint.Target.CleanupId, ct)), missingReviewed, ct);
     }
 
     public async Task<AgentTask?> ReadTaskAsync(Guid taskId, CancellationToken ct)
     {
         // Independent context, like ReadAsync: a tracked, unsaved pointer change is not evidence.
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IWorktreeRemovalEvidenceStore>();
+        return await store.ReadTaskAsync(taskId, ct);
     }
 
     public async Task<bool> RecordVerificationRemovalStartAsync(WorktreeRemovalRequest request, CancellationToken ct)
     {
         if (await ReadVerificationAsync(request, ct) is null) return false;
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var task = await db.AgentTasks.FromSqlInterpolated($"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {request.Source.TaskId} FOR UPDATE")
-            .SingleOrDefaultAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IWorktreeRemovalEvidenceStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await using var tx = await work.BeginAsync(ct, joinExisting: false);
+        var task = await store.LockTaskForRemovalAsync(request.Source.TaskId, ct);
         if (task?.VerificationCleanupSealJson is null
             || JsonSerializer.Deserialize<VerificationCleanupSeal>(task.VerificationCleanupSealJson)?.Id != request.VerificationSealId) return false;
         task.VerificationCleanupStartedAt ??= scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         await tx.CommitAsync(ct);
         return true;
     }

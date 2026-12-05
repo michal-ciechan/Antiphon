@@ -116,6 +116,7 @@ internal sealed class BlockedTaskParkFixture : IAsyncDisposable
                 services.TryAddScoped<IBlockedTaskParkingStore, BlockedTaskParkingStore>();
                 services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.TryAddScoped<IRowLocks, EfRowLocks>();
+                services.TryAddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
                 services.TryAddScoped<ICurrentTaskWorkspaceReader, TaskWorkspaceContextResolver>();
                 services.AddScoped<BlockedTaskParkingService>();
                 services.AddOptions<CardWorkTransitionSettings>();

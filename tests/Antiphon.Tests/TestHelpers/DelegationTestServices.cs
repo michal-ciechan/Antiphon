@@ -89,6 +89,7 @@ internal static class DelegationTestServices
         services.TryAddSingleton<ILandWorkspace, LandWorkspace>();
         services.TryAddSingleton<ITaskProgressGit, TaskProgressGit>();
         services.TryAddScoped<TaskCompletionProgressService>();
+        services.TryAddScoped<IWorktreeRemovalEvidenceStore, Antiphon.Server.Infrastructure.Data.WorktreeRemovalEvidenceStore>();
         services.TryAddSingleton<IWorktreeRemovalEvidence, Antiphon.Server.Infrastructure.Data.WorktreeRemovalEvidence>();
         services.AddOptions<WorktreeLockSettings>();
         services.TryAddSingleton<WorktreeNativeIO>();
@@ -115,6 +116,7 @@ internal static class DelegationTestServices
         services.TryAddSingleton<GatedCommitService>();
         services.TryAddScoped<DelegationWorktreeService>();
         services.TryAddScoped<AgentTaskWorktreeBaseResolver>();
+        services.TryAddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
         services.TryAddScoped<TaskWorkspaceContextResolver>();
         services.AddOptions<RefOnlyDesktopSettings>();
         services.TryAddSingleton<RefOnlyDesktopGate>();

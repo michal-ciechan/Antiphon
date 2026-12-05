@@ -176,7 +176,7 @@ internal static class TaskDeadlinePolicy
         {
             bootRead = true;
             var launch = await LoadLaunchAsync(db, task, sessionId, ct);
-            var turn = await BootReplyWatch.LoadBootTurnAsync(db, sessionId, launch.Clock, ct);
+            var turn = await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(db), sessionId, launch.Clock, ct);
             bootFacts = turn is null
                 ? null
                 : BootStallPolicy.Facts(

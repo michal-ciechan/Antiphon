@@ -8,7 +8,7 @@ namespace Antiphon.Server.Infrastructure.Data;
 public sealed class LandingProtocolAdmissionReader(AppDbContext db) : ILandingProtocolAdmissionReader
 {
     public Task<TaskWorkspaceContext> ResolveWorkspaceAsync(AgentTask task, CancellationToken ct) =>
-        new TaskWorkspaceContextResolver(db).ResolveAsync(task, ct);
+        new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(task, ct);
 
     public Task<StageOutcome> LoadRecoveryEvidenceAsync(Guid evidenceId, string expectedSha, AgentTask source, LandRecoveryMode mode, CancellationToken ct) =>
         LandApproval.LoadRecoveryEvidenceAsync(db, evidenceId, expectedSha, source, ct, mode == LandRecoveryMode.AdoptReviewedSource
