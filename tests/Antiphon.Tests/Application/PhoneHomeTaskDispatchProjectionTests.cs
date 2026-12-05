@@ -177,14 +177,15 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var cache = new HostStatsCache(new Antiphon.Server.Application.Settings.HostStatsSettings(), TimeProvider.System);
-        var sample = HostStatsCacheTests.Sample(at: DateTimeOffset.UtcNow);
+        var telemetryClock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var cache = new HostStatsCache(new Antiphon.Server.Application.Settings.HostStatsSettings(), telemetryClock);
+        var sample = HostStatsCacheTests.Sample(at: telemetryClock.GetUtcNow());
         cache.Record("desktop", sample with
         {
             AdmissionVolumes = ["C:"],
             Current = sample.Current! with { Disks = [new("C:", 25L << 30, 200L << 30)] },
         });
-        var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings()), TimeProvider.System);
+        var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings()), telemetryClock);
         var sink = new RecordingLaunchSink();
         var settings = new DelegationSettings { AllowedRoots = [workspace.Path] };
         var taskId = Guid.NewGuid();
@@ -201,6 +202,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddDelegationWorktreeGraph();
+                services.AddScoped<AgentTaskService>();
                 services.AddSingleton(pressure);
                 services.AddScoped<AgentTaskDispatcher>();
             },

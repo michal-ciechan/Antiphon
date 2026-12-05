@@ -25,3 +25,7 @@ All selections are bounded by class or exact method. The runner build and loopba
 | CP-6 | Witnesses | `CP-2` | delegate-cli-red | `/*/*/DelegateScriptRunnerSwitchTests/A_disk_floor_conflict_has_a_distinct_deferral_exit` | V-12 | assertion exit mismatch | 1 | 2 | true |
 | CP-7 | Repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-runner/` | runner | `/*/*/BuildSlotEndpointTests/*` | V-2, V-5, V-9, R-9 | all cases pass | 11 | 4 | true |
 | CP-8 | Repair | `tests/Antiphon.Tests -> bin-c2269-r2-server/` | server | `/*/*/(LandVerificationBuildSlotTests*)\|(PhoneHomeTaskDispatchProjectionTests*)\|(HostStatsPollServiceTests*)\|(ScheduleCardActionTests*)\|(DelegateScriptRunnerSwitchTests*)/*` | V-1, V-3, V-4, V-9, V-10, V-11, V-12, V-13, R-9 | all selected classes pass | 30 | 9 | true |
+| CP-9 | WitnessFixture | `tests/Antiphon.Tests -> bin-c2269-r2-standing-red/` | standing-red | `/*/*/PhoneHomeTaskDispatchProjectionTests/Low_desktop_disk_allows_standing_delivery_once_through_a_queue_restart` | V-10 | assertion hold | 1 | 6 | true |
+
+CP-9 reruns CP-3 with the missing dispatcher fixture registration supplied. CP-3's
+original fixture failure remains in the first run's evidence.
