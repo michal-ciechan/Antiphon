@@ -63,18 +63,33 @@ value from the most specific rule that sets it:
 4. **Repo** (`acme/widget`, keyed by the immutable repository id, so a rename keeps its rule).
 5. **User** (the PR author, by code host login). This covers "my PRs: `updates: command`" or "always review my PRs
    in enrolled repos".
-6. **PR.** Labels (`antiphon:skip`, `antiphon:review`) and comment commands. `/antiphon pause` and
-   `/antiphon resume` are new: they set `updates: off` and back for that PR only.
+6. **PR.** Labels (`antiphon:skip`, `antiphon:review`) and comment commands. Two pairs of commands are new:
+   - `/antiphon pause` and `/antiphon resume` set `updates: off` and back, for that PR only.
+   - `/antiphon skip <reason>` and `/antiphon unskip` opt that PR out and back in (see locks below).
 
-**Locks.** A rule can mark fields `locked`. A locked field ignores more specific rules, so a team can make review
-mandatory on its repos (`start: auto`, `allowSkipLabel: false`, locked) and an author's opt-out does not apply.
-A lock is shown in the UI on every scope it overrides.
+**Locks, and opting out with a reason.** This design assumes a high-trust environment: people are trusted to make
+the call, and the record shows who made it and why.
+
+A rule can mark fields `locked`, for example a team making review mandatory on its repos (`start: auto`,
+`allowSkipLabel: false`, locked). A locked field ignores more specific org, team and repo rules, and the plain
+`antiphon:skip` label.
+
+A **person can still opt out with a reason.** Two ways:
+
+- **For their own PRs:** a user rule overriding a locked field must carry a `reason`.
+- **For one PR:** `/antiphon skip <reason>` from the PR author or any trusted commenter, or the `antiphon:skip` label
+  plus a comment giving the reason. Without a reason, the reply asks for one and nothing changes.
+
+`/antiphon unskip` undoes a skip. The override applies, and the reason is kept in three places: with the decision
+record, as a line on the PR's summary or status, and in an **overrides** list on the locking rule's settings page,
+so the team can see who opted out of what and why. A lock is shown in the UI on every scope it overrides.
 
 **Enrollment is separate from policy.** A repo must be **enrolled** before a rule can start a run on a **new** PR
-there on its own. That is the spend and credential boundary. Only an instance operator, or a repo admin on that
-repo, can enroll or unenroll a repo. A team or user rule never enrolls a repo by itself; it only shapes behaviour
-inside enrolled repos. An enrolled repo with every rule resolving to `start: off` still gets commands refused with a
-clear reply, and still shows up as enrolled.
+there on its own. Anyone who works on a repo can enroll it or unenroll it: a login with write access or more, a
+member of its layer team, or an instance operator. Each change is recorded with who and when, as for rules (see
+permissions below). A team or user rule never enrolls a repo by itself; it only shapes behaviour inside enrolled
+repos. An enrolled repo with every rule resolving to `start: off` still gets commands refused with a clear reply,
+and still shows up as enrolled.
 
 **Tracked PRs: a PR with a run is followed wherever it is.** A run can exist on a PR in a repo that is not enrolled,
 or no longer is: someone started it by hand from the UI or API, or the repo was unenrolled after the run started.
@@ -107,13 +122,14 @@ explain page, and the layer team's value wins.
 Database rules beat configuration at the same scope. The repo file sits between the repo's database rule and the
 user scope, so a repo can change its own behaviour through a reviewed PR.
 
-**Permissions** (sign-in from `Review:Auth`):
+**Permissions** (sign-in from `Review:Auth`; high trust, so broad, and every change is recorded):
 
-- Instance and org rules, and enrollment: instance operator.
-- Repo rule and enrollment: instance operator, or a login with `admin` or `maintain` on the repo. This is read at
-  sign-in, the same way as `RequiredRepoPermission`.
-- Team rule: instance operator, or a maintainer of that team.
-- User rule: the user, for their own login.
+- Instance and org rules: instance operator.
+- Enrolling or unenrolling a repo, and its repo rule: instance operator, or a login with `write`, `maintain` or
+  `admin` on the repo (read at sign-in, the same way as `RequiredRepoPermission`), or a member of the repo's layer
+  team.
+- Team rule: instance operator, or any member of that team.
+- User rule, including opt-outs with a reason: the user, for their own login.
 
 ## Kafka path
 
@@ -125,7 +141,9 @@ event ──decode──▶ ReviewWebhookEvents.Map ──▶ dispatcher
                     1. relevant? (in-memory snapshots; no I/O)
                        - the repo is enrolled (by repository id), or
                        - the event's PR is tracked: it has an open run (by repository id + PR number), or
-                       - it is a push to the base branch of a tracked PR
+                       - it is a push to the base branch of a tracked PR, or
+                       - it is a new PR comment starting with the command prefix
+                         (commandsOnUnenrolledRepos, default on)
                        none of these ─▶ record in "seen repos", count ignored:not-enrolled, done
                     2. ReviewTriggerResolver.Decide(repo, prFacts, event, run?)
                        prFacts from the payload: author login and association, draft, base ref,
@@ -286,11 +304,13 @@ Rules:
 |---|---|---|
 | acme/widget, by bob, to main | Run on open; every push a round (debounced) | instance defaults |
 | acme/widget, by alice, to main | Run on open; pushes update the run and mark it behind until `/antiphon recheck` | instance for start, user alice for updates |
-| acme/widget, by bob, labelled `antiphon:skip` | Run anyway; the skip label is shown as overridden | team payments lock on `allowSkipLabel` |
+| acme/widget, by bob, labelled `antiphon:skip`, no reason | Run anyway; the reply asks for a reason | team payments lock on `allowSkipLabel` |
+| acme/widget, by bob, `/antiphon skip hotfix, reviewed in pairing` | No run; the reason is on the PR and in team payments' overrides list | PR opt-out with reason, over the team lock |
 | acme/widget, to release/1.2 | No run | repo `baseBranches` |
 | acme/docs, no label | No run, "label required" | repo acme/docs |
 | acme/docs, `/antiphon review` from a member | Run | repo acme/docs (`label` accepts commands) |
 | acme/tools, new PR | No run; the repo is listed under seen repos | enrollment |
+| acme/tools #9, `/antiphon review` from a member | Run; #9 is now tracked | `commandsOnUnenrolledRepos` |
 | acme/tools #7, run started by hand from the UI | Tracked: every push starts a round (debounced), and closes, merges, replies and threads all reach the run | instance `updates: auto`, tracked PR |
 | acme/tools #7 after acme/tools is unenrolled | Unchanged: still tracked until its run is closed or merged | tracked PR |
 
@@ -301,12 +321,13 @@ Rules:
 1. **Repo enrollment and the resolver.**
    - Tables, resolver and explain API.
    - `start` and `updates` with the existing filters, at the instance, org, repo and user scopes.
-   - The Kafka fast path, with tracked PRs followed regardless of enrollment, seen repos, debounce,
-     "behind" status and summary lines, and `review.trigger.decided`.
+   - The Kafka fast path, with tracked PRs followed regardless of enrollment, `/antiphon review` on unenrolled
+     repos, seen repos, debounce, "behind" status and summary lines, and `review.trigger.decided`.
    - Configuration is imported as the read-only layer.
    - This is enough to run org-wide Kafka safely.
 2. **Teams and locks.** Layer team on the repo, team rules, the author-team membership cache, locks and
-   `allowSkipLabel`, `/antiphon pause` and `/antiphon resume`.
+   `allowSkipLabel`, opt-outs with a reason (`/antiphon skip <reason>`, `/antiphon unskip`, the overrides list),
+   `/antiphon pause` and `/antiphon resume`.
 3. **Repo-owned policy and selectors.** The `triggers:` section in `.antiphon/review/policy.yaml`, the
    topic and custom-property selectors, `enrollBySelector`, and per-scope run budgets (`maxRunsPerDay`, with excess
    PRs moved to `command` and a note).
@@ -318,14 +339,12 @@ Decided (owner, 2026-12-05):
 - The defaults are `start: auto` and `updates: auto`.
 - A PR with a run is tracked, and its events are never dropped because its repo is not enrolled.
 - When `updates` holds a round back, the run is still updated and the PR is told it is behind.
+- High-trust environment. A person can opt out of a locked rule with a reason, recorded and shown to the locking
+  team.
+- People can enroll their own repos: anyone with write access or more, or a member of the repo's layer team.
+- `/antiphon review` from a trusted commenter starts a run on a PR in a repo that is not enrolled, and the PR is
+  then tracked. The instance switch `commandsOnUnenrolledRepos` (default on) turns this off. Step 1 of the Kafka
+  path lets PR comments that start with the command prefix through for every repo. Only those comments go further,
+  so an unenrolled repo still costs no code host call until someone asks.
 
-Open:
-
-1. **Should a user be able to opt out of a locked team rule** with a reason recorded, or is a lock absolute?
-   Proposed: absolute; the user asks the team.
-2. **Can a team maintainer enroll repos where their team is the layer team**, or only operators and repo admins?
-   Proposed: not in phase 1.
-3. **Should `/antiphon review` from a trusted commenter start a run on a PR in a repo that is not enrolled?**
-   The PR would then be tracked. Proposed: yes, since it is an explicit request like a run started by hand. An
-   instance switch, `commandsOnUnenrolledRepos` (default on), turns it off. This needs step 1 of the Kafka path to
-   let through PR comments that start with the command prefix.
+No questions are open.
