@@ -1,16 +1,22 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Orchestration;
+using Antiphon.Server.Infrastructure.Supervision;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -210,6 +216,164 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Real_gateway_parks_when_workspace_admission_is_busy()
+    {
+        const int number = 304;
+        using var repo = await ScratchGitRepo.CreateSeededWithOriginAsync("review-admission", "fixture.txt", "Reviewer fixture");
+        string head;
+        using (var checkout = new LibGit2Sharp.Repository(repo.Path))
+            head = checkout.Head.Tip.Sha;
+
+        var cut = new AdmissionParkCut();
+        await using var host = new RealGatewayFactory(repo.Path, cut);
+        host.Host.Open(number, "Park a contended reviewer", "dana", BaseSha, head, Files, Diff);
+        Script(host);
+        await host.EnsureProjectAsync();
+        using var client = host.CreateClient();
+        var id = await CreateRunAsync(client, number);
+        cut.RunId = Guid.Parse(id);
+        await using var read = host.Services.CreateAsyncScope();
+        var db = read.ServiceProvider.GetRequiredService<AppDbContext>();
+        var connection = db.Database.GetConnectionString();
+        await using var holder = new NpgsqlConnection(connection);
+        await using var probe = new NpgsqlConnection(connection);
+        using var budget = new CancellationTokenSource(StepTimeout);
+        var ct = budget.Token;
+        await holder.OpenAsync(ct);
+        await probe.OpenAsync(ct);
+        await using var held = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+
+        var executor = host.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
+        var pass = executor.RunPendingAsync(ct);
+        try
+        {
+            await ReachCutAsync(cut.AdmissionEntered.Task, pass, "workspace admission", ct);
+            (await TryCreateGateAsync(probe, ct)).ShouldBeFalse("the real creator must hold the shared gate at journal entry");
+            var running = await db.ReviewRuns.AsNoTracking().SingleAsync(run => run.Id == cut.RunId, ct);
+            var started = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(node =>
+                node.RunId == cut.RunId && node.NodeId == "reviewer", ct);
+            running.Status.ShouldBe(ReviewRunStatus.Running);
+            started.Status.ShouldBe(ReviewNodeStatus.Running);
+            var attempt = ReviewWalk.Output<ReviewerOutput>(started)?.Attempts ?? 1;
+            var taskId = ReviewPackTaskIdentity.ForAttempt(cut.RunId, started.Iteration, started.ItemKey!, started.Id, attempt);
+            cut.ContinueAdmission.TrySetResult();
+
+            await using var blockedByHolder = new NpgsqlCommand(
+                "SELECT @holder = ANY(pg_blocking_pids(@journal))", probe);
+            blockedByHolder.Parameters.AddWithValue("holder", holder.ProcessID);
+            blockedByHolder.Parameters.AddWithValue("journal", await cut.AdmissionEntered.Task);
+            while (!cut.ParkCommitting.Task.IsCompleted && !pass.IsCompleted)
+            {
+                if (Equals(await blockedByHolder.ExecuteScalarAsync(ct), true))
+                {
+                    var canCreate = await TryCreateGateAsync(probe, ct);
+                    var state = await db.ReviewRuns.AsNoTracking().SingleAsync(run => run.Id == cut.RunId, ct);
+                    state.Status.ShouldBe(ReviewRunStatus.Queued,
+                        $"Reviewer journal is blocked by the live workspace holder; second create transaction acquired the shared gate: {canCreate}.");
+                    break;
+                }
+            }
+
+            await ReachCutAsync(cut.ParkCommitting.Task, pass, "park commit", ct);
+            (await TryCreateGateAsync(probe, ct)).ShouldBeTrue("create rollback must release the shared gate before park commits");
+            await using var tryWorkspace = new NpgsqlCommand("SELECT pg_try_advisory_xact_lock(1017, 459)", probe);
+            (await tryWorkspace.ExecuteScalarAsync(ct)).ShouldBe(false, "workspace admission must still be held");
+            cut.ContinuePark.TrySetResult();
+            (await pass.WaitAsync(ct)).ShouldBe(1);
+
+            var api = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", ct);
+            AssertParkedReviewer(api, "Pending", "reviewer creation waiting for workspace admission");
+            var parked = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(node => node.Id == started.Id, ct);
+            parked.Status.ShouldBe(ReviewNodeStatus.Waiting);
+            var output = ReviewWalk.Output<ReviewerOutput>(parked).ShouldNotBeNull();
+            output.Handle.ShouldBeNull();
+            output.Attempts.ShouldBe(attempt);
+            (await db.AgentTasks.AnyAsync(task => task.Id == taskId || task.ReviewerNodeId == started.Id, ct)).ShouldBeFalse();
+            (await db.WorkspaceUseReservations.AnyAsync(row => row.TaskId == taskId, ct)).ShouldBeFalse();
+            host.SessionRunner.LaunchAttempts.ShouldBeEmpty();
+        }
+        finally
+        {
+            await budget.CancelAsync();
+            cut.ContinueAdmission.TrySetResult();
+            cut.ContinuePark.TrySetResult();
+            await held.RollbackAsync();
+            try { await pass; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        }
+    }
+
+    private static async Task ReachCutAsync(Task reached, Task pass, string boundary, CancellationToken ct)
+    {
+        await Task.WhenAny(reached, pass).WaitAsync(ct);
+        if (!reached.IsCompleted)
+            await pass;
+        reached.IsCompletedSuccessfully.ShouldBeTrue($"the real executor pass must reach {boundary}");
+    }
+
+    private static async Task<bool> TryCreateGateAsync(NpgsqlConnection probe, CancellationToken ct)
+    {
+        // Each probe is its own PostgreSQL transaction, like a second creator attempting admission.
+        await using var command = new NpgsqlCommand(
+            "SELECT pg_try_advisory_xact_lock(hashtext('antiphon.delegation.max-open-tasks'))", probe);
+        return Equals(await command.ExecuteScalarAsync(ct), true);
+    }
+
+    private sealed class AdmissionParkCut : SaveChangesInterceptor, IDbCommandInterceptor, IDbTransactionInterceptor
+    {
+        public Guid RunId { get; set; }
+        public TaskCompletionSource<int> AdmissionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinueAdmission { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ParkCommitting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinuePark { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Guid? _parkTransaction;
+
+        async ValueTask<InterceptionResult<int>> IDbCommandInterceptor.NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken)
+        {
+            if (command.CommandText.Contains("pg_advisory_xact_lock(1017, 459)", StringComparison.Ordinal))
+                await PauseAdmissionAsync(command, cancellationToken);
+            return result;
+        }
+
+        async ValueTask<InterceptionResult<DbDataReader>> IDbCommandInterceptor.ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken)
+        {
+            if (command.CommandText.Contains("pg_try_advisory_xact_lock(1017, 459)", StringComparison.Ordinal))
+                await PauseAdmissionAsync(command, cancellationToken);
+            return result;
+        }
+
+        private async Task PauseAdmissionAsync(DbCommand command, CancellationToken ct)
+        {
+            if (RunId != Guid.Empty && AdmissionEntered.TrySetResult(((NpgsqlConnection)command.Connection!).ProcessID))
+                await ContinueAdmission.Task.WaitAsync(ct);
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var db = eventData.Context;
+            if (RunId != Guid.Empty && db?.ChangeTracker.Entries<ReviewRun>().Any(entry => entry.Entity.Id == RunId
+                    && entry.State == EntityState.Modified && entry.Entity.Status == ReviewRunStatus.Queued) == true
+                && db.ChangeTracker.Entries<ReviewNodeExecution>().Any(entry => entry.Entity.RunId == RunId
+                    && entry.State == EntityState.Modified && entry.Entity.NodeId == "review"
+                    && entry.Entity.Status == ReviewNodeStatus.Waiting))
+                _parkTransaction = db.Database.CurrentTransaction?.TransactionId;
+            return ValueTask.FromResult(result);
+        }
+
+        async ValueTask<InterceptionResult> IDbTransactionInterceptor.TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken)
+        {
+            if (eventData.TransactionId == _parkTransaction && ParkCommitting.TrySetResult())
+                await ContinuePark.Task.WaitAsync(cancellationToken);
+            return result;
+        }
+    }
+
+    [Test]
     [Arguments("https://github.com/acme/widgets", true)]
     [Arguments("https://github.com/acme/widgets.git/", true)]
     [Arguments("git@github.com:Acme/Widgets.git", true)]
@@ -222,10 +386,12 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         await Task.CompletedTask;
     }
 
-    private void Script()
+    private void Script() => Script(factory);
+
+    private static void Script(Factory target)
     {
-        factory.Decisions.Categorise(externalContract: 0.1);
-        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.1).Yes("applies_seed_0003", 0.05)
+        target.Decisions.Categorise(externalContract: 0.1);
+        target.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.1).Yes("applies_seed_0003", 0.05)
             .Yes("applies_seed_0004", 0.1).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.2).Yes("applies_seed_0007", 0.1);
     }
 
@@ -283,8 +449,10 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     /// <summary>The real host and reviewer runner, with the code host, decisions, verifier and delegation seam scripted.</summary>
-    public sealed class Factory : AntiphonWebAppFactory
+    public class Factory : AntiphonWebAppFactory
     {
+        protected virtual string Checkout => RepoPath;
+        protected virtual bool UseScriptedGateway => true;
         public ScriptedCodeHost Host { get; } = new();
         public ScriptedDecisions Decisions { get; } = new();
         public ScriptedCompletions Completions { get; } = new();
@@ -303,7 +471,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 Id = ProjectId,
                 Name = "acme-delegated-" + ProjectId.ToString("N")[..6],
                 GitRepositoryUrl = "git@github.com:acme/delegated.git",
-                LocalRepositoryPath = RepoPath,
+                LocalRepositoryPath = Checkout,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
             });
@@ -318,8 +486,11 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             services.AddSingleton<IDecisionModel>(Decisions);
             services.RemoveAll<ICompletionModel>();
             services.AddSingleton<ICompletionModel>(Completions);
-            services.RemoveAll<IReviewTaskGateway>();
-            services.AddSingleton<IReviewTaskGateway>(Tasks);
+            if (UseScriptedGateway)
+            {
+                services.RemoveAll<IReviewTaskGateway>();
+                services.AddSingleton<IReviewTaskGateway>(Tasks);
+            }
             services.PostConfigure<ReviewCompletionSettings>(s =>
             {
                 s.Providers["scripted-verifier"] = new ReviewCompletionProvider { Dialect = "scripted", Model = ScriptedCompletions.Model };
@@ -327,6 +498,29 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             });
             // Tests own the executor's passes so API reads always see the completed transition.
             services.PostConfigure<ReviewExecutorSettings>(s => s.Enabled = false);
+        }
+    }
+
+    private sealed class RealGatewayFactory(string checkout, AdmissionParkCut cut) : Factory
+    {
+        protected override string Checkout => checkout;
+        protected override bool UseScriptedGateway => false;
+
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            base.ApplyTestOverrides(services);
+            foreach (var service in services.Where(service => service.ServiceType == typeof(IHostedService)
+                && (service.ImplementationType == typeof(AgentTaskDispatcherHostedService)
+                    || service.ImplementationType == typeof(SessionReconciliationHostedService)
+                    || service.ImplementationType == typeof(SessionHealthHostedService))).ToArray())
+                services.Remove(service);
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(cut));
+            services.PostConfigure<ReviewAgentSettings>(settings => settings.Runner = "local");
+            services.PostConfigure<DelegationSettings>(settings =>
+            {
+                settings.Enabled = true;
+                settings.AllowedRoots = [checkout];
+            });
         }
     }
 
