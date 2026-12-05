@@ -446,7 +446,7 @@ public class AgentTaskPoolTests
         {
             vars["ANTIPHON_TASK_ID"].ShouldBe(prior.Id.ToString("D"));
             var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
-            File.WriteAllText(Path.Combine(tool, "sentinel.txt"), "checkpoint tool");
+            File.Copy(typeof(CheckpointTool.CheckpointApp).Assembly.Location, Path.Combine(tool, "Antiphon.Checkpoints.dll"));
             var request = new CheckpointTool.RunRequest { Slots = "off" };
             var manifest = new CheckpointTool.CheckpointManifest
             {
