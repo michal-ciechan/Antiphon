@@ -178,9 +178,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     [Arguments("current", "Live", "Succeeded", "owner-ended", 1)]
     [Arguments("forged", "Denied", "Working", "owner-unverified", 1)]
     [Arguments("forged", "Live", "Working", null, 1)]
-    [Arguments("absent", "Live", "Working", null, 1)]
-    [Arguments("absent", "Timeout", "Working", "owner-unverified", 2)]
-    [Arguments("absent", "Unassigned", "Working", "owner-unverified", 1)]
+    [Arguments("stale", "Unassigned", "Working", "owner-unverified", 1)]
     public async Task starter_pins_only_the_authoritative_assignment(
         string launchIdentity, string lookup, string taskStatus, string? failure, int attempts)
     {
@@ -209,7 +207,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" }, root, output,
             new CheckpointApp.Runtime
             {
-                EnvironmentLookup = name => name == "ANTIPHON_TASK_ID" && launchIdentity == "absent" ? null : environment(name),
+                EnvironmentLookup = environment,
                 OwnerHandler = handler,
                 OwnerClock = clock.Now,
                 OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
@@ -223,7 +221,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         {
             null => ExitCodes.Green,
             "owner-ended" => ExitCodes.OwnerEnded,
-            _ => 10,
+            _ => ExitCodes.OwnerUnverified,
         }, output.ToString());
         if (failure is null)
         {
@@ -249,9 +247,11 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     }
 
     [Test]
-    public async Task executor_reports_unverified_admission_without_running_a_row()
+    [Arguments(HttpStatusCode.Forbidden)]
+    [Arguments(HttpStatusCode.Unauthorized)]
+    public async Task executor_reports_unverified_admission_without_running_a_row(HttpStatusCode denial)
     {
-        var handler = new OwnerHandler { Assignment = _ => new(HttpStatusCode.Forbidden) };
+        var handler = new OwnerHandler { Assignment = _ => new(denial) };
         var clock = new FastUncertaintyClock();
         var driver = new FakeDriver();
         var run = NewBoundRun(attempt: 1);
@@ -269,9 +269,10 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         driver.Count(_ => true).ShouldBe(0);
         var state = new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
         state.Reason.ShouldBe("owner-unverified");
-        exit.ShouldBe(10, "an executor that could not verify its credential must report unverified admission");
-        state.ExitCode.ShouldBe(10);
-        state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(10);
+        exit.ShouldBe(ExitCodes.OwnerUnverified, "an executor that could not verify its credential must report unverified admission");
+        state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
+        state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
+        handler.AssignmentCalls.ShouldBe(1);
         File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=10");
     }
 
@@ -293,12 +294,12 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var driver = new FakeDriver();
         var run = NewBoundRun(attempt: 1);
 
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver))).ShouldBe(ExitCodes.OwnerEnded);
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver))).ShouldBe(ExitCodes.OwnerReplaced);
 
         handler.AssignmentCalls.ShouldBe(1);
         handler.Calls.ShouldBe(0);
         driver.Count(_ => true).ShouldBe(0);
-        new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull().Reason.ShouldBe("owner-ended");
+        new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull().Reason.ShouldBe("owner-replaced");
     }
 
     [Test]
@@ -769,21 +770,21 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             driver.KillCount.ShouldBe(0);
             release.TrySetResult();
             await timing.PhaseAsync("execution-finished", execute);
-            (await execute).ShouldBe(ExitCodes.OwnerEnded);
+            (await execute).ShouldBe(ExitCodes.OwnerUnverified);
             calls.ShouldBe(1);
             slots.Releases.ShouldBe(1);
             driver.KillCount.ShouldBe(0);
             var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
-            state.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
+            state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
             state.Reason.ShouldBe("owner-unverified");
             var running = state.Rows.Single(row => row.Id == "CP-1");
             running.State.ShouldBe("green");
             running.ExitCode.ShouldBe(0);
             var pending = state.Rows.Single(row => row.Id == "CP-2");
             pending.State.ShouldBe("owner-unverified", "pending-owner-unverified");
-            pending.ExitCode.ShouldBe(ExitCodes.OwnerEnded, "pending-owner-unverified");
+            pending.ExitCode.ShouldBe(ExitCodes.OwnerUnverified, "pending-owner-unverified");
             var report = File.ReadAllText(Path.Combine(run, "report.md"));
-            report.ShouldContain("exit=7");
+            report.ShouldContain("exit=10");
             report.ShouldContain("reason=owner-unverified");
         });
     }
@@ -848,6 +849,41 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             driver.Count(_ => true).ShouldBe(1);
             File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("reason=owner-ended");
         });
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task session_credential_preserves_the_launch_time_checkpoint_behavior(bool hasLaunchId)
+    {
+        var environment = OwnerEnvironment();
+        var handler = new OwnerHandler { Assignment = _ => OwnerHandler.AssignmentResponse("not-applicable") };
+        var image = new LaunchedImageIo();
+        var driver = new FakeDriver();
+        var runtime = new CheckpointApp.Runtime
+        {
+            CleanupContext = image.Context,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = name => !hasLaunchId && name == "ANTIPHON_TASK_ID" ? null : environment(name),
+            OwnerHandler = handler,
+            ToolDirectory = TinyToolDirectory(),
+            Driver = driver,
+            Delay = HoldDelay,
+            Launch = _ => Environment.ProcessId,
+        };
+        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" },
+            TempDir(), TextWriter.Null, runtime);
+        started.ExitCode.ShouldBe(ExitCodes.Green);
+        var pinned = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
+            File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
+        pinned.OwnerTaskId.ShouldBe(hasLaunchId ? TaskId.ToString("D") : null);
+        pinned.OwnerAttempt.ShouldBeNull();
+        pinned.OwnerAssignmentNotApplicable.ShouldBeTrue();
+        image.RunDirectory = started.RunDirectory;
+        (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, runtime)).ShouldBe(ExitCodes.Green);
+        driver.Count(_ => true).ShouldBe(1);
+        handler.AssignmentCalls.ShouldBe(1);
+        (handler.Calls > 0).ShouldBe(hasLaunchId);
     }
 
     [Test]
@@ -1162,7 +1198,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 
         public static HttpResponseMessage AssignmentResponse(string state = "Working", int attempt = 1, Guid? ownerId = null)
         {
-            var assigned = state is not ("ended" or "unassigned");
+            var assigned = state is not ("ended" or "unassigned" or "not-applicable");
             var body = System.Text.Json.JsonSerializer.Serialize(new
             {
                 taskId = assigned ? ownerId ?? TaskId : (Guid?)null,

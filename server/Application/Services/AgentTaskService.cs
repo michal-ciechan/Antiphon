@@ -318,29 +318,9 @@ public sealed class AgentTaskService
                 : new(null, null, "unassigned");
         }
 
-        // Resolve the standing assignment inside the credential query. A newer working
-        // task on the same composer takes precedence over a previously blocked one.
-        var standing = await (
-            from session in SessionsByDelegationHash(hash).AsNoTracking()
-            from assigned in (
-                from row in _db.AgentTasks.AsNoTracking()
-                join agent in _db.Agents.AsNoTracking() on row.AgentId equals (Guid?)agent.Id
-                where row.AgentSessionId == session.Id && !agent.IsPoolDelegate
-                    && (session.Status == SessionStatus.Starting || session.Status == SessionStatus.Running)
-                    && (session.StandingAgentId == agent.Id
-                        || (session.StandingAgentId == null && agent.PersistentSessionId == session.Id.ToString()))
-                    && (row.Status == AgentTaskStatus.Dispatched || row.Status == AgentTaskStatus.Working
-                        || row.Status == AgentTaskStatus.Blocked)
-                orderby row.Status == AgentTaskStatus.Blocked, (row.DispatchedAt ?? row.CreatedAt) descending, row.Id
-                select new { Id = (Guid?)row.Id, Attempt = (int?)row.Attempt, Status = (AgentTaskStatus?)row.Status }
-            ).Take(1).DefaultIfEmpty()
-            select new { assigned.Id, assigned.Attempt, assigned.Status }
-        ).FirstOrDefaultAsync(ct);
-        if (standing is null)
-            throw new ForbiddenException("Delegation token is not recognised.");
-        return standing.Id is Guid id
-            ? new(id, standing.Attempt, standing.Status!.Value.ToString())
-            : new(null, null, "unassigned");
+        if (await SessionsByDelegationHash(hash).AnyAsync(ct))
+            return new(null, null, "not-applicable");
+        throw new ForbiddenException("Delegation token is not recognised.");
     }
 
     /// <summary>

@@ -11,12 +11,24 @@ public static class ExitCodes
     public const int ExecutorCrashed = 6;
     public const int OwnerEnded = 7;
     public const int RestoreFailed = 8;
+    // 9 is the shell launcher's tool startup failure.
+    public const int OwnerUnverified = 10;
+    public const int OwnerReplaced = 11;
     public const int StillRunning = 75;
     // Caller cancellation is a command/executor outcome, not a row precedence.
     public const int Canceled = 130;
 
     // Highest precedence first. PC-10 swaps the 1 and 2 entries; leave that pair alone.
     private static readonly int[] Precedence = [8, 2, 6, 4, 5, 1, 3, 0];
+
+    internal static int ForOwnerReason(string? reason) => reason switch
+    {
+        "owner-ended" => OwnerEnded,
+        "owner-replaced" => OwnerReplaced,
+        _ => OwnerUnverified,
+    };
+
+    internal static bool IsOwnerOutcome(int code) => code is OwnerEnded or OwnerUnverified or OwnerReplaced;
 
     public static int FromRowStates(IEnumerable<int> states)
     {

@@ -34,7 +34,7 @@ public sealed class AgentTaskAssignmentEndpointTests(AgentTaskAssignmentEndpoint
     }
 
     [Test]
-    public async Task Idle_session_credential_returns_a_defined_no_assignment()
+    public async Task Session_credential_returns_assignment_not_applicable()
     {
         var (token, hash) = AgentTaskService.NewToken();
         await using var scope = factory.Services.CreateAsyncScope();
@@ -43,7 +43,7 @@ public sealed class AgentTaskAssignmentEndpointTests(AgentTaskAssignmentEndpoint
         await db.SaveChangesAsync();
 
         using var response = await ReadAsync(token);
-        await AssertAssignmentAsync(response, null, null, "unassigned");
+        await AssertAssignmentAsync(response, null, null, "not-applicable");
     }
 
     [Test]

@@ -9,6 +9,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -106,66 +107,137 @@ public class AgentTaskPoolTests
     [Arguments("warm", "error-once")]
     [Arguments("warm", "reset-once")]
     [Arguments("warm", "silent")]
-    [Arguments("standing", "answered")]
-    [Arguments("standing", "silent")]
+    [Arguments("warm", "enqueue-fault")]
     [Arguments("terminal", "answered")]
     [Arguments("forged", "answered")]
     public async Task a_checkpoint_starter_uses_the_new_task_after_a_warm_handoff(string worker, string transport)
     {
         using var workspace = new TempWorkspace();
-        var (dispatcher, _, provider) = CreateHarness();
-        await using var services = provider;
-        var (agentId, sessionId) = await SeedWarmAgentAsync(workspace.Path, AgentModelLevel.Medium, idleMinutes: 3);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        var (agentId, sessionId) = await SeedWarmAgentAsync(workspace.Path, AgentModelLevel.Medium, idleMinutes: 3,
+            connectionString: connection);
         var (rawToken, hash) = AgentTaskService.NewToken();
-        var standing = worker == "standing";
         var terminal = worker == "terminal";
-        var prior = await SeedSettledTaskOnAsync(agentId, sessionId, workspace.Path, standing ? null : hash);
-        await using var verify = CreateContext();
-        if (standing)
+        var proveDelivery = worker == "warm" && transport is ("answered" or "enqueue-fault");
+        var prior = await SeedSettledTaskOnAsync(agentId, sessionId, workspace.Path, hash, connection);
+        await using var verify = CreateContext(connection);
+        var generation = (await verify.AgentSessions.AsNoTracking().SingleAsync(row => row.Id == sessionId)).StartedAt!.Value;
+        IAgentProtocolAdapter? recipient = null;
+        await using var queue = proveDelivery ? await BridgeQueueHarness.CreateAsync(new()
         {
-            await verify.Agents.Where(row => row.Id == agentId)
-                .ExecuteUpdateAsync(set => set.SetProperty(row => row.IsPoolDelegate, false)
-                    .SetProperty(row => row.AlwaysOn, true));
-            await verify.AgentSessions.Where(row => row.Id == sessionId)
-                .ExecuteUpdateAsync(set => set.SetProperty(row => row.StandingAgentId, agentId)
-                    .SetProperty(row => row.DelegationTokenHash, hash));
+            ConnectionString = connection,
+            PreserveDatabaseOnDispose = true,
+            AttachSessionId = sessionId,
+            AttachAgentId = agentId,
+            ClaudeDialogObservation = true,
+            ConfigureServices = services =>
+                services.AddSingleton<IAgentProtocolAdapterFactory>(new WarmRecipientFactory(() => recipient!)),
+        }) : null;
+        if (queue is not null)
+        {
+            recipient = queue.Adapter;
+            queue.Adapter.AcceptedStartedAt = generation;
+            queue.Runtime.SetTestAcceptedStartedAt(sessionId, generation);
         }
+        var (dispatcher, _, provider) = CreateHarness(connectionString: connection, configureServices: services =>
+        {
+            if (queue is not null)
+            {
+                services.AddSingleton(queue.Queue);
+                services.AddSingleton(queue.Runtime);
+            }
+        });
+        await using var services = provider;
         var environment = new Dictionary<string, string>
         {
             ["ANTIPHON_SESSION_ID"] = sessionId.ToString("D"),
             ["ANTIPHON_TASK_TOKEN"] = worker == "forged" ? AgentTaskService.NewToken().Token : rawToken,
+            ["ANTIPHON_TASK_ID"] = prior.Id.ToString("D"),
             ["ANTIPHON_API"] = "http://assignment.test",
         };
-        if (!standing)
-            environment["ANTIPHON_TASK_ID"] = prior.Id.ToString("D");
 
         AgentTask? assigned = null;
         if (!terminal)
         {
-            var next = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium, pinnedAgentId: standing ? agentId : null);
-            await dispatcher.TickAsync(CancellationToken.None);
-            var previous = await verify.AgentTasks.SingleAsync(task => task.Id == prior.Id);
+            var next = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium,
+                rootTaskId: prior.RootTaskId, pinnedAgentId: agentId, connectionString: connection);
+            if (queue is not null)
+            {
+                await verify.AgentTasks.Where(row => row.Id == prior.Id).ExecuteUpdateAsync(set => set
+                    .SetProperty(row => row.Status, AgentTaskStatus.Working)
+                    .SetProperty(row => row.CompletedAt, (DateTime?)null));
+                await verify.Agents.Where(row => row.Id == agentId).ExecuteUpdateAsync(set => set
+                    .SetProperty(row => row.Status, AgentStatus.Running)
+                    .SetProperty(row => row.PoolIdleSince, (DateTime?)null));
+                await queue.InsertStoreVisibleTurnAsync("A's brief", "A's turn");
+                await queue.MarkWorkingAsync();
+
+                await dispatcher.DispatchQueuedAsync(CancellationToken.None);
+                (await verify.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == next.Id))
+                    .Status.ShouldBe(AgentTaskStatus.Queued);
+                (await verify.SessionQueuedMessages.AnyAsync(row => row.ExecutionTaskId == next.Id)).ShouldBeFalse();
+                queue.Adapter.SubmittedBodies.ShouldBeEmpty();
+
+                await queue.MarkIdleAsync(stopReason: "end_turn");
+                await verify.AgentTasks.Where(row => row.Id == prior.Id).ExecuteUpdateAsync(set => set
+                    .SetProperty(row => row.Status, AgentTaskStatus.Succeeded)
+                    .SetProperty(row => row.CompletedAt, DateTime.UtcNow));
+                await verify.Agents.Where(row => row.Id == agentId).ExecuteUpdateAsync(set => set
+                    .SetProperty(row => row.Status, AgentStatus.Idle)
+                    .SetProperty(row => row.PoolIdleSince, DateTime.UtcNow));
+                if (transport == "enqueue-fault")
+                    queue.Queue.BeforeDispatchBriefRowLock = _ => throw new IOException("test enqueue fault after warm dispatch commit");
+            }
+
+            await dispatcher.DispatchQueuedAsync(CancellationToken.None);
+            var previous = await verify.AgentTasks.AsNoTracking().SingleAsync(task => task.Id == prior.Id);
             previous.Status.ShouldBe(AgentTaskStatus.Succeeded);
             previous.TokenHash.ShouldBeNull();
-            assigned = await verify.AgentTasks.SingleAsync(task => task.Id == next.Id);
+            assigned = await verify.AgentTasks.AsNoTracking().SingleAsync(task => task.Id == next.Id);
+            assigned.Status.ShouldBe(AgentTaskStatus.Dispatched);
+            assigned.AgentId.ShouldBe(agentId);
             assigned.AgentSessionId.ShouldBe(sessionId);
-            if (!standing)
-                assigned.TokenHash.ShouldBe(hash);
-            if (worker == "warm" && transport == "answered")
+            assigned.Attempt.ShouldBe(next.Attempt);
+            assigned.TokenHash.ShouldBe(hash);
+            if (queue is not null)
             {
+                if (transport == "enqueue-fault")
+                {
+                    (await verify.SessionQueuedMessages.AnyAsync(row => row.ExecutionTaskId == next.Id)).ShouldBeFalse();
+                    queue.Adapter.SubmittedBodies.ShouldBeEmpty();
+                    (await verify.AgentIncidents.AnyAsync(row => row.SessionId == sessionId
+                        && row.Kind == AgentIncidentKind.DeliveryTransportFailed
+                        && row.Message.Contains("test enqueue fault after warm dispatch commit"))).ShouldBeTrue();
+                    queue.Queue.BeforeDispatchBriefRowLock = null;
+                    await using var recovery = queue.Provider.CreateAsyncScope();
+                    var sessions = recovery.ServiceProvider.GetRequiredService<AgentSessionService>();
+                    await sessions.ResumeInterruptedLaunchAsync(sessionId, agentId, CancellationToken.None);
+                    queue.Adapter.Attached.ShouldBeTrue("recovery must attach to the existing session");
+                    await sessions.ResumeInterruptedLaunchAsync(sessionId, agentId, CancellationToken.None);
+                }
+                await queue.Queue.FlushSessionAsync(sessionId, CancellationToken.None);
                 var marker = DelegationReportFormatter.TaskMarker(next.Id);
                 var brief = (await verify.SessionQueuedMessages
-                    .Where(row => row.ExecutionTaskId == next.Id && row.Body.Contains(marker))
+                    .Where(row => row.ExecutionTaskId == next.Id)
                     .ToListAsync()).ShouldHaveSingleItem();
+                brief.Body.ShouldContain(marker);
+                brief.AgentSessionId.ShouldBe(sessionId);
+                brief.CreatedAt.ShouldBeGreaterThanOrEqualTo(assigned.DispatchedAt!.Value);
+                brief.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+                SessionGeneration.Equal(brief.LastDeliveryGeneration, generation).ShouldBeTrue();
+                var floor = brief.LastDeliveryBaselineSequence.ShouldNotBeNull();
                 var prompts = await verify.TranscriptEntries
                     .Where(row => row.AgentSessionId == sessionId && row.Kind == TranscriptKinds.UserPrompt
                         && row.Text != null && row.Text.Contains(marker))
-                    .Select(row => row.Text!).ToListAsync();
+                    .ToListAsync();
                 var prompt = prompts.ShouldHaveSingleItem("the warm recipient must receive exactly one B brief");
-                PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt).ShouldBeTrue();
+                prompt.Sequence.ShouldBeGreaterThan(floor);
+                PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt.Text!).ShouldBeTrue();
+                queue.Adapter.SubmittedBodies.ShouldHaveSingleItem();
             }
         }
-        environment.GetValueOrDefault("ANTIPHON_TASK_ID").ShouldBe(standing ? null : prior.Id.ToString("D"));
+        environment.GetValueOrDefault("ANTIPHON_TASK_ID").ShouldBe(prior.Id.ToString("D"));
 
         var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
         File.Copy(typeof(CheckpointTool.CheckpointApp).Assembly.Location, Path.Combine(tool, "Antiphon.Checkpoints.dll"));
@@ -176,7 +248,7 @@ public class AgentTaskPoolTests
             message.Method.ShouldBe(HttpMethod.Get);
             message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
             var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
-            token.ShouldBe(environment["ANTIPHON_TASK_TOKEN"]);
+            (token == environment["ANTIPHON_TASK_TOKEN"]).ShouldBeTrue();
             assignmentReads++;
             if (transport == "silent" || (transport == "timeout-once" && assignmentReads == 1))
                 throw new TaskCanceledException("synthetic assignment timeout");
@@ -220,17 +292,17 @@ public class AgentTaskPoolTests
                 OwnerClock = () => time,
                 OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
                 Delay = (span, ct) => { ct.ThrowIfCancellationRequested(); time += span; return Task.CompletedTask; },
-                SourceCapture = _ => CleanCheckpointSource(),
+                SourceCapture = _ => CheckpointFixtures.CleanSource(),
                 SourceBranch = "warm-handoff",
                 ToolDirectory = tool,
                 Launch = _ => { launches++; return Environment.ProcessId; },
             });
 
-        assignmentReads.ShouldBe(transport == "answered" ? 1 : 2);
+        assignmentReads.ShouldBe(transport is "answered" or "enqueue-fault" ? 1 : 2);
         endpointCalls.ShouldBe(transport == "silent" ? 0 : 1);
         if (terminal || worker == "forged" || transport == "silent")
         {
-            started.ExitCode.ShouldBe(CheckpointTool.ExitCodes.OwnerEnded);
+            started.ExitCode.ShouldBe(terminal ? CheckpointTool.ExitCodes.OwnerEnded : CheckpointTool.ExitCodes.OwnerUnverified);
             output.ToString().ShouldContain(terminal ? "CHECKPOINT owner owner-ended" : "current assignment could not be verified");
             started.RunDirectory.ShouldBeEmpty();
             launches.ShouldBe(0);
@@ -244,6 +316,11 @@ public class AgentTaskPoolTests
         pinned.OwnerTaskId.ShouldBe(assigned!.Id.ToString("D"));
         pinned.OwnerAttempt.ShouldBe(assigned.Attempt);
         pinned.OwnerSessionId.ShouldBe(sessionId.ToString("D"));
+    }
+
+    private sealed class WarmRecipientFactory(Func<IAgentProtocolAdapter> recipient) : IAgentProtocolAdapterFactory
+    {
+        public IAgentProtocolAdapter Create(AgentKind kind) => recipient();
     }
 
     private sealed class CheckpointOwnerHttpHandler(
@@ -313,14 +390,15 @@ public class AgentTaskPoolTests
             OwnerTaskId = task.Id.ToString("D"),
             OwnerSessionId = sessionId.ToString("D"),
             OwnerAttempt = 1,
-        }, workspace.Path, new() { SourceCapture = _ => CleanCheckpointSource() });
-        var slots = new CheckpointProofSlots();
+        }, workspace.Path, new() { SourceCapture = _ => CheckpointFixtures.CleanSource() });
+        using var slots = new PidIdempotentSlotHandler();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var poll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var retryDelay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var delays = 0;
-        var driver = new CheckpointProofDriver(async ct =>
+        var driver = new FakeDriver();
+        driver.When(_ => true, async (_, ct) =>
         {
             entered.TrySetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
@@ -336,9 +414,9 @@ public class AgentTaskPoolTests
         {
             EnvironmentLookup = EnvironmentValue,
             OwnerHandler = handler,
-            SourceCapture = _ => CleanCheckpointSource(),
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = driver,
-            Slots = slots,
+            Slots = new CheckpointTool.BuildSlotClient(slots, "http://slots.test/build-slots"),
             Delay = (_, ct) =>
             {
                 if (Interlocked.Increment(ref delays) == 1)
@@ -359,17 +437,19 @@ public class AgentTaskPoolTests
                 row.Attempt.ShouldBe(2);
                 row.TokenHash.ShouldBe(AgentTaskService.HashToken(AgentTaskService.RawTokens[task.Id]));
                 (row.TokenHash == hash).ShouldBeFalse("retry must rotate the credential");
+                (await db.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Running);
             }
 
             poll.TrySetResult();
             await endpointDenied.Task.WaitAsync(TimeSpan.FromSeconds(5));
             (await Task.WhenAny(canceled.Task, retryDelay.Task).WaitAsync(TimeSpan.FromSeconds(5)))
                 .ShouldBe(canceled.Task, "the revoked credential must cancel the active driver immediately");
-            (await execute.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(11);
+            (await execute.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(CheckpointTool.ExitCodes.OwnerReplaced);
             slots.LiveCount.ShouldBe(0);
             var state = new CheckpointTool.RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
+            state.ExitCode.ShouldBe(CheckpointTool.ExitCodes.OwnerReplaced);
             state.Reason.ShouldBe("owner-replaced");
-            state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(11);
+            state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(CheckpointTool.ExitCodes.OwnerReplaced);
             File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("reason=owner-replaced");
         }
         finally
@@ -377,39 +457,6 @@ public class AgentTaskPoolTests
             AgentTaskService.RawTokens.TryRemove(task.Id, out _);
             await abort.CancelAsync();
             await execute.WaitAsync(TimeSpan.FromSeconds(5));
-        }
-    }
-
-    private static CheckpointTool.SourceObservation CleanCheckpointSource() =>
-        new(new string('a', 40), 0, new string('1', 64), DateTimeOffset.UtcNow, "known");
-
-    private sealed class CheckpointProofDriver(Func<CancellationToken, Task<CheckpointTool.DriverResult>> run)
-        : CheckpointTool.IDriver
-    {
-        public Task<CheckpointTool.DriverResult> RunAsync(CheckpointTool.DriverRequest request, CancellationToken ct) => run(ct);
-        public void Kill(bool entireProcessTree) { }
-    }
-
-    private sealed class CheckpointProofSlots : CheckpointTool.IBuildSlotClient
-    {
-        private int _liveCount;
-        public int LiveCount => Volatile.Read(ref _liveCount);
-
-        public Task<CheckpointTool.SlotSession> ProbeAsync(CancellationToken ct) => Task.FromResult(new CheckpointTool.SlotSession("enabled", 4));
-
-        public Task<CheckpointTool.SlotLease> AcquireAsync(CheckpointTool.SlotSession session, string label, CancellationToken ct)
-        {
-            Interlocked.Increment(ref _liveCount);
-            return Task.FromResult(new CheckpointTool.SlotLease
-            {
-                State = "granted",
-                MaxCpuCount = 4,
-                ReleaseAsync = _ =>
-                {
-                    Interlocked.Decrement(ref _liveCount);
-                    return Task.CompletedTask;
-                },
-            });
         }
     }
 
@@ -2108,7 +2155,7 @@ public class AgentTaskPoolTests
 
     /// <summary>A settled task this session already ran — the "previous work" a reuse compacts away.</summary>
     private static async Task<AgentTask> SeedSettledTaskOnAsync(
-        Guid agentId, Guid sessionId, string directory, string? tokenHash)
+        Guid agentId, Guid sessionId, string directory, string? tokenHash, string? connectionString = null)
     {
         var id = Guid.NewGuid();
         var task = new AgentTask
@@ -2129,7 +2176,7 @@ public class AgentTaskPoolTests
             DispatchedAt = DateTime.UtcNow.AddMinutes(-19),
             CompletedAt = DateTime.UtcNow.AddMinutes(-10),
         };
-        await using var db = CreateContext();
+        await using var db = CreateContext(connectionString);
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync();
         return task;

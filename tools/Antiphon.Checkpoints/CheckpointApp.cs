@@ -137,7 +137,8 @@ public static class CheckpointApp
         void Note(string line) => logWriter.Note(line);
         using var owner = new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
             request.OwnerTaskId, request.OwnerSessionId, runtime.OwnerDeadline,
-            runtime.OwnerClock, runtime.OwnerUncertaintyBudget, Note, expectedAttempt: request.OwnerAttempt);
+            runtime.OwnerClock, runtime.OwnerUncertaintyBudget, Note, expectedAttempt: request.OwnerAttempt,
+            assignmentNotApplicable: request.OwnerAssignmentNotApplicable);
         var entryAdmitted = await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
         if (entryAdmitted)
         {
@@ -198,6 +199,18 @@ public static class CheckpointApp
                 runtime.TimeProvider ?? TimeProvider.System)
             : null;
         SchedulerResult result;
+        SchedulerResult OwnerRefused()
+        {
+            var reason = owner.Reason ?? "owner-unverified";
+            var exit = ExitCodes.ForOwnerReason(reason);
+            state.Rows = selected.Select(row => new RowProgress { Id = row.Id, State = reason, ExitCode = exit }).ToList();
+            return new SchedulerResult
+            {
+                ExitCode = exit,
+                Rows = selected.Select(row => new RowRunResult { Id = row.Id, State = reason, ExitCode = exit }).ToList(),
+                State = state,
+            };
+        }
         StatePublicationException? publicationFailure = null;
         using var watchCancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var workCancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, owner.Settled);
@@ -248,7 +261,7 @@ public static class CheckpointApp
                 Budget = budget,
                 Publish = Publish,
                 BeforeLaunch = BeforeLaunch,
-                CancellationReason = () => owner.Reason ?? "owner-ended",
+                CancellationReason = () => owner.Settled.IsCancellationRequested ? owner.Reason : null,
                 AdmissionBlock = () => owner.Reason == "owner-unverified" ? owner.Reason : null,
                 OwnerBound = owner.Bound,
                 SourceGuard = sourceGuard,
@@ -271,24 +284,12 @@ public static class CheckpointApp
             }
             else
             {
-                state.Rows = selected.Select(row => new RowProgress { Id = row.Id, State = owner.Reason ?? "owner-unverified", ExitCode = ExitCodes.OwnerEnded }).ToList();
-                result = new SchedulerResult
-                {
-                    ExitCode = ExitCodes.OwnerEnded,
-                    Rows = selected.Select(row => new RowRunResult { Id = row.Id, State = owner.Reason ?? "owner-unverified", ExitCode = ExitCodes.OwnerEnded }).ToList(),
-                    State = state,
-                };
+                result = OwnerRefused();
             }
         }
         catch (OperationCanceledException) when (owner.Ended.IsCancellationRequested)
         {
-            state.Rows = selected.Select(row => new RowProgress { Id = row.Id, State = owner.Reason ?? "owner-ended", ExitCode = ExitCodes.OwnerEnded }).ToList();
-            result = new SchedulerResult
-            {
-                ExitCode = ExitCodes.OwnerEnded,
-                Rows = selected.Select(row => new RowRunResult { Id = row.Id, State = owner.Reason ?? "owner-ended", ExitCode = ExitCodes.OwnerEnded }).ToList(),
-                State = state,
-            };
+            result = OwnerRefused();
         }
         catch (StatePublicationException ex)
         {
@@ -305,11 +306,11 @@ public static class CheckpointApp
         if (owner.Ended.IsCancellationRequested)
         {
             state.Reason = owner.Reason;
-            result = new SchedulerResult { ExitCode = ExitCodes.OwnerEnded, Rows = result.Rows, State = state };
+            result = new SchedulerResult { ExitCode = ExitCodes.ForOwnerReason(owner.Reason), Rows = result.Rows, State = state };
         }
 
         sourceGuard.Observe();
-        if (sourceGuard.Reason is not null && result.ExitCode != ExitCodes.OwnerEnded)
+        if (sourceGuard.Reason is not null && !ExitCodes.IsOwnerOutcome(result.ExitCode))
         {
             state.Reason = sourceGuard.Reason;
             result = new SchedulerResult { ExitCode = ExitCodes.Invalid, Rows = result.Rows, State = state };
@@ -390,7 +391,7 @@ public static class CheckpointApp
         if (owner.Ended.IsCancellationRequested)
         {
             state.Reason = owner.Reason;
-            model.ExitCode = ExitCodes.OwnerEnded;
+            model.ExitCode = ExitCodes.ForOwnerReason(owner.Reason);
             model.Verdict = "RED";
             model.Reason = owner.Reason;
         }
@@ -500,7 +501,7 @@ public static class CheckpointApp
         catch (OperationCanceledException) when (owner.Ended.IsCancellationRequested)
         {
             state.Reason = owner.Reason;
-            model.ExitCode = ExitCodes.OwnerEnded;
+            model.ExitCode = ExitCodes.ForOwnerReason(owner.Reason);
             model.Verdict = "RED";
             model.Reason = owner.Reason;
             ReportWriter.WriteFiles(context, runDirectory, model);
@@ -540,10 +541,10 @@ public static class CheckpointApp
                 }
             }
         }
-        if (owner.Ended.IsCancellationRequested && model.ExitCode != ExitCodes.OwnerEnded)
+        if (owner.Ended.IsCancellationRequested && model.ExitCode != ExitCodes.ForOwnerReason(owner.Reason))
         {
             state.Reason = owner.Reason;
-            model.ExitCode = ExitCodes.OwnerEnded;
+            model.ExitCode = ExitCodes.ForOwnerReason(owner.Reason);
             model.Verdict = "RED";
             model.Reason = owner.Reason;
             ReportWriter.WriteFiles(context, runDirectory, model);
@@ -583,10 +584,10 @@ public static class CheckpointApp
         await watcher.ConfigureAwait(false);
         if (owner.Bound && !owner.Ended.IsCancellationRequested)
             await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
-        if (owner.Ended.IsCancellationRequested && model.ExitCode != ExitCodes.OwnerEnded)
+        if (owner.Ended.IsCancellationRequested && model.ExitCode != ExitCodes.ForOwnerReason(owner.Reason))
         {
             state.Reason = owner.Reason;
-            model.ExitCode = ExitCodes.OwnerEnded;
+            model.ExitCode = ExitCodes.ForOwnerReason(owner.Reason);
             model.Verdict = "RED";
             model.Reason = owner.Reason;
             ReportWriter.WriteFiles(context, runDirectory, model);
@@ -681,7 +682,7 @@ public static class CheckpointApp
         {
             var detail = owner.AssignmentFailure is null ? "" : ": " + owner.AssignmentFailure;
             output.WriteLine("CHECKPOINT owner " + owner.Reason + detail);
-            return new StartResult(ExitCodes.OwnerEnded, "");
+            return new StartResult(ExitCodes.ForOwnerReason(owner.Reason), "");
         }
 
         var resultsPreview = Path.GetFullPath(Path.IsPathRooted(manifest.ResultsRoot) ? manifest.ResultsRoot : Path.Combine(repo, manifest.ResultsRoot));
@@ -708,6 +709,7 @@ public static class CheckpointApp
         request.OwnerTaskId = owner.TaskId;
         request.OwnerSessionId = owner.SessionId;
         request.OwnerAttempt = owner.Attempt;
+        request.OwnerAssignmentNotApplicable = owner.AssignmentNotApplicable;
         var runDirectory = CreateRun(manifest, request, repo, runtime);
         var resultsRoot = Path.GetDirectoryName(runDirectory)!;
         var runId = Path.GetFileName(runDirectory);
