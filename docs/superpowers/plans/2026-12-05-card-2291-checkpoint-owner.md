@@ -23,10 +23,10 @@ task handoffs and slot admission. Slot enablement is independent of owner admiss
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | Witnesses | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-red-tool/` | assignment-red | `/*/*/CheckpointTaskOwnershipTests/starter_pins_only_the_authoritative_assignment*` | V-2–V-6 | guarded assertions red on the predecessor | 10 | 5 | true |
 | CP-2 | Witnesses | `tests/Antiphon.Tests -> bin-c2291-red-server/` | handoff-red | `/*/*/AgentTaskPoolTests/a_checkpoint_starter_uses_the_new_task_after_a_warm_handoff` | V-1 | starter reports owner-ended on the predecessor | 1 | 9 | true |
-| CP-3 | Repair | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-green-tool/` | assignment-and-receipts | `/*/*/(CheckpointTaskOwnershipTests)\|(CheckpointReceiptSafetyTests)\|(CheckpointTerminalReceiptTests)/*` | V-2–V-6, R-1 | all selected classes pass | 10 | 5 | true |
+| CP-3 | Repair | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-green-tool/` | assignment-and-receipts | `/*/*/(CheckpointTaskOwnershipTests*)\|(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-2–V-6, R-1 | all selected classes pass | 10 | 5 | true |
 | CP-4 | Repair | `tests/Antiphon.Tests -> bin-c2291-green-server/` | warm-pool | `/*/*/AgentTaskPoolTests/*` | V-1 | warm pool class passes | 1 | 9 | true |
 | CP-5 | Repair | `CP-4` | cleanup-receipts | `/*/*/HostCleanupCheckpointReceiptTests/*` | R-1 | receipt class passes | 1 | 2 | true |
-| CP-6 | Repair | `CP-4` | checkout-guards | `/*/*/(PlanCheckpointClassSelectionGuardTests)\|(ProcessSpawnLimitTests)\|(TestLaneCategoryGuardTests)/*` | R-2 | all three guard classes pass | 3 | 3 | true |
+| CP-6 | Repair | `CP-4` | checkout-guards | `/*/*/(PlanCheckpointClassSelectionGuardTests*)\|(ProcessSpawnLimitTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | all three guard classes pass | 3 | 3 | true |
 | CP-7 | Repair | `tests/Antiphon.Tests.Invariants -> bin-c2291-green-invariants/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | fixture cleanup guard passes | 1 | 3 | true |
 
 ## Performance budget
