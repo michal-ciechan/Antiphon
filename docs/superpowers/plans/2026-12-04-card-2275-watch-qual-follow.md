@@ -16,6 +16,10 @@ The full task base is `9187b163ad460880cb72ba5b93b95f4c77e39376`. The landed del
 - V-10. Timing-root admission requires timing-specific evidence bound to the qualification run.
 - V-11. A fully prepared empty impact schedule reports its durable completion and mapped exit code.
 - V-12. The encoded test name fits in 200 characters. A truncation includes the TRX filename and one-based result index.
+- V-13. Producer timing failures, including a previously unknown reason, trip the live failure stop.
+- V-14. The watcher defers an all-skip TRX until the qualification verdict and distinguishes approved skips from an unapproved zero-test chunk.
+- V-15. Re-arming across a failed TRX read preserves the reported failure and does not replay it on recovery.
+- V-16. A shortened message has a result locator even with a short test name.
 - R-1. Exercise the named guards and directly matched impacted nightly classes.
 - R-2. Inspect the documented Monitor command and exit map, then verify evidence-diff and the merge tree.
 
@@ -26,6 +30,8 @@ The direct watcher cases use a fake clock and portable directory helpers. They l
 Budget about 15 minutes each for the fresh-TRX red and green checks, in separate committed runs. The green rerun selects the watcher class, which directly covers the changed startup poll.
 
 The round 2 repair uses CP-7 on the witness commit, then CP-2 through CP-4 on the repair. CP-2 and CP-6 have the same class filter. One fresh CP-2 class run covers both selections and the six repair methods. CP-1 and CP-5 remain the historical red rows. The repair adds one local journal fixture and launches no children.
+
+The round 3 repair uses CP-8 on the witness commit and CP-9 through CP-11 on the repair. CP-9 subsumes the watcher selections in CP-2 and CP-6. CP-10 and CP-11 repeat the CP-3 and CP-4 selections. CP-1, CP-5 and CP-7 remain historical red rows. The added in-process chunk fixture writes local evidence and uses a recording launcher. The two watcher builds and the final guard runs use the same provisional budgets above.
 
 ### Checkpoints
 
@@ -38,3 +44,7 @@ The round 2 repair uses CP-7 on the witness commit, then CP-2 through CP-4 on th
 | CP-5 | fresh-red | `tests/Antiphon.Tests -> bin-c2275-qual-fresh-red/` | fresh-trx-red | `/*/*/WatchQualTests/(FollowRearmsWithChangedChunksAndFlushesCompleteFailureLines*)\|(FollowNeverKeepsItsWindowAfterOneTerminalEventAndRejectsForeignState*)` | V-5, V-6 | The complete fresh TRX is omitted on re-arm and heartbeat falls silent after completion | 2 | 12 |
 | CP-6 | fresh | `tests/Antiphon.Tests -> bin-c2275-qual-fresh-green/` | fresh-trx-green | `/*/*/WatchQualTests/*` | V-1, V-2, V-3, V-4, V-5, V-6 | All 26 watcher methods | 26 | 12 |
 | CP-7 | repair-red | `tests/Antiphon.Tests -> bin-c2275-qual-repair-red/` | repair-witnesses | `/*/*/WatchQualTests/(FollowReportsTerminalTimingFailures*)\|(FollowReportsTrxSummaryFailuresEvenWithPassingRows*)\|(FollowRearmsAfterUnreadableTrxAndFlushesTheSavedTransitionBeforeWritingState*)\|(FollowRefusesTheLogDirectoryAsATimingRoot*)\|(FollowCompletesAValidEmptyImpactSchedule*)\|(FollowBoundsEncodedTestNamesAndLinksToTheFullTrxResult*)` | V-7, V-8, V-9, V-10, V-11, V-12 | Each repair witness fails on the reviewed implementation | 12 | 12 |
+| CP-8 | final-repair-red | `tests/Antiphon.Tests -> bin-c2275-qual-r3-red/` | round-three-witnesses | `/*/*/WatchQualTests/(FollowReportsTerminalTimingFailures*)\|(FollowUsesTheNativeVerdictForZeroExecutedPlatformSkips*)\|(FollowKeepsReportedTimeoutAndTrxDigestAcrossReadErrorAndRecovery*)\|(FollowRearmsWithChangedChunksAndFlushesCompleteFailureLines*)` | V-13, V-14, V-15, V-16 | The four review gaps fail on the witness commit | 13 | 12 |
+| CP-9 | final-repair | `tests/Antiphon.Tests -> bin-c2275-qual-r3/` | follow | `/*/*/WatchQualTests/*` | V-1 through V-16 | All watcher methods and data rows | 47 | 12 |
+| CP-10 | final-repair | CP-9 | guards | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-1 | Every named class | 9 | 2 |
+| CP-11 | final-repair | `tests/Antiphon.Tests.Invariants -> bin-c2275-qual-r3-inv/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | All fixture cleanup guard methods | 1 | 2 |
