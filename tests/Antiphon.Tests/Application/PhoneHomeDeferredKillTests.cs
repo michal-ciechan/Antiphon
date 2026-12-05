@@ -231,6 +231,8 @@ public class PhoneHomeDeferredKillTests
         // A launch clean-up kill could not be sent: the socket dropped and the intent was recorded.
         peerA.Socket.Abort();
         await WaitUntilAsync(() => !liveA.SocketOpen);
+        // The socket can close before its observer exits. Join it before the disconnect cycle.
+        await pump.EndPumpForTest().WaitAsync(LoadTimeoutBounds.PhoneHomeSignalWait);
         (await pump.RunCycleAsync(cts.Token)).ShouldBeFalse();
         var generation = new DateTime(2026, 9, 24, 11, 0, 0, DateTimeKind.Utc);
         var sessionId = Guid.NewGuid();
