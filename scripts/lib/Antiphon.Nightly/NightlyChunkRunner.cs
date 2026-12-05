@@ -845,6 +845,8 @@ namespace Antiphon.Nightly
             terminal.BuildSeconds = c.BuildSeconds;
             terminal.QueueWaitSeconds = queueWaitSeconds;
             terminal.TrxPath = s.IsNative ? trxPath : "";
+            terminal.AllSkipsApproved = s.IsNative && run.ExitCode == 8 && !run.TimedOut
+                ? exitTolerated && chunkTestsPassed && chunkCoverageComplete : (bool?)null;
             terminal.Terminal = true;
             if (!run.TimedOut) terminal.CompletedAt = Stamp(host.UtcNow);
             QualificationTiming.Update(terminal, host.UtcNow);

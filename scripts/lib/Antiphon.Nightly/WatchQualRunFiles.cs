@@ -49,7 +49,8 @@ namespace Antiphon.Nightly
         }
 
         internal sealed record ChunkObservation(ChunkResult Result, bool HasTrx, TestFailure[] Failures,
-            RunningChunk? Running = null, string? FailureReason = null)
+            RunningChunk? Running = null, string? FailureReason = null, bool AllSkipTrx = false,
+            bool? AllSkipsApproved = null)
         {
             public static readonly ChunkObservation Pending = new(ChunkResult.Pending, false, []);
             public bool IsFailure => Result.Status == "failed";
@@ -190,6 +191,12 @@ namespace Antiphon.Nightly
                     observation = observation.WithFailureReason("trx-summary-failed");
                 else if (!chunk.IsCommand && ReadTrxCounter(counters, "executed") == 0)
                     observation = observation.WithFailureReason("no-tests-executed");
+
+                if (observation.IsFailure && !chunk.IsCommand && rows.Length > 0
+                    && rows.All(row => row.GetAttribute("outcome") == "NotExecuted")
+                    && ReadTrxCounter(counters, "executed") == 0 && ReadTrxCounter(counters, "passed") is null or 0
+                    && !TrxFailureCounters.Any(name => ReadTrxCounter(counters, name) > 0))
+                    observation = observation with { AllSkipTrx = true };
             }
 
             VerifyStamp(path, stamp);
@@ -204,7 +211,7 @@ namespace Antiphon.Nightly
             throw new InvalidDataException("invalid TRX counter " + name + ".");
         }
 
-        internal ChunkObservation ObserveTiming(Chunk chunk)
+        internal ChunkObservation ObserveTiming(Schedule schedule, Chunk chunk)
         {
             var path = files.Path.Combine(logDir, chunk.Name + ".timing.json");
             var stamp = StampIfPresent(files, path);
@@ -219,26 +226,66 @@ namespace Antiphon.Nightly
             if (ReadChunkIdentity(timing, path) != chunk)
                 throw new InvalidDataException(path + ": timing belongs to another chunk.");
             var phase = StringField(timing, "lastPhase");
+            // The producer uses these values when a command has no TRX or timing metrics are unavailable.
+            // Other nonempty reasons, including launch failures and new producer reasons, report a failure.
+            var reason = StringField(timing, "why") switch
+            {
+                null or "" or QualificationTiming.RefusedWhy => null,
+                "no-trx:client" when chunk is { Suite: "client", Id: "all" } => null,
+                "no-trx:scripts" when chunk is { Suite: "scripts", Id: "all" } => null,
+                var failure => failure,
+            };
+            if (phase == null)
+                throw new InvalidDataException(path + ": invalid timing phase.");
+            if (phase == "complete" && Time(Member(timing, "completedAt")) == null)
+                throw new InvalidDataException(path + ": invalid timing completion.");
+
             var observation = ChunkObservation.Pending;
-            if (phase == "timeout")
-                observation = observation.WithFailureReason("timeout");
+            if (reason != null || phase == "timeout")
+                observation = observation.WithFailureReason(reason ?? "timeout");
             else if (phase == "complete")
             {
-                if (Time(Member(timing, "completedAt")) == null)
-                    throw new InvalidDataException(path + ": invalid timing completion.");
-                if (StringField(timing, "why") == "script-failed")
-                    observation = observation.WithFailureReason("script-failed");
-                else if (chunk.IsCommand)
+                if (chunk.IsCommand)
                     observation = new ChunkObservation(new ChunkResult("completed"), false, []);
+                var verdict = Member(timing, "allSkipVerdict");
+                if (StringField(verdict, "runId") == schedule.RunId
+                    && (StringField(verdict, "attempt") ?? "") == (schedule.Attempt ?? "")
+                    && Member(verdict, "approved") is { } approved && IsBool(approved))
+                    observation = observation with { AllSkipsApproved = approved.GetBoolean() };
             }
-            else if (phase == null)
-                throw new InvalidDataException(path + ": invalid timing phase.");
             else if (chunk.IsCommand && Time(Member(timing, "startedAt")) is DateTime started)
                 observation = observation with { Running = new RunningChunk(chunk, started, chunk.Name) };
 
             VerifyStamp(path, stamp);
             _timings[chunk.Name] = (stamp, observation);
             return observation;
+        }
+
+        internal ChunkObservation? ObserveAllSkipTrx(Schedule schedule, Chunk chunk, ChunkObservation trx,
+            ChunkObservation? timing, bool runCompleted)
+        {
+            // The TRX is written before the runner decides if every skip is approved.
+            var approved = timing?.AllSkipsApproved;
+            if (approved == null && !runCompleted) return null;
+            if (approved ?? SummaryApprovedAllSkips(schedule, chunk))
+                return new ChunkObservation(new ChunkResult("completed"), true, []);
+            return trx;
+        }
+
+        private bool SummaryApprovedAllSkips(Schedule schedule, Chunk chunk)
+        {
+            // Older run producers only recorded the tolerated exit in the final summary.
+            var path = files.Path.Combine(logDir, "summary.json");
+            var summary = ReadSummary(path);
+            if (summary == null) return false;
+            RequireRun(summary, schedule, path);
+            return Time(Member(summary, "completedAt")) != null
+                && Member(summary, "suites") is { ValueKind: JsonValueKind.Array } suites
+                && suites.EnumerateArray().Any(row => StringField(row, "id") == chunk.Suite
+                    && StringField(row, "chunk") == chunk.Id
+                    && StringField(row, "result") == "pass"
+                    && Member(row, "processExitTolerated")?.ValueKind == JsonValueKind.True
+                    && Member(row, "timedOut")?.ValueKind == JsonValueKind.False);
         }
 
         internal RunningChunk? ReadRunningChunk(Schedule schedule)

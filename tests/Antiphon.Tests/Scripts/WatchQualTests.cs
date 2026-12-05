@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
@@ -234,6 +235,13 @@ public sealed class WatchQualTests
         // TUnit reports Skipped in execution diagnostics and NotExecuted in the TRX.
         var fake = FakeTestHost.NativePass(
             [new NightlyTrxRow("uid-1", "Ns.SampleClass", "SampleMethod", "Skipped")], NightlyChunkWorld.Nodes);
+        static (int Exit, string[] Lines) Watch(WatchQualOptions options)
+        {
+            var writer = new FlushedLines(null);
+            var host = QualificationEtaTests.Host(writer, new StringWriter(), new FakeTimeProvider(Start));
+            return (WatchQual.Run(options, host, new FileSystem()), Lines(writer));
+        }
+
         WatchQualOptions? options = null;
         (int Exit, string[] Lines) beforeVerdict = (2, []);
         using var world = new NightlyChunkWorld(launch =>
@@ -248,9 +256,7 @@ public sealed class WatchQualTests
                   <ResultSummary outcome="Failed"><Counters total="1" executed="0" passed="0" failed="0" notExecuted="1" /></ResultSummary>
                 </TestRun>
                 """);
-            var writer = new FlushedLines(null);
-            var host = QualificationEtaTests.Host(writer, new StringWriter(), new FakeTimeProvider(Start), _ => throw new InvalidOperationException());
-            beforeVerdict = (WatchQual.Run(options!, host, new FileSystem()), Lines(writer));
+            beforeVerdict = Watch(options!);
             return new NightlyLaunchResult { ExitCode = 8, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
         }, "watch-qual-skip");
         var run = NightlyChunkWorld.InvocationId;
@@ -276,8 +282,7 @@ public sealed class WatchQualTests
 
         // Re-arm after the producer has published its verdict with a fresh state path.
         var afterState = world.Fixture.PathOf("after.json");
-        var exit = WatchQual.Run(Options(afterState), world.Fixture.Host(clock: new FakeTimeProvider(Start)), new FileSystem());
-        var lines = Lines(world.Fixture.Out);
+        var (exit, lines) = Watch(Options(afterState));
         exit.ShouldBe(approved ? 0 : 1, string.Join("\n", lines));
         if (approved) lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
         else lines.ShouldContain($"FAIL chunk={chunk} reason=trx-summary-failed");
@@ -286,6 +291,25 @@ public sealed class WatchQualTests
             .ShouldBe(approved ? "completed" : "failed");
         beforeVerdict.Exit.ShouldBe(0, string.Join("\n", beforeVerdict.Lines));
         beforeVerdict.Lines.ShouldNotContain(line => line.StartsWith("FAIL ", StringComparison.Ordinal));
+
+        if (!approved) return;
+        var sidecarPath = world.LogPath(chunk + ".timing.json");
+        var sidecar = JsonNode.Parse(File.ReadAllText(sidecarPath))!.AsObject();
+        sidecar["allSkipVerdict"]!["attempt"] = "foreign";
+        File.WriteAllText(sidecarPath, sidecar.ToJsonString());
+        var foreign = Watch(Options(world.Fixture.PathOf("foreign.json")));
+        foreign.Exit.ShouldBe(0);
+        foreign.Lines.ShouldContain("HEARTBEAT done=0 outstanding=1 running=none etaLowerBoundSeconds=0 unpriced=1");
+
+        sidecar.Remove("allSkipVerdict");
+        File.WriteAllText(sidecarPath, sidecar.ToJsonString());
+        File.WriteAllText(world.LogPath("summary.json"), $$"""
+            {"runId":"{{run}}","completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true,
+             "suites":[{"id":"antiphon","chunk":"all","result":"pass","exitCode":8,"timedOut":false,"processExitTolerated":true}]}
+            """);
+        var legacy = Watch(Options(world.Fixture.PathOf("legacy.json")));
+        legacy.Exit.ShouldBe(0, string.Join("\n", legacy.Lines));
+        legacy.Lines.ShouldBe(["COMPLETED exit=0 testsPassed=true coverageComplete=true trx=1 scheduled=1"]);
     }
 
     [Test]

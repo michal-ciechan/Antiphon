@@ -107,12 +107,19 @@ namespace Antiphon.Nightly
             foreach (var chunk in schedule.Chunks.Values)
             {
                 var trx = Observe(() => inputs.ObserveTrx(chunk, now, minAgeSeconds), chunk.Name + ".trx", errors);
-                var timing = Observe(() => inputs.ObserveTiming(chunk), chunk.Name + ".timing.json", errors);
+                var timing = Observe(() => inputs.ObserveTiming(schedule, chunk), chunk.Name + ".timing.json", errors);
                 // Either source can establish failure on its own. A successful reconciliation
                 // otherwise needs both reads, since a timeout can follow a passing TRX.
                 ChunkObservation? observed = null;
                 if (timing?.FailureReason is { } reason)
+                {
+                    // An unreadable or still-changing TRX cannot replace previously reported evidence.
+                    if (trx == null && state.Chunks.GetValueOrDefault(chunk.Name)?.Status == "failed") continue;
                     observed = (trx ?? ChunkObservation.Pending).WithFailureReason(reason);
+                }
+                else if (trx?.AllSkipTrx == true)
+                    observed = Observe(() => inputs.ObserveAllSkipTrx(schedule, chunk, trx, timing, terminal != null),
+                        chunk.Name + " qualification verdict", errors);
                 else if (trx?.IsFailure == true || (trx?.HasTrx == true && timing != null))
                     observed = trx;
                 else if (trx != null)
@@ -144,9 +151,9 @@ namespace Antiphon.Nightly
                 Emit($"FAIL chunk={chunk}{counts}{reason}");
                 foreach (var test in observation.Failures)
                 {
-                    var name = EncodeTestName(test.Name, out var truncated);
+                    var name = EncodeTestName(test.Name, out var nameTruncated);
                     var prefix = string.Concat(test.Message.EnumerateRunes().Take(600).Select(rune => rune.ToString()));
-                    var locator = truncated
+                    var locator = nameTruncated || prefix.Length < test.Message.Length
                         ? FormattableString.Invariant($" trx={JsonSerializer.Serialize(chunk + ".trx")} resultIndex={test.ResultIndex}") : "";
                     Emit($"TEST chunk={chunk} name={name} message={JsonSerializer.Serialize(prefix)}{locator}");
                 }

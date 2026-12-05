@@ -68,6 +68,7 @@ namespace Antiphon.Nightly
         public string RunId { get; set; } = "";
         public string Attempt { get; set; } = "";
         public bool Terminal { get; set; }
+        internal bool? AllSkipsApproved { get; set; }
 
         public string TimingRoot { get => timingRoot; set { timingRoot = value ?? ""; HasTimingRoot = true; } }
         public string TrxPath { get => trxPath; set { trxPath = value ?? ""; HasTrxPath = true; } }
@@ -120,6 +121,7 @@ namespace Antiphon.Nightly
         public string LastPhaseUtc { get; set; } = "";
         public string StartedAt { get; set; } = "";
         public string CompletedAt { get; set; } = "";
+        internal (string RunId, string Attempt, bool Approved)? AllSkipVerdict { get; set; }
         public double? QueueWaitSeconds { get; set; }
         public double? BuildSeconds { get; set; }
         public double? BuildSlotWaitSeconds { get; set; }
@@ -150,6 +152,14 @@ namespace Antiphon.Nightly
             writer.WriteString("lastPhaseUtc", LastPhaseUtc);
             writer.WriteString("startedAt", StartedAt);
             writer.WriteString("completedAt", CompletedAt);
+            if (AllSkipVerdict is { } verdict)
+            {
+                writer.WriteStartObject("allSkipVerdict");
+                writer.WriteString("runId", verdict.RunId);
+                writer.WriteString("attempt", verdict.Attempt);
+                writer.WriteBoolean("approved", verdict.Approved);
+                writer.WriteEndObject();
+            }
             CompactJson.Number(writer, "queueWaitSeconds", QueueWaitSeconds);
             CompactJson.Number(writer, "buildSeconds", BuildSeconds);
             CompactJson.Number(writer, "buildSlotWaitSeconds", BuildSlotWaitSeconds);
@@ -178,12 +188,16 @@ namespace Antiphon.Nightly
             if (Json.Field(root, "slowest", out var rows) && rows.ValueKind == JsonValueKind.Array)
                 foreach (var row in rows.EnumerateArray())
                     if (row.ValueKind == JsonValueKind.Object) slowest.Add(new SlowTest { Name = Json.Text(row, "name"), Seconds = Json.Number(row, "seconds") ?? 0 });
+            Json.Field(root, "allSkipVerdict", out var verdict);
+            Json.Field(verdict, "approved", out var approved);
             return new ChunkTiming
             {
                 Suite = Json.Text(root, "suite"), Chunk = Json.Text(root, "chunk"), TimingRoot = Json.Text(root, "timingRoot"),
                 Trx = Json.Text(root, "trx"), TrxMissing = !Json.Field(root, "trxMissing", out var missing) || missing.ValueKind != JsonValueKind.False,
                 Why = Json.Text(root, "why"), LastPhase = Json.Text(root, "lastPhase"), LastPhaseUtc = Json.Text(root, "lastPhaseUtc"),
                 StartedAt = Json.Text(root, "startedAt"), CompletedAt = Json.Text(root, "completedAt"),
+                AllSkipVerdict = approved.ValueKind == JsonValueKind.True || approved.ValueKind == JsonValueKind.False
+                    ? (Json.Text(verdict, "runId"), Json.Text(verdict, "attempt"), approved.GetBoolean()) : null,
                 QueueWaitSeconds = Json.Number(root, "queueWaitSeconds"), BuildSeconds = Json.Number(root, "buildSeconds"),
                 BuildSlotWaitSeconds = Json.Number(root, "buildSlotWaitSeconds"), BuildSlot = Json.Has(root, "buildSlot") ? Json.Text(root, "buildSlot") : "not-used",
                 DiscoverySeconds = Json.Number(root, "discoverySeconds"), RunWallSeconds = Json.Number(root, "runWallSeconds"),
@@ -421,6 +435,7 @@ namespace Antiphon.Nightly
                 DiscoverySeconds = u.HasDiscoverySeconds ? u.DiscoverySeconds : memory?.Discovery,
                 RunWallSeconds = u.HasRunWallSeconds ? u.RunWallSeconds : memory?.RunWall,
                 LastPhaseUtc = nowUtc.ToString("o", CultureInfo.InvariantCulture),
+                AllSkipVerdict = u.AllSkipsApproved.HasValue ? (runId, attempt, u.AllSkipsApproved.Value) : null,
             };
             if (u.Terminal) ReadTerminal(u, record, path, runId, attempt);
             lock (Gate)
