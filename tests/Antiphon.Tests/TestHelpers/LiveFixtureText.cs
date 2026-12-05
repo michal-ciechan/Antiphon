@@ -6,6 +6,7 @@ internal static class LiveFixtureText
 {
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
+    private const int LinuxWouldBlock = 11;
 
     internal static Task<string> ReadPublishedAsync(string path, Func<string, FileShare, Stream>? open = null,
         CancellationToken cancellationToken = default) =>
@@ -30,7 +31,7 @@ internal static class LiveFixtureText
             {
                 text = await ReadAsync(path, open, cancellationToken);
             }
-            catch (IOException error) when (error is FileNotFoundException || error.HResult == SharingViolation
+            catch (IOException error) when (error is FileNotFoundException || IsSharingViolation(error)
                 || (retryLockViolation && error.HResult == LockViolation))
             {
                 lastReadError = error;
@@ -58,4 +59,8 @@ internal static class LiveFixtureText
 
     private static Stream Open(string path, FileShare share) =>
         new FileStream(path, FileMode.Open, FileAccess.Read, share, 4096, useAsync: true);
+
+    // On Linux an exclusive FileStream share is enforced with flock, which reports EWOULDBLOCK.
+    private static bool IsSharingViolation(IOException error) =>
+        error.HResult == SharingViolation || (OperatingSystem.IsLinux() && error.HResult == LinuxWouldBlock);
 }
