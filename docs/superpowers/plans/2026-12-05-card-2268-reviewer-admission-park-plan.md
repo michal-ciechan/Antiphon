@@ -63,33 +63,11 @@ Use the real `AgentTaskReviewGateway`, `AgentTaskService`, journal and PostgreSQ
 
 Use data rows for A-2 through A-8, independent DB scopes, and existing interceptor cuts rather than production test hooks. Inspect persisted child-attempt JSON, iteration/claim ownership, deterministic task IDs and any outbox transition from outside the executor scope. Run both boundary orders where the table specifies two. Keep barrier synchronization independent of wall time, including duplicate claim, restart and clock expiry. Tally related tasks and journal rows by persisted identity rather than scanning a global count. Snapshot/restore or reset per case, and dispose open DB transactions, task scopes and HTTP requests even on red.
 
-### Checkpoints
-
-CP-1 selects the committed pre-fix witness.
-
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
-|---|---|---|---|---|---|---|---:|---:|
-| CP-1 | U3 red witness | `tests/Antiphon.Tests -> bin-c2268-review-red/` | portable server Review integration | `/*/Antiphon.Tests.Review/ReviewDelegationRunnerApiTests/Real_gateway_parks_when_workspace_admission_is_busy` | A-1 | 1 executed, 1 named assertion red, 0 skipped | 1 | 10 |
-
-### Planned checkpoints
-
-CP-2 is the full green selection. Activate it when the green table methods exist. Review may read the diff and rerun at most the primary direct class. Both placement GETs returned 200. The global default at revision 2 had no kind overrides and was eligible and accepting new work. Dispatch using current effective placement and omit `--runner` and `--platform` for this portable lane. CP-2 uses the CARD-0403 class OR.
-
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
-|---|---|---|---|---|---|---|---|---:|---:|
-| CP-2 | U1–U3 | `tests/Antiphon.Tests -> bin-c2268-review-green/` | portable server Review integration | `/*/Antiphon.Tests.Review/(ReviewDelegationRunnerApiTests*)\|(ReviewPackDispatchApiTests*)/*` | A-1–A-8 and direct delivery | Both classes, 0 failed/skipped and every table case represented | 14 | 13 |
-
-Use `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2268-reviewer-admission-park-plan.md --rows <CP-id> --expected-source-sha <full-committed-sha> --row-timeout <budget>`. Await the final receipt and record fresh TRX method/case names, exit, counts and unedited CHECKPOINT lines. Fourteen is the current combined roster floor; raise it to the exact final count after TestDesign materializes the table. The Plan-stage class-selection guard is a one-off plan validation.
-
-### Mutation candidates
-
-Splitting the child and parent commits corresponds to A-8, ignoring the generation to A-5/A-7, and selecting background admission or deferring create rollback to A-1. These describe the faults the direct witnesses distinguish. Source mutation execution requires separate operator commissioning. The Code and Review selections contain zero mutant cycles.
-
 ## Performance budget
 
 Apply the [performance standards](../../testing-and-build.md#performance-standards) on the portable server lane. CP-1 and CP-2 are `Antiphon.Tests` Review Integration. Its project closes over `Antiphon.Server`, persistence, test helpers and session/runner contracts. No new project or dependency edge is planned. The Plan guard is the repository invariant Unit class in `Antiphon.Tests`, on its native output. Wider server, runner and other downstream qualification stays in the standard rc run.
 
-The only comparable sample is the Linux investigation at `fc59e8a6ef1269e537ce1aad8c86a83171a55128`: leased build 7m 51.96s, class's substituted lock method 13.196s and TUnit wall 57.958s. Load is unknown. This is one narrower sample and gives no measured p95. Provisional expectations are 10 min for CP-1 and 13 min for CP-2 build plus test, and 23 min for both executions combined. The first real-gateway method should fit roughly 15 s of body time after host setup, and table cases should average a few seconds. Guard budget is about 3 min with retained native output. [Investigate timings](../../investigations/2026-12-05-card-2268-reviewer-blocked-on-workspace-admission-stays-running.md#linux-verification)
+The only comparable sample is the Linux investigation at `fc59e8a6ef1269e537ce1aad8c86a83171a55128`: leased build 7m 51.96s, class's substituted lock method 13.196s and TUnit wall 57.958s. Load is unknown. This is one narrower sample and gives no measured p95. Provisional expectations are 10 min for CP-1 and 13 min for CP-2 build plus test, and 23 min for both executions combined. The measured observations and execution budgets are in the verification design. The first real-gateway method should fit roughly 15 s of body time after host setup, and table cases should average a few seconds. Guard budget is about 3 min with retained native output. [Investigate timings](../../investigations/2026-12-05-card-2268-reviewer-blocked-on-workspace-admission-stays-running.md#linux-verification)
 
 | Phase | Provisional allowance and evidence |
 |---|---|
@@ -106,3 +84,223 @@ For CP-1 and CP-2, provisional execution limits are 20 and 26 minutes respective
 - **Mixed executor versions.** Both binaries understand existing persisted states, but the previous executor cannot participate in the new claim protocol. Activate with the supported server handoff ensuring one executor version writes the review database at cutover. Stop or drain the old executor before enabling the new one. Rollback follows the same handoff, with queued reviews still eligible.
 - **Lock ordering and stale side effects.** Review should trace create gate → run row → immediate journal, and verify that park/close take only the run lock and that the separate journal has no run-row dependency. Reconciliation and notifications follow commit. Keep any stale claimant's tracked state, cache/status side effects and lost insert recovery from creating new authority. Time the added iteration update and the create gate hold to catch contention regressions.
 - **Activation.** The master land is publication. Activate from the approved rc tip via the server runbook, record desired and observed full `GET /api/version` SHAs, and verify the deployed build includes the landed fix. Use isolated lock-contention evidence before activation and normal review-run/task observation afterward. Check one reviewer per execution/attempt, normal recovery and absence of sustained admission lock waits. Induce advisory contention only in isolated test/qualification databases. Review follows the usual three-round cap. [Post-land activation](../../orchestration-loop.md#post-land-server-activation-check-card-0495) · [Server runbook](../../docker-stack.md#production-server-on-the-server2-host-card-1744)
+## Verification design
+
+### Inspection
+
+| Bodies read | Boundary and coverage |
+|---|---|
+| `ReviewDelegationRunnerApiTests` and `Factory`, `AntiphonWebAppFactory`, `ScratchGitRepo`, `WorkspaceAdmissionWaitProbe` | A-1 runs the real gateway with an isolated PostgreSQL schema and checkout. The test reuses `HoldAsync` and uses explicit command and commit barriers. The existing timing-based probe helpers do not order these cases. V-1, R-1. |
+| `ReviewPackDispatchApiTests.VerifyDeliveryAsync`, `AssertReceiptAndPackAsync`, `DeliveryCut`, `DeliveryHost` | V-4, R-6. The real dispatcher and message queue already reach a controlled recipient. Replace the direct unclaimed runner setup on the Code slice and preserve the four delivery modes. |
+| `ReviewWorkflowExecutor` claim, step, stale/error/shutdown paths, `ReviewWalk` save/lock/output, `ReviewReviewSteps.FanOutAsync`, `ReviewService.CloseAsync`, `RefreshAsync`, `RequestRoundAsync` | V-2–V-3, R-2–R-5. Use the real claim, work, close, refresh and manual-write entry points. Pin the write under the lock, including failure and shutdown. |
+| `DelegationReviewAgentRunner.RunAsync`, `AgentTaskReviewGateway.CreatePackReviewerAsync`, `AgentTaskService.CreateReviewPackTaskAsync` and `CreateCoreAsync`, `DelegationOpenGate`, `WorkspaceReservationJournal.AdmissionLock` | R-1 and R-5. Separate creator, journal and observer transactions. Stable task identity and actual reservation rows are the create oracle. |
+| `ReviewOutboxCapture`, `ReviewKafkaEventPublisher`, `ReviewWorkflowExecutor.PublishAsync`, `ReviewEndToEndApiTests.VerifyCommitCut`, `ControlledTimeProvider` | R-2–R-4 and R-7. Inspect the Kafka-enabled save and the existing polling suppression, the post-commit UI notification and the recovery cuts. |
+| `PlanCheckpointClassSelectionGuardTests`, `TestLaneCategoryGuardTests`, `TestFixtureCleanupGuardTests` and CARD-1782 selection | TestDesign one-off validation. |
+
+### Delivery inventory
+
+| Producer and destination | Persistence and recovery | Recipient evidence |
+|---|---|---|
+| Review executor → review executor's next pass | `ReviewRuns` is the real durable work queue. Rollback leaves the owned Running claim for graceful release or lease recovery. A committed `Queued/Bot` row is immediately eligible, including after lost commit acknowledgment or process restart. | V-2 and V-3 drive a separate real pass and require the matching child to receive the deterministic task handle. Require a second poll of the same handle, one attempt and one task. |
+| Review pack producer → reviewer agent session | Real task insertion, dispatcher, `SessionMessageQueueService`, launch and `FlushIfIdleAsync`. Busy recipients wait for turn end. Ready recipients flush on launch. Missing enqueue and interrupted confirmation use real recovery. Task/session/queue-generation identity survive the restart. | V-4 uses the real task and real queue. The controlled protocol adapter replaces the physical reviewer and supplies a persisted `UserPrompt`. Require one matching complete prompt from the task's session, using `PromptSubmissionMatch.IsCompleteIn`, plus a successful authenticated pack read. The submit call, `Sent`, and a delivery verdict alone are insufficient. |
+| Committed review park → open review UI | `ReviewRunChanged` is the existing ephemeral SignalR invalidation. It has no durable queue or replay. The queued database row is the authoritative state and a client can recover on its next detail read or reconnect. | R-7 uses a real in-process TestServer SignalR client on the existing route (negotiate and long poll with the factory client). Drain earlier invalidations while the park is held. Release and correlate a new invalidation by run ID with the subsequent detail response showing the queued run and actual persisted child ID. With rollback/no acknowledgment, a fresh client detail read verifies database recovery. A recorded call to the publisher is only a cut or failure injection. |
+| Review outbox → configured Kafka topic | Existing transactional capture and outbox dispatcher remain the real queue. `ReviewOutboxCapture` suppresses the poll-only status change and creates no event for `Waiting` nodes. `ClaimAsync` suppresses the paired resume. Initial non-poll transitions and close still publish existing events. | R-7 requires zero **new** event IDs for park/resume, stale park and aborted park, with nonempty earlier same-run events as the enabled-capture control and one existing terminal event on the winning close. No Kafka packet is due for park/resume. This tests production capture and transaction scope, and makes no Kafka recipient claim for unchanged publisher/consumer code. |
+
+A-1 permits scripted PR metadata, applicability/completion decisions and a refusing session runner. A-2–A-8 keep the real PostgreSQL paths. A-4 uses transaction and connection cuts to model death and lost acknowledgment. Capture their firing in the oracle. Use an isolated DB for Kafka-enabled capture, with its publisher disabled and no external broker. Use the delivery fixture's explicit launch sink and protocol adapter for the four reviewer-session rows.
+
+### Proves it works now
+
+| ID | Behavior | Layer and test | Expected |
+|---|---|---|---|
+| V-1 | Contended admission leaves the pass and create gate usable while the workspace holder stays active | CP-1 and CP-2, `Real_gateway_parks_when_workspace_admission_is_busy` | Red before Code at the PostgreSQL blocked-state assertion, green after Code at actual completed park with the holder alive and no task/launch reservation. |
+| V-2 | Ordinary polling resumes the same answer once, even if admission releases inside park | CP-2, `Admission_release_preserves_the_park_then_resumes_the_same_attempt` | Queued snapshot commits first. Next real pass attaches one stable task and a further pass reuses it. |
+| V-3 | Restart recovers the committed or rolled-back claim | CP-2, `Restart_recovers_the_same_reviewer_attempt` | Compare graceful, lease, and committed outcomes. The next pass that owns the run attaches exactly one matching task and attempt. |
+| V-4 | A legitimately claimed pack reviewer receives the whole brief through the existing queue and can read the pack | CP-2, all four `ReviewPackDispatchApiTests` methods | Ready, busy, enqueue recovery and confirmation recovery each persist one complete matching `UserPrompt` and enforce existing pack access. |
+
+### Guards the regression
+
+Use `[Arguments]` for the variants grouped under a method below. Use a case ID in every invariant message and TRX case name. Methods are in `ReviewDelegationRunnerApiTests` unless otherwise named. Bracket the exact old and winning tokens and verify guard execution rather than merely accepting either outcome. For the same-iteration cut take the successor all the way to Running with both original execution rows Running, so status-only checks would permit the losing write. For the iteration cut pin the old row version, prove a newer iteration exists and take its owner to Running. Capture winners' full state (including JSON and event IDs) before opening the old barrier. Unblock and join every actor on every path. Use cancellation as a harness deadline. Use no timing delays to place any actor.
+
+| R | Regression | Decisive assertion |
+|---|---|---|
+| R-1 | Busy real gateway blocks the serial review pass and other creates, or the park leaks a task/reservation | A-1 real contender sees gate unavailable at real journal entry, then gate acquirable before park commits while workspace key remains held. PostgreSQL blocker evidence and Running identify the reproducible red. Green uses same-ID persisted Waiting and API Pending. |
+| R-2 | Close or rollback publishes a partial or obsolete park, including failure after successful commit | A-3/A-4 compare before/after by ID from independent transactions, check actual run lock order, and account for both the post-commit invalidation and its absence on aborted/stale park. |
+| R-3 | Old executor writes after lease transfer or successor iteration | A-5 captures token/iteration, handshakes at each affected write, and asserts identical winner state, task rows, and event-ID set after the obsolete actor finishes. |
+| R-4 | An inline retry, repeated park, stale manual requeue or duplicate claim overwrites the winner or skips the attempt | A-2/A-6 compare execution/claim/attempt, force both queued candidates to reach the acquisition decision, and check one park and one task. |
+| R-5 | Late create starts a stale task or loses/attaches the wrong existing task | A-7 checks create lock order and known stable ID, no journal call or task/reservation on rejection, and idempotent handle recovery or retirement for a prior committed task. |
+| R-6 | Changed gateway binding drops/replays the eventual reviewer input | V-4 requires the recipient transcript and same-session task-token pack access. |
+| R-7 | An observer sees a partial park, stale invalidation or poll-only outbox churn | A-8 verifies a snapshot read and run-specific recipient invalidation after commit, Kafka suppression and zero aborted/stale side effects. |
+
+#### Table-driven recipe
+
+Coordinate with `TaskCompletionSource` using `RunContinuationsAsynchronously`, EF command and commit interceptors, and `pg_blocking_pids` for actual wait edges. Bind the cut to a run/node ID and the actual command or transaction, and assert it fired once. Tag each actor in the fixture so a read, runner-side sweep or recovery path cannot satisfy another actor's cut. Read PostgreSQL `xmin::text` and the iteration primary key from an independent connection. Use one fresh read-only snapshot for each multi-row oracle, then a separate request for the public projection. Establish the barrier before the decisive write for losing actors. For commits and rollback, take the cut after the intended save, before `CommitAsync`, keyed to the actual transaction (the `VerifyCommitCut` pattern). Fresh-scope reads and real executor/service entry points are required. Reuse the existing factory/test-owned Git fixture and DB template. Share the real host by configuration, use unique run IDs and reset per-case state, and allocate a new host only for restart. The existing refusing runner remains active for every race case.
+
+**State oracle.** `S` is the snapshot of run status/`WaitingOn`, latest iteration ID/version, parent and child IDs/statuses, child output `Handle`/`Attempts`, deterministic `AgentTask` and journal records, and persisted outbox event IDs. Before each cut record the relevant values from `S`. A handleless park means one coherent `Queued/Bot`, parent/child `Waiting`, unchanged child and answer attempt, null handle and zero tasks/reservations for that attempt. The API projects that child to `Pending`. A live task must have the expected `ReviewerRunId` and `ReviewerNodeId`. Measure task/journal count by stable ID, and reject a second task for the same child even if assigned a different ID.
+
+| Case and method | Actors and forced order | Exact oracle and reachability | Classification |
+|---|---|---|---|
+| A-1 `Real_gateway_parks_when_workspace_admission_is_busy` | Workspace holder → creator holds shared gate at real journal command → let journal proceed → database blocker or park precommit → observer probes gate with holder active → advance park | Admission observer exposes real journal PID and the third connection cannot take the gate at entry. Before park commits it can take the gate while `(1017,459)` remains held. Before Code the blocker is the holder, the pass is Running and the second create probe reports `False`. After Code the pass completes with handleless park and no launches. | Availability and integrity |
+| A-2 `Admission_release_preserves_the_park_then_resumes_the_same_attempt` | Holder → typed busy and actual create rollback → pause at rollback completion → release holder → advance to precommit → commit → independent pass → another poll | Probe gate free at rollback completion and at precommit. Exact zero inserts/second admission up to committed park. Next pass claims a new token on the same iteration, attaches exactly the original child/attempt's task. Further poll retains handle. | Integrity and recovery |
+| A-3a `Close_serializes_with_the_admission_park` (`close-first`) | Old park paused before run lock → operator close commits → admit old park | Driver sees Closed and actual retirement marker. Old park changes zero review/task/outbox rows and emits no old invalidation. | Integrity |
+| A-3b same method (`park-first`) | Park after save under run lock → close request reaches DB blocker → commit park → let close complete | Before commit observer sees Running. After complete park, final state Closed, retired old child, no old task or queued overwrite. The close audit records previousStatus Queued, and the transaction observations name the commit order. | Integrity |
+| A-4a `Restart_recovers_the_same_reviewer_attempt` (`graceful`) | Park stages changes → cancel before commit → observe rollback → hold release before its write, then allow it → fresh pass | Exact prior Running values and outbox IDs at rollback. Only legitimate shutdown release requeues. Staged `Waiting`/summary are absent from its write. No stale output. Fresh owner creates and attaches one stable task. | Recovery |
+| A-4b same method (`expired-lease`) | Stage park → abort transaction and reject further writer transactions from dying instance before SQL → pause survival reader → move clock past lease → bring fresh executor up | Pre-expiry pass obtains zero claims; Running snapshot was restored, no new event IDs, then exactly one expired reclaim with different token and one matching recipient handle. A dying-instance cut must prove rollback even if a fallback attempted to run. | Recovery |
+| A-4c same method (`lost-park-ack`) | Commit park with holder active → throw after actual commit before returning to producer → fresh host/pass after release | Old fallback leaves durable complete park intact, no failed/partial overwrite. Already eligible with fixed clock and matching stable handle on next pass. | Recovery |
+| A-5a `Only_one_poll_claims_a_queued_run_with_a_fixed_clock` | Two passes both read same Queued candidate and hit claim update → first transaction wins → second contends under same fixed clock | One successful conditional returned claim, one iteration row version change, one walk and one child start. Capture affected rows and matching returned claim while losing actor finishes. | Integrity |
+| A-5b `Stale_executor_cannot_write_after_ownership_changes` (`reclaim-park`) | Old park pre-lock → advance fixed clock past lease → replacement claims same iteration, reaches Running on same child → old park attempts write | Old and new iteration IDs equal, tokens differ. Same run/parent/child Running eligibility makes the token decisive. Winner snapshot and event IDs unchanged after old writer completes. | Integrity |
+| A-5c same method (`refresh-park`) | Pause old park pre-lock → pushed-head `RefreshAsync` advances iteration → replacement claims, reaches Running → old park resumes | Kept old iteration row still carries its original version, newest ID differs. No old output/retirement. Latest snapshot remains exactly the winner's. | Integrity |
+| A-5d same method (`reclaim-start`) | Pause old ordinary child start before its write → expired reclaim and winner start → release the old start | Winner's persisted start and outputs unchanged. Old actor never reaches real runner. | Integrity |
+| A-5e same method (`reclaim-save`) | Pause old handle-present poll after result, before write → expired reclaim, winner saves handle-bearing wait, then claims next poll and pauses Running → old save resumes | Same attempt and distinct run status, iteration versions and save counts identify would-be stale write. Winner's output, run status and events remain exact. | Integrity |
+| A-5f same method (`reclaim-release`) | Pause old walk while waiting in node → reclaim and freeze winner Running → cancel old token so graceful shutdown release runs | Assert old release reached own DB guard with fresh cleanup token. No Pending/Queued on winning rows. | Recovery integrity |
+| A-5g same method (`reclaim-fail`) | Pause old walk outside inner node handling → reclaim and freeze winner Running → inject failure to run the outer failure path | Assert failure fallback was reached. Winner remains Running, with zero stale fail writes, events or code-host effects. | Recovery integrity |
+| A-5h `Owned_save_keeps_the_token_from_its_own_iteration_write` | Owner runs real intake updates, then back-edge insertion after advancing fixture → next owned step | Both writes yield the authoritative version inside their transaction, then the same walk can save the next step. Check the returned identities against DB versions. | Availability |
+| A-6a `Duplicate_park_and_requeue_preserve_the_winning_walk` (`duplicate`) | Park commits once → replay pre-park claim through same park writer while Queued → two executor polls contend for the queued claim → new owner Running → replay original claim again | Replay in Queued and replay in Running make zero writes or signals. Exactly one new owner and one deterministic task on resumed admission. | Integrity |
+| A-6b same method (`unrelated-run-update`) | Pause valid park pre-lock → unrelated run metadata updates `UpdatedAt` → park resumes | Original iteration version is unchanged, updated metadata survives, original owner still commits the park. | Availability and integrity |
+| A-6c same method (`stale-manual-requeue`) | Two real manual round requests read the same AwaitingFixes workflow Wait. Pause the second before the locked write. Let the first complete the wait, then advance the real executor into the Running successor. Resume the second writer. | Both requests saw a legitimate recheck wait. The stale write reaches the locked expected-state decision, affects zero rows and leaves the successor Running with the original steer and no duplicate invalidation. | Integrity |
+| A-7a `Late_create_is_serialized_with_the_park` (`create-first`) | Old busy result → freeze park pre-lock → release holder → real create takes gate then run lock and commits → original park | Persist one task on original node/attempt. The park's under-lock lookup attaches the exact handle and ordinary running summary. | Integrity |
+| A-7b same method (`lost-create-ack`) | As A-7a, injecting lost reply after actual task commit → fresh read and subsequent owned save | Task already durable at failure. Park or independent next pass recovers by deterministic ID with one task and exact handle. | Recovery |
+| A-7c same method (`park-first`) | Pause late create just before authoritative run lock → park commits → let stale create obtain lock | Guard reaches locked decision with original token, rejected on Queued. Zero journal calls, created task rows or reservations. | Integrity |
+| A-7d same method (`close-first`) | Late create paused at same boundary → close completes → resume create | Actual Closed and retired child during guard, zero create/admission effects. | Integrity |
+| A-7e same method (`refresh-first`) | Late create paused → refresh makes successor and winner Running → resume stale create | Original iteration and node never admitted or attached. Winner output holds. | Integrity |
+| A-7f same method (`reclaim-first`) | Late create paused → expired reclaim of same iteration and winner Running → release stale create | Token mismatch only. No create/admission effects despite otherwise valid identity and Running eligibility. | Integrity |
+| A-7g same method (`close-after-create`) | Hold real create precommit with run row locked → close tries and is blocked → commit create → close commits and reconciles | Fresh observer verifies exact task was durable, then it is retired with no live launch or attached stale handle. | Integrity |
+| A-7h same method (`refresh-after-create`) | Same as A-7g with pushed-head refresh | Task is retired on old iteration and newest iteration has no old handle. | Integrity |
+| A-7i–l `Invalid_pack_binding_has_no_create_effects` (`node`, `group`, `attempt`, `task-id`) | Obtain an actual owner and Running child. Invoke real create with one inconsistent coordinate while holding the legitimate claim | Each variant reaches authoritative validation (bind rejection telemetry/interceptor), sees zero targeted task/reservation effects and never enters the journal. In the node variant use a persisted non-matching child to avoid vacuous FK failure. | Write-side integrity |
+| A-7m `Late_create_is_serialized_with_the_park` (`lock-order`) | External transaction holds the real create gate → start real creator and observe it blocked on the gate → observer probes the review run lock → release gate and complete create. | At the actual create-gate wait, an independent transaction can take the run row with FOR NO KEY UPDATE NOWAIT, then roll it back. The creator has no run lock before the gate. | Availability |
+| A-8a `Park_visibility_and_notification_follow_commit` (`off`) | Pause park after staged SQL and before commit → independent snapshot and live SignalR wait → commit → matching invalidation and detail read | Prior `S` wholly Running (both nodes). Committed `S` wholly parked. No early invalidation. API fresh detail matches recipient notification and same child ID. | Integrity |
+| A-8b same method (`kafka-on`) | A-8a with capture enabled, then resume ordinary pass, then close | Preexisting start events prove capture on. Poll park and resume add no event IDs. Close adds one review.run.finished event and preserves the expected prior event set. | Integrity |
+| A-8c same method (`kafka-abort`) | Capture enabled. Pause after save, then abort park before commit and hold fallback | Prior `S` unchanged including exact outbox IDs. Assert a reached rollback cut and no recipient invalidation. Controlled recovery follows A-4. | Integrity |
+| A-8d same method (`kafka-stale`) | Capture enabled. Freeze stale park pre-lock → reclaim and pause current Running owner → let obsolete park finish | Exact winner `S`, no stale event IDs or invalidation after old actor exits. | Integrity |
+
+The Code seam for replay is the real claim-fenced park write in `ReviewWalk` or its planned SQL owner, callable internally by the test assembly using the actual pre-park claim captured at `ClaimAsync`. The claim result and park method need usable internal boundaries. Do not create a parallel fake writer. For `RequestRoundAsync`, select a normal input/state during its expected-state read, pause before the requeue write, then drive the competing write and assert the stale requeue has no effect. Record that it actually reached its locked check. If SQL command shapes change, update the interceptors to the landed method boundaries, preserving the witness cuts. A-7i–l can call the real internal task service method under a real claimed iteration, using exact persisted IDs. Use the service's typed ownership loss/binding rejection and command oracle. TestDesign does not add a production seam.
+
+### Guard inventory
+
+| Guard | Plan reference and protected invariant | Positive control |
+|---|---|---|
+| G-1 | D-1 · The review gateway attempts admission immediately under create serialization. | PC-1 |
+| G-2 | D-1/U2 · The create gate has been released before park can commit, even though admission is still held. | PC-2 |
+| G-3 | D-3/U1 · Child, parent and run become visible atomically. | PC-3 |
+| G-4 | D-3/U1 · The UI invalidation is after the successful commit, under the winning run identity. | PC-4 |
+| G-5 | D-3/U1 · Terminal state and park share the run lock and an eligible Running decision. | PC-5 |
+| G-6 | D-2/U1 · A new claim wins one atomic conditional update and yields its own database version. | PC-6 |
+| G-7 | D-2/U1 · Park must match the owning iteration version after a same-iteration reclaim. | PC-7 |
+| G-8 | D-2/D-3/U1 · Park must refer to the latest iteration, and a loser cannot retire on a mismatch. | PC-8 |
+| G-9 | D-3/U1 · Ordinary node start must be claim-fenced before invoking the runner. | PC-9 |
+| G-10 | D-3/U1 · Ordinary reviewer polling saves only under the current claim. | PC-10 |
+| G-11 | D-3/D-5/U1 · Graceful release requires the owned claim. | PC-11 |
+| G-12 | D-3/U1 · Error fallback is scoped to the original still-eligible claim. | PC-12 |
+| G-13 | D-2/U1 · An owning iteration update or successor insert carries that transaction's version forward. | PC-13 |
+| G-14 | D-2/U1 · Unrelated run metadata does not replace the claim identity. | PC-14 |
+| G-15 | D-3/U1 · One rollback/replay cannot requeue a parked or replacement-owned run. | PC-15 |
+| G-16 | D-3/U1 · A stale direct manual requeue must pass the same locked expected state check as a park. | PC-16 |
+| G-17 | D-5/U1 · A committed park is eligible immediately on restart. | PC-17 |
+| G-18 | D-4/U2 · Real pack create locks and checks the current claim version before any admission, reservation or task writes. | PC-18 |
+| G-19 | D-4/U2 · A real pack insert retains the run lock through task commit so retirement has a clear winner. | PC-19 |
+| G-20 | D-4/U1–U2 · An already committed task is attached by stable ID, under an owned save. | PC-20 |
+| G-21 | D-4/U2 · Create must check the persisted answer attempt against the supplied binding. | PC-21 |
+| G-22 | D-5/U1 · Busy determines the result of the current pass, preserving the answer attempt for the next claim. | PC-22 |
+| G-23 | D-3/U1 · Existing Kafka capture suppresses ordinary park/resume churn. | PC-23 |
+| G-24 | U3 · The changed producer setup preserves the real queue's enqueue and recipient recovery. | PC-24 |
+| G-25 | D-3/D-5/U1 · Fault handling after a durable park cannot overwrite the committed parked state. | PC-25 |
+| G-26 | D-3/D-5/U1 · Graceful release clears staged park changes after rollback. | PC-26 |
+| G-27 | D-4/U2 · Create requires a Running run when a valid old token survived a park. | PC-27 |
+| G-28 | D-4/U2 · The supplied child ID refers to the eligible persisted reviewer execution. | PC-28 |
+| G-29 | D-4/U2 · The group in the binding matches the persisted reviewer group. | PC-29 |
+| G-30 | D-4/U2 · The supplied task ID must equal the deterministic ID of the attempt. | PC-30 |
+| G-31 | D-5/U1 · A Running claim left by rollback can be reclaimed only after existing lease expiry. | PC-31 |
+| G-32 | D-4/U2 · Pack create acquires the shared create gate before the review run lock. | PC-32 |
+
+### Positive controls
+
+Names below bind to the planned exact methods and variants. Source mutations target the specific landed guard and must compile. Code records exact production files/locations, test method and variant, assertion and patched SHA after implementation. Unbound payloads require binding after Code. In a separately commissioned post-land Mutation activity, execute every bound PC with one method-scoped red/restore/green cycle and retain the actual named failed assertion. Build, fixture, timeout and zero-test failures give no mutation credit. TestDesign ran zero mutants. Review judges reachability and oracles before land.
+
+| PC | Compiling defect | Exact method, red case and assertion |
+|---|---|---|
+| PC-1 | Select `Background` for real pack create. | `Real_gateway_parks_when_workspace_admission_is_busy` A-1 · observed journal blocker, expected run `Queued`, actual `Running`, second create probe `False`. |
+| PC-2 | Acquire the existing shared create gate in the park transaction, making it remain held at the park boundary. | `Real_gateway_parks_when_workspace_admission_is_busy` A-1 · `create rollback must release the shared gate before park commits`. |
+| PC-3 | Persist the child Waiting update in its own committed transaction before staging the remaining park. | `Park_visibility_and_notification_follow_commit` A-8a · independent snapshot expects both nodes Running before the final commit. |
+| PC-4 | Move the existing park invalidation before the commit await. | `Park_visibility_and_notification_follow_commit` A-8a · client receives a correlated park invalidation while its detail read still shows the precommit snapshot. Use `JoinGroup` invocation completion on the same SignalR connection to fence receipt after the precommit cut and before the commit release. |
+| PC-5 | Let a matching-version park bypass the locked eligibility decision when Close has retired its parent and child. Keep the run lock. | `Close_serializes_with_the_admission_park` A-3a · expect `Closed` and the exact retired IDs after old writer completes. |
+| PC-6 | Permit the queued claim UPDATE to match the newly Running row while both queued candidates use the same timestamp. | `Only_one_poll_claims_a_queued_run_with_a_fixed_clock` A-5a · expect exactly one successful claim. Keep the first writer paused after claiming before it advances a node so the guard is decisive. |
+| PC-7 | Compare current iteration ID while ignoring the expected iteration version in park. | `Stale_executor_cannot_write_after_ownership_changes` A-5b · expect unchanged winner's Running child, run and events after stale actor completes. |
+| PC-8 | When the locked park lookup reports a newer iteration, fall through the old supersession-retirement write instead of ending the obsolete walk. | `Stale_executor_cannot_write_after_ownership_changes` A-5c · expect zero losing writes after refresh, including exact original retired rows and winner state. Bind to the actual latest-iteration guard and explicitly verify old/new row IDs at that guard. |
+| PC-9 | Allow the stale ordinary child start past its fenced-save result and enter the runner. | `Stale_executor_cannot_write_after_ownership_changes` A-5d · old actor runner-entry count is zero after the replacement's start. |
+| PC-10 | Skip the ownership comparison on the handle-present wait save. | `Stale_executor_cannot_write_after_ownership_changes` A-5e · exact winner output and status survive stale save. |
+| PC-11 | Remove the owner check from graceful release, retaining its fresh cancellation token and actual write. | `Stale_executor_cannot_write_after_ownership_changes` A-5f · winner remains Running after old release returns. A-4a independently checks staged park state is cleared on eligible release. |
+| PC-12 | Allow the old claim's outer failure fallback to fail the currently Running nodes. | `Stale_executor_cannot_write_after_ownership_changes` A-5g · compare exact winner snapshot and same-run failure-event set. |
+| PC-13 | Carry the original version forward after the owner's own iteration write instead of the database-returned one. | `Owned_save_keeps_the_token_from_its_own_iteration_write` A-5h · next owned step commits with the actual new iteration/version. |
+| PC-14 | Add the pre-park `UpdatedAt` as an ownership equality check. | `Duplicate_park_and_requeue_preserve_the_winning_walk` A-6b · valid owner still parks after an unrelated run update. |
+| PC-15 | Accept an already committed park again under its original token and emit a second write/notification. | `Duplicate_park_and_requeue_preserve_the_winning_walk` A-6a · committed transition count is one before and after replay. |
+| PC-16 | Allow the real manual round requeue to write its tracked state after the target iteration/expected status has changed. | `Duplicate_park_and_requeue_preserve_the_winning_walk` A-6c · no direct requeue overwrite of the replacement's state. Arm the manual-round cut after it read a real recheckable Wait. |
+| PC-17 | Apply the lease grace period to the formerly immediate `Queued/Bot` path. | `Restart_recovers_the_same_reviewer_attempt` A-4c · without moving the controlled clock the restarted executor attaches the original task handle. |
+| PC-18 | Skip the locked claim check in `CreateReviewPackTaskAsync`, retaining the run lock and child-binding checks so stale-only contention reaches task creation. | `Late_create_is_serialized_with_the_park` A-7f · stale call never enters journal and creates zero matching tasks/reservations. A-7c also requires the parked state to reject the retained claim. |
+| PC-19 | Commit the create's run-lock transaction before the task insert/commit. | `Late_create_is_serialized_with_the_park` A-7g · real close reaches the lock command and cannot complete before the paused task commit. Assert the lock is held by an independent try-lock probe at the task cut before starting close, so a missing lock fails without a wait timeout. |
+| PC-20 | Omit stable-task recovery from the park decision even when a matching task is already committed. | `Late_create_is_serialized_with_the_park` A-7a · parked child carries the exact prior task handle instead of a handleless wait. |
+| PC-21 | Omit the persisted answer-attempt comparison and keep the stable ID calculation from the supplied binding. | `Invalid_pack_binding_has_no_create_effects` A-7k · wrong attempt reaches owned create guard, with zero journal calls and matching task/reservation rows. Node, group and task-ID variants remain direct companion coverage of the compound binding. |
+| PC-22 | Retry inline after the typed busy decision and before publishing park. | `Admission_release_preserves_the_park_then_resumes_the_same_attempt` A-2 · the first pass has zero tasks and one admission attempt at successful park, even if the holder eventually releases. For this PC hold the write cut at the journal rollback as well, releasing admission before an inline retry could reach its next command. |
+| PC-23 | Capture a `review.run.status_changed` for the poll-only park transaction. | `Park_visibility_and_notification_follow_commit` A-8b · exact same-run outbox ID set across park and resume. |
+| PC-24 | Skip the durable reviewer-brief recovery enqueue when the first enqueue fails, allowing dispatch and launch to proceed. | `ReviewPackDispatchApiTests.A_dispatched_reviewer_recovers_a_brief_that_was_not_enqueued` · require exactly one complete persisted task-correlated `UserPrompt` on the launched session. Check for the matching prompt by task marker before optional enqueue or submit diagnostics, then assert completeness against the stored body. Preserve the existing queue and pack assertions. |
+| PC-25 | Treat a post-commit lost acknowledgment as rollback and let the failure walk overwrite `Queued/Bot`. | `Restart_recovers_the_same_reviewer_attempt` A-4c · fresh read before restart expects complete committed park, no partial/failure state. |
+| PC-26 | Reuse the canceled park tracker when writing the otherwise eligible graceful release. | `Restart_recovers_the_same_reviewer_attempt` A-4a · after release, require the original child state and output, with only the intended recovery writes visible. |
+| PC-27 | Permit create while the owned run is Queued after park, with the unchanged token and bound Waiting child. | `Late_create_is_serialized_with_the_park` A-7c · paused stale creator reaches the decision and makes zero admission attempts or rows. |
+| PC-28 | Admit a persisted Agent execution in the wrong reviewer node role with its own known ID and matching binding coordinates. | `Invalid_pack_binding_has_no_create_effects` A-7i · the ineligible persisted node causes zero journal calls. Seed that node with matching group and Running status so only its role or node ID fails. |
+| PC-29 | Drop the persisted group comparison while deriving the task ID from the supplied binding. | `Invalid_pack_binding_has_no_create_effects` A-7j · binding uses a different group and its recomputed task ID. Require zero journal calls. |
+| PC-30 | Drop the expected task ID equality from the authoritative decision. | `Invalid_pack_binding_has_no_create_effects` A-7l · a fresh arbitrary task ID for a valid binding causes zero journal calls. |
+| PC-31 | Restrict reclaim to Queued so a Running claim stranded by rollback can never expire into recovery. | `Restart_recovers_the_same_reviewer_attempt` A-4b · next pass with controlled time past lease obtains the claim and attaches the matching stable handle. |
+| PC-32 | Take the review row lock before taking the real create gate. | `Late_create_is_serialized_with_the_park` A-7m · independent connection obtains the review row while the creator genuinely waits on the held gate. |
+
+Before handing to Code, guards = 32, mapped = 32, missing = 0, duplicate PC maps = 0. Every PC is commissioned for execution only after implementation land under the separate Mutation authority. Ordinary TestDesign/Code/Review budgets include zero PC runs.
+
+### Out of scope
+
+- Real external GitHub, reviewer process, production runner, broker and release activation. Review fixtures use scripted code-host/model data and isolated PostgreSQL. Kafka delivery code and packet format are unchanged and there is no Kafka event due for park/resume.
+- Generic model-call delegation, non-review admission policy, running-reviewer report production, and unrelated workspace retirement. U2 narrows the create path to pack-bound reviews. Keep current smoke/qualification coverage.
+- Migrations, public DTOs/routes, operation labels, remote script functions, and statement budgets. Plan design reuses the schema and contracts.
+
+### Existing tests affected
+
+- `ReviewDelegationRunnerApiTests.BusyAdmissionRetriesReviewerCreate` and the class's other existing cases remain selectable in CP-2. `ReviewPackDispatchApiTests` has four actual recipient cases requiring a valid new claim setup.
+- CARD-1782 selects `TestLaneCategoryGuardTests` (`Antiphon.Tests`) and `TestFixtureCleanupGuardTests` (`Antiphon.Tests.Invariants`). Applying `ParallelLimiter<ProcessSpawnLimit>` also touches the selection for `ProcessSpawnLimitTests`. Its slot/limiter policy is existing, the new method spawns local Git, and the brief selects the three named repository guards for TestDesign. The unmodified `WorkspaceAdmissionPolicyGuardTests` remains qualification coverage. No impacted classes for migrations, public DTOs/routes, operation labels, remote script functions, or statement budgets.
+
+### Pre-fix measurement
+
+At `b006eca0d240fe5c78cde4d10a2e112c2dedd52d` the Linux server2 host granted both leases without waiting, with `maxcpucount=6`. The single native-output build completed in **380 s** with 0 errors. The one exact A-1 run completed in **61 s** from lease gate to driver exit, including **56.168 s** TUnit wall. The TRX has **1 executed, 0 passed, 1 failed, 0 skipped** (exit 2). The body duration was **9.340 s**, so body p50 and p95 are both 9.340 s at n=1. The single observed build-plus-test sample was **441 s** (p50/p95 both 441 s). The phase journal recorded one **45.116 s** case span, **0.272 s** exclusive case database instrumentation and **44.844 s** case remainder. This journal's case span includes fixture work measured outside the TRX body duration. Elapsed times are separate from nested phases. Uninstrumented command, HTTP, teardown and discovery components are unknown.
+
+The assertion ran while the real workspace owner still held its key. The failing text was:
+
+```text
+ShouldAssertException: state.Status
+    should be
+ReviewRunStatus.Queued
+    but was
+ReviewRunStatus.Running
+
+Additional Info:
+    Reviewer journal is blocked by the live workspace holder; second create transaction acquired the shared gate: False.
+```
+
+TestDesign ran through the host build-slot gate with the native build (`UseAppHost=false`, `RunAnalyzers=false`) and the same properties on `dotnet run --no-build`. The native leased red run used the CP-1 filter and has TRX and phase evidence, with no checkpoint-runner trailer. Run results and timing remain under `.antiphon/evidence/card-2268-test-design/` on the assigned mirror.
+
+### Checkpoints
+
+This is the closed list. Both class operands already exist, and CP-2 is gated on completion of U1–U3. CP-1 is the pinned historical red row and CP-2 is the green Code row. CP-2 selects both classes, with 15 currently discoverable cases plus 34 planned argument cases/methods. Require the specific case roster in the TRX in addition to the floor. Review can rerun at most the primary direct class. Use current effective placement for the portable lane.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | U3 red witness | `tests/Antiphon.Tests -> bin-c2268-review-red/` | portable server Review integration | `/*/Antiphon.Tests.Review/ReviewDelegationRunnerApiTests/Real_gateway_parks_when_workspace_admission_is_busy` | V-1/R-1, A-1 | 1 executed, 1 named assertion red, 0 skipped | 1 | 15 |
+| CP-2 | U1–U3 | `tests/Antiphon.Tests -> bin-c2268-review-green/` | portable server Review integration | `/*/Antiphon.Tests.Review/(ReviewDelegationRunnerApiTests*)\|(ReviewPackDispatchApiTests*)/*` | V-1–V-4/R-1–R-7, A-1–A-8 and direct delivery | 49 executed and passed, 0 failed/skipped, every case represented | 49 | 30 |
+
+Run the selected row with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2268-reviewer-admission-park-plan.md --rows <CP-id> --expected-source-sha <full-committed-sha> --row-timeout <15m-or-30m>` and await the final receipt. CP-1 is bound to the red witness source. CP-2 uses the committed Code fix. Use a distinct TRX for each row. The row timeout override sets the listed 2× budget instead of the launcher's default 3× multiplier. Keep the tool's derived total allowance `max(30, 2 × (15 + 30) + 10) = 100 min` for the whole manifest. Record the unedited `CHECKPOINT` line and actual source SHA for each tool-run row.
+
+The CP-1 budget rounds up 2 × 441 s to 15 min. CP-2 has no comparable full green sample yet. Its provisional upper estimate is 441 s + 48 × 9.340 s = **889 s** of build and execution, rounded up at 2× to **30 min**. This models all additional cases at the measured red body duration and does not assume fixture startup repeats per case. Measure the actual class-OR selection once at the Code pin, retain its build/setup/body/teardown and p50/p95, and update the provisional budget from that pass and up to three comparable rc observations. Keep separate measurements for discovery, provider/container readiness, host and cloned data setup, lock and recovery cuts, and teardown. Report missing phase attribution as unknown.
+
+### Planned checkpoints
+
+The 34 green case bodies belong to the two existing classes selected by CP-2. This stage introduces no additional class operands.
+
+### Cost
+
+- Ordinary V/R floor (Code), by checkpoint allowance, is **45 min** (CP-1 exact witness 15 min and CP-2 direct class OR 30 min). The combined observed-plus-projected execution is **22.2 min** including one build per source slice. TestDesign retained an actual 7.35 min red sample, so Code can use the already-pinned red evidence and run only the green slice under the one-build-per-project policy.
+- Mutation floor is provisionally **99 min** of method-only red and green execution for 32 controls. Use `/*/*/ReviewDelegationRunnerApiTests/<exact method>` or the exact `ReviewPackDispatchApiTests` method for PC-24. At 61 s fixed run wall plus 9.340 s per additional argument case, the per-method totals across both legs are A-1 4.1 min, visibility 8.9 min, close 2.3 min, queued claim 2.0 min, stale executor 21.5 min, owner-version continuation 2.0 min, duplicate/requeue 8.0 min, restart 10.6 min, late create 22.6 min, invalid binding 11.9 min, admission release 2.0 min, and recipient enqueue recovery 2.0 min. These are planning proxies, not Mutation measurements.
+- Allow **406 min** as a cold-build-equivalent ceiling estimate for 64 mutation and restoration builds at the measured 380 s build duration. Actual incremental rebuild time is unknown and should be measured on the first commissioned cycle. That gives a projected **505 min** positive-control allocation and **550 min** including the ordinary V/R allowance. The plan credits zero mutation batching savings because the controls share transaction owners and no cycle has been measured. Run and report cycles individually under the post-land Mutation authority. Ordinary Code and Review run zero mutants.
