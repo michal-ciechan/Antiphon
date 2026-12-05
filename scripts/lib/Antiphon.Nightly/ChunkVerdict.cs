@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Abstractions;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -265,17 +266,32 @@ namespace Antiphon.Nightly
         public static object NativeSuiteVerdict(string trxPath, string discoveryPath, string executionDiagnosticPath, string runDirectory, DateTime notBeforeUtc,
             int processExit, string sha, string expectedSha, string gitRef, string expectedRef, string policyHash, string expectedPolicyHash,
             string[] requiredClasses, object profileExclusions, bool profileAware, NightlyDiscoveryIndex discoveryIndex, string platform, object expectedSkipRoster)
+            => NativeSuiteVerdict(trxPath, discoveryPath, executionDiagnosticPath, runDirectory, notBeforeUtc, processExit, sha, expectedSha,
+                gitRef, expectedRef, policyHash, expectedPolicyHash, requiredClasses, profileExclusions, profileAware, discoveryIndex,
+                platform, expectedSkipRoster, null, out _);
+
+        internal static object NativeSuiteVerdict(string trxPath, string discoveryPath, string executionDiagnosticPath, string runDirectory, DateTime notBeforeUtc,
+            int processExit, string sha, string expectedSha, string gitRef, string expectedRef, string policyHash, string expectedPolicyHash,
+            string[] requiredClasses, object profileExclusions, bool profileAware, NightlyDiscoveryIndex discoveryIndex, string platform,
+            object expectedSkipRoster, IFileSystem observerFiles, out WatchQualTrxSnapshot trxSnapshot)
         {
+            trxSnapshot = null;
             object Refused(string reason, object rows = null, bool nodes = false) => nodes
                 ? Note("coverageComplete", false, "testsPassed", false, "reasons", new object[] { reason }, "rows", rows ?? new object[0], "terminalNodes", new object[0], "discoveryNodes", new object[0])
                 : Note("coverageComplete", false, "testsPassed", false, "reasons", new object[] { reason }, "rows", new object[0]);
             requiredClasses = requiredClasses ?? new string[0];
             if (!Exists(trxPath)) return Refused("missing-trx");
             if (TestPhaseFiles.Kind(trxPath, out _) != "regular") return Refused("refused-trx");
+            var stamp = observerFiles == null ? default : WatchQualArtifactStamp.Read(observerFiles, trxPath);
             var fresh = Fresh(trxPath, runDirectory, notBeforeUtc, "");
             if (!PsValue.IsTrue(PsValue.Prop(fresh, "Ok"))) return Refused(PsValue.Str(PsValue.Prop(fresh, "Reason")));
             object[] rows;
-            try { rows = NightlyTrx.ReadIdentities(trxPath); }
+            try
+            {
+                rows = NightlyTrx.ReadIdentities(trxPath, stamp.Value != null, out var digest);
+                if (digest != null && stamp == WatchQualArtifactStamp.Read(observerFiles, trxPath))
+                    trxSnapshot = new WatchQualTrxSnapshot(stamp, digest);
+            }
             catch (Exception ex) { return Refused(ex.Message); }
             var reasons = new List<object>();
             var discoveryNodes = new object[0];

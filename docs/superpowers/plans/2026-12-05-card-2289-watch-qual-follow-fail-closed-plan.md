@@ -113,7 +113,7 @@ Run each committed group through the checkpoint tool. Set `CARD2289_CHECKPOINT` 
 
 ```sh
 scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2289-watch-qual-follow-fail-closed-plan.md \
-  --rows "$CARD2289_CHECKPOINT" --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 30 --total-timeout 30 \
+  --rows "$CARD2289_CHECKPOINT" --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 30m --total-timeout 30m \
   --total-timeout-override-reason 'CARD-2289 single isolated row with a provisional 15-minute wall budget'
 ```
 

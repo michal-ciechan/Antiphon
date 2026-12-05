@@ -126,8 +126,9 @@ namespace Antiphon.Nightly
             {
                 var before = PathStamp(files, path);
                 stream = OpenSharedRead(files, path);
-                if (stream.Length > MaxBytes) return Outcome(path, "unreadable", "too-large");
-                var buffer = new byte[MaxBytes + 1];
+                var length = stream.Length;
+                if (length > MaxBytes) return Outcome(path, "unreadable", "too-large");
+                var buffer = new byte[(int)length + 1];
                 var count = 0;
                 while (count < buffer.Length)
                 {
@@ -136,6 +137,7 @@ namespace Antiphon.Nightly
                     count += got;
                 }
                 if (count > MaxBytes) return Outcome(path, "unreadable", "too-large");
+                if (count == buffer.Length) return Outcome(path, "changed", "record-changed");
                 afterRead?.Invoke(path);
                 string after;
                 try { after = PathStamp(files, path); }
@@ -189,7 +191,7 @@ namespace Antiphon.Nightly
             return document.RootElement.Clone();
         }
 
-        private static void NoRepeatedKeys(JsonElement element)
+        internal static void NoRepeatedKeys(JsonElement element)
         {
             if (element.ValueKind == JsonValueKind.Object)
             {

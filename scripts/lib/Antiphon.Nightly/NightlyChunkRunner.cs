@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
+using System.IO.Abstractions;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -425,6 +426,16 @@ namespace Antiphon.Nightly
         private static readonly Regex PhaseName = new Regex("^[a-z0-9][a-z0-9-]{0,40}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex ProcessExitReason = new Regex("^process-exit-", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        private sealed class ChunkPublication(WatchQualPublisher publisher, IFileSystem files)
+        {
+            public WatchQualPublisher Publisher { get; } = publisher;
+            public IFileSystem Files { get; } = files;
+            public WatchQualArtifactStamp Before { get; set; }
+            public int? ExitCode { get; set; }
+            public WatchQualVerdict Verdict { get; set; }
+            public ChunkTimingUpdate Timing { get; set; }
+        }
+
         /// <summary>
         /// Invoke-NightlyScheduledChunk: runs one chunk of a prepared suite (client: the CLI's test-client; scripts: each unattended
         /// census script; otherwise the native test host under the launch watchdog), judges its log, its native verdict and
@@ -438,9 +449,12 @@ namespace Antiphon.Nightly
             if (context.Host == null) throw new ArgumentException("The chunk context needs its run's host.", nameof(context));
             var outcome = new NightlyChunkOutcome(context);
             var chunkId = PsValue.Str(PsValue.Prop(chunk, "id"));
+            var files = new FileSystem();
+            var key = new WatchQualKey(context.InvocationId, context.Attempt, "chunk", suite.SuiteId, chunkId);
+            var observer = new ChunkPublication(WatchQualPublisher.Claim(files, context.LogRoot, key, context.Host), files);
             try
             {
-                RunChunk(context, suite, chunk, chunkId, outcome);
+                RunChunk(context, suite, chunk, chunkId, outcome, observer);
             }
             catch (Exception ex)
             {
@@ -454,11 +468,28 @@ namespace Antiphon.Nightly
                     try { RecordActiveChunk(context, suite.SuiteId, chunkId, "Idle"); }
                     catch (Exception ex) { if (outcome.Error == null) outcome.Error = ex; }
                 }
+
+                var verdict = observer.Verdict;
+                if (outcome.Error != null || verdict == null)
+                    verdict = new WatchQualVerdict(WatchQualDisposition.Failed,
+                        observer.Timing?.LastPhase == "launch" ? "launch-failed" : "chunk-failed", observer.ExitCode);
+                observer.Publisher?.Publish(verdict, context.Host);
+
+                // Timing is mutable progress evidence. Publish its terminal hint after the immutable receipt.
+                var terminal = observer.Timing ?? Timing(context, suite.SuiteId, chunkId);
+                if (observer.Timing == null)
+                {
+                    terminal.LastPhase = "launch";
+                    terminal.Why = verdict.Reason;
+                }
+                terminal.WatchQualTerminal = true;
+                QualificationTiming.Update(terminal, context.Host.UtcNow);
             }
             return outcome;
+
         }
 
-        private static void RunChunk(NightlyChunkContext c, NightlySuiteState s, object chunk, string chunkId, NightlyChunkOutcome o)
+        private static void RunChunk(NightlyChunkContext c, NightlySuiteState s, object chunk, string chunkId, NightlyChunkOutcome o, ChunkPublication observer)
         {
             var host = c.Host;
             var suiteId = s.SuiteId;
@@ -496,6 +527,8 @@ namespace Antiphon.Nightly
             var heartbeatTrx = s.IsNative ? trxPath : "";
             var running = Timing(c, suiteId, chunkId);
             running.LastPhase = "run";
+            running.Why = "";
+            running.CompletedAt = "";
             running.StartedAt = chunkStartedAt;
             running.QueueWaitSeconds = queueWaitSeconds;
             running.BuildSeconds = c.BuildSeconds;
@@ -505,7 +538,15 @@ namespace Antiphon.Nightly
             // A launch that throws is recorded as launch-failed and the chunk ends with it.
             NightlyLaunchResult Launch(NightlyLaunch launch)
             {
-                try { return host.Launch(launch); }
+                if (observer.Publisher != null && (s.IsNative || isClient))
+                    observer.Before = WatchQualArtifactStamp.Read(observer.Files, s.IsNative ? trxPath : jsonPath);
+                observer.ExitCode = null;
+                try
+                {
+                    var result = host.Launch(launch);
+                    observer.ExitCode = result.ExitCode;
+                    return result;
+                }
                 catch (Exception)
                 {
                     var failed = Timing(c, suiteId, chunkId);
@@ -516,7 +557,7 @@ namespace Antiphon.Nightly
                     failed.BuildSeconds = c.BuildSeconds;
                     failed.DiscoverySeconds = chunkDiscoverySeconds;
                     failed.TrxPath = heartbeatTrx;
-                    QualificationTiming.Update(failed, host.UtcNow);
+                    observer.Timing = failed;
                     throw;
                 }
             }
@@ -629,6 +670,7 @@ namespace Antiphon.Nightly
             }
 
             object nativeVerdict = null;
+            WatchQualTrxSnapshot trxSnapshot = null;
             if (s.IsNative)
             {
                 var discPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".discovery.json");
@@ -666,7 +708,8 @@ namespace Antiphon.Nightly
                 var required = PsValue.IsTrue(requiredClasses) ? PsValue.AsArray(requiredClasses).Select(PsValue.Str).ToArray() : new string[0];
                 var execDiagPath = NightlyDiagnosticLog.Latest(execDiagDir);
                 nativeVerdict = NightlyChunkVerdict.NativeSuiteVerdict(trxPath, discPath, execDiagPath, c.LogRoot, c.StartedAt, run.ExitCode, c.Sha, c.Sha, c.GitRef, c.GitRef,
-                    c.PolicyHash, c.PolicyHash, required, s.ProfileExclusions, c.ProfileAware, s.DiscoveryIndex, c.Platform, c.ExpectedSkipRoster);
+                    c.PolicyHash, c.PolicyHash, required, s.ProfileExclusions, c.ProfileAware, s.DiscoveryIndex, c.Platform, c.ExpectedSkipRoster,
+                    observer.Publisher == null ? null : observer.Files, out trxSnapshot);
                 if (Has(nativeVerdict, "processExitTolerated") && PsValue.IsTrue(PsValue.Prop(nativeVerdict, "processExitTolerated")))
                 {
                     exitTolerated = true;
@@ -847,11 +890,39 @@ namespace Antiphon.Nightly
             terminal.TrxPath = s.IsNative ? trxPath : "";
             var allSkipped = PsValue.Prop(nativeVerdict, "rows") is TrxIdentity[] { Length: > 0 } rows
                 && rows.All(row => row.Outcome == "NotExecuted");
-            if (s.IsNative && !run.TimedOut && (allSkipped || run.ExitCode == 8))
-                terminal.AllSkipsApproved = chunkTestsPassed && chunkCoverageComplete;
             terminal.Terminal = true;
             if (!run.TimedOut) terminal.CompletedAt = Stamp(host.UtcNow);
-            QualificationTiming.Update(terminal, host.UtcNow);
+            observer.Timing = terminal;
+            observer.ExitCode = run.ExitCode;
+            if (observer.Publisher != null)
+            {
+                var digest = trxSnapshot != null && trxSnapshot.Stamp.IsNewSince(observer.Before) ? trxSnapshot.Digest : null;
+                var chunkPassed = !run.TimedOut && chunkTestsPassed && chunkCoverageComplete
+                    && suiteRow["result"] as string == "pass" && (run.ExitCode == 0 || exitTolerated);
+                if (!chunkPassed)
+                {
+                    var producerReason = string.IsNullOrEmpty(timingWhy) || timingWhy.StartsWith("no-trx:", StringComparison.Ordinal)
+                        ? PsValue.AsArray(PsValue.Prop(nativeVerdict, "reasons")).Select(PsValue.Str).FirstOrDefault()
+                            ?? PsValue.Str(suiteRow["detail"])
+                        : timingWhy;
+                    observer.Verdict = new(WatchQualDisposition.Failed,
+                        WatchQualVerdict.BoundedReason(producerReason, "chunk-failed"), run.ExitCode, digest);
+                }
+                else if (s.IsNative)
+                {
+                    observer.Verdict = digest == null
+                        ? new(WatchQualDisposition.Unverified, "unproven-trx", run.ExitCode)
+                        : new(allSkipped ? WatchQualDisposition.ApprovedSkip : WatchQualDisposition.Passed,
+                            allSkipped ? "approved-skip" : "passed", run.ExitCode, digest);
+                }
+                else
+                {
+                    var hasNewResult = !isClient || WatchQualArtifactStamp.Read(observer.Files, jsonPath).IsNewSince(observer.Before);
+                    observer.Verdict = hasNewResult ? new(WatchQualDisposition.CompletedCommand, "completed-command", run.ExitCode)
+                        : new(WatchQualDisposition.Unverified, "unproven-client-json", run.ExitCode);
+                }
+            }
+
             if (c.ChunkReceiptVersion == RcChunkReceipt.Version)
             {
                 var receiptClasses = PsValue.IsTrue(PsValue.Prop(chunk, "classes")) ? PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).ToArray() : new string[0];

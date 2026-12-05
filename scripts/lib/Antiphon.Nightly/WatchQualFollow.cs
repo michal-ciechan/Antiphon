@@ -1,4 +1,5 @@
 // Verified event stream for watch-qual. State records what has already been flushed to the Monitor stream.
+#nullable enable annotations
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -18,7 +19,11 @@ namespace Antiphon.Nightly
         private const int EncodedTestNameLimit = 200;
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-        private sealed record SavedState(string Format, string RunId, string? Attempt, Dictionary<string, ChunkResult> Chunks);
+        private sealed record SavedState(string Format, string RunId, string? Attempt, Dictionary<string, ChunkResult> Chunks)
+        {
+            public string? RunDiagnostic { get; set; }
+        }
+
 
         private readonly long _started = host.Clock.GetTimestamp();
         private readonly TimeSpan _window = TimeSpan.FromMinutes(options.TimeoutMinutes ?? options.MaxMinutes);
@@ -98,42 +103,20 @@ namespace Antiphon.Nightly
             string statePath, bool first, HashSet<string>? reconciledOnRearm)
         {
             var errors = new List<string>();
-            var terminal = Observe(() => inputs.ReadTerminal(schedule, heartbeat, host), "terminal qualification evidence", errors);
             var now = host.UtcNow;
-            var chunks = new Dictionary<string, ChunkObservation>(StringComparer.OrdinalIgnoreCase);
-            // On re-arm, a complete TRX can already describe a transition even if it is very new.
-            // The reader verifies the document and its file stamp before it advances state.
-            var minAgeSeconds = first || terminal != null ? 0 : options.MinFileAgeSeconds;
-            foreach (var chunk in schedule.Chunks.Values)
-            {
-                var trx = Observe(() => inputs.ObserveTrx(chunk, now, minAgeSeconds), chunk.Name + ".trx", errors);
-                var timing = Observe(() => inputs.ObserveTiming(schedule, chunk), chunk.Name + ".timing.json", errors);
-                // Either source can establish failure on its own. A successful reconciliation
-                // otherwise needs both reads, since a timeout can follow a passing TRX.
-                ChunkObservation? observed = null;
-                if (timing?.FailureReason is { } reason)
-                {
-                    // An unreadable or still-changing TRX cannot replace previously reported evidence.
-                    if (trx == null && state.Chunks.GetValueOrDefault(chunk.Name)?.Status == "failed") continue;
-                    observed = (trx ?? ChunkObservation.Pending).WithFailureReason(reason);
-                }
-                else if (trx?.AllSkipTrx == true)
-                    observed = Observe(() => inputs.ObserveAllSkipTrx(schedule, chunk, trx, timing, terminal != null),
-                        chunk.Name + " qualification verdict", errors);
-                else if (trx?.IsFailure == true || (trx?.HasTrx == true && timing != null))
-                    observed = trx;
-                else if (trx != null)
-                    observed = timing;
-
-                if (observed != null) chunks.Add(chunk.Name, observed);
-            }
+            // Re-arms inspect an already settled receipt immediately, including a freshly written TRX.
+            var (terminal, chunks) = inputs.ReadEvidence(schedule, heartbeat, host, first ? 0 : options.MinFileAgeSeconds, errors);
 
             var changes = new List<KeyValuePair<string, ChunkObservation>>();
             foreach (var (chunk, observation) in chunks)
             {
                 var previous = state.Chunks.GetValueOrDefault(chunk, ChunkResult.Pending);
+                // A transient miss cannot erase a reported failure or consume its re-arm comparison.
+                if (observation.Result == ChunkResult.Pending || (observation.IsUnverified && previous.Status == "failed"))
+                    continue;
                 var firstReconciliation = reconciledOnRearm?.Add(chunk) == true;
                 if (observation.Result == previous) continue;
+
                 if (firstReconciliation)
                     Emit($"CHANGED-SINCE-LAST-WATCH {chunk} {previous.Status} -> {observation.Result.Status}");
                 changes.Add(new KeyValuePair<string, ChunkObservation>(chunk, observation));
@@ -143,8 +126,15 @@ namespace Antiphon.Nightly
             var failures = false;
             foreach (var (chunk, observation) in changes)
             {
+                if (observation.IsUnverified)
+                {
+                    Emit($"UNVERIFIED chunk={chunk} reason={observation.FailureReason}");
+                    failures = true;
+                    continue;
+                }
                 if (!observation.IsFailure) continue;
                 failures = true;
+
                 var reason = observation.FailureReason == null ? "" : " reason=" + observation.FailureReason;
                 var counts = observation.Failures.Length == 0
                     ? "" : FormattableString.Invariant($" failed={observation.Failures.Length} trxDone={trxDone}");
@@ -159,10 +149,10 @@ namespace Antiphon.Nightly
                 }
             }
 
-            if (terminal == null)
+            if (terminal?.IsVerified != true)
             {
                 var active = Observe(() => inputs.ReadRunningChunk(schedule), "active-chunk.json", errors);
-                if (active != null && chunks.TryGetValue(active.Chunk.Name, out var chunk) && chunk.Result != ChunkResult.Pending)
+                if (active != null && chunks.TryGetValue(active.Chunk.Name, out var chunk) && chunk.Result != ChunkResult.Pending && !chunk.IsUnverified)
                     active = null;
                 active ??= chunks.Values.Select(result => result.Running).FirstOrDefault(running => running != null);
                 var elapsedSeconds = active == null ? 0 : Math.Max(0, (now - active.Started).TotalSeconds);
@@ -201,7 +191,7 @@ namespace Antiphon.Nightly
                     EmitHeartbeat(schedule.Chunks.Count, outstanding.Length, active?.Chunk.Name, lowerBound, unpriced);
                 }
             }
-            else if (_terminalReported && Elapsed >= _nextHeartbeat)
+            else if ((_terminalReported || state.RunDiagnostic != null) && Elapsed >= _nextHeartbeat)
             {
                 // The never stop condition still owes a heartbeat after the terminal event.
                 var outstanding = schedule.Chunks.Values.Count(row => IsOutstanding(chunks, row));
@@ -209,21 +199,38 @@ namespace Antiphon.Nightly
             }
 
             foreach (var error in errors) Emit("POLLERR " + error);
-            if (terminal != null && !_terminalReported)
+            var gap = !schedule.Prepared || schedule.Chunks.Values.Any(chunk => IsOutstanding(chunks, chunk));
+            var confirmedFailure = schedule.Chunks.Keys.Any(chunk => chunks[chunk].IsFailure
+                || (IsOutstanding(chunks, schedule.Chunks[chunk]) && state.Chunks.GetValueOrDefault(chunk)?.Status == "failed"));
+            var runDiagnostic = terminal?.UnverifiedReason;
+            if (terminal is { IsVerified: true, AbortReason: null, Exit: 0 } && !confirmedFailure && gap)
+                runDiagnostic = "incomplete-chunk-evidence exit=0";
+            var diagnosticChanged = runDiagnostic != state.RunDiagnostic && (runDiagnostic != null || terminal?.IsVerified == true);
+            if (diagnosticChanged && runDiagnostic != null)
+            {
+                Emit("UNVERIFIED scope=run reason=" + runDiagnostic);
+                failures = true;
+            }
+
+            if (terminal?.IsVerified == true && !_terminalReported && runDiagnostic == null)
             {
                 if (terminal.AbortReason != null) Emit("ABORTED reason=" + terminal.AbortReason);
+                else if (terminal.Exit == 0 && confirmedFailure) Emit("FAIL scope=run reason=chunk-failure exit=0");
                 else Emit(FormattableString.Invariant($"COMPLETED exit={terminal.Exit} testsPassed={Bool(terminal.TestsPassed)} coverageComplete={Bool(terminal.CoverageComplete)} trx={trxDone} scheduled={schedule.Chunks.Count}"));
                 _terminalReported = true;
                 _nextHeartbeat = Elapsed + _heartbeatInterval;
             }
 
             foreach (var (chunk, observation) in changes) state.Chunks[chunk] = observation.Result;
-            if ((first && reconciledOnRearm == null) || changes.Count > 0) SaveState(statePath, state);
+            if (diagnosticChanged) state.RunDiagnostic = runDiagnostic;
+            if ((first && reconciledOnRearm == null) || changes.Count > 0 || diagnosticChanged) SaveState(statePath, state);
 
+            if (options.Once && (runDiagnostic != null || chunks.Values.Any(chunk => chunk.IsUnverified))
+                && terminal?.AbortReason == null) return 1;
             if (options.Until == "never") return null;
             if (terminal?.AbortReason != null) return 3;
             if (options.Until == "any-failure" && failures) return 1;
-            return terminal?.Exit switch { null => null, 0 => 0, _ => 1 };
+            return terminal?.IsVerified == true ? terminal.Exit == 0 && !gap && !confirmedFailure ? 0 : 1 : null;
         }
 
         private static string EncodeTestName(string name, out bool truncated)
@@ -244,7 +251,7 @@ namespace Antiphon.Nightly
         }
 
         private static bool IsOutstanding(Dictionary<string, ChunkObservation> chunks, Chunk chunk) =>
-            !chunks.TryGetValue(chunk.Name, out var result) || result.Result == ChunkResult.Pending;
+            !chunks.TryGetValue(chunk.Name, out var result) || result.Result == ChunkResult.Pending || result.IsUnverified;
 
         private void EmitHeartbeat(int scheduled, int outstanding, string? active, double lowerBound, int unpriced)
         {
@@ -258,8 +265,8 @@ namespace Antiphon.Nightly
             if (record == null) return null;
             var saved = record.Value.Deserialize<SavedState>(Json);
             if (saved?.Format != StateFormat || saved.RunId != schedule.RunId || saved.Attempt != schedule.Attempt
-                || saved.Chunks == null || saved.Chunks.Values.Any(row => row?.Status is not ("pending" or "passed" or "completed" or "failed")
-                    || (row.FailureDigest != null) != (row.Status == "failed")))
+                || saved.Chunks == null || saved.Chunks.Values.Any(row => row?.Status is not ("pending" or "passed" or "completed" or "failed" or "unverified")
+                    || (row.FailureDigest != null) != (row.Status is "failed" or "unverified")))
                 throw new InvalidDataException(path + ": invalid follow state or state belongs to a different runId/attempt.");
 
             var chunks = new Dictionary<string, ChunkResult>(StringComparer.OrdinalIgnoreCase);

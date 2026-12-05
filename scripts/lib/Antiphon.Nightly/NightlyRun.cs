@@ -364,6 +364,12 @@ namespace Antiphon.Nightly
                     ("candidateId", candidateId), ("lane", lane), ("phase", "Started"), ("startedAt", Stamp(startedAt)), ("localDueDate", localDueDate),
                     ("lastActivityAt", Stamp(startedAt)), ("coverageComplete", false), ("testsPassed", false), ("reportDelivered", false), ("succeeded", false),
                     ("testExit", null), ("reportExit", null), ("exitCode", null), ("logDir", null), ("policyHash", null), ("noReport", options.NoReport));
+                var watchNonce = host.Variables(WatchQualVerdict.NonceVariable);
+                if (Guid.TryParseExact(watchNonce, "N", out _))
+                {
+                    state["watchQualLaunchNonce"] = watchNonce;
+                    state["attempt"] = options.Attempt;
+                }
                 phase = "Started";
                 if (!WriteState(host, lastAttempt, state, true)) return Refuse("", "Started", 1);
 

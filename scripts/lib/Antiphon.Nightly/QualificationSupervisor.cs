@@ -668,6 +668,7 @@ namespace Antiphon.Nightly
                     Environment: new Dictionary<string, string>
                     {
                         [RunIdVariable] = options.RunId,
+                        [WatchQualVerdict.TaskRootVariable] = options.TaskRoot,
                         [HangMinutesVariable] = options.HangMinutes.ToString(CultureInfo.InvariantCulture),
                         [RcPrerequisiteBuild.Variable] = buildMode,
                     }));

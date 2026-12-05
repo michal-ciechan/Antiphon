@@ -73,7 +73,7 @@ These directions override the cited standing rules in
    re-Failed after Working. Legacy seen-pair state gets one explicit fresh baseline.
    `watch-qual --follow` replaces `watch-rc-filtered.ps1`. Run it on the supervisor's
    host so its process identity can be checked. Use a fresh JSON state path for each
-   run and reuse it on each re-arm. A legacy seen-path file has no chunk results to
+   run and attempt, and reuse it on each re-arm. A legacy seen-path file has no chunk results to
    carry forward.
 
    `CHANGED-SINCE-LAST-WATCH` announces changes across re-arms before `FAIL` events.
@@ -93,16 +93,22 @@ These directions override the cited standing rules in
    the running chunk's planned cost. `qualification-eta --timing-root '<timing-root>'
    --run-log-dir '<run>'` gives the historical projection on demand.
 
-   With `--until completed` (default), `COMPLETED` includes the run's raw exit
-   code, tests and coverage verdicts, readable completed TRX count and schedule
-   count. The command maps raw exit 0 to 0 and other raw exits to 1. An invariant
-   gate failure or a stopped supervisor without a final run verdict emits
-   `ABORTED` and exits 3. A stopped supervisor can leave the qualification running.
-   `--until any-failure` also exits 1 after a newly reported failing chunk on a live
-   run. `--until never` continues sending heartbeats after a terminal event.
-   `--timeout-minutes` expiry emits `TIMEOUT` and exits 124. Re-arm with
-   the same state path. `--once` exits 0 after one poll if no selected stop
-   event occurs. Usage, input admission and state errors exit 2.
+   With `--until completed` (default), a verified `COMPLETED` includes the raw
+   exit code, tests and coverage verdicts, verified TRX count and schedule count.
+   Exit 0 requires zero bound exits and accounted-for scheduled chunks. A bound
+   nonzero exit, a failed chunk, or a missing chunk verdict at an otherwise
+   successful settlement returns 1. An attempt-bound invariant abort emits
+   `ABORTED` and returns 3. A stopped supervisor can leave the qualification running.
+
+   `UNVERIFIED` identifies terminal evidence that the watcher could not bind
+   to this attempt. Older supervised runs without a bound wrapper exit produce
+   this event when terminal evidence appears. Use the qualification's own TRX,
+   verdict and process exit for release decisions. In completed mode an unverified
+   run can still acquire a verified verdict for the same attempt.
+   `--until any-failure` returns 1 on a new `FAIL` or `UNVERIFIED`.
+   `--until never` continues emitting heartbeats. The watch window ends with
+   `TIMEOUT` and exit 124. `--once` performs one poll and returns 1 when it sees
+   explicit unverified evidence. Usage, input admission and state errors return 2.
 
    Read each task's full report after an event. `watch-master` observes the
    remote master ref with `git ls-remote`, without fetching or changing a checkout.

@@ -9,7 +9,6 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Xml;
 using static Antiphon.Nightly.RcQualificationRecords;
 
@@ -22,16 +21,12 @@ namespace Antiphon.Nightly
         private const string Identity = "supervisor-identity.json";
         private const string OwnState = "own-last-run.json";
         private const string CommissionExit = "commission-exit.txt";
-        private static readonly Regex RunName = new(@"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z", RegexOptions.CultureInvariant);
-        private static readonly Regex SuiteName = new(@"\A[a-z0-9][a-z0-9-]{0,40}\z", RegexOptions.CultureInvariant);
-        private static readonly Regex ChunkName = new(@"\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z", RegexOptions.CultureInvariant);
+        private const string LaunchChild = "launch-child.json";
         private static readonly string[] TrxFailureCounters = ["failed", "error", "timeout", "aborted"];
 
         private readonly string _taskDir = files.Path.GetDirectoryName(heartbeatPath)!;
         private readonly Dictionary<string, (string Stamp, ChunkObservation Observation)> _trx = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, (string Stamp, ChunkObservation Observation)> _timings = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (string Stamp, Dictionary<string, double> Costs)> _plans = new(StringComparer.Ordinal);
-        private (string Stamp, JsonElement Value)? _summary;
 
         internal sealed record Chunk(string Suite, string Id)
         {
@@ -39,10 +34,33 @@ namespace Antiphon.Nightly
             public bool IsCommand => this is { Id: "all", Suite: "client" or "scripts" };
         }
 
-        internal sealed record Schedule(string RunId, string? Attempt, Dictionary<string, Chunk> Chunks);
+        internal sealed record Schedule(string RunId, string? Attempt, Dictionary<string, Chunk> Chunks, bool Prepared);
         internal sealed record Heartbeat(DateTime Stamp, JsonElement? Supervisor);
         internal sealed record RunningChunk(Chunk Chunk, DateTime Started, string Generation);
-        internal sealed record Terminal(int Exit, bool TestsPassed, bool CoverageComplete, string? AbortReason = null);
+        internal sealed record Terminal(int Exit, bool TestsPassed, bool CoverageComplete, string? AbortReason = null,
+            string? UnverifiedReason = null)
+        {
+            internal bool IsVerified => UnverifiedReason == null;
+
+            internal static Terminal Unverified(string reason) => new(0, false, false, UnverifiedReason: reason);
+
+            internal static Terminal From(WatchQualVerdict verdict) => verdict.Disposition switch
+            {
+                WatchQualDisposition.Unverified => Unverified(verdict.Reason),
+                WatchQualDisposition.Aborted => new(0, false, false, AbortReason: verdict.Reason),
+                _ => new(verdict.WrapperExit is { } wrapper && wrapper != 0 ? wrapper : verdict.ExitCode!.Value,
+                    verdict.TestsPassed!.Value, verdict.CoverageComplete!.Value),
+            };
+        }
+
+        internal sealed record PollEvidence(Terminal? Terminal, Dictionary<string, ChunkObservation> Chunks);
+        private sealed record LegacySnapshot(JsonElement? Record, bool IsCandidate, string? Fault = null);
+        private sealed record TimingObservation(bool IsTerminal, bool HasTerminalHint, bool Bound, string? FailureReason, RunningChunk? Running);
+        private sealed record VerdictSlot(WatchQualVerdict? Verdict = null, string? ClaimPath = null, string? Fault = null)
+        {
+            internal bool HasVerdict => Verdict != null || Fault != null;
+        }
+
         internal sealed record TestFailure(string Name, string Message, int ResultIndex);
         internal sealed record ChunkResult(string Status, string? FailureDigest = null)
         {
@@ -50,18 +68,24 @@ namespace Antiphon.Nightly
         }
 
         internal sealed record ChunkObservation(ChunkResult Result, bool HasTrx, TestFailure[] Failures,
-            RunningChunk? Running = null, string? FailureReason = null, bool AllSkipTrx = false,
-            bool? AllSkipsApproved = null)
+            RunningChunk? Running = null, string? FailureReason = null, bool AllSkipTrx = false)
         {
             public static readonly ChunkObservation Pending = new(ChunkResult.Pending, false, []);
             public bool IsFailure => Result.Status == "failed";
+            public bool IsUnverified => Result.Status == "unverified";
 
-            public ChunkObservation WithFailureReason(string reason)
+            public static ChunkObservation Unverified(string reason) =>
+                new(new ChunkResult("unverified", Digest(reason)), false, [], FailureReason: reason);
+
+            public ChunkObservation WithFailureReason(string reason, string? artifactDigest = null)
             {
-                var evidence = Failures.Length == 0 ? reason : reason + ":" + Result.FailureDigest;
-                var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evidence)));
+                var identity = artifactDigest ?? (Failures.Length == 0 ? null : Result.FailureDigest);
+                var digest = Digest(identity == null ? reason : reason + ":" + identity.ToUpperInvariant());
                 return this with { Result = new ChunkResult("failed", digest), FailureReason = reason };
             }
+
+            private static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
         }
 
         internal Schedule ReadSchedule()
@@ -69,7 +93,7 @@ namespace Antiphon.Nightly
             var path = files.Path.Combine(logDir, Dispatch);
             var record = ReadRecord(files, path, required: true);
             var runId = StringField(record, "runId");
-            if (StringField(record, "format") != "antiphon-nightly-dispatch-v1" || runId == null || !RunName.IsMatch(runId)
+            if (StringField(record, "format") != "antiphon-nightly-dispatch-v1" || runId == null || !WatchQualKey.RunName.IsMatch(runId)
                 || Member(record, "entries") is not { ValueKind: JsonValueKind.Array } entries
                 || (entries.GetArrayLength() == 0 && Member(record, "preparationComplete")?.ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
                 throw new InvalidDataException(path + ": invalid qualification dispatch schedule (format, runId or entries).");
@@ -81,7 +105,8 @@ namespace Antiphon.Nightly
                 if (!chunks.TryAdd(chunk.Name, chunk))
                     throw new InvalidDataException(path + ": duplicate scheduled chunk " + chunk.Name + ".");
             }
-            return new Schedule(runId, StringField(record, "attempt"), chunks);
+            return new Schedule(runId, WatchQualKey.ReadAttempt(Member(record, "attempt")), chunks,
+                Member(record, "preparationComplete")?.ValueKind != JsonValueKind.False);
         }
 
         internal Heartbeat ReadHeartbeat(Schedule schedule)
@@ -140,15 +165,18 @@ namespace Antiphon.Nightly
 
         internal bool StatePathOverlapsInputs(string path)
         {
-            for (var parent = files.Path.GetDirectoryName(path); parent != null; parent = files.Path.GetDirectoryName(parent))
-                if (OperatorRcStatus.SamePath(files, parent, logDir) || OperatorRcStatus.SamePath(files, parent, timingRoot))
+            var verdictRoot = files.Path.Combine(_taskDir, WatchQualKey.DirectoryName);
+            for (var parent = path; parent != null; parent = files.Path.GetDirectoryName(parent))
+                if (OperatorRcStatus.SamePath(files, parent, logDir) || OperatorRcStatus.SamePath(files, parent, timingRoot)
+                    || OperatorRcStatus.SamePath(files, parent, verdictRoot))
                     return true;
+
             return OperatorRcStatus.SamePath(files, path, heartbeatPath)
-                || new[] { Identity, OwnState, CommissionExit, "supervisor.log" }
+                || new[] { Identity, OwnState, CommissionExit, LaunchChild, "supervisor.log" }
                        .Any(leaf => OperatorRcStatus.SamePath(files, path, files.Path.Combine(_taskDir, leaf)));
         }
 
-        internal ChunkObservation? ObserveTrx(Chunk chunk, DateTime now, int minAgeSeconds)
+        private ChunkObservation? ObserveTrx(Chunk chunk, DateTime now, int minAgeSeconds, string? expectedDigest = null)
         {
             var path = files.Path.Combine(logDir, chunk.Name + ".trx");
             var stamp = StampIfPresent(files, path);
@@ -158,13 +186,22 @@ namespace Antiphon.Nightly
                 return ChunkObservation.Pending;
             }
 
-            if (_trx.TryGetValue(chunk.Name, out var cached) && cached.Stamp == stamp) return cached.Observation;
+            if (expectedDigest == null && _trx.TryGetValue(chunk.Name, out var cached) && cached.Stamp == stamp) return cached.Observation;
             if ((now - files.File.GetLastWriteTimeUtc(path)).TotalSeconds < minAgeSeconds && minAgeSeconds > 0)
                 return null;
 
             using var stream = OpenSharedRead(files, path);
-            using var xml = XmlReader.Create(stream, WatchQual.TrxReaderSettings());
+            using var sha = expectedDigest == null ? null : SHA256.Create();
+            using var hashing = sha == null ? null : new CryptoStream(stream, sha, CryptoStreamMode.Read, leaveOpen: true);
+            using var xml = XmlReader.Create((Stream?)hashing ?? stream, WatchQual.TrxReaderSettings());
             var (document, ns) = WatchQual.ReadCompleteTrx(xml);
+            if (hashing != null)
+            {
+                hashing.CopyTo(Stream.Null);
+                if (!string.Equals(Convert.ToHexString(sha!.Hash!), expectedDigest, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(path + ": TRX digest differs from the qualification verdict.");
+            }
+
             var failed = document.SelectNodes(WatchQual.FailedResults, ns)!.Cast<XmlElement>().ToHashSet();
             var rows = document.SelectNodes("//t:UnitTestResult", ns)!.Cast<XmlElement>().ToArray();
             var failures = rows.Select((row, index) => (Row: row, Index: index + 1))
@@ -201,7 +238,7 @@ namespace Antiphon.Nightly
             }
 
             VerifyStamp(path, stamp);
-            _trx[chunk.Name] = (stamp, observation);
+            if (expectedDigest == null) _trx[chunk.Name] = (stamp, observation);
             return observation;
         }
 
@@ -210,97 +247,6 @@ namespace Antiphon.Nightly
             if (counters == null || !counters.HasAttribute(name)) return null;
             if (int.TryParse(counters.GetAttribute(name), NumberStyles.None, CultureInfo.InvariantCulture, out var count)) return count;
             throw new InvalidDataException("invalid TRX counter " + name + ".");
-        }
-
-        internal ChunkObservation ObserveTiming(Schedule schedule, Chunk chunk)
-        {
-            var path = files.Path.Combine(logDir, chunk.Name + ".timing.json");
-            var stamp = StampIfPresent(files, path);
-            if (stamp == null)
-            {
-                _timings.Remove(chunk.Name);
-                return ChunkObservation.Pending;
-            }
-            if (_timings.TryGetValue(chunk.Name, out var cached) && cached.Stamp == stamp) return cached.Observation;
-
-            var timing = ReadRecord(files, path, required: true);
-            if (ReadChunkIdentity(timing, path) != chunk)
-                throw new InvalidDataException(path + ": timing belongs to another chunk.");
-            var phase = StringField(timing, "lastPhase");
-            // The producer uses these values when a command has no TRX or timing metrics are unavailable.
-            // Other nonempty reasons, including launch failures and new producer reasons, report a failure.
-            var reason = StringField(timing, "why") switch
-            {
-                null or "" or QualificationTiming.RefusedWhy => null,
-                "no-trx:client" when chunk is { Suite: "client", Id: "all" } => null,
-                "no-trx:scripts" when chunk is { Suite: "scripts", Id: "all" } => null,
-                var failure => failure,
-            };
-            if (phase == null)
-                throw new InvalidDataException(path + ": invalid timing phase.");
-            if (phase == "complete" && Time(Member(timing, "completedAt")) == null)
-                throw new InvalidDataException(path + ": invalid timing completion.");
-
-            var observation = ChunkObservation.Pending;
-            if (reason != null || phase == "timeout")
-                observation = observation.WithFailureReason(reason ?? "timeout");
-            else if (phase == "complete")
-            {
-                if (chunk.IsCommand)
-                    observation = new ChunkObservation(new ChunkResult("completed"), false, []);
-                var verdict = Member(timing, "allSkipVerdict");
-                if (StringField(verdict, "runId") == schedule.RunId
-                    && (StringField(verdict, "attempt") ?? "") == (schedule.Attempt ?? "")
-                    && Member(verdict, "approved") is { } approved && IsBool(approved))
-                    observation = observation with { AllSkipsApproved = approved.GetBoolean() };
-            }
-            else if (chunk.IsCommand && Time(Member(timing, "startedAt")) is DateTime started)
-                observation = observation with { Running = new RunningChunk(chunk, started, chunk.Name) };
-
-            VerifyStamp(path, stamp);
-            _timings[chunk.Name] = (stamp, observation);
-            return observation;
-        }
-
-        internal ChunkObservation? ObserveAllSkipTrx(Schedule schedule, Chunk chunk, ChunkObservation trx,
-            ChunkObservation? timing, bool runCompleted)
-        {
-            // The TRX is written before the runner decides if every skip is approved.
-            var approved = timing?.AllSkipsApproved;
-            if (approved == null && !runCompleted) return null;
-            if (approved ?? SummaryApprovedAllSkips(schedule, chunk))
-                return new ChunkObservation(new ChunkResult("completed"), true, []);
-            return trx;
-        }
-
-        private bool SummaryApprovedAllSkips(Schedule schedule, Chunk chunk)
-        {
-            // Older run producers only recorded the tolerated exit in the final summary.
-            var path = files.Path.Combine(logDir, "summary.json");
-            var summary = ReadSummary(path);
-            if (summary == null) return false;
-            RequireRun(summary, schedule, path);
-            return Time(Member(summary, "completedAt")) != null
-                && Member(summary, "suites") is { ValueKind: JsonValueKind.Array } suites
-                && suites.EnumerateArray().Any(row => StringField(row, "id") == chunk.Suite
-                    && StringField(row, "chunk") == chunk.Id
-                    && StringField(row, "result") == "pass"
-                    && Member(row, "processExitTolerated")?.ValueKind == JsonValueKind.True
-                    && Member(row, "timedOut")?.ValueKind == JsonValueKind.False
-                    && MatchesLegacySkipAttempt(schedule, summary, row));
-        }
-
-        private static bool MatchesLegacySkipAttempt(Schedule schedule, JsonElement? summary, JsonElement row)
-        {
-            var rowRun = Member(row, "runId");
-            if (string.IsNullOrWhiteSpace(schedule.Attempt) || (Present(rowRun) && Str(rowRun) != schedule.RunId))
-                return false;
-
-            // A selection can store the attempt as a number, while the dispatch and stamped row use strings.
-            var attempts = new[] { Member(summary, "attempt"), Member(Member(summary, "selection"), "attempt"), Member(row, "attempt") }
-                .Where(Present).ToArray();
-            return attempts.Length > 0 && attempts.All(attempt =>
-                (IsString(attempt) || IsInteger(attempt)) && Text(attempt) == schedule.Attempt);
         }
 
         internal RunningChunk? ReadRunningChunk(Schedule schedule)
@@ -337,7 +283,7 @@ namespace Antiphon.Nightly
             foreach (var group in groups.EnumerateArray())
             {
                 var chunk = StringField(group, "chunk");
-                if (chunk == null || !ChunkName.IsMatch(chunk)
+                if (chunk == null || !WatchQualKey.ChunkName.IsMatch(chunk)
                     || Member(group, "plannedSeconds") is not { ValueKind: JsonValueKind.Number } seconds
                     || !seconds.TryGetDouble(out var cost) || !double.IsFinite(cost) || cost < 0
                     || !costs.TryAdd(suite + "-" + chunk, cost))
@@ -347,95 +293,265 @@ namespace Antiphon.Nightly
             return costs;
         }
 
-        internal Terminal? ReadTerminal(Schedule schedule, Heartbeat heartbeat, NightlyHost host)
+        internal PollEvidence ReadEvidence(Schedule schedule, Heartbeat heartbeat, NightlyHost host, int minAgeSeconds,
+            List<string> errors)
         {
-            // Probe before reading the durable copy so a normal exit cannot hide its final state.
-            var supervisor = QualificationSupervision.Observe(heartbeat.Supervisor, host);
-            var stopped = supervisor.Status is "absent" or "reused";
-            var commission = ReadCommissionExit();
-            var path = files.Path.Combine(_taskDir, OwnState);
-            var state = ReadRecord(files, path);
-            if (state != null)
+            // The first legacy consumer opens the snapshot. Both decisions use exactly that snapshot for this poll.
+            var legacy = new Lazy<LegacySnapshot>(() => ReadLegacy());
+            var runKey = new WatchQualKey(schedule.RunId, schedule.Attempt, "run");
+            var terminal = ReadTerminal(runKey, heartbeat, host, legacy);
+            var chunks = new Dictionary<string, ChunkObservation>(StringComparer.OrdinalIgnoreCase);
+            foreach (var chunk in schedule.Chunks.Values)
             {
-                RequireRun(state, schedule, path);
-                if (Member(state, "completedAt") is { ValueKind: not JsonValueKind.Null })
+                var key = new WatchQualKey(schedule.RunId, schedule.Attempt, "chunk", chunk.Suite, chunk.Id);
+                chunks.Add(chunk.Name, ReadChunk(key, chunk, host.UtcNow, terminal?.IsVerified == true ? 0 : minAgeSeconds,
+                    terminal?.IsVerified == true && terminal.AbortReason == null, legacy, errors));
+            }
+            return new PollEvidence(terminal, chunks);
+        }
+
+        private ChunkObservation ReadChunk(WatchQualKey key, Chunk chunk, DateTime now, int minAgeSeconds, bool runSettled,
+            Lazy<LegacySnapshot> legacy, List<string> errors)
+        {
+            var slot = ReadSlot(key, logDir);
+            if (slot.HasVerdict) return ApplyChunk(slot, chunk, now, errors);
+
+            var timing = Observe(() => ReadTiming(key, chunk), chunk.Name + ".timing.json", errors);
+            if (slot.ClaimPath == null) _ = legacy.Value;
+
+            // The owner can claim while the legacy snapshot is in flight, or publish while timing is being opened.
+            slot = ReadSlot(key, logDir);
+            if (slot.HasVerdict) return ApplyChunk(slot, chunk, now, errors);
+            if (slot.ClaimPath != null)
+            {
+                if (timing?.HasTerminalHint == true || runSettled)
+                    return ChunkObservation.Unverified("missing-chunk-verdict");
+                Observe(() => ObserveTrx(chunk, now, minAgeSeconds), chunk.Name + ".trx", errors);
+                return ChunkObservation.Pending with { Running = timing?.Running };
+            }
+
+            var summary = legacy.Value;
+            if (timing is { Bound: true, FailureReason: { } failure })
+                return ChunkObservation.Pending.WithFailureReason(failure);
+
+            if (summary.IsCandidate && summary.Record is { } rowSource)
+            {
+                var row = ReadLegacyChunk(key, chunk, rowSource);
+                if (row != null)
                 {
-                    var verdict = ReadVerdict(state.Value, path, commission);
-                    // A pinned supervisor publishes the child exit after the final copy. That exit
-                    // also includes late failures in the run wrapper.
-                    if (verdict.AbortReason != null || commission != null || stopped || heartbeat.Supervisor == null)
-                        return verdict;
-                    return null;
+                    var observed = ApplyChunk(new VerdictSlot(row), chunk, now, errors);
+                    var after = ReadSlot(key, logDir);
+                    if (after.HasVerdict) return ApplyChunk(after, chunk, now, errors);
+                    return after.ClaimPath == null ? observed : runSettled || timing?.HasTerminalHint == true
+                        ? ChunkObservation.Unverified("missing-chunk-verdict") : ChunkObservation.Pending;
                 }
             }
 
-            path = files.Path.Combine(logDir, "summary.json");
-            var summary = ReadSummary(path);
-            if (summary != null)
+            Observe(() => ObserveTrx(chunk, now, minAgeSeconds), chunk.Name + ".trx", errors);
+            return runSettled || summary.IsCandidate && summary.Record != null && Member(summary.Record, "suites") != null
+                || timing?.IsTerminal == true
+                ? ChunkObservation.Unverified(key.Attempt == null ? "missing-attempt" : "unbound-chunk-evidence")
+                : ChunkObservation.Pending with { Running = timing?.Running };
+        }
+
+        private ChunkObservation ApplyChunk(VerdictSlot slot, Chunk chunk, DateTime now, List<string> errors)
+        {
+            if (slot.Verdict is not { } verdict) return ChunkObservation.Unverified(slot.Fault!);
+            if (verdict.Disposition == WatchQualDisposition.Unverified) return ChunkObservation.Unverified(verdict.Reason);
+
+            ChunkObservation? trx = null;
+            if (verdict.TrxSha256 is { } digest)
+                trx = Observe(() => ObserveTrx(chunk, now, 0, digest), chunk.Name + ".trx", errors);
+            if (verdict.Disposition == WatchQualDisposition.Failed)
+                return (trx ?? ChunkObservation.Pending).WithFailureReason(verdict.Reason, verdict.TrxSha256);
+            if (verdict.TrxSha256 != null && trx?.HasTrx != true)
+                return ChunkObservation.Unverified("unverified-trx");
+            if (verdict.Disposition == WatchQualDisposition.Passed)
             {
-                RequireRun(summary, schedule, path);
-                if (Time(Member(summary, "completedAt")) == null)
-                    throw new InvalidDataException(path + ": invalid completedAt.");
-                var reason = InvariantReason(summary.Value, path);
-                if (reason != null) return new Terminal(0, false, false, reason);
-                // The executor publishes summary before nightly-run and its report handler settle.
-                if (commission != null || Member(summary, "exitCode") != null)
-                    return ReadVerdict(summary.Value, path, commission);
+                if (trx?.IsFailure == true) return trx;
+                return trx?.Result.Status == "passed" ? trx : ChunkObservation.Unverified("trx-disposition-mismatch");
+            }
+            if (verdict.Disposition == WatchQualDisposition.ApprovedSkip && trx != null && !trx.AllSkipTrx)
+                return ChunkObservation.Unverified("trx-disposition-mismatch");
+
+            return new ChunkObservation(new ChunkResult("completed"), trx?.HasTrx == true, []);
+        }
+
+        private TimingObservation? ReadTiming(WatchQualKey key, Chunk chunk)
+        {
+            var path = files.Path.Combine(logDir, chunk.Name + ".timing.json");
+            var timing = ReadRecord(files, path);
+            if (timing == null) return null;
+            if (ReadChunkIdentity(timing, path) != chunk)
+                throw new InvalidDataException(path + ": timing belongs to another chunk.");
+            var phase = StringField(timing, "lastPhase");
+            if (phase == null || phase == "complete" && Time(Member(timing, "completedAt")) == null)
+                throw new InvalidDataException(path + ": invalid timing phase or completion.");
+            var reason = StringField(timing, "why");
+            var terminal = phase is "complete" or "timeout" or "launch";
+            var failure = reason switch
+            {
+                null or "" or QualificationTiming.RefusedWhy => phase == "timeout" ? "timeout" : null,
+                "no-trx:client" when chunk is { Suite: "client", Id: "all" } => null,
+                "no-trx:scripts" when chunk is { Suite: "scripts", Id: "all" } => null,
+                _ when terminal => WatchQualVerdict.BoundedReason(reason, "producer-failed"),
+                _ => null,
+            };
+            var running = chunk.IsCommand && !terminal && Time(Member(timing, "startedAt")) is DateTime started
+                ? new RunningChunk(chunk, started, chunk.Name) : null;
+            return new TimingObservation(terminal, key.Matches(Member(timing, "terminalHint")),
+                key.Matches(timing), failure, running);
+        }
+
+        private static WatchQualVerdict? ReadLegacyChunk(WatchQualKey key, Chunk chunk, JsonElement summary)
+        {
+            if (Time(Member(summary, "completedAt")) == null || !key.Matches(summary, requireRun: false, requireAttempt: false)
+                || Member(summary, "suites") is not { ValueKind: JsonValueKind.Array } suites)
+                return null;
+            var candidates = suites.EnumerateArray().Where(row => StringField(row, "id") == chunk.Suite
+                && StringField(row, "chunk") == chunk.Id).Take(2).ToArray();
+            if (candidates.Length != 1) return null;
+            var row = candidates[0];
+            if (!key.Matches(row, requireRun: false, requireAttempt: false)
+                || !key.Matches(summary) && (Member(row, "attempt") == null || !key.Matches(row)))
+                return null;
+
+            var digestField = Member(row, "trxDigest");
+            var digest = Str(digestField);
+            if (digestField != null && !WatchQualVerdict.IsDigest(digest))
+                return new(WatchQualDisposition.Unverified, "invalid-legacy-trx-digest");
+            var exit = WatchQualVerdict.Integer(Member(row, "exitCode"));
+            var timedOut = WatchQualVerdict.Boolean(Member(row, "timedOut"));
+            var result = StringField(row, "result");
+            if (result is "FAIL" or "TIMEOUT" || timedOut == true)
+            {
+                var reason = StringField(row, "detail");
+                return new(WatchQualDisposition.Failed,
+                    WatchQualVerdict.BoundedReason(reason, timedOut == true ? "timeout" : "chunk-failed"), exit, digest);
+            }
+            if (result != "pass" || timedOut != false) return null;
+            if (!chunk.IsCommand && exit == 8 && Member(row, "processExitTolerated")?.ValueKind == JsonValueKind.True)
+                return new(WatchQualDisposition.ApprovedSkip, "legacy-approved-skip", exit, digest);
+            if (exit != 0) return null;
+            if (chunk.IsCommand) return new(WatchQualDisposition.CompletedCommand, "legacy-command", exit);
+            return digest == null ? null : new(WatchQualDisposition.Passed, "legacy-passed", exit, digest);
+        }
+
+        private VerdictSlot ReadSlot(WatchQualKey key, string root)
+        {
+            if (!key.Valid) return new();
+            var stem = key.PathStem(files, root);
+            var receipt = Read(files, stem + ".json");
+            if (receipt.Ok)
+            {
+                var verdict = WatchQualVerdict.Parse(key, receipt.Record!.Value);
+                return verdict != null ? new(verdict) : new(Fault: "invalid-verdict");
+            }
+            if (receipt.Status != "missing") return new(Fault: "unreadable-verdict");
+            try
+            {
+                var claim = stem + ".claim";
+                return StampIfPresent(files, claim) != null ? new(ClaimPath: claim) : new();
+            }
+            catch (Exception error) when (WatchQualVerdict.StorageError(error))
+            {
+                return new(Fault: "unreadable-verdict-claim");
+            }
+        }
+
+        private Terminal? ReadTerminal(WatchQualKey key, Heartbeat heartbeat, NightlyHost host, Lazy<LegacySnapshot> legacy)
+        {
+            var slot = ReadSlot(key, _taskDir);
+            if (slot.HasVerdict) return TerminalFromReceipt(slot);
+
+            if (slot.ClaimPath == null) _ = legacy.Value;
+            var marker = Read(files, files.Path.Combine(_taskDir, CommissionExit)).Status != "missing";
+            var child = Read(files, files.Path.Combine(_taskDir, LaunchChild));
+            slot = ReadSlot(key, _taskDir);
+            if (slot.HasVerdict) return TerminalFromReceipt(slot);
+
+            if (slot.ClaimPath != null)
+            {
+                // A marker can predate this claim. Only the claimant's process identity can settle this gap.
+                if (!marker) return null;
+                var claim = Read(files, slot.ClaimPath);
+                return claim.Ok && key.Matches(claim.Record) && Stopped(claim.Record, host)
+                    ? Terminal.Unverified("missing-wrapper-verdict") : null;
             }
 
-            if (commission != null) return new Terminal(0, false, false, "supervisor-exited-without-run-verdict exit=" + commission.Value.ToString(CultureInfo.InvariantCulture));
-            return stopped ? new Terminal(0, false, false, "supervisor-stopped " + supervisor.Reason) : null;
+            var snapshot = legacy.Value;
+            if (heartbeat.Supervisor != null || child.Status != "missing" || marker
+                || files.Path.GetFileName(heartbeatPath) == "supervisor-heartbeat.json")
+            {
+                var boundChild = child.Ok && key.Matches(child.Record, requireAttempt: false);
+                var owner = boundChild ? QualificationSupervision.Observe(child.Record, host).Status : null;
+                if (owner is "absent" or "reused" || marker && owner != "alive")
+                    return Terminal.Unverified(key.Attempt == null ? "missing-attempt" : "missing-wrapper-verdict");
+                // A vanished supervisor may leave its wrapper alive. An early summary is interim.
+                return null;
+            }
+
+            if (!snapshot.IsCandidate) return null;
+            if (snapshot.Fault != null) return Terminal.Unverified(snapshot.Fault);
+            if (key.Attempt == null) return Terminal.Unverified("missing-attempt");
+            if (!key.Matches(snapshot.Record)) return Terminal.Unverified("unbound-run-verdict");
+            if (Member(snapshot.Record, "logDir") is { } directory
+                && !MatchesLogDir(Str(directory))) return Terminal.Unverified("foreign-verdict-log-directory");
+            var outcome = WatchQualVerdict.StateOutcome(snapshot.Record!.Value);
+            return outcome == null ? Terminal.Unverified("incomplete-run-verdict") : Terminal.From(outcome);
         }
 
-        private JsonElement? ReadSummary(string path)
+        private Terminal TerminalFromReceipt(VerdictSlot slot)
         {
-            var stamp = StampIfPresent(files, path);
-            if (stamp == null) return null;
-            if (_summary is { } cached && cached.Stamp == stamp) return cached.Value;
-            using var document = ReadLargeRecord(path, stamp);
-            var value = document.RootElement.Clone();
-            _summary = (stamp, value);
-            return value;
+            if (slot.Verdict is not { } verdict) return Terminal.Unverified(slot.Fault!);
+            if (verdict.LogDir != null && !MatchesLogDir(verdict.LogDir))
+                return Terminal.Unverified("foreign-verdict-log-directory");
+            return Terminal.From(verdict);
         }
 
-        private int? ReadCommissionExit()
+        private bool MatchesLogDir(string? directory)
         {
-            var path = files.Path.Combine(_taskDir, CommissionExit);
-            var stamp = StampIfPresent(files, path);
-            if (stamp == null) return null;
-            using var stream = OpenSharedRead(files, path);
-            if (stream.Length > 32) throw new InvalidDataException(path + ": invalid supervisor exit code.");
-            using var reader = new StreamReader(stream);
-            var text = reader.ReadToEnd().Trim();
-            VerifyStamp(path, stamp);
-            if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var code))
-                throw new InvalidDataException(path + ": invalid supervisor exit code.");
-            return code;
+            try
+            {
+                var canonical = WatchQualVerdict.CanonicalDirectory(files, directory);
+                return canonical != null && canonical == directory && OperatorRcStatus.SamePath(files, canonical, logDir);
+            }
+            catch (Exception error) when (WatchQualVerdict.StorageError(error)) { return false; }
         }
 
-        private static Terminal ReadVerdict(JsonElement record, string path, int? commission)
+        private static bool Stopped(JsonElement? owner, NightlyHost host) =>
+            QualificationSupervision.Observe(owner, host).Status is "absent" or "reused";
+
+        private LegacySnapshot ReadLegacy()
         {
-            var abort = InvariantReason(record, path);
-            if (abort != null) return new Terminal(0, false, false, abort);
-            var exitCode = Member(record, "exitCode");
-            if (Time(Member(record, "completedAt")) == null
-                || Member(record, "testsPassed") is not { } tests || !IsBool(tests)
-                || Member(record, "coverageComplete") is not { } coverage || !IsBool(coverage)
-                || (exitCode == null && commission == null)
-                || (exitCode != null && (exitCode.Value.ValueKind != JsonValueKind.Number || !exitCode.Value.TryGetInt32(out _))))
-                throw new InvalidDataException(path + ": invalid terminal qualification verdict.");
-            var exit = commission ?? exitCode!.Value.GetInt32();
-            return new Terminal(exit, tests.GetBoolean(), coverage.GetBoolean());
+            var path = files.Path.Combine(logDir, "summary.json");
+            try
+            {
+                var stamp = StampIfPresent(files, path);
+                if (stamp != null)
+                {
+                    using var summary = ReadLargeRecord(path, stamp);
+                    NoRepeatedKeys(summary.RootElement);
+                    return new(summary.RootElement.Clone(), true);
+                }
+                var state = Read(files, files.Path.Combine(_taskDir, OwnState));
+                if (state.Ok) return new(state.Record, Present(Member(state.Record, "completedAt")));
+                return state.Status == "missing" ? new(null, false) : new(null, true, "unreadable-run-verdict");
+            }
+            catch (Exception error) when (WatchQualVerdict.StorageError(error) || error is JsonException)
+            {
+                return new(null, true, "unreadable-run-verdict");
+            }
         }
 
-        private static string? InvariantReason(JsonElement record, string path)
+        private static T? Observe<T>(Func<T?> read, string name, List<string> errors) where T : class
         {
-            var reasons = Member(record, "reasons");
-            if (!Present(reasons)) return null;
-            if (reasons!.Value.ValueKind != JsonValueKind.Array || reasons.Value.EnumerateArray().Any(reason => !IsString(reason)))
-                throw new InvalidDataException(path + ": invalid reasons array.");
-            return reasons.Value.EnumerateArray().Select(reason => reason.GetString()!)
-                .FirstOrDefault(reason => reason.StartsWith("repository-invariant-", StringComparison.Ordinal));
+            try { return read(); }
+            catch (Exception error) when (WatchQualVerdict.StorageError(error) || error is XmlException or System.Xml.XPath.XPathException)
+            {
+                errors.Add(name + ": " + error.Message);
+                return null;
+            }
         }
 
         private JsonDocument ReadLargeRecord(string path, string stamp)
@@ -482,7 +598,7 @@ namespace Antiphon.Nightly
             var runId = StringField(record, "runId");
             if (runId != schedule.RunId)
                 throw new InvalidDataException(path + ": expected runId " + schedule.RunId + ", got " + (runId ?? "missing or invalid") + ".");
-            if (schedule.Attempt != null && StringField(record, "attempt") is { } attempt && attempt != schedule.Attempt)
+            if (schedule.Attempt != null && Member(record, "attempt") is { } attempt && WatchQualKey.ReadAttempt(attempt) != schedule.Attempt)
                 throw new InvalidDataException(path + ": attempt differs from dispatch schedule.");
         }
 
@@ -490,7 +606,7 @@ namespace Antiphon.Nightly
         {
             var suite = StringField(record, "suite");
             var chunk = StringField(record, "chunk");
-            if (suite == null || chunk == null || !SuiteName.IsMatch(suite) || !ChunkName.IsMatch(chunk))
+            if (suite == null || chunk == null || !WatchQualKey.SuiteName.IsMatch(suite) || !WatchQualKey.ChunkName.IsMatch(chunk))
                 throw new InvalidDataException(path + ": invalid suite or chunk identity.");
             return new Chunk(suite, chunk);
         }

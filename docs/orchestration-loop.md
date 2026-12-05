@@ -950,8 +950,10 @@ The overnight "rc batch" procedure, as practised 2026-10-24, repairs completed
    Arm `scripts/antiphon watch-qual --follow --log-dir <run> --timing-root <timing>
    --heartbeat <heartbeat.json> --state-file <scratch/qual-follow.json>
    --heartbeat-minutes 2 --timeout-minutes 28` on the supervisor's host. Use the
-   same state path across Monitor re-arms for this run. Read `FAIL` and its `TEST`
-   lines together, and investigate `POLLERR` before relying on that observation.
+   same state path across Monitor re-arms for this run and attempt. Read `FAIL`
+   and its `TEST` lines together. `UNVERIFIED` means the observer could not bind
+   terminal evidence to this attempt. Read the qualification's own TRX,
+   verdict and process exit for release decisions.
    This retires `watch-rc-filtered.ps1`. The [rc qualification skill](../.claude/skills/antiphon-rc-qualification/SKILL.md#numbered-operating-procedure)
    gives the event and exit-code contract.
 2. **Dispatch on each failing group.** As soon as a group finishes with failures or a
