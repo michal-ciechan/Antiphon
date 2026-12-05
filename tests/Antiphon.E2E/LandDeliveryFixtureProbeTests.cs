@@ -49,7 +49,7 @@ public class LandDeliveryFixtureProbeTests
             timeout.Message.ShouldNotContain(privatePayload);
             timeout.InnerException.ShouldBeOfType<TimeoutException>().Message.ShouldBe("queue-committed-before-wakeup");
         }
-        finally { Directory.Delete(f.Root, recursive: true); }
+        finally { ReadOnlyDirectory.Delete(f.Root); }
     }
 
     [Test]
