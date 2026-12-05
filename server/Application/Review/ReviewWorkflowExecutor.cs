@@ -757,18 +757,28 @@ public sealed class ReviewWorkflowExecutor(
 
     private static async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct, ReviewNodeExecution? renderedExecution = null)
     {
+        var render = renderedExecution is null ? null : StageTemplateRender(walk, renderedExecution);
         await walk.SaveOwnedAsync(ct);
-        if (renderedExecution is not null && walk.TemplateRender is { } render
-            && walk.Services.GetService<IReviewArtifactStore>() is { Enabled: true } artifactStore
-            && walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText != true)
-        {
-            var snapshot = ReviewWalk.ToJson(render);
-            if (System.Text.Encoding.UTF8.GetByteCount(snapshot) <= artifactStore.MaxBytes)
-                await artifactStore.WriteAsync(ReviewArtifactLocation.For(walk.Run, renderedExecution), 1,
-                    ReviewArtifactParts.TemplateRender, snapshot, ct);
-        }
+        if (render is { } artifact)
+            await artifact.Store.WriteAsync(artifact.Location, artifact.Attempt, ReviewArtifactParts.TemplateRender, artifact.Text, ct);
         await CaptureEvalStateAsync(walk, ct);
         await PublishAsync(walk, ct);
+    }
+
+    private static (IReviewArtifactStore Store, ReviewArtifactLocation Location, int Attempt, string Text)?
+        StageTemplateRender(ReviewWalk walk, ReviewNodeExecution execution)
+    {
+        if (walk.TemplateRender is not { } render
+            || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } store
+            || walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true)
+            return null;
+        var text = ReviewWalk.ToJson(render);
+        if (System.Text.Encoding.UTF8.GetByteCount(text) > store.MaxBytes)
+            return null;
+        var artifact = ReviewTemplateRenderArtifact.Create(execution.Id, walk.Claim, text);
+        return artifact.TryStoreOn(execution)
+            ? (store, artifact.Locate(ReviewArtifactLocation.For(walk.Run, execution)), artifact.Attempt, text)
+            : null;
     }
 
     private static async Task CaptureEvalStateAsync(ReviewWalk walk, CancellationToken ct)

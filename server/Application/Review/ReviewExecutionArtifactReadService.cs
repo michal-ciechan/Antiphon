@@ -1,6 +1,8 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
@@ -141,9 +143,11 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     internal async Task<string?> ReadTemplateRenderAsync(Guid runId, Guid executionId, CancellationToken ct)
     {
         var execution = await FindAsync(runId, executionId, ct);
-        return !Exclude && artifacts.Enabled
-            ? await artifacts.ReadAsync(execution.Location, 1, ReviewArtifactParts.TemplateRender, ct)
-            : null;
+        if (Exclude || !artifacts.Enabled || ReviewTemplateRenderArtifact.Read(execution.OutputJson) is not { } identity
+            || identity.Name == Guid.Empty || identity.Name == executionId)
+            return null;
+        var text = await artifacts.ReadAsync(identity.Locate(execution.Location), identity.Attempt, ReviewArtifactParts.TemplateRender, ct);
+        return text is not null && identity.Digest == ReviewTemplateRenderArtifact.Hash(text) ? text : null;
     }
 
     public async Task<ReviewExecutionSummaryPageDto> ReadPageAsync(Guid runId, Guid executionId, string part, int? attempt,
@@ -294,4 +298,47 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
 
     private static Guid TaskId(ReviewExecutionRef execution, int attempt) =>
         ReviewPackTaskIdentity.ForAttempt(execution.RunId, execution.Iteration, execution.ItemKey!, execution.Id, attempt);
+}
+
+internal sealed record ReviewTemplateRenderArtifact(Guid Name, int Attempt, string Digest)
+{
+    private const string OutputKey = "templateRenderArtifact";
+
+    internal static ReviewTemplateRenderArtifact Create(Guid executionId, ReviewIterationClaim claim, string text)
+    {
+        const int attempt = 1;
+        // Derive a storage name from the execution, render attempt and the claim that produced it.
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes($"{executionId:N}/{attempt}/{claim.IterationId:N}/{claim.Version}"));
+        return new(new Guid(key.AsSpan(0, 16)), attempt, Hash(text));
+    }
+
+    internal ReviewArtifactLocation Locate(ReviewArtifactLocation execution) => execution with { ExecutionId = Name };
+
+    internal bool TryStoreOn(ReviewNodeExecution execution)
+    {
+        if (JsonNode.Parse(execution.OutputJson ?? "{}") is not JsonObject output)
+            return false;
+        output[OutputKey] = JsonSerializer.SerializeToNode(this, ReviewWalk.Json);
+        execution.OutputJson = ReviewWalk.ToJson(output);
+        return true;
+    }
+
+    internal static ReviewTemplateRenderArtifact? Read(string? output)
+    {
+        if (output is null)
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(output);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty(OutputKey, out var artifact)
+                ? artifact.Deserialize<ReviewTemplateRenderArtifact>(ReviewWalk.Json) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

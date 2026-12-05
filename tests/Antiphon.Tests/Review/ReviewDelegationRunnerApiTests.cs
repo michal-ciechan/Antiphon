@@ -804,6 +804,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         await old;
         (await world.CategoriseArtifactAsync()).ShouldBe(artifact, id + " retain the winning execution's render");
         (await world.ReadAsync()).AssertSame(winner, id);
+        await world.ReplaceCommittedCategoriseArtifactAsync("different bytes at the winning artifact name");
+        (await world.CategoriseArtifactAsync()).ShouldBeNull(id + " a digest mismatch must withhold the render");
     }
 
     [Test]
@@ -1438,8 +1440,23 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         {
             var run = await db.ReviewRuns.AsNoTracking().Include(row => row.Subject).SingleAsync(row => row.Id == Id, Token);
             var execution = await CategoriseExecutionAsync(db);
-            await _host.Services.GetRequiredService<IReviewArtifactStore>().WriteAsync(
-                ReviewArtifactLocation.For(run, execution), 1, ReviewArtifactParts.TemplateRender, text, Token);
+            var store = _host.Services.GetRequiredService<IReviewArtifactStore>();
+            var legacy = ReviewArtifactLocation.For(run, execution);
+            await store.WriteAsync(legacy, 1, ReviewArtifactParts.TemplateRender, text, Token);
+            (await store.ReadAsync(legacy, 1, ReviewArtifactParts.TemplateRender, Token)).ShouldBe(text, _case);
+            return execution.Id;
+        });
+
+        public Task ReplaceCommittedCategoriseArtifactAsync(string text) => InDbAsync(async db =>
+        {
+            var run = await db.ReviewRuns.AsNoTracking().Include(row => row.Subject).SingleAsync(row => row.Id == Id, Token);
+            var execution = await CategoriseExecutionAsync(db);
+            var artifact = ReviewTemplateRenderArtifact.Read(execution.OutputJson).ShouldNotBeNull(_case);
+            artifact.Name.ShouldNotBe(execution.Id, _case);
+            var location = artifact.Locate(ReviewArtifactLocation.For(run, execution));
+            var store = _host.Services.GetRequiredService<IReviewArtifactStore>();
+            await store.WriteAsync(location, artifact.Attempt, ReviewArtifactParts.TemplateRender, text, Token);
+            (await store.ReadAsync(location, artifact.Attempt, ReviewArtifactParts.TemplateRender, Token)).ShouldBe(text, _case);
             return execution.Id;
         });
 
