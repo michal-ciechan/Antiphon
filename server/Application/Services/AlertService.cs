@@ -108,7 +108,10 @@ public sealed class AlertService : IAlertService
         return true;
     }
 
-    private Alert CreateAlert(AlertRaise raise, Guid id)
+    private Alert CreateAlert(AlertRaise raise, Guid id) =>
+        CreateAlert(raise, id, _timeProvider.GetUtcNow().UtcDateTime);
+
+    internal static Alert CreateAlert(AlertRaise raise, Guid id, DateTime createdAt)
     {
         // Clipped BEFORE the write, not caught after it (CARD-0205). A detail too long for its
         // column used to fail the insert outright, and because the catch below only logs, the alert
@@ -126,10 +129,12 @@ public sealed class AlertService : IAlertService
             Detail = ColumnText.ClipOrNull(raise.Detail, Alert.DetailMaxLength),
             DedupKey = ColumnText.Clip(
                 raise.DedupKey ?? $"{raise.Source}:{raise.Title}", Alert.DedupKeyMaxLength),
-            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
+            CreatedAt = createdAt,
         };
 
     }
+
+    internal Task PublishPersistedAsync(Alert alert, CancellationToken ct) => PublishAsync(alert, ct, route: false);
 
     private async Task PublishAsync(Alert alert, CancellationToken ct, bool route = true)
     {

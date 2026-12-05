@@ -7,8 +7,10 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -60,18 +62,20 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task C2126_Pending_disk_escalation_retries_through_partial_recovery()
     {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         var (host, peer, time, cache, bus, _) = await SetupAsync();
         await using (host)
         await using (peer)
         {
-            var alerts = new DiskAlertIntake();
-            using var services = new ServiceCollection().AddSingleton<IAlertService>(alerts).BuildServiceProvider();
+            var options = TestDbFixture.CreateDbContextOptions(database.ConnectionString);
+            var alerts = new DiskAlertIntake(options);
+            await using var services = DiskAlertServices(options, time, alerts);
             var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
             {
                 Runners = new() { [host.AllowedRunnerId] = "/work" },
                 WarnFreeGiB = 60,
             }), time);
-            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+            using var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
             const long giB = 1L << 30;
@@ -98,7 +102,7 @@ public sealed class HostStatsPollServiceTests
             alerts.Attempts.Count.ShouldBe(3, "an accepted Warning cannot suppress a pending Error");
             alerts.Attempts[2].ShouldBe(escalation);
             alerts.AcceptError = true;
-            time.Advance(TimeSpan.FromSeconds(5));
+            time.Advance(TimeSpan.FromSeconds(10));
             await poll.TickOnceAsync();
             alerts.Attempts[3].ShouldBe(escalation);
 
@@ -113,19 +117,22 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task C2126_Volume_escalations_survive_another_volumes_pending_warning()
     {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         var (host, peer, time, cache, bus, _) = await SetupAsync();
         await using (host)
         await using (peer)
         {
-            var intake = new DiskAlertIntake { AcceptWarning = false };
-            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var options = TestDbFixture.CreateDbContextOptions(database.ConnectionString);
+            var intake = new DiskAlertIntake(options) { AcceptWarning = false };
+            await using var services = DiskAlertServices(options, time, intake);
+            await using var verify = new AppDbContext(options);
             var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
             {
                 Runners = new() { [host.AllowedRunnerId] = "/work" },
                 WarnFreeGiB = 60,
                 IncludeRootAndTemp = true,
             }), time);
-            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+            using var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
             const long giB = 1L << 30;
@@ -150,39 +157,56 @@ public sealed class HostStatsPollServiceTests
             tempFree = 10;
             time.Advance(TimeSpan.FromSeconds(5));
             await poll.TickOnceAsync();
-            var tempCritical = intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical).ShouldHaveSingleItem();
-            tempCritical.Raise.Detail!.ShouldStartWith("/tmp has 10 GiB free");
+            var tempCritical = await verify.Alerts.AsNoTracking().SingleAsync(alert => alert.Severity == AlertSeverity.Critical);
+            tempCritical.Detail!.ShouldStartWith("/tmp has 10 GiB free");
             intake.Attempts.Count(attempt => attempt == warning).ShouldBe(2);
 
             workFree = 9;
-            time.Advance(TimeSpan.FromSeconds(5));
+            time.Advance(TimeSpan.FromSeconds(10));
             await poll.TickOnceAsync();
-            var workCritical = intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical
-                && attempt != tempCritical).ShouldHaveSingleItem();
-            workCritical.Raise.Detail!.ShouldStartWith("/work has 9 GiB free");
+            var workCritical = await verify.Alerts.AsNoTracking().SingleAsync(alert =>
+                alert.Severity == AlertSeverity.Critical && alert.Id != tempCritical.Id);
+            workCritical.Detail!.ShouldStartWith("/work has 9 GiB free");
             workCritical.Id.ShouldNotBe(tempCritical.Id);
-            intake.Attempts.Count(attempt => attempt == tempCritical).ShouldBe(1);
+            (await verify.WorkspaceDiskAlertStates.CountAsync(state =>
+                state.Severity == AlertSeverity.Critical && state.PendingAlertId != null)).ShouldBe(2);
             intake.Attempts.Count(attempt => attempt == warning).ShouldBe(3);
         }
     }
 
-    private sealed class DiskAlertIntake : IAlertService
+    private static ServiceProvider DiskAlertServices(DbContextOptions<AppDbContext> options, TimeProvider time,
+        DiskAlertIntake intake) => new ServiceCollection()
+        .AddScoped(_ => new AppDbContext(options))
+        .AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>()
+        .AddScoped<IAlertStore, AlertStore>()
+        .AddScoped<IUnitOfWork, EfUnitOfWork>()
+        .AddScoped<AlertService>()
+        .AddSingleton<IAlertRouter>(intake)
+        .AddSingleton<IEventBus, MockEventBus>()
+        .AddSingleton(time)
+        .AddSingleton(Options.Create(new AlertsSettings()))
+        .AddLogging()
+        .BuildServiceProvider();
+
+    private sealed class DiskAlertIntake(DbContextOptions<AppDbContext> options) : IAlertRouter
     {
         public bool AcceptError { get; set; }
         public bool AcceptWarning { get; set; } = true;
         public List<(Guid Id, AlertRaise Raise)> Attempts { get; } = [];
 
-        public Task RaiseAsync(AlertRaise alert, CancellationToken ct) => throw new InvalidOperationException();
+        public async Task RouteAsync(Guid alertId, CancellationToken ct) => _ = await TryRouteAsync(alertId, ct);
 
-        public Task<bool> TryRaiseAsync(Guid id, AlertRaise alert, CancellationToken ct)
+        public async Task<bool> TryRouteAsync(Guid id, CancellationToken ct)
         {
-            Attempts.Add((id, alert));
-            return Task.FromResult(alert.Severity switch
+            await using var db = new AppDbContext(options);
+            var alert = await db.Alerts.AsNoTracking().SingleAsync(row => row.Id == id, ct);
+            Attempts.Add((id, new AlertRaise(alert.Severity, alert.Source, alert.Title, alert.Detail, alert.DedupKey)));
+            return alert.Severity switch
             {
                 AlertSeverity.Warning => AcceptWarning,
                 AlertSeverity.Error => AcceptError,
                 _ => true,
-            });
+            };
         }
     }
 

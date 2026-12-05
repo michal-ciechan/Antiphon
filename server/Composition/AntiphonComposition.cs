@@ -924,7 +924,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<SessionHealthStateStore>();
         builder.Services.AddScoped<IAlertStore, AlertStore>();
         builder.Services.AddScoped<IAlertStore, AlertStore>();
-        builder.Services.AddScoped<IAlertService, AlertService>();
+        builder.Services.AddScoped<AlertService>();
+        builder.Services.AddScoped<IAlertService>(sp => sp.GetRequiredService<AlertService>());
+        builder.Services.AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertRouter, ChannelAlertRouter>();
         builder.Services.AddScoped<IChannelAlertStore, ChannelAlertStore>();
         builder.Services.AddScoped<AlertDigestFlusher>();
