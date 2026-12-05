@@ -46,6 +46,11 @@ internal sealed class CleanSdkEnvironment
         _environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         _environment["DOTNET_NOLOGO"] = "1";
         _environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
+        // The SDK's first run with a new DOTNET_CLI_HOME otherwise adds <home>\.dotnet\tools to the user's
+        // persistent PATH (the Windows registry); DOTNET_SKIP_FIRST_TIME_EXPERIENCE no longer stops that. Every
+        // clean row left one entry behind until cmd.exe's 8191-character PATH limit broke dotnet and npx.
+        _environment["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false";
+        _environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
         _environment["DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE"] = "true";
         _environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
         // CLR diagnostic sockets and compiler servers cannot outlive the row in its owned output.
