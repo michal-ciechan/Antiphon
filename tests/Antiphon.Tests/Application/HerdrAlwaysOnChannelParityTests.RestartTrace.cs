@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
@@ -12,7 +13,9 @@ namespace Antiphon.Tests.Application;
 public partial class HerdrAlwaysOnChannelParityTests
 {
     [Test]
-    public async Task Missing_session_after_second_restart_reports_prior_sidecar_retirement()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Missing_session_after_second_restart_reports_prior_sidecar_retirement(bool captureThrows)
     {
         var logs = Directory.CreateTempSubdirectory("antiphon-herdr-restart-").FullName;
         try
@@ -47,20 +50,47 @@ public partial class HerdrAlwaysOnChannelParityTests
                 SocketPath = fake.EndpointPath,
             }));
             await using var runner = new DirectSessionRunnerClient(logs, herdrClient: client);
-            var trace = new HerdrRestartTrace(runner, fake, logs, sessionId);
+            var captureAttempts = 0;
+            var trace = new HerdrRestartTrace(runner, fake, logs, sessionId, beforeCapture: () =>
+            {
+                captureAttempts++;
+                if (captureThrows)
+                    throw new InvalidOperationException("Injected trace capture failure");
+            });
 
-            await trace.RestartAsync("first restart");
-            (await runner.ListAsync(CancellationToken.None)).ShouldHaveSingleItem().Status.ShouldBe("Exited");
+            await Should.NotThrowAsync(() => trace.RestartAsync("first restart"),
+                "diagnostic capture cannot interrupt a successful restart");
+            var retired = (await runner.ListAsync(CancellationToken.None)).ShouldHaveSingleItem();
+            retired.Status.ShouldBe("Exited");
+            retired.ExitReason.ShouldBe(AgentExitReason.HerdrRestartPresumedDead);
             File.Exists(HerdrPaneSidecar.PathFor(logs, sessionId)).ShouldBeFalse();
             HerdrLastPane.TryLoad(HerdrLastPane.PathFor(logs, sessionId)).ShouldNotBeNull();
 
             await trace.RestartAsync("second restart");
+            // Keep the real pane first and make the diagnostic tail large enough to truncate.
+            fake.SeedTab(workspace.WorkspaceId, new string('\u754c', 10_000));
             var error = await Should.ThrowAsync<KeyNotFoundException>(() => trace.GetAsync());
-            error.Message.ShouldContain($"first restart after: runner=[{sessionId:D}:Exited:HerdrRestartPresumedDead");
-            error.Message.ShouldContain("second restart after: runner=[] sidecar=missing");
-            error.Message.ShouldContain("last-pane=HerdrRestartPresumedDead");
-            error.Message.ShouldContain("PredictionMarkets/Orch/Standing (w1:p1)");
-            error.InnerException.ShouldBeOfType<KeyNotFoundException>();
+            error.Message.ShouldBe($"Session '{sessionId}' was not found.");
+            error.InnerException.ShouldBeNull();
+            error.StackTrace.ShouldNotBeNull().ShouldContain("SessionRunnerRuntime.GetAsync");
+            captureAttempts.ShouldBe(1, "capture runs only for the failed lookup");
+
+            var output = TestContext.Current!.Output.GetStandardOutput();
+            if (captureThrows)
+            {
+                output.ShouldNotContain("Herdr restart trace");
+                return;
+            }
+
+            output.ShouldContain("Herdr restart trace");
+            var diagnostic = output[output.IndexOf("Herdr restart trace", StringComparison.Ordinal)..].TrimEnd();
+            diagnostic.ShouldContain("first restart completed");
+            diagnostic.ShouldContain("second restart completed");
+            diagnostic.ShouldContain("runner=[] sidecar=missing");
+            diagnostic.ShouldContain("last-pane=HerdrRestartPresumedDead");
+            diagnostic.ShouldContain("PredictionMarkets/Orch/Standing (w1:p1)");
+            diagnostic.ShouldEndWith("[truncated]");
+            System.Text.Encoding.UTF8.GetByteCount(diagnostic).ShouldBeLessThanOrEqualTo(4096);
         }
         finally
         {
@@ -69,7 +99,8 @@ public partial class HerdrAlwaysOnChannelParityTests
     }
 
     private sealed class HerdrRestartTrace(
-        DirectSessionRunnerClient runner, FakeHerdrServer fake, string logs, Guid sessionId)
+        DirectSessionRunnerClient runner, FakeHerdrServer fake, string logs, Guid sessionId,
+        Action? beforeCapture = null)
     {
         private readonly List<string> _transitions = [];
 
@@ -104,6 +135,7 @@ public partial class HerdrAlwaysOnChannelParityTests
 
         private async Task CaptureAsync(string phase)
         {
+            beforeCapture?.Invoke();
             var sessions = await runner.ListAsync(CancellationToken.None);
             var entries = sessions.Select(s => $"{s.SessionId:D}:{s.Status}:{s.ExitReason}(generation={s.AcceptedStartedAt:O})");
             var path = HerdrPaneSidecar.PathFor(logs, sessionId);
