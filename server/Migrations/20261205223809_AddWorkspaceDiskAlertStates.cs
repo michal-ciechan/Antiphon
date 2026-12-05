@@ -60,8 +60,20 @@ namespace Antiphon.Server.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            throw new NotSupportedException(
-                "Keep the expanded schema when rolling back the server. Dropping it would lose pending disk alerts.");
+            // Disposable migration fixtures can rewind an empty database. Hold the lock through
+            // the check and drop so a concurrent writer cannot create state after the check.
+            migrationBuilder.Sql("""
+                LOCK TABLE "WorkspaceDiskAlertStates" IN ACCESS EXCLUSIVE MODE;
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM "WorkspaceDiskAlertStates") THEN
+                        RAISE EXCEPTION USING ERRCODE = '55000',
+                            MESSAGE = 'Keep the expanded schema when rolling back a populated disk alert ledger.';
+                    END IF;
+                END;
+                $$;
+                """);
+            migrationBuilder.DropTable(name: "WorkspaceDiskAlertStates");
         }
     }
 }
