@@ -446,14 +446,22 @@ public sealed class ReviewService(
         }
     }
 
-    private Task<int> RetireNodesAsync(IQueryable<ReviewNodeExecution> retiring, string summary, DateTime now, CancellationToken ct) =>
-        ReviewOutboxCapture.UpdateNodesAsync(db, retiring, kafkaEvents?.Value.Enabled == true,
+    private Task<int> RetireNodesAsync(IQueryable<ReviewNodeExecution> retiring, string summary, DateTime now, CancellationToken ct)
+    {
+        // Refresh may have already completed a wait or retired a gate in this transaction.
+        // The tracked save captures those transitions once.
+        var staged = db.ChangeTracker.Entries<ReviewNodeExecution>()
+            .Where(entry => entry.Property(node => node.Status).IsModified
+                && entry.Entity.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Skipped)
+            .Select(entry => entry.Entity.Id).ToArray();
+        return ReviewOutboxCapture.UpdateNodesAsync(db, retiring.Where(node => !staged.Contains(node.Id)), kafkaEvents?.Value.Enabled == true,
             nodes => nodes.ExecuteUpdateAsync(update => update
                 .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
                 .SetProperty(node => node.Outcome, node => node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                     ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
                 .SetProperty(node => node.CompletedAt, now)
                 .SetProperty(node => node.Summary, summary), ct), ct);
+    }
 
     private async Task<bool> LockObservedIterationAsync(Guid runId, Guid iterationId, ReviewRunStatus? expected,
         Guid? waitingNodeId, CancellationToken ct)

@@ -990,8 +990,6 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             foreach (var service in services.Where(service => service.ServiceType == typeof(IHostedService)
                 && service.ImplementationType?.Name == "ReviewKafkaEventPublisher").ToArray())
                 services.Remove(service);
-            services.RemoveAll<TimeProvider>();
-            services.AddSingleton<TimeProvider>(Clock);
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(Cuts));
             services.RemoveAll<IReviewAgentRunner>();
             services.AddScoped<IReviewAgentRunner>(provider =>
@@ -1004,7 +1002,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
                 options.BootstrapServers = "127.0.0.1:1";
                 options.Topic = "review-parking-fixture";
             });
-            ConfigureLocalDelegation(services, checkout);
+            ConfigureLocalDelegation(services, checkout, SessionRunner);
         }
     }
 
@@ -1081,11 +1079,13 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         public Task<int> Pass(string actor, CancellationToken? ct = null, bool fresh = false) => Act(actor, async () =>
         {
-            var executor = _host.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
             if (!fresh)
+            {
+                using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(_host.Services, _host.Clock);
                 return await executor.RunPendingAsync(ct ?? Token);
+            }
             await using var restarted = _host.Restart();
-            var freshExecutor = restarted.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single();
+            using var freshExecutor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(restarted.Services, restarted.Clock);
             return await freshExecutor.RunPendingAsync(ct ?? Token);
         });
 
@@ -1227,9 +1227,11 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             queued.Status.ShouldBe(ReviewRunStatus.Queued, id);
             var first = Cuts.Arm("first-claim", "claim-update");
             var second = Cuts.Arm("second-claim", "claim-update");
-            Task<ReviewIterationClaim?> Claim(string actor) => Act(actor, () => InDbAsync(db =>
-                _host.Services.GetServices<IHostedService>().OfType<ReviewWorkflowExecutor>().Single()
-                    .ClaimAsync(db, Id, emitEvents: false, Token)));
+            Task<ReviewIterationClaim?> Claim(string actor) => Act(actor, () => InDbAsync(async db =>
+            {
+                using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(_host.Services, _host.Clock);
+                return await executor.ClaimAsync(db, Id, emitEvents: false, Token);
+            }));
             var one = Claim("first-claim");
             var two = Claim("second-claim");
             await ReachAsync(first, one);
@@ -1744,7 +1746,7 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             base.ApplyTestOverrides(services);
             DisableBackgroundDispatch(services);
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(cut));
-            ConfigureLocalDelegation(services, checkout);
+            ConfigureLocalDelegation(services, checkout, SessionRunner);
         }
     }
 
@@ -1757,8 +1759,10 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             services.Remove(service);
     }
 
-    private static void ConfigureLocalDelegation(IServiceCollection services, string checkout)
+    private static void ConfigureLocalDelegation(IServiceCollection services, string checkout, ISessionRunnerClient runner)
     {
+        services.RemoveAll<ISessionRunnerDirectory>();
+        services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(runner));
         services.PostConfigure<ReviewAgentSettings>(settings => settings.Runner = "local");
         services.PostConfigure<SupervisionSettings>(settings => settings.CapacityRecovery.Enabled = false);
         services.PostConfigure<DelegationSettings>(settings =>

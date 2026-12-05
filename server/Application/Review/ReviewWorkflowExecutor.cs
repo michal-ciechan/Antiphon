@@ -689,8 +689,11 @@ public sealed class ReviewWorkflowExecutor(
                 .Where(n => n.RunId == claim.RunId && n.Iteration == claim.Iteration && n.ItemKey == null)
                 .OrderByDescending(n => n.Sequence).ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
                 .FirstOrDefaultAsync(ct);
-            if (frontier?.Status == ReviewNodeStatus.Running)
-                frontier.Status = ReviewNodeStatus.Pending;
+            // A cancellation after a node committed its result leaves the lease intact.
+            // Release returns only persisted work that is still running.
+            if (frontier?.Status != ReviewNodeStatus.Running)
+                return;
+            frontier.Status = ReviewNodeStatus.Pending;
             var run = await db.ReviewRuns.SingleAsync(row => row.Id == claim.RunId, ct);
             run.Status = ReviewRunStatus.Queued;
             run.WaitingOn = ReviewWaitingOn.Bot;
