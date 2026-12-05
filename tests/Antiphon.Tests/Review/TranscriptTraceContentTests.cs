@@ -48,12 +48,19 @@ public sealed class TranscriptTraceContentTests
         json.ShouldNotContain("sk-0123456789abcdef");
         TranscriptContent.RedactJson("not json ghp_" + new string('c', 30)).ShouldBe("not json ghp_***");
 
-        // A secret straddling the cut point is redacted whole first, so neither half survives.
+        // A secret straddling the cut point is redacted whole first, so neither half survives. The head keeps 40 of 60
+        // characters, so the cut lands 16 characters into the token; the space ends the token (the PAT pattern is greedy
+        // over letters and digits) so the redacted text stays well over the limit and is still cut.
         var options = TranscriptTraceOptions.On with { ValueLimit = 60 };
-        var long_ = new string('x', 35) + pat + new string('y', 200);
+        var long_ = new string('x', 20) + pat + " " + new string('y', 200);
         var capped = TranscriptContent.Prepare(options, long_)!.Value;
         capped.Truncated.ShouldBeTrue();
+        capped.Text.ShouldContain(TranscriptContent.Marker);
+        capped.Text.ShouldStartWith(new string('x', 20) + "ghp_***");
+        capped.Text.ShouldNotContain("ghp_a");
         capped.Text.ShouldNotContain(new string('a', 10));
+        // Cutting first would leave a head fragment too short for the PAT pattern, and it would leak.
+        TranscriptContent.Redact(TranscriptContent.Cap(long_, 60).Text).ShouldContain("ghp_" + new string('a', 16));
     }
 
     [Test]
