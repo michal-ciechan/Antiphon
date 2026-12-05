@@ -28,8 +28,13 @@ public partial class StandingSessionSwitchConcurrencyTests
             s => s.AddDbContext<AppDbContext>(b => b.AddInterceptors(gate)), adapter);
         await f.SeedAsync();
         gate.AgentId = f.Agent.Id;
-        adapter.OnSubmitted = body => BridgeQueueHarness.InsertEntryAsync(
-            adapter.StartedSessionId!.Value, TranscriptKinds.UserPrompt, body);
+        adapter.RegisterOnStart = f.Harness.Provider.GetRequiredService<AgentSessionRuntime>();
+        adapter.OnSubmitted = async body =>
+        {
+            var sessionId = adapter.StartedSessionId!.Value;
+            await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.UserPrompt, body);
+            await BridgeQueueHarness.InsertEntryAsync(sessionId, TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        };
 
         var start = f.StartAsync(new(Fresh: true, Prompt: prompt));
         try
