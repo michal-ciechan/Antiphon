@@ -232,14 +232,14 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/TaskSupervisionNoticeWriter.cs` | open |
 | `server/Application/Services/TaskWorkspaceContext.cs` | claimed: top d48 |
 | `server/Application/Services/TerminalTaskResidue.cs` | open |
-| `server/Application/Services/TrackerBidirectionalSyncService.cs` | open |
-| `server/Application/Services/TrackerCardStatePushService.cs` | open |
-| `server/Application/Services/TrackerTokenResolver.cs` | open |
-| `server/Application/Services/TranscriptBindingIncidentService.cs` | open |
-| `server/Application/Services/WatchdogService.cs` | open |
-| `server/Application/Services/WorkflowEngine.cs` | open |
-| `server/Application/Services/WorkflowTemplateService.cs` | open |
-| `server/Application/Services/WorkspaceUseAdmission.cs` | open |
-| `server/Application/Services/WorktreeHealthService.cs` | open |
+| `server/Application/Services/TrackerBidirectionalSyncService.cs` | claimed: bottom z01 |
+| `server/Application/Services/TrackerCardStatePushService.cs` | claimed: bottom z01 |
+| `server/Application/Services/TrackerTokenResolver.cs` | claimed: bottom z01 |
+| `server/Application/Services/TranscriptBindingIncidentService.cs` | claimed: bottom z01 |
+| `server/Application/Services/WatchdogService.cs` | claimed: bottom z01 |
+| `server/Application/Services/WorkflowEngine.cs` | claimed: bottom z01 |
+| `server/Application/Services/WorkflowTemplateService.cs` | claimed: bottom z01 |
+| `server/Application/Services/WorkspaceUseAdmission.cs` | claimed: bottom z01 |
+| `server/Application/Services/WorktreeHealthService.cs` | claimed: bottom z01 |
 | `server/Application/Services/WorktreeRemovalEvidence.cs` | claimed: top d48 |
-| `server/Application/Services/WorktreeResidueSweepService.cs` | open |
+| `server/Application/Services/WorktreeResidueSweepService.cs` | claimed: bottom z01 |
