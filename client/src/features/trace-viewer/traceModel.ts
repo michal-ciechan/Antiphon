@@ -11,7 +11,7 @@
  * (https://github.com/evilmartians/agent-prism), Copyright 2025 Evil Martians, Yuri Mikhin, Ivan Eltsov, Gleb Stroganov,
  * Kirill Yakovenko, under the MIT License; see ./LICENSE.
  */
-import { flattenSpans, openTelemetrySpanAdapter } from '@evilmartians/agent-prism-data'
+import { openTelemetrySpanAdapter } from '@evilmartians/agent-prism-data'
 import type {
   OpenTelemetryAnyValue,
   OpenTelemetryAttribute,
@@ -402,16 +402,16 @@ export function visibleRows(roots: readonly TranscriptSpan[], expanded: Readonly
 
 /** Every span id that has children: "expand all". */
 export function expandableIds(roots: readonly TranscriptSpan[]): string[] {
-  return flattenSpans(roots).filter((span) => span.children.length > 0).map((span) => span.id)
-}
-
-/** The ids of a span's ancestors, nearest first. */
-export function ancestorIds(trace: TranscriptTrace, spanId: string): string[] {
-  const parents = new Map<string, string>()
-  for (const span of trace.spans) for (const child of span.children) parents.set(child.id, span.id)
-  const out: string[] = []
-  for (let id = parents.get(spanId); id; id = parents.get(id)) out.push(id)
-  return out
+  const ids: string[] = []
+  const stack = [...roots]
+  while (stack.length) {
+    const span = stack.pop()!
+    if (span.children.length > 0) {
+      ids.push(span.id)
+      stack.push(...span.children)
+    }
+  }
+  return ids
 }
 
 function matches(span: TranscriptSpan, needle: string): boolean {
