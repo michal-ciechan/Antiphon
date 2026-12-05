@@ -8,11 +8,12 @@ public enum HostStatsFailureKind { Transient, Offline, Unsupported }
 
 /// <summary>CARD-1677 S3: one runner's latest host sample and the server time it was first observed.</summary>
 public sealed record HostStatsSample(RunnerHostStatsDto Snapshot, DateTimeOffset ObservedAt);
-internal sealed record HostDiskStatsSample(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt);
+internal sealed record HostDiskStatsSample(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt, long AdmissionGeneration = 0);
 
 public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time)
 {
-    private sealed record Entry(RunnerHostStatsDto? Snapshot, DateTimeOffset? ObservedAt, HostStatsFailureKind? Failure);
+    private sealed record Entry(RunnerHostStatsDto? Snapshot, DateTimeOffset? ObservedAt,
+        HostStatsFailureKind? Failure, long AdmissionGeneration);
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, HostDiskStatsSample>> _diskSamples = new(StringComparer.Ordinal);
@@ -34,13 +35,14 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
             var observedAt = previous?.Snapshot?.At == dto.At
                 ? previous.ObservedAt
                 : time.GetUtcNow();
-            _entries[hostId] = new Entry(dto, observedAt, null);
+            var generation = previous?.AdmissionGeneration ?? 0;
+            _entries[hostId] = new Entry(dto, observedAt, null, generation);
             if (previous?.Snapshot?.At != dto.At && observedAt is { } at && dto.Current?.Disks is { } disks)
             {
                 if (!_diskSamples.TryGetValue(hostId, out var byPath))
                     _diskSamples[hostId] = byPath = new(StringComparer.Ordinal);
                 foreach (var disk in disks.Where(IsValidDisk))
-                    byPath[disk.Path] = new(disk, at);
+                    byPath[disk.Path] = new(disk, at, generation);
             }
         }
     }
@@ -52,7 +54,10 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
             _entries.TryGetValue(hostId, out var previous);
             if (previous?.Failure != kind)
                 _changed = true;
-            _entries[hostId] = new Entry(previous?.Snapshot, previous?.ObservedAt, kind);
+            // A partial sample can retain a recent reading. An explicit failure
+            // invalidates it for admission, including after a partial recovery.
+            var generation = (previous?.AdmissionGeneration ?? 0) + (previous?.Failure is null ? 1 : 0);
+            _entries[hostId] = new Entry(previous?.Snapshot, previous?.ObservedAt, kind, generation);
         }
     }
 
@@ -76,6 +81,24 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
     {
         lock (_gate)
             return _diskSamples.TryGetValue(hostId, out var byPath) ? byPath.Values.ToArray() : [];
+    }
+
+    internal (RunnerHostStatsDto? Snapshot, HostStatsFailureKind? Failure, IReadOnlyList<HostDiskStatsSample> Disks,
+        IReadOnlyList<string> KnownPaths) ReadAdmissionDisks(string hostId, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (!settings.Enabled || !_entries.TryGetValue(hostId, out var entry))
+                return (null, null, [], []);
+            if (!_diskSamples.TryGetValue(hostId, out var byPath))
+                return (entry.Snapshot, entry.Failure, [], []);
+            if (entry.Failure is not null)
+                return (entry.Snapshot, entry.Failure, [], byPath.Keys.ToArray());
+
+            var cutoff = now - TimeSpan.FromMilliseconds(settings.StaleAfterMs);
+            return (entry.Snapshot, null, byPath.Values.Where(sample => sample.AdmissionGeneration == entry.AdmissionGeneration
+                && sample.ObservedAt >= cutoff).ToArray(), byPath.Keys.ToArray());
+        }
     }
 
     internal static bool IsValidDisk(RunnerHostDiskDto disk) =>

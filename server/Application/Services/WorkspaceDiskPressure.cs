@@ -30,13 +30,34 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             return null;
 
         var id = RunnerRequestIntent.DisplayRunnerId(RunnerRequestIntent.CanonicalRunnerId(runnerId));
-        var published = cache.Latest(id)?.Snapshot.AdmissionVolumes;
-        var lowest = cache.LatestDisks(id)
+        var (snapshot, _, disks, _) = cache.ReadAdmissionDisks(id, time.GetUtcNow());
+        var published = snapshot?.AdmissionVolumes;
+        var lowest = disks
             .Where(sample => (published?.Contains(sample.Disk.Path, StringComparer.Ordinal)
                     ?? LegacyVolume(settings, id, sample.Disk.Path))
                 && RunnerDiskFloor.IsBelow(sample.Disk.FreeBytes, sample.Disk.TotalBytes, settings.HoldFreeGiB))
             .MinBy(sample => sample.Disk.FreeBytes);
         return lowest is null ? null : new RunnerDiskFloor(id, lowest.Disk.FreeBytes, settings.HoldFreeGiB);
+    }
+
+    internal string? AdmissionTelemetryWarning(string runnerId)
+    {
+        var settings = options.Value;
+        if (!settings.Enabled || settings.HoldFreeGiB == 0)
+            return null;
+
+        var (snapshot, failure, disks, knownPaths) = cache.ReadAdmissionDisks(runnerId, time.GetUtcNow());
+        var paths = snapshot?.AdmissionVolumes;
+        if (paths is null && !RunnerRequestIntent.IsDesktopAlias(runnerId)
+            && settings.Runners.TryGetValue(runnerId, out var root) && !string.IsNullOrWhiteSpace(root))
+            paths = [root, .. knownPaths.Where(path => path != root && LegacyVolume(settings, runnerId, path))];
+        if (paths is not { Count: > 0 })
+            return null;
+        if (failure is not null)
+            return $"probe status: {failure}";
+
+        var missing = paths.Where(path => !disks.Any(sample => string.Equals(sample.Disk.Path, path, StringComparison.Ordinal))).ToArray();
+        return missing.Length == 0 ? null : $"missing or stale readings for {string.Join(", ", missing)}";
     }
 
     internal IEnumerable<Reading> ReadAlertVolumes(string id)
