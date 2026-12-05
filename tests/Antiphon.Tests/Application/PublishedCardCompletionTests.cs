@@ -537,8 +537,8 @@ public sealed class PublishedCardCompletionTests
         public async Task<CompletePublishedCardResult> CloseWithEvidenceAsync(FakeBidirectionalTracker tracker)
         {
             await using var db = Db();
-            var push = new TrackerCardStatePushService(db,
-                new TrackerTokenResolver(db, new Antiphon.Tests.ApiKeys.FakeApiKeyProtector(),
+            var push = new TrackerCardStatePushService(new TrackerCardStatePushStore(db), new EfUnitOfWork(db),
+                new TrackerTokenResolver(new ApiKeyEnvironmentReader(db), new Antiphon.Tests.ApiKeys.FakeApiKeyProtector(),
                     NullLogger<TrackerTokenResolver>.Instance),
                 [tracker], Options.Create(new TrackerSettings()), NullLogger<TrackerCardStatePushService>.Instance,
                 TimeProvider.System);

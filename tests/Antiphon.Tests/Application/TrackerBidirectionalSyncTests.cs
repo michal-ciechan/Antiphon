@@ -1537,12 +1537,13 @@ public class TrackerBidirectionalSyncTests
         var readSync = new ExternalTrackerSyncService(
             db, [fake], eventBus, NullLogger<ExternalTrackerSyncService>.Instance);
         var tokens = new TrackerTokenResolver(
-            db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+            new ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+        var unitOfWork = new EfUnitOfWork(db);
         var push = new TrackerCardStatePushService(
-            db, tokens, [fake], Options.Create(new TrackerSettings()),
+            new TrackerCardStatePushStore(db), unitOfWork, tokens, [fake], Options.Create(new TrackerSettings()),
             pushLogger ?? NullLogger<TrackerCardStatePushService>.Instance, clock);
         return new TrackerBidirectionalSyncService(
-            db, readSync, tokens, [fake], eventBus,
+            new TrackerBidirectionalSyncStore(db), unitOfWork, readSync, tokens, [fake], eventBus,
             NullLogger<TrackerBidirectionalSyncService>.Instance, clock, push);
     }
 

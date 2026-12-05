@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -17,7 +15,8 @@ public sealed class TrackerBidirectionalSyncService
 {
     private static readonly ConcurrentDictionary<Guid, byte> RunningBoards = new();
 
-    private readonly AppDbContext _db;
+    private readonly ITrackerBidirectionalSyncStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ExternalTrackerSyncService _readSync;
     private readonly TrackerTokenResolver _tokenResolver;
     private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
@@ -35,7 +34,8 @@ public sealed class TrackerBidirectionalSyncService
     internal static void ReleaseRunning(Guid boardId) => RunningBoards.TryRemove(boardId, out _);
 
     public TrackerBidirectionalSyncService(
-        AppDbContext db,
+        ITrackerBidirectionalSyncStore store,
+        IUnitOfWork unitOfWork,
         ExternalTrackerSyncService readSync,
         TrackerTokenResolver tokenResolver,
         IEnumerable<IIssueTracker> trackers,
@@ -44,7 +44,8 @@ public sealed class TrackerBidirectionalSyncService
         TimeProvider timeProvider,
         TrackerCardStatePushService cardStatePush)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _readSync = readSync;
         _tokenResolver = tokenResolver;
         _trackers = trackers.ToDictionary(t => t.Kind);
@@ -57,15 +58,7 @@ public sealed class TrackerBidirectionalSyncService
     public async Task<TrackerSyncRunResult> RunAsync(Guid? boardId, CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var query = _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.Columns)
-            .Include(b => b.WorkflowDefinitions)
-            .Where(b => b.TrackerKind != TrackerKind.Internal);
-        if (boardId is Guid id)
-            query = query.Where(b => b.Id == id);
-
-        var boards = await query.ToListAsync(ct);
+        var boards = await _store.LoadTrackedBoardsAsync(boardId, ct);
         var results = new List<TrackerSyncBoardResult>();
         var concurrentSkipped = false;
 
@@ -136,11 +129,7 @@ public sealed class TrackerBidirectionalSyncService
         }
 
         // Reload refs after read sync
-        await _db.Entry(board).Collection(b => b.Cards).Query()
-            .Include(c => c.ExternalIssueRef)
-            .Include(c => c.BoardColumn)
-            .Include(c => c.Revisions)
-            .LoadAsync(ct);
+        await _store.LoadCardsAsync(board, ct);
 
         var refsByExternalId = board.Cards
             .Where(c => c.ExternalIssueRef is not null && c.ArchivedAt is null)
@@ -173,7 +162,7 @@ public sealed class TrackerBidirectionalSyncService
         var creates = await CreateMissingIssuesAsync(
             board, bi, config, refsByExternalId, pulledIssues, utcNow, changes, ct);
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id }, ct);
 
         return new TrackerSyncBoardResult(
@@ -289,8 +278,7 @@ public sealed class TrackerBidirectionalSyncService
 
             if (TrackerSyncMarkers.TryReadTrailingCommentMarker(comment.Body, out var markerId))
             {
-                var origin = await _db.CardComments
-                    .FirstOrDefaultAsync(c => c.Id == markerId, ct);
+                var origin = await _store.FindCommentAsync(markerId, ct);
                 if (origin is not null)
                 {
                     origin.ExternalCommentId ??= comment.ExternalCommentId;
@@ -298,9 +286,7 @@ public sealed class TrackerBidirectionalSyncService
                     continue; // echo closes the link — zero new rows
                 }
                 // Older content-edit posts used revision IDs instead of discussion IDs.
-                if (await _db.CardRevisions.AnyAsync(r => r.Id == markerId
-                        && r.CardId == issueRef.CardId
-                        && r.Kind == CardRevisionKind.ContentEdit, ct))
+                if (await _store.ContentEditRevisionExistsAsync(markerId, issueRef.CardId, ct))
                 {
                     continue; // legacy generated comment — no row or link to create
                 }
@@ -313,12 +299,11 @@ public sealed class TrackerBidirectionalSyncService
                 continue; // generated card comment echo — zero synthetic CardComment rows
             }
 
-            var exists = await _db.CardComments
-                .AnyAsync(c => c.ExternalCommentId == comment.ExternalCommentId, ct);
+            var exists = await _store.ExternalCommentExistsAsync(comment.ExternalCommentId, ct);
             if (exists)
                 continue;
 
-            _db.CardComments.Add(new CardComment
+            _store.AddComment(new CardComment
             {
                 Id = Guid.NewGuid(),
                 CardId = issueRef.CardId,
@@ -398,13 +383,7 @@ public sealed class TrackerBidirectionalSyncService
         List<TrackerSyncChange> changes,
         CancellationToken ct)
     {
-        var pending = await _db.CardComments
-            .Where(c => c.CardId == issueRef.CardId
-                        && c.Origin == CardCommentOrigin.Antiphon
-                        && c.ExternalCommentId == null
-                        && c.SyncedAt == null)
-            .OrderBy(c => c.CreatedAt)
-            .ToListAsync(ct);
+        var pending = await _store.LoadPendingOutboundCommentsAsync(issueRef.CardId, ct);
 
         var posted = 0;
         foreach (var comment in pending)
@@ -416,7 +395,7 @@ public sealed class TrackerBidirectionalSyncService
 
             // Claim-before-post (CARD-0067 shape)
             comment.SyncedAt = utcNow;
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
 
             try
             {
@@ -429,7 +408,7 @@ public sealed class TrackerBidirectionalSyncService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 comment.SyncedAt = null;
-                await _db.SaveChangesAsync(ct);
+                await _unitOfWork.SaveAsync(ct);
                 _logger.LogWarning(ex, "Outbound comment {CommentId} failed for {ExternalId}", comment.Id, issueRef.ExternalId);
             }
         }
@@ -552,7 +531,7 @@ public sealed class TrackerBidirectionalSyncService
                 Card = card
             };
             card.ExternalIssueRef = linked;
-            _db.ExternalIssueRefs.Add(linked);
+            _store.AddExternalIssueRef(linked);
             creates++; // linked, not duplicated
             // Recorded so Changes.Count > 0 stays equivalent to the counter sum: this arm
             // increments `creates`, so it must contribute a change too.
@@ -601,7 +580,7 @@ public sealed class TrackerBidirectionalSyncService
                     Card = card
                 };
                 card.ExternalIssueRef = issueRef;
-                _db.ExternalIssueRefs.Add(issueRef);
+                _store.AddExternalIssueRef(issueRef);
                 creates++;
                 changes.Add(Change(TrackerSyncChangeKind.Created, issueRef));
             }

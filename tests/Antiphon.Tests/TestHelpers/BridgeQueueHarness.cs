@@ -258,6 +258,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         });
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSupervisorService>();
+        services.TryAddScoped<IAgentIncidentRecorder>(sp => sp.GetRequiredService<AgentSupervisorService>());
+        services.TryAddScoped<ITranscriptBindingIncidentStore, TranscriptBindingIncidentStore>();
         services.AddScoped<IAlertStore, AlertStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IGrokRulesStore, GrokRulesStore>();
@@ -273,8 +275,10 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<RetryScheduler>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
+        services.TryAddScoped<IApiKeyEnvironmentReader, ApiKeyEnvironmentReader>();
         services.AddScoped<TrackerTokenResolver>();
         services.AddSingleton(Options.Create(new TrackerSettings()));
+        services.AddScoped<ITrackerCardStatePushStore, TrackerCardStatePushStore>();
         services.AddScoped<TrackerCardStatePushService>();
         services.AddScoped<ICardStatePush>(sp => sp.GetRequiredService<TrackerCardStatePushService>());
         services.AddScoped<CardWorkflowRunFactory>();
