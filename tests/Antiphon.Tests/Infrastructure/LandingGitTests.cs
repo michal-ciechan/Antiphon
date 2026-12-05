@@ -1585,9 +1585,11 @@ public sealed class LandingGitTests
     /// killed root, on the read taken after the reap. Linux reparents on SIGKILL, so the follow
     /// row rewrites that parent. The journal is removed once that holder exits.</summary>
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     [Timeout(60_000)]
     [NativeLinuxOnly("Linux stand-in that injects the Windows parent pid. Native rows remain C448_V28_CancellationAwaitsOwnedGitBeforeReleasingExclusion and C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal.")]
-    public async Task C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved(CancellationToken ct)
+    public async Task C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved(bool lockPidFile, CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -1618,10 +1620,15 @@ public sealed class LandingGitTests
             ready.ShouldBeTrue("the late holder is alive before cancellation");
             var holder = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile, cancellationToken: ct)).Trim(),
                 CultureInfo.InvariantCulture);
-            cancel.Cancel();
-            var thrown = await Should.ThrowAsync<OperationCanceledException>(async () => await call);
+            using (var exclusive = lockPidFile ? File.Open(pidFile, FileMode.Open, FileAccess.Write, FileShare.None) : null)
+            {
+                if (exclusive is not null)
+                    await Should.ThrowAsync<IOException>(() => LiveFixtureText.ReadAsync(pidFile, cancellationToken: ct));
+                cancel.Cancel();
+                await Should.ThrowAsync<OperationCanceledException>(async () => await call);
+            }
             watch.Stop();
-            Console.WriteLine($"C448_LATE elapsed={watch.Elapsed} error={thrown.GetType().Name}");
+            Console.WriteLine($"C448_LATE elapsed={watch.Elapsed} locked={lockPidFile}");
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15),
                 "cancellation returns inside the kill grace, not the holder's sleep");
             var died = Stopwatch.StartNew();
@@ -1646,9 +1653,24 @@ public sealed class LandingGitTests
         {
             watch.Stop();
             cancel.Cancel();
+            if (git.OwnedRoot is { } root)
+                KillCapturedHolder(root);
             KillHolder(pidFile);
             try { await call; } catch { /* observe a red cancellation so it is not unobserved */ }
         }
+    }
+
+    private static void KillCapturedHolder(CapturedProcessIdentity identity)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(identity.Pid);
+            if (!process.HasExited && RepositoryChildJournal.TryStartTicks(process, out var ticks)
+                && ticks == identity.StartTicks)
+                process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { }
     }
 
     private static bool ListsPid(string line, int pid)
@@ -1681,6 +1703,7 @@ public sealed class LandingGitTests
         private bool _revealed;
 
         public IReadOnlyList<string> Lines => _lines;
+        public CapturedProcessIdentity? OwnedRoot { get; private set; }
 
         public static string Script(string holderPidFile)
         {
@@ -1703,7 +1726,10 @@ public sealed class LandingGitTests
         {
             if (start.ArgumentList.Count == 0 || start.ArgumentList[0] != "commit")
                 return base.StartProcess(start);
-            return DetachedPipeHolderGit.StartHolder(start, scriptPath);
+            var root = DetachedPipeHolderGit.StartHolder(start, scriptPath);
+            if (root is not null && RepositoryChildJournal.TryStartTicks(root, out var ticks))
+                OwnedRoot = new CapturedProcessIdentity(root.Id, ticks);
+            return root;
         }
 
         private void CaptureHolder()

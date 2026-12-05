@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -22,6 +24,44 @@ namespace Antiphon.SessionRunner.Tests;
 public class Card1653FreshLaunchIdentityTests
 {
     private const string MismatchToken = "pty_host_identity_mismatch";
+
+    [Test]
+    public async Task Fake_host_reaps_the_child_when_pid_publication_fails(CancellationToken ct)
+    {
+        var root = TestSessionLogRoot.Create("c1653-publish");
+        var source = PtyHostFakeHost.WriteFakeHostSource(root);
+        var pidFile = Path.Combine(root, "fake-host.pid");
+        // POSIX mv treats a directory destination as a container. Put a directory at the
+        // resulting target so the temporary PID file can be written but cannot be moved.
+        Directory.CreateDirectory(Path.Combine(pidFile, "fake-host.pid.tmp"));
+        using var launcher = Process.Start(new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        await launcher.WaitForExitAsync(ct);
+        var pid = int.Parse(await LiveFixtureText.ReadWithRetryAsync(pidFile + ".tmp", cancellationToken: ct),
+            CultureInfo.InvariantCulture);
+        var probe = new SystemProcessLivenessProbe();
+        try
+        {
+            launcher.ExitCode.ShouldBe(1);
+            (await launcher.StandardError.ReadToEndAsync(ct)).ShouldContain("fake-host.pid.tmp");
+            (await launcher.StandardOutput.ReadToEndAsync(ct)).ShouldBeEmpty("the child PID was not published");
+            probe.IsAlive(pid, DateTime.UtcNow).ShouldBeFalse("the child must exit before the launcher returns");
+        }
+        finally
+        {
+            try
+            {
+                using var child = Process.GetProcessById(pid);
+                if (!child.HasExited && child.MainModule?.FileName == Path.Combine(source, "fakePtyHost.exe"))
+                    child.Kill();
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
+        }
+    }
 
     [Test]
     [Arguments("other-session")]

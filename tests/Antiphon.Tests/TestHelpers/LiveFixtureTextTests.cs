@@ -11,6 +11,30 @@ namespace Antiphon.Tests.TestHelpers;
 public sealed class LiveFixtureTextTests
 {
     [Test]
+    public async Task Transcript_pump_propagates_permanent_io_errors(CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        var path = Path.Combine(Path.GetTempPath(), new string('x', 1024));
+
+        await Should.ThrowAsync<PathTooLongException>(() =>
+            SessionQueueTranscriptPump.RunAsync(path, Guid.NewGuid(), deadline.Token));
+    }
+
+    [Test]
+    public void Negative_transcript_receipt_rejects_a_directory()
+    {
+        var root = Directory.CreateTempSubdirectory("transcript-receipt-");
+        try
+        {
+            SessionQueueTranscriptPump.FileUserPrompts(Path.Combine(root.FullName, "pending.jsonl")).ShouldBeEmpty();
+            Should.Throw<UnauthorizedAccessException>(() =>
+                SessionQueueTranscriptPump.FileUserPrompts(root.FullName).ShouldBeEmpty());
+        }
+        finally { root.Delete(); }
+    }
+
+    [Test]
     public async Task Ready_observer_propagates_permanent_read_errors(CancellationToken cancellationToken)
     {
         using var process = Process.GetCurrentProcess();
