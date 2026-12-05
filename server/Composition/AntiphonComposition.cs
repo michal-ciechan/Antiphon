@@ -1139,6 +1139,7 @@ internal static class AntiphonComposition
                 "GrokRules settings must be positive.").ValidateOnStart();
         builder.Services.AddSingleton<GrokRulesRefreshService>();
         builder.Services.AddHostedService<GrokRulesRecoveryHostedService>();
+        builder.Services.AddScoped<ITranscriptBindingIncidentStore, TranscriptBindingIncidentStore>();
         builder.Services.AddSingleton<TranscriptBindingIncidentService>();
         // Same-sender inbound debounce for the channel bridge (host-constructed service — an
         // unregistered dependency here fails at startup, not at first message).

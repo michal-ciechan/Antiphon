@@ -2,9 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -47,11 +45,13 @@ public sealed class TranscriptBindingIncidentService
     /// </summary>
     public async Task OnTranscriptFaultAsync(SessionRunnerTranscriptFaultEvent fault, CancellationToken ct)
     {
+        ITranscriptBindingIncidentStore? store = null;
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agentId = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, fault.SessionId, ct);
+            store = scope.ServiceProvider.GetRequiredService<ITranscriptBindingIncidentStore>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var agentId = await store.ResolveOwningAgentIdAsync(fault.SessionId, ct);
             if (agentId is not Guid owner)
             {
                 // CARD-0101: this used to be a bare log-and-return, and it is the one path by which
@@ -86,13 +86,13 @@ public sealed class TranscriptBindingIncidentService
                 return;
             }
 
-            var channelBound = await db.ChatChannels.AnyAsync(c => c.AgentId == owner, ct);
+            var channelBound = await store.HasChannelBindingAsync(owner, ct);
             var detail = fault.CandidatePath is { } candidate
                 ? $"{fault.Kind}: {fault.Detail} (candidate {candidate})"
                 : $"{fault.Kind}: {fault.Detail}";
 
-            // RecordIncidentAsync does NOT save; this scope's SaveChanges commits the row.
-            var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
+            // RecordIncidentAsync does NOT save; this scope's unit of work commits the row.
+            var supervisor = scope.ServiceProvider.GetRequiredService<IAgentIncidentRecorder>();
             if (fault.Kind == TranscriptFaultKinds.ClaimRevoked)
             {
                 await supervisor.RecordIncidentAsync(
@@ -105,7 +105,7 @@ public sealed class TranscriptBindingIncidentService
                     + detail,
                     failureReason: fault.Kind,
                     ct: ct);
-                await db.SaveChangesAsync(ct);
+                await unitOfWork.SaveAsync(ct);
                 return;
             }
 
@@ -120,12 +120,12 @@ public sealed class TranscriptBindingIncidentService
                 failureReason: fault.Kind,
                 ct: ct);
 
-            await MaybeEscalateStuckAsync(db, supervisor, fault, owner, channelBound, detail, ct);
-            await db.SaveChangesAsync(ct);
+            await MaybeEscalateStuckAsync(store, supervisor, fault, owner, channelBound, detail, ct);
+            await unitOfWork.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await ReportWriteFailureAsync(fault, ex, ct);
+            await ReportWriteFailureAsync(fault, ex, store, ct);
         }
     }
 
@@ -137,8 +137,8 @@ public sealed class TranscriptBindingIncidentService
     /// gone). Two things are wrong with swallowing it, and both are fixed here.
     ///
     /// <para>First, the cause: AGENTS.md's own rule is never to report a DB failure without the
-    /// DB's own message, so a <see cref="DbUpdateException"/> is described through
-    /// <see cref="AgentService.DescribeDbFailure"/> — the same naming CARD-0056 gave
+    /// DB's own message, so a persistence update failure is described through
+    /// <see cref="ITranscriptBindingIncidentStore.DescribeWriteFailure"/> — the same naming CARD-0056 gave
     /// <c>ConflictException</c> — and logged at Error, because an unrecorded fault is exactly the
     /// "zero new incidents therefore solved" blind spot CARD-0101 exists to prevent.</para>
     ///
@@ -149,11 +149,11 @@ public sealed class TranscriptBindingIncidentService
     /// that can throw is not a backstop.</para>
     /// </summary>
     private async Task ReportWriteFailureAsync(
-        SessionRunnerTranscriptFaultEvent fault, Exception ex, CancellationToken ct)
+        SessionRunnerTranscriptFaultEvent fault, Exception ex, ITranscriptBindingIncidentStore? store, CancellationToken ct)
     {
-        var cause = ex is DbUpdateException dbEx
-            ? AgentService.DescribeDbFailure(dbEx)
-            : ex.GetBaseException().Message;
+        // The store is resolved before anything can write, so it is null only when the scope itself could not be
+        // built, which is never a database update failure.
+        var cause = store?.DescribeWriteFailure(ex) ?? ex.GetBaseException().Message;
 
         _logger.LogError(
             ex,
@@ -210,8 +210,8 @@ public sealed class TranscriptBindingIncidentService
     /// as <c>ContextCompactionService.HasAutoCompactFailedSinceAsync</c>.</para>
     /// </summary>
     private async Task MaybeEscalateStuckAsync(
-        AppDbContext db,
-        AgentSupervisorService supervisor,
+        ITranscriptBindingIncidentStore store,
+        IAgentIncidentRecorder supervisor,
         SessionRunnerTranscriptFaultEvent fault,
         Guid owner,
         bool channelBound,
@@ -222,10 +222,7 @@ public sealed class TranscriptBindingIncidentService
             return;
 
         var since = DateTime.UtcNow - TimeSpan.FromMinutes(Math.Max(1, _settings.StuckRepeatMinutes));
-        var alreadyEscalated = await db.AgentIncidents.AsNoTracking()
-            .AnyAsync(i => i.SessionId == fault.SessionId
-                && i.Kind == AgentIncidentKind.TranscriptBindStuck
-                && i.CreatedAt >= since, ct);
+        var alreadyEscalated = await store.HasStuckIncidentSinceAsync(fault.SessionId, since, ct);
         if (alreadyEscalated)
             return;
 
@@ -282,11 +279,13 @@ public sealed class TranscriptBindingIncidentService
     /// </summary>
     public async Task OnHeuristicBindAsync(SessionRunnerTranscriptBoundEvent bound, CancellationToken ct)
     {
+        ITranscriptBindingIncidentStore? store = null;
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agentId = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, bound.SessionId, ct);
+            store = scope.ServiceProvider.GetRequiredService<ITranscriptBindingIncidentStore>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var agentId = await store.ResolveOwningAgentIdAsync(bound.SessionId, ct);
             if (agentId is not Guid owner)
             {
                 _logger.LogError(
@@ -296,7 +295,7 @@ public sealed class TranscriptBindingIncidentService
                 return;
             }
 
-            var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
+            var supervisor = scope.ServiceProvider.GetRequiredService<IAgentIncidentRecorder>();
             await supervisor.RecordIncidentAsync(
                 owner,
                 bound.SessionId,
@@ -305,16 +304,14 @@ public sealed class TranscriptBindingIncidentService
                 $"Transcript bound by {bound.How}: {bound.TranscriptPath}",
                 raiseAlert: false,
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Same CARD-0195 rule, one severity down: this row is an Info timeline entry with no
             // alert of its own, so losing it degrades the record rather than hiding a live fault.
             // It still says what the database said instead of only "failed".
-            var cause = ex is DbUpdateException dbEx
-                ? AgentService.DescribeDbFailure(dbEx)
-                : ex.GetBaseException().Message;
+            var cause = store?.DescribeWriteFailure(ex) ?? ex.GetBaseException().Message;
             _logger.LogWarning(
                 ex,
                 "Recording a heuristic transcript bind for session {SessionId} failed ({Cause})",

@@ -1,6 +1,5 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
-using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -9,7 +8,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,6 +22,11 @@ namespace Antiphon.Tests.Application;
 ///
 /// Every assertion is scoped to the row this test created (CLAUDE.md: the integration suite shares
 /// one Postgres, so an unscoped count also asserts "no other test has data right now").
+///
+/// <para>CARD-1729 Phase 9: the severity, escalation, claim-revoked and unowned-session decisions run over
+/// in-memory ports in <see cref="TranscriptBindingIncidentServiceUnitTests"/>. What stays here needs Postgres: the
+/// end-to-end incident and supervisor alert rows, the owner lookup through delegate task rows (and its dangling
+/// agent filter), and the backstop's naming of a real database error.</para>
 /// </summary>
 [Category("Integration")]
 [NotInParallel("TranscriptBindingIncidents")]
@@ -60,81 +63,6 @@ public class TranscriptBindingIncidentTests
             a => a.AgentId == harness.AgentId
                 && a.DedupKey == $"supervisor:{AgentIncidentKind.TranscriptBindFailed}:{harness.AgentId}");
         alert.Severity.ShouldBe(AlertSeverity.Warning);
-    }
-
-    /// <summary>
-    /// A channel-bound agent with no transcript cannot answer its channel AT ALL — reply dispatch
-    /// runs off ingested turn ends and there are none — and a wrongly-bound transcript there is the
-    /// privacy failure this card exists for. That earns Critical, which reaches Telegram.
-    /// </summary>
-    [Test]
-    public async Task Transcript_fault_for_a_channel_bound_agent_is_critical()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s => s.AddSingleton<TranscriptBindingIncidentService>(),
-        });
-
-        var channelId = await BindChannelAsync(harness.AgentId);
-        try
-        {
-            await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-                .OnTranscriptFaultAsync(
-                    new SessionRunnerTranscriptFaultEvent(
-                        harness.SessionId,
-                        TranscriptFaultKinds.TranscriptMissing,
-                        "the child exited without producing an identifiable transcript",
-                        CandidatePath: null),
-                    CancellationToken.None);
-
-            await using var db = BridgeQueueHarness.CreateContext();
-            var incident = await db.AgentIncidents.SingleAsync(
-                i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindFailed);
-            incident.Severity.ShouldBe(AlertSeverity.Critical);
-            incident.Message.ShouldContain("channel replies cannot be dispatched");
-
-            (await db.Alerts.SingleAsync(a => a.AgentId == harness.AgentId
-                && a.DedupKey == $"supervisor:{AgentIncidentKind.TranscriptBindFailed}:{harness.AgentId}"))
-                .Severity.ShouldBe(AlertSeverity.Critical);
-        }
-        finally
-        {
-            await using var cleanup = BridgeQueueHarness.CreateContext();
-            await cleanup.ChatChannels.Where(c => c.Id == channelId).ExecuteDeleteAsync();
-        }
-    }
-
-    /// <summary>
-    /// A heuristic bind PASSED every adoption rule, so it is not a problem — but which file an
-    /// agent is reading from belongs on the record. Timeline row, no alert (mirrors ContextCompacted).
-    /// </summary>
-    [Test]
-    public async Task Heuristic_bind_event_creates_info_incident_without_alert()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s => s.AddSingleton<TranscriptBindingIncidentService>(),
-        });
-
-        await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-            .OnHeuristicBindAsync(
-                new SessionRunnerTranscriptBoundEvent(
-                    harness.SessionId,
-                    @"C:\Users\lndco\.claude\projects\C--src-Antiphon\a1b2c3.jsonl",
-                    TranscriptBindMethods.Discovery),
-                CancellationToken.None);
-
-        await using var db = BridgeQueueHarness.CreateContext();
-        var incident = await db.AgentIncidents.SingleAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBoundByDiscovery);
-        incident.Severity.ShouldBe(AlertSeverity.Info);
-        incident.Message.ShouldContain(TranscriptBindMethods.Discovery);
-
-        (await db.Alerts.AnyAsync(a => a.AgentId == harness.AgentId
-            && a.DedupKey == $"supervisor:{AgentIncidentKind.TranscriptBoundByDiscovery}:{harness.AgentId}"))
-            .ShouldBeFalse("a successful bind is a timeline row, not an alert");
     }
 
     /// <summary>
@@ -306,300 +234,6 @@ public class TranscriptBindingIncidentTests
     }
 
     /// <summary>
-    /// When nothing owns the session the outcome must still be visible: Error, not a silent
-    /// return and not a Warning that operators filter out. No incident row — there is nowhere
-    /// to hang one — matching ChannelReplyDispatcher.ReportLostAsync.
-    ///
-    /// <para>CARD-0101 added the second half. A log line is not a surface: this branch was the one
-    /// way the INCIDENT stream could fall silent while the runner log kept reporting the same fault
-    /// every five minutes, which is exactly the "zero new incidents, therefore solved" misreading
-    /// the 2026-08-20 investigation made about a cascade that was still live. There is still no
-    /// incident row (AgentIncident.AgentId is required), but there is now a standalone alert
-    /// carrying the session id — the same shape as an unclaimed AutoCompactFailed.</para>
-    /// </summary>
-    [Test]
-    public async Task Unowned_session_fault_logs_error_and_raises_a_standalone_alert()
-    {
-        var logs = new List<string>();
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s =>
-            {
-                s.AddSingleton<TranscriptBindingIncidentService>();
-                s.AddSingleton<ILogger<TranscriptBindingIncidentService>>(new ListLogger<TranscriptBindingIncidentService>(logs));
-            },
-        });
-
-        var orphan = Guid.NewGuid();
-        await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-            .OnTranscriptFaultAsync(
-                new SessionRunnerTranscriptFaultEvent(
-                    orphan,
-                    TranscriptFaultKinds.TranscriptMissing,
-                    "No cwd-matching transcript candidates after 60s",
-                    CandidatePath: null),
-                CancellationToken.None);
-
-        await using var db = BridgeQueueHarness.CreateContext();
-        (await db.AgentIncidents.AnyAsync(
-            i => i.SessionId == orphan && i.Kind == AgentIncidentKind.TranscriptBindFailed))
-            .ShouldBeFalse("an unowned session has nowhere to hang an incident");
-
-        logs.ShouldContain(l => l.Contains("[Error]", StringComparison.Ordinal)
-            && l.Contains(orphan.ToString("D"), StringComparison.OrdinalIgnoreCase)
-            && l.Contains("No agent owns", StringComparison.OrdinalIgnoreCase));
-
-        var alert = await db.Alerts.SingleAsync(
-            a => a.DedupKey == TranscriptBindingIncidentService.UnownedFaultDedupKey(orphan));
-        alert.Severity.ShouldBe(AlertSeverity.Warning, "a fresh fault is not yet an escalation");
-        alert.SessionId.ShouldBe(orphan);
-        alert.AgentId.ShouldBeNull();
-    }
-
-    /// <summary>
-    /// CARD-0101 item 4, server half. The existing Critical path is reserved for channel-bound
-    /// agents; a delegate task agent is never channel-bound, so on 2026-08-20 every one of ~250
-    /// incidents across six sessions was Warning while eleven agent-hours ran unreadable. A refusal
-    /// that has been CONTINUOUS past the stuck threshold now raises a distinct Critical incident
-    /// regardless of channel binding — the row that says "still broken, for hours" rather than
-    /// the thirty-eighth row that says "broken".
-    /// </summary>
-    [Test]
-    public async Task A_prolonged_refusal_escalates_to_critical_without_a_channel_binding()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s =>
-            {
-                s.AddSingleton(Options.Create(new TranscriptBindingSettings
-                {
-                    StuckAfterMinutes = 30,
-                    StuckRepeatMinutes = 60,
-                }));
-                s.AddSingleton<TranscriptBindingIncidentService>();
-            },
-        });
-
-        // The 5409c537 shape: 37 reports, 3h6m unbound, no channel binding anywhere.
-        await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-            .OnTranscriptFaultAsync(
-                new SessionRunnerTranscriptFaultEvent(
-                    harness.SessionId,
-                    TranscriptFaultKinds.AdoptionRefused,
-                    "no prompt in it matches input delivered to this session",
-                    CandidatePath: null,
-                    UnboundSeconds: 11165,
-                    Repeat: 37),
-                CancellationToken.None);
-
-        await using var db = BridgeQueueHarness.CreateContext();
-
-        // The base incident is unchanged: the repeats are the evidence the fault is still live.
-        var baseIncident = await db.AgentIncidents.SingleAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindFailed);
-        baseIncident.Severity.ShouldBe(AlertSeverity.Warning);
-
-        var stuck = await db.AgentIncidents.SingleAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindStuck);
-        stuck.Severity.ShouldBe(AlertSeverity.Critical, "no channel binding must not mean no escalation");
-        stuck.SessionId.ShouldBe(harness.SessionId);
-        stuck.Message.ShouldContain("3.1h", customMessage: "the operator needs the duration, not just the fact");
-        stuck.Message.ShouldContain("37 report(s)");
-
-        var stuckAlert = await db.Alerts.SingleAsync(
-            a => a.AgentId == harness.AgentId
-                && a.DedupKey == $"supervisor:{AgentIncidentKind.TranscriptBindStuck}:{harness.AgentId}");
-        stuckAlert.Severity.ShouldBe(AlertSeverity.Critical, "Critical is what reaches Telegram");
-    }
-
-    /// <summary>
-    /// A first-minute refusal is normal operation on a session whose first turn is slow. Escalating
-    /// on it would make the new Critical exactly as ignorable as the Warning it exists to escape.
-    /// </summary>
-    [Test]
-    public async Task A_fresh_refusal_records_the_incident_but_does_not_escalate()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s =>
-            {
-                s.AddSingleton(Options.Create(new TranscriptBindingSettings { StuckAfterMinutes = 30 }));
-                s.AddSingleton<TranscriptBindingIncidentService>();
-            },
-        });
-
-        await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-            .OnTranscriptFaultAsync(
-                new SessionRunnerTranscriptFaultEvent(
-                    harness.SessionId,
-                    TranscriptFaultKinds.AdoptionRefused,
-                    "no prompt in it matches input delivered to this session",
-                    CandidatePath: null,
-                    UnboundSeconds: 65,
-                    Repeat: 1),
-                CancellationToken.None);
-
-        await using var db = BridgeQueueHarness.CreateContext();
-        (await db.AgentIncidents.AnyAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindFailed))
-            .ShouldBeTrue("the base incident is unconditional");
-        (await db.AgentIncidents.AnyAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindStuck))
-            .ShouldBeFalse("65 seconds unbound is a slow first turn, not a stuck session");
-    }
-
-    /// <summary>
-    /// The underlying fault repeats every five minutes for as long as it lasts. If the escalation
-    /// repeated with it, 37 Warnings would become 37 Criticals and the signal would be right back
-    /// where it started. Gated on the database, not in-memory state, so a server restart or an
-    /// event-stream reconnect cannot reset it.
-    /// </summary>
-    [Test]
-    public async Task The_escalation_does_not_re_fire_within_its_repeat_window()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s =>
-            {
-                s.AddSingleton(Options.Create(new TranscriptBindingSettings
-                {
-                    StuckAfterMinutes = 30,
-                    StuckRepeatMinutes = 60,
-                }));
-                s.AddSingleton<TranscriptBindingIncidentService>();
-            },
-        });
-
-        var service = harness.Provider.GetRequiredService<TranscriptBindingIncidentService>();
-        for (var repeat = 37; repeat <= 39; repeat++)
-        {
-            await service.OnTranscriptFaultAsync(
-                new SessionRunnerTranscriptFaultEvent(
-                    harness.SessionId,
-                    TranscriptFaultKinds.AdoptionRefused,
-                    "no prompt in it matches input delivered to this session",
-                    CandidatePath: null,
-                    UnboundSeconds: 11165 + (repeat - 37) * 300,
-                    Repeat: repeat),
-                CancellationToken.None);
-        }
-
-        await using var db = BridgeQueueHarness.CreateContext();
-        (await db.AgentIncidents.CountAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindFailed))
-            .ShouldBe(3, "the five-minute repeat is deliberately untouched");
-        (await db.AgentIncidents.CountAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindStuck))
-            .ShouldBe(1, "one escalation per repeat window, or the escalation is just more noise");
-    }
-
-    [Test]
-    public async Task ClaimRevoked_fault_records_TranscriptClaimRevoked_warning()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s => s.AddSingleton<TranscriptBindingIncidentService>(),
-        });
-
-        var namesake = Guid.NewGuid();
-        await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-            .OnTranscriptFaultAsync(
-                new SessionRunnerTranscriptFaultEvent(
-                    harness.SessionId,
-                    TranscriptFaultKinds.ClaimRevoked,
-                    $"Reclaimed by namesake session {namesake:D}",
-                    CandidatePath: $@"C:\Users\someone\.claude\projects\C--src-Antiphon\{namesake:D}.jsonl",
-                    UnboundSeconds: 0,
-                    Repeat: 1),
-                CancellationToken.None);
-
-        await using var db = BridgeQueueHarness.CreateContext();
-        var incident = await db.AgentIncidents.SingleAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptClaimRevoked);
-        incident.Severity.ShouldBe(AlertSeverity.Warning);
-        incident.FailureReason.ShouldBe(TranscriptFaultKinds.ClaimRevoked);
-        incident.Message.ShouldContain("handed back", Case.Insensitive);
-        (await db.AgentIncidents.AnyAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindStuck))
-            .ShouldBeFalse();
-    }
-
-    [Test]
-    public async Task ClaimRevoked_fault_is_critical_when_the_displaced_agent_is_channel_bound()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s => s.AddSingleton<TranscriptBindingIncidentService>(),
-        });
-
-        var channelId = await BindChannelAsync(harness.AgentId);
-        try
-        {
-            await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-                .OnTranscriptFaultAsync(
-                    new SessionRunnerTranscriptFaultEvent(
-                        harness.SessionId,
-                        TranscriptFaultKinds.ClaimRevoked,
-                        "Reclaimed by namesake session",
-                        CandidatePath: null),
-                    CancellationToken.None);
-
-            await using var db = BridgeQueueHarness.CreateContext();
-            var incident = await db.AgentIncidents.SingleAsync(
-                i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptClaimRevoked);
-            incident.Severity.ShouldBe(AlertSeverity.Critical);
-        }
-        finally
-        {
-            await using var cleanup = BridgeQueueHarness.CreateContext();
-            await cleanup.ChatChannels.Where(c => c.Id == channelId).ExecuteDeleteAsync();
-        }
-    }
-
-    [Test]
-    public async Task ClaimRevoked_fault_never_escalates_to_TranscriptBindStuck()
-    {
-        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
-        {
-            AlwaysOn = false,
-            ConfigureServices = s =>
-            {
-                s.AddSingleton(Options.Create(new TranscriptBindingSettings
-                {
-                    StuckAfterMinutes = 1,
-                    StuckRepeatMinutes = 1,
-                }));
-                s.AddSingleton<TranscriptBindingIncidentService>();
-            },
-        });
-
-        await harness.Provider.GetRequiredService<TranscriptBindingIncidentService>()
-            .OnTranscriptFaultAsync(
-                new SessionRunnerTranscriptFaultEvent(
-                    harness.SessionId,
-                    TranscriptFaultKinds.ClaimRevoked,
-                    "Reclaimed by namesake session",
-                    CandidatePath: null,
-                    UnboundSeconds: 11165,
-                    Repeat: 37),
-                CancellationToken.None);
-
-        await using var db = BridgeQueueHarness.CreateContext();
-        (await db.AgentIncidents.AnyAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptBindStuck))
-            .ShouldBeFalse();
-        (await db.AgentIncidents.CountAsync(
-            i => i.AgentId == harness.AgentId && i.Kind == AgentIncidentKind.TranscriptClaimRevoked))
-            .ShouldBe(1);
-    }
-
-    /// <summary>
     /// CARD-0195. A settled delegate task keeps its <c>AgentId</c> after the agent row is deleted —
     /// <c>AgentTasks.AgentId</c> has no foreign key, deliberately, so retiring an agent does not
     /// cascade the delegation history away. Measured 2026-08-25: 447 of the 539 task rows carrying
@@ -768,26 +402,6 @@ public class TranscriptBindingIncidentTests
 
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
-    }
-
-    private static async Task<Guid> BindChannelAsync(Guid agentId)
-    {
-        await using var db = BridgeQueueHarness.CreateContext();
-        var channel = new ChatChannel
-        {
-            Id = Guid.NewGuid(),
-            Provider = "telegram",
-            ExternalId = $"transcript-fault-{Guid.NewGuid():N}",
-            Kind = ChatChannelKind.Direct,
-            Title = "Bound channel (test)",
-            AgentId = agentId,
-            Enabled = true,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-        };
-        db.ChatChannels.Add(channel);
-        await db.SaveChangesAsync();
-        return channel.Id;
     }
 
     private sealed class ListLogger<T>(List<string> sink) : ILogger<T>
