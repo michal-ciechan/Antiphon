@@ -186,6 +186,110 @@ launcher exit/stdout and the still-live owned child, with a test-owned
 cleanup fallback for that red run alone. No test needs real PID reuse,
 a source mutant, an actual Claude run or a production runner.
 
+### Inspection
+
+| Bodies read | Boundary and evidence |
+|---|---|
+| `LandingGitTests.C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal`, both cleanup calls and the shared `KillHolder` body | Hook launch, timeout, marker lookup, cleanup and journal release. V-2, V-3, R-1. |
+| `ScratchGitRepo` setup/disposal, `LandingGit.ExecuteAsync` budget/drain, staged `CustodyTestChild` entry point | Real Git and OS process lifetime for V-2 and V-3. Fake table models the race for R-1 through R-6. |
+| `OwnedFixtureProcessTests.Spawn_and_cleanup_follow_the_owned_generation`, fake process table and owned temporary-root fixture | One real marker, two fake generations of PID 123, independent exit and signal records. R-1 and the live-holder control for V-1. |
+| `TestLaneCategoryGuardTests`, `TestFixtureCleanupGuardTests`, `PlanCheckpointClassSelectionGuardTests` and class-cost/roster projection | Unit lane, fixture scratch disposal, plan selector resolution and measured roster provenance. See S1 performance evidence. |
+
+### Delivery inventory
+
+S1 changes fixture-local IPC and termination. There is no application queue,
+session input or delivery migration. The table identifies the fixture
+observation that completes each exchange.
+
+| Producer | Destination | Persistence boundary | Recovery and receipt |
+|---|---|---|---|
+| Real Git hook leaf | Test owner on the per-launch connection | Owner's one-use slot retains the native handle with PID and creation identity after the authenticated round trip | A pending, duplicate, malformed, disconnected or late exchange releases uncommitted custody. CP-2 covers the cuts. CP-3 and CP-4 require the originally admitted leaf's identity while it holds the inherited streams. A connection or PID marker alone is insufficient. |
+| Fixture teardown and product timeout | Original holder and the Git journal | One stop-and-wait result is shared by cleanup callers. Git already persists its process journal. | Observe exit through the same handle, then an empty journal and a successful real push. CP-2 distinguishes signal, exit, cleanup failure and duplicate stop. CP-3 and CP-4 observe the native holder and journal. Fake table evidence substitutes only for PID reuse and ordered races. |
+
+### Proves it works now
+
+- **V-1** | Fixture-owned generation that survives timeout is signalled once.
+  Fake process table, CP-2. The live-holder arm of CP-1 checks one signal to
+  the PID and start time captured at spawn and observes that holder exit.
+  CP-2 additionally exercises the fixture owner path, joins
+  through the retained handle and verifies the same result for both callers.
+- **V-2** | Real Git on native Linux. CP-3. Require the admitted leaf and
+  pinned process exit, `git_timeout` under the existing two-second push
+  budget and elapsed assertion, empty journal, then successful second push.
+- **V-3** | Real Git-for-Windows on native Windows. CP-4. Same oracle,
+  with the staged Windows apphost and live FILETIME from the retained handle.
+
+### Guards the regression
+
+| ID | Case and decisive assertion |
+|---|---|
+| R-1 | G1, timeout kills PID 123/start 100, then the fake table installs PID 123/start 200 before the marker read. CP-1 goes red at the signal ledger, identifying start 200. CP-2 requires zero opens/signals to the replacement, replacement still live and no handle published. |
+| R-2 | G2, first bind hits the vacant PID and exits through the normal refusal. Install a replacement before the ordinary `finally` cleanup. The terminal slot and zero further opens/signals prove refusal is sticky. |
+| R-3 | G3, after hello and before open, replace the table entry. Release the handle-open gate. The original stream cannot complete the fresh challenge, candidate disposes, and no handle is admitted. Exercise reply mismatches on the same admission path. |
+| R-4 | G4, bind the original while alive, then publish its observed exit and reuse the number. Exit observation must identify the retained handle and leave the replacement live with zero signals. |
+| R-5 | G5, keep the original alive and suspend the first stop/wait after it starts. Let the second caller enter through the other cleanup route. Require exactly one original-generation signal and wait and a shared outcome. Verify stop/wait failure reports the same identity and remains bounded after caller cancellation within this row. |
+| R-6 | G6, close the pending slot while a candidate is parked at the bind cut. Release the cut and observe candidate disposal and leaf exit. Independently race a duplicate admission against the existing winner and require the original retained handle and disposal of the loser. Exercise abort, disconnect and deadline on the leaf termination path. |
+
+### Guard inventory
+
+| Guard | S1 plan boundary | Positive control |
+|---|---|---|
+| G-1 | D-1, missing custody cannot authorize a PID-file target | PC-1 |
+| G-2 | D-1, a first lookup miss closes the slot for all cleanup callers | PC-2 |
+| G-3 | Atomic design, candidate must complete the fresh challenge on the original peer with the matching nonce, challenge and identity | PC-3 |
+| G-4 | D-1, an owned generation uses its pinned handle for exit and signal | PC-4 |
+| G-5 | Atomic design, concurrent cleanup shares a single stop and wait | PC-5 |
+| G-6 | Atomic design, cancellation wins against a late bind and disposes the candidate | PC-6 |
+| G-7 | Atomic design, a duplicate cannot displace the winner and must dispose its candidate | PC-7 |
+| G-8 | Atomic design, abort, owner disconnect and the lifetime deadlines release the leaf | PC-8 |
+| G-9 | Atomic design, independent bounded stop/wait propagates failure with the original identity | PC-9 |
+| G-10 | D-2, native timeout success requires a real admitted pipe holder | PC-10 |
+
+### Positive controls
+
+For PC-1 through PC-9 the exact target is
+`OwnedFixtureProcessTests.Spawn_and_cleanup_follow_the_owned_generation`.
+`CP-2` executes all six expanded cases. Each mutation must fail the named
+case and assertion, and the restored method must execute all six green.
+PC-10 targets only
+`LandingGitTests.C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal`.
+Use a native Linux runner qualified for CP-3. Each variant gets its own
+red/restore/green cycle. Bind the source file, exact compilable edit, case
+and assertion text to the Code SHA after implementation. Until then, the
+controls describe recipes and expected assertion sites.
+
+| Control | Compiling defect and reachability | Required assertion failure |
+|---|---|---|
+| PC-1 | Re-enable marker-to-current-occupant fallback when the slot has no handle. G1 leaves the stale file in place and installs start 200 before cleanup. | R-1 signal ledger contains the replacement. |
+| PC-2 | Keep a first bind miss retryable and perform a numeric retry during repeated cleanup. G2 installs start 200 only after the first miss returns. | R-2 second-open ledger or replacement survival fails. |
+| PC-3 | As separate variants, skip the fresh reply, compare a replayed challenge, or omit the nonce or generation check. G3 drives the normal handshake. For the no-reply variant, let the original reach a successful handle open and then exit before replying, so the earlier identity check can pass. For the other variants, supply a reply where only the targeted field differs. | R-3 rejects publication and requires candidate disposal. The bad reply must reach the validation being removed. |
+| PC-4 | Re-resolve the PID for exit/termination instead of using the retained handle. G4 swaps the numeric slot after admission. | R-4 attributes exit to the wrong generation or records a replacement signal. |
+| PC-5 | Start a second stop-and-wait task after the first stop reaches its barrier. G5 holds that first operation while the second caller enters. | R-5 signal/wait cardinality or shared outcome fails. |
+| PC-6 | Publish the candidate even when cancellation closed the slot. G6 releases the candidate after the cancellation call completed. | R-6 closed-slot or late-candidate disposal assertion fails. |
+| PC-7 | Allow a second valid registration to replace the first. G6 first installs a winner, then releases a separately acquired candidate. | R-6 original-winner identity or losing-candidate disposal assertion fails. |
+| PC-8 | In separate variants omit explicit abort, ignore owner EOF, omit pending startup expiry or omit the admitted hard lifetime cap. G6 drives only the event for that variant using a controlled deadline or closed peer. | R-6 bounded leaf exit fails with the other events held. An outer test timeout is a harness failure. |
+| PC-9 | As separate variants link cleanup to the already-cancelled caller token, ignore the cleanup deadline or turn a stop/wait failure into success. G5 holds the backend at stop/wait and controls cancellation, deadline and a reported failure. | R-5 requires the original-generation stop/exit attempt or checks the bounded shared failure with that identity. An outer test timeout is a harness failure. |
+| PC-10 | Replace the admitted helper invocation with an ordinary sleeping hook entry so the real push still hits its budget with inherited output open. | V-2 fails at the explicit admitted-leaf oracle. A missing executable or early Git exit is setup failure. |
+
+S1 guard coverage is 10 mapped of 10, zero missing and zero duplicate
+mappings. Code implements and runs the V/R checkpoints. Review judges the
+control recipes and Code binds their payloads before handoff. Mutation runs
+all 18 variants after land, with a clean method-scoped run after each restore.
+The naturally failing predecessor witness is separate from those cycles.
+
+### Out of scope
+
+S2–S5 keep their existing design and filters. No actual PID recycling,
+production runner, live provider or real unrelated process is needed for S1.
+
+### Existing tests affected
+
+`LandingGitTests.C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal`
+retains the real Git behavior and assertions. TestDesign also selects the
+three named lane, cleanup and class-selection census methods. There are no
+CARD-1782 migration, public DTO/route, operation-label, remote script
+function or statement-budget classes for S1.
+
 ## Slices
 
 Each Code slice lands with its own direct witness and compatible tests. S1
@@ -297,10 +401,10 @@ Select the applicable row IDs with `--rows`.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 witness | `tests/Antiphon.Tests -> bin-c2295-git-red/` | git-witness | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | G1–G6 | G1 asserts a wrong target on predecessor | 6 | 7 | true |
-| CP-2 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-git-linux/` | git-linux | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | G1–G6 | all pass | 6 | 7 | true |
-| CP-3 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-linux/` | hook-linux | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | real Git timeout and journal, Linux handle | passes | 1 | 7 | true |
-| CP-4 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-win/` | hook-windows | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | real Git timeout and journal, Windows handle | passes | 1 | 10 | true |
+| CP-1 | S1 witness | `tests/Antiphon.Tests -> bin-c2295-git-red/` | git-witness | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | R-1 and live-holder control | 2 executed, G1 fails on replacement signal, live-holder control passes | 2 | 13 | true |
+| CP-2 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-git-linux/` | git-linux | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | V-1, R-1–R-6 | 6 passed, 0 failed or skipped | 6 | 13 | true |
+| CP-3 | S1 repair | CP-2 | hook-linux | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 | 1 passed, 0 failed or skipped | 1 | 1 | true |
+| CP-4 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-win/` | hook-windows | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-3 | 1 passed, 0 failed or skipped | 1 | 10 | true |
 | CP-5 | S2 witness | `tests/Antiphon.Tests -> bin-c2295-git-other-red/` | holders-witness | `/*/*/LandingGitTests/C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder` | retained detached holder before timeout | red on the pre-fix cleanup decision using the safe G1 seam | 1 | 7 | true |
 | CP-6 | S2 repair | `tests/Antiphon.Tests -> bin-c2295-git-other/` | holders | `/*/*/LandingGitTests/(C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder*)\|(C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget*)\|(C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits*)\|(C1076_StrangerPipeHolderDoesNotKeepTheJournal*)\|(C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal*)\|(C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal*)\|(C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal*)\|(C1076_LateJobAssignmentWithNoMembersKeepsTheJournal*)\|(C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal*)\|(C448_ParentDeathGrandchildDoesNotKeepTheJournal*)\|(C448_JournalStaysWhileTheRootLives*)\|(C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved*)` | changed holder fixtures | all pass | 12 | 9 | true |
 | CP-7 | S3 witness | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty-red/` | fake-host-witness | `/*/*/Card1653FreshLaunchIdentityTests/Pid_publication_fails_for_an_empty_directory` | P1 at actual launcher | nonzero/no-PID/exit contract red on predecessor | 1 | 4 | true |
@@ -311,6 +415,10 @@ Select the applicable row IDs with `--rows`.
 | CP-12 | S5 witness | `tests/Antiphon.Tests -> bin-c2295-jsonl-red/` | transcript-witness | `/*/*/ClaudeStartupTranscriptReaderTests/Startup_transcript_uses_only_complete_records` | unclosed transcript row | fragment causes premature observation or a parse failure on predecessor | 4 | 7 | true |
 | CP-13 | S5 repair | `tests/Antiphon.Tests -> bin-c2295-jsonl/` | transcript | `/*/*/ClaudeStartupTranscriptReaderTests/*` | complete records and permanent errors | all pass | 4 | 7 | true |
 
+CP-4 needs its own Windows build. The table importer reports an advisory
+duplicate-build warning because CP-2 has the same project and commit group.
+Build reuse is valid within the CP-2 and CP-3 native Linux run.
+
 Existing `ParallelLimiter<ProcessSpawnLimit>` coverage stays assembly-local.
 The real Git class keeps its `GitProcessSpawnLimit`. The process-starting
 matrix uses the project-local process limiter. Keep these rows, and any
@@ -318,8 +426,9 @@ matrix uses the project-local process limiter. Keep these rows, and any
 
 ## Performance budget
 
-This Plan runs no tests or builds. Future tests select only the direct rows
-above. The test-side dependency graph is `Antiphon.Tests` → server Git and
+S1 TestDesign measured the exact predecessor tests and named census methods.
+Ordinary implementation tests select the direct rows above. The test-side
+dependency graph is `Antiphon.Tests` → server Git and
 staged CustodyTestChild/LiveClaude, `Antiphon.SessionRunner.Tests` → runner,
 PtyHost launcher and staged CustodyTestChild, and `Antiphon.Tests.Tui` →
 linked teardown support. This covers the Git, shared PTY runner and Claude
@@ -328,7 +437,7 @@ closures and rc covers the wider existing roster.
 
 | Work | Provisional body and setup budget | Row and slice wall estimate excluding admission |
 |---|---|---|
-| Git ownership matrix and real push | Pure cuts under 1 s total. Hook application and listener startup under 1 s of the existing 2 s push budget. Historical real Windows C1076 case 11 s, push 4.12 s including kill/drain. Allow a provisional 12 s case estimate and about 24 s witness deadline pending native data. Preserve the existing fixture timeout until TestDesign has measurements. | 7 min per Linux row, 10 min Windows. 21 min Linux S1 cumulative on its three rows, 10 min Windows on its own lane. |
+| Git ownership matrix and real push | Two predecessor cuts sum to 0.137 s. Linux C1076 took 2.402 s with a 2.179 s timed push. Historical Windows C1076 took 11 s with a 4.12 s push including kill/drain. The new hook admission must occur within the existing 2 s budget. | 13 + 13 + 1 min Linux split across predecessor and repair. 10 min Windows on its own lane. All estimates remain provisional. |
 | Other LandingGit holders | One scratch repo per real fixture, ordinarily one shell and one designated leaf per stand-in, plus existing Git invocations. Share immutable Git template/staged apphost per build. Existing detached holders include deliberate waits. Provisional estimate 90 s aggregate for 12 selected methods. | 7 min red and 9 min green, 16 min total. |
 | Fake hosts and publish matrix | Reuse staged assets and copy once per isolated root, one intermediary and one leaf in actual spawn cases. One pipe setup per peer. Use barriers and the existing long leaf lifetime only as a safety cap. Allow 1 min for the 32-case C1653 row and 4 s for real publish cases in the matrix. | 4 min red and 5 + 7 min green, 16 min total. |
 | Manifest and transcript | File setup/read/parse/teardown under 1 s per new case, supplied through memory or a private temp root. No real host or provider start in either new reader witness. | 5 + 5 min S4, 7 + 7 min S5. |
@@ -368,6 +477,109 @@ timing and TRX. There is no container startup, database migration,
 seed/clone/snapshot or web-host startup for these selections. Report an
 unavailable phase as unknown and any unattributed time as remainder.
 Fresh child identity per true launch is required by the behavior under test.
+
+### S1 performance evidence
+
+TestDesign measured the predecessor on server2, Linux x86-64, kernel
+`4.15.0-213-generic`, .NET SDK `10.0.404`, Git `2.47.3`, source
+`42282645ab2134d6242e18aa6c9e7fc9baa97f03`. Run ID
+`card-2295-testdesign-42282645`. Build admission was 0 s with six MSBuild
+nodes. Host load near build start was 35.88/30.95/25.41 (1/5/15 min,
+24 reported CPUs). The single native-output build took 349.5 s including
+its launcher. It built both test assemblies used below. Each no-build
+driver used a slot and had 0 s of observed queue wait.
+
+| Direct TestDesign selection | Executed / passed / failed / skipped | Measured driver wall and case/phase evidence |
+|---|---:|---|
+| CP-1 exact witness method, Unit | 2 / 1 / 1 / 0 | 12.803 s wall, TUnit 7.096 s. Live control 0.027 s, replacement arm 0.111 s. Fake table starts zero processes. |
+| CP-3 exact C1076 method at predecessor, Integration | 1 / 1 / 0 / 0 | 10.633 s wall, TUnit 7.565 s, TRX case 2.402 s. Discovery 2.379 s, scratch-repo creation 0.103 s and disposal 0.004 s. Timed push 2.179 s, with the pre-push hook start confirmed in Git Trace2. The run recorded 14 top-level Git starts. |
+| `TestLaneCategoryGuardTests.every_test_class_is_tagged_unit_xor_integration` | 1 / 1 / 0 / 0 | 30.646 s wall. |
+| `PlanCheckpointClassSelectionGuardTests.Plan_checkpoint_rows_select_declared_test_classes_or_are_retired` | 1 / 0 / 1 / 0 | 28.987 s wall. Only CP-12 and CP-13 lacked the future S5 class `ClaudeStartupTranscriptReaderTests`. |
+| `TestFixtureCleanupGuardTests.Git_fixtures_use_read_only_safe_directory_cleanup` (in `Antiphon.Tests.Invariants`) | 1 / 1 / 0 / 0 | 12.821 s wall. |
+| Exact class-selection guard against Plan base `1bceafa374d4b0609e30be0db39ea2eb57562d55` | 1 / 0 / 1 / 0 | 15.136 s wall. The source census on an archive of the base reproduced CP-12 and CP-13 and also reported CP-1, CP-2 and CP-9. The guard body was unchanged and used the already-built host. |
+
+The predecessor witness called the existing PID-file decision through an
+injected lookup. The assertion reported
+`cleanup killed the unrelated process ProcessIdentity { Pid = 123, StartTime = 200 } after the push timed out`.
+The live control passed with exactly one signal to start time 100.
+CP-1 is historical predecessor evidence. Code runs CP-2 through CP-4 on
+the repaired source. It binds G1 through G6 to the actual owner with
+ordered native-backend doubles and verifies each affected branch.
+The S5 guard failure already exists in the Plan base and resolves when
+S5 adds its class.
+
+The TRX and timing evidence are under `.antiphon/c2295-testdesign/`.
+Per-case discovery for the fake test and fixture-only handoff, stop and
+join phases are unknown on this run. Treat uninstrumented elapsed time
+as remainder. These buckets need no database, container, web host, schema
+migration or provider session. Code should record the hook, hello, bind,
+budget expiry, exit, journal clear and second push separately. Measure
+delivery of the fresh challenge within the budget on both native OSes.
+
+The owner commands `refresh-nightly-class-costs` and
+`export-expected-duration-roster` generated the local Linux price and
+duration projection from the two method TRX files. They pinned two witness
+nodes at 0.1 s total and one C1076 sample at 2.4 s. These are TRX result
+duration sums rounded by the owner tool. The C1076 sample covers one
+method, and the six-case repaired matrix still needs its own TRX. The
+canonical Windows projection reproduced byte-for-byte at 774 classes.
+The refresher can add a new canonical class from a Windows TRX. From
+Linux it can only attach an alternate sample to a class with a Windows
+row already present. Collect a native Windows matrix TRX in qualification
+before refreshing the canonical pair. The isolated Linux sample is
+sufficient for the provisional S1 checkpoint costs.
+
+On this runner a self-only capability probe returned `ENOSYS` from
+`pidfd_open`. On its test temp filesystem,
+`renameat2(RENAME_NOREPLACE)` published to an absent basename and refused
+an existing empty directory with `EEXIST` while preserving both entries.
+CP-3 needs a Linux runner with `pidfd_open`, `pidfd_send_signal` and a
+pollable exit handle, and the repaired path must verify them there.
+S3 also needs the rename probe on the filesystem it actually uses. The
+Windows CP-4 still needs a native build and real Git-for-Windows run
+showing the staged apphost was admitted before the two-second budget and
+retained the redirected pipe shape. Observe exit through its original
+process handle before journal clearance and the successful retry.
+Review the per-phase Windows receipt before using it as a timing sample.
+
+CP-1 and CP-2 provisionally allow 13 min each including build, about twice
+the one loaded Linux build plus witness launch. CP-3 uses CP-2's Linux
+build and allows 1 min for the extra driver, based on the 10.633 s
+predecessor run. CP-4 keeps the provisional 10 min Windows build-and-run
+estimate until comparable native evidence is available. The existing
+60 s C1076 method timeout is a predecessor watchdog. Retain it for the
+first native receipts and revisit under CARD-2295 after up to three
+comparable cuts. The two-second product budget stays fixed.
+The importer derives execution allowances of 36 min for CP-1, 38 min for
+CP-2 plus CP-3, and 30 min for CP-4. Row watchdogs are 39, 39, 15 and
+30 min respectively. The default 45 min slot allowance applies per
+acquisition for a Markdown plan. Direct TestDesign test drivers used a
+5 min slot allowance. Keep CP-1 and the two repaired lanes as separate
+runs for both source binding and the ordinary performance budget.
+
+### Cost
+
+- **Ordinary V/R floor.** CP-1 exact ownership method 13 min (historical),
+  CP-2 same exact method 13 min, CP-3 and CP-4 exact C1076 method 1 min
+  and 10 min. Total estimated 37 min for S1, of which 24 min is repaired
+  Code verification. TestDesign's shared build plus its two witness
+  drivers measured 372.9 s. The three guard drivers and base replay add
+  87.6 s of measured wall, excluding archive and evidence processing.
+- **Mutation floor.** PC-1 through PC-9 have 17 variants on the exact
+  CP-2 method. Allow 0.25 min per method execution and two executions
+  per variant. PC-10 has one variant on the exact CP-3 method, allowing
+  0.5 min per execution. Test execution floor is 9.5 min. Budget
+  108 min for 36 provisional incremental builds at 3 min each,
+  9 min for applying/restoring the changes and 1 min for evidence and
+  reporting. Total estimated Mutation cost is 127.5 min, excluding slot
+  admission. Measure the first red/restore/green cycle and recalibrate
+  before grouping cycles. Each batch should stay under the 30 min
+  ordinary-run cap. Keep controls sharing the same method sequential.
+- **Combined estimated floor.** 151.5 min after the historical witness,
+  or 164.5 min including the historical row. CP-3's reuse removes one
+  isolated Linux build (349.5 s measured once) and approximately 12 min
+  from the rounded ordinary row estimates. There are no charged
+  product-stack setup phases.
 
 Keep fresh TRX, expected membership, checkpoint report and phase evidence
 under the default ignored results root. Report counts and the commit bound
