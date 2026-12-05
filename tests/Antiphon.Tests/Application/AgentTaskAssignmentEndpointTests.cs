@@ -6,10 +6,14 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Orchestration;
+using Antiphon.Server.Infrastructure.Supervision;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using TUnit.Core;
 
@@ -128,6 +132,8 @@ public sealed class AgentTaskAssignmentEndpointTests(AgentTaskAssignmentEndpoint
         Cols = 120,
         Rows = 30,
         CreatedAt = DateTime.UtcNow,
+        StartedAt = DateTime.UtcNow,
+        LastSeenAt = DateTime.UtcNow,
         DelegationTokenHash = tokenHash,
     };
 
@@ -135,6 +141,12 @@ public sealed class AgentTaskAssignmentEndpointTests(AgentTaskAssignmentEndpoint
     {
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            foreach (var hosted in services.Where(service => service.ServiceType == typeof(IHostedService)
+                && (service.ImplementationType == typeof(AgentTaskDispatcherHostedService)
+                    || service.ImplementationType == typeof(SessionReconciliationHostedService)
+                    || service.ImplementationType == typeof(SessionHealthHostedService))).ToArray())
+                services.Remove(hosted);
+
             services.PostConfigure<ReviewExecutorSettings>(settings => settings.Enabled = false);
             services.PostConfigure<ReviewSettings>(settings =>
             {

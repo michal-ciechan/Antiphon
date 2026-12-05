@@ -5,11 +5,12 @@ manifest starter must pin the assignment that the server resolves from the
 session and credential. The detached executor must retain that pin through
 task handoffs and slot admission. Slot enablement is independent of owner admission.
 
-The client expects an authenticated GET to
-`/api/agent-tasks/build-slot-owner/{sessionId}` to return a JSON task GUID.
-The pinned base lacks that route. The handoff fixture uses the real dispatcher
-and database-backed token resolution behind an HTTP handler. Live acceptance
-requires the server route, including support for standing session credentials.
+The client reads `GET /api/agent-tasks/current-assignment` with its delegation
+credential. The read binds the task and attempt in one response. The executor
+compares later responses with that same pair. The handoff fixture calls the
+production endpoint after a real dispatcher handoff, and HTTP tests exercise its
+registration in GitHub sign-in mode. A server activation is required for the
+deployed route. The earlier client-only receipts retain their original source.
 
 | ID | Acceptance |
 |---|---|
@@ -39,6 +40,15 @@ requires the server route, including support for standing session credentials.
 | CP-4.r2 | FixtureRepair | `tests/Antiphon.Tests -> bin-c2291-green-server-r2/` | warm-pool-retry | `/*/*/AgentTaskPoolTests/*` | V-1 | rerun CP-4 with the checkpoint assembly staged | 1 | 9 | true |
 | CP-10 | EndpointWitnesses | `tests/Antiphon.Tests -> bin-c2291-endpoint-red/` | endpoint-red | `/*/*/AgentTaskAssignmentEndpointTests/*` | V-1, V-4–V-6 | guarded endpoint assertions fail on the predecessor | 6 | 9 | true |
 | CP-11 | EndpointWitnesses | `tests/Antiphon.Server.Core.Tests -> bin-c2291-scope-red/` | scope-red | `/*/*/ByoaScopeTests/Resolve_keeps_keys_secrets_and_settings_out_of_reach_whatever_the_scopes*` | R-3 | new delegation-only route rule fails on the predecessor | 1 | 3 | true |
+| CP-12 | EndpointRepair | `tests/Antiphon.Tests -> bin-c2291-endpoint-green/` | endpoint-and-handoff | `/*/*/(AgentTaskAssignmentEndpointTests*)\|(AgentTaskPoolTests*)\|(ByoaGuideTests*)/*` | V-1–V-6, R-3 | routed endpoint, handoffs and scope registry pass | 8 | 9 | true |
+| CP-13 | EndpointRepair | `tests/Antiphon.Tests.Checkpoints -> bin-c2291-wire-green/` | client-and-receipts | `/*/*/(CheckpointTaskOwnershipTests*)\|(BuildSlotClientTests*)\|(CheckpointReceiptSafetyTests*)\|(CheckpointTerminalReceiptTests*)/*` | V-2–V-6, R-1 | all selected classes pass | 10 | 5 | true |
+| CP-14 | EndpointRepair | `tests/Antiphon.Server.Core.Tests -> bin-c2291-scope-green/` | scope-guard | `/*/*/ByoaScopeTests/*` | R-3 | explicit BYOA refusal and scope guard pass | 1 | 3 | true |
+| CP-15 | EndpointRepair | `tests/Antiphon.E2E -> bin-c2291-contract-green/` | route-contracts | `/*/*/ContractSnapshotTests/*` | R-3 | existing HTTP contract snapshots pass | 1 | 5 | true |
+| CP-16 | EndpointRepair | `CP-12` | cleanup-receipts | `/*/*/HostCleanupCheckpointReceiptTests/*` | R-1 | receipt class passes | 1 | 2 | true |
+| CP-17 | EndpointRepair | `CP-12` | checkout-guards | `/*/*/(PlanCheckpointClassSelectionGuardTests*)\|(ProcessSpawnLimitTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | all three guard classes pass | 3 | 3 | true |
+| CP-18 | EndpointRepair | `tests/Antiphon.Tests.Invariants -> bin-c2291-fixture-green/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | fixture cleanup guard passes | 1 | 3 | true |
+| CP-19 | EndpointRepair | `tests/Antiphon.SessionRunner.Tests -> bin-c2291-runner-green/` | runner-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | runner spawn limiter roster passes | 1 | 3 | true |
+| CP-20 | EndpointRepair | `tests/Antiphon.Agents.Pty.Tests -> bin-c2291-pty-green/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Pty spawn limiter roster passes | 1 | 3 | true |
 
 ## Performance budget
 

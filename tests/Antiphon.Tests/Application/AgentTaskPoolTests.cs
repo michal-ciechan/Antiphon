@@ -1,3 +1,7 @@
+using System.Net;
+using System.Text.Json;
+using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -6,6 +10,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -96,91 +101,143 @@ public class AgentTaskPoolTests
     }
 
     [Test]
-    public async Task a_checkpoint_starter_uses_the_new_task_after_a_warm_handoff()
+    [Arguments("warm", "answered")]
+    [Arguments("warm", "timeout-once")]
+    [Arguments("warm", "error-once")]
+    [Arguments("warm", "reset-once")]
+    [Arguments("warm", "silent")]
+    [Arguments("standing", "answered")]
+    [Arguments("standing", "silent")]
+    [Arguments("terminal", "answered")]
+    [Arguments("forged", "answered")]
+    public async Task a_checkpoint_starter_uses_the_new_task_after_a_warm_handoff(string worker, string transport)
     {
         using var workspace = new TempWorkspace();
         var (dispatcher, _, provider) = CreateHarness();
         await using var services = provider;
         var (agentId, sessionId) = await SeedWarmAgentAsync(workspace.Path, AgentModelLevel.Medium, idleMinutes: 3);
-        var rawToken = new string('a', 64);
-        var prior = await SeedSettledTaskOnAsync(agentId, sessionId, workspace.Path, AgentTaskService.HashToken(rawToken));
-        var next = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium);
+        var (rawToken, hash) = AgentTaskService.NewToken();
+        var standing = worker == "standing";
+        var terminal = worker == "terminal";
+        var prior = await SeedSettledTaskOnAsync(agentId, sessionId, workspace.Path, standing ? null : hash);
+        await using var verify = CreateContext();
+        if (standing)
+        {
+            await verify.Agents.Where(row => row.Id == agentId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.IsPoolDelegate, false)
+                    .SetProperty(row => row.AlwaysOn, true));
+            await verify.AgentSessions.Where(row => row.Id == sessionId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.StandingAgentId, agentId)
+                    .SetProperty(row => row.DelegationTokenHash, hash));
+        }
         var environment = new Dictionary<string, string>
         {
             ["ANTIPHON_SESSION_ID"] = sessionId.ToString("D"),
-            ["ANTIPHON_TASK_ID"] = prior.Id.ToString("D"),
-            ["ANTIPHON_TASK_TOKEN"] = rawToken,
+            ["ANTIPHON_TASK_TOKEN"] = worker == "forged" ? AgentTaskService.NewToken().Token : rawToken,
             ["ANTIPHON_API"] = "http://assignment.test",
         };
+        if (!standing)
+            environment["ANTIPHON_TASK_ID"] = prior.Id.ToString("D");
 
-        await dispatcher.TickAsync(CancellationToken.None);
-        await using var verify = CreateContext();
-        var previous = await verify.AgentTasks.SingleAsync(task => task.Id == prior.Id);
-        previous.Status.ShouldBe(AgentTaskStatus.Succeeded);
-        previous.TokenHash.ShouldBeNull();
-        var assigned = await verify.AgentTasks.SingleAsync(task => task.Id == next.Id);
-        assigned.AgentSessionId.ShouldBe(sessionId);
-        assigned.TokenHash.ShouldBe(AgentTaskService.HashToken(rawToken));
-        environment["ANTIPHON_TASK_ID"].ShouldBe(prior.Id.ToString("D"));
+        AgentTask? assigned = null;
+        if (!terminal)
+        {
+            var next = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium, pinnedAgentId: standing ? agentId : null);
+            await dispatcher.TickAsync(CancellationToken.None);
+            var previous = await verify.AgentTasks.SingleAsync(task => task.Id == prior.Id);
+            previous.Status.ShouldBe(AgentTaskStatus.Succeeded);
+            previous.TokenHash.ShouldBeNull();
+            assigned = await verify.AgentTasks.SingleAsync(task => task.Id == next.Id);
+            assigned.AgentSessionId.ShouldBe(sessionId);
+            if (!standing)
+                assigned.TokenHash.ShouldBe(hash);
+        }
+        environment.GetValueOrDefault("ANTIPHON_TASK_ID").ShouldBe(standing ? null : prior.Id.ToString("D"));
 
         var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
         File.Copy(typeof(CheckpointTool.CheckpointApp).Assembly.Location, Path.Combine(tool, "Antiphon.Checkpoints.dll"));
-        var reads = new List<Guid>();
         var assignmentReads = 0;
+        var endpointCalls = 0;
         using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
         {
-            var token = message.Headers.GetValues("X-Antiphon-Task-Token").Single();
-            token.ShouldBe(rawToken);
+            message.Method.ShouldBe(HttpMethod.Get);
+            message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
+            var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
+            token.ShouldBe(environment["ANTIPHON_TASK_TOKEN"]);
+            assignmentReads++;
+            if (transport == "silent" || (transport == "timeout-once" && assignmentReads == 1))
+                throw new TaskCanceledException("synthetic assignment timeout");
+            if (transport == "error-once" && assignmentReads == 1)
+                return new(HttpStatusCode.InternalServerError);
+            if (transport == "reset-once" && assignmentReads == 1)
+                throw new HttpRequestException("synthetic reset",
+                    new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset));
+
+            endpointCalls++;
             await using var scope = provider.CreateAsyncScope();
             var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
-            var path = message.RequestUri!.AbsolutePath;
-            if (path == $"/api/agent-tasks/build-slot-owner/{sessionId:D}")
+            var http = new DefaultHttpContext();
+            http.Request.Headers[AgentTaskEndpoints.TokenHeader] = token;
+            try
             {
-                assignmentReads++;
-                var caller = await service.AuthenticateAsync(token, ct);
-                caller.SessionId.ShouldBe(sessionId);
-                return System.Text.Json.JsonSerializer.Serialize(caller.Task.ShouldNotBeNull().Id);
+                var result = await AgentTaskEndpoints.ReadCurrentAssignmentAsync(http, service, ct);
+                var value = ((IValueHttpResult)result).Value;
+                return new((HttpStatusCode)((IStatusCodeHttpResult)result).StatusCode!.Value)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(value, JsonSerializerOptions.Web)),
+                };
             }
-
-            var id = Guid.Parse(message.RequestUri.Segments[^1]);
-            reads.Add(id);
-            var detail = await service.GetAsync(id, ct);
-            return System.Text.Json.JsonSerializer.Serialize(new
+            catch (ForbiddenException)
             {
-                summary = new { id = detail.Summary.Id, status = detail.Summary.Status.ToString(), agentSessionId = detail.Summary.AgentSessionId },
-                session = new { sessionId = detail.Session!.SessionId, status = detail.Session.Status.ToString() },
-            });
+                return new(HttpStatusCode.Forbidden);
+            }
         });
         var manifest = new CheckpointTool.CheckpointManifest
         {
             Checkpoints = [new() { Id = "CP-1", After = ["proof"], Command = "true", EstimatedMinutes = 1 }],
         };
+        var time = DateTimeOffset.UtcNow;
+        var launches = 0;
         using var output = new StringWriter();
         var started = await CheckpointTool.CheckpointApp.StartAsync(manifest, new CheckpointTool.RunRequest { Slots = "off" },
             workspace.Path, output, new CheckpointTool.CheckpointApp.Runtime
             {
                 EnvironmentLookup = environment.GetValueOrDefault,
                 OwnerHandler = handler,
+                OwnerClock = () => time,
+                OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
+                Delay = (span, ct) => { ct.ThrowIfCancellationRequested(); time += span; return Task.CompletedTask; },
                 SourceCapture = _ => Antiphon.Tests.Checkpoints.CheckpointFixtures.CleanSource(),
                 SourceBranch = "warm-handoff",
                 ToolDirectory = tool,
-                Launch = _ => Environment.ProcessId,
+                Launch = _ => { launches++; return Environment.ProcessId; },
             });
 
+        assignmentReads.ShouldBe(transport == "answered" ? 1 : 2);
+        endpointCalls.ShouldBe(transport == "silent" ? 0 : 1);
+        if (terminal || worker == "forged" || transport == "silent")
+        {
+            started.ExitCode.ShouldBe(CheckpointTool.ExitCodes.OwnerEnded);
+            output.ToString().ShouldContain(terminal ? "CHECKPOINT owner owner-ended" : "current assignment could not be verified");
+            started.RunDirectory.ShouldBeEmpty();
+            launches.ShouldBe(0);
+            return;
+        }
+
         started.ExitCode.ShouldBe(CheckpointTool.ExitCodes.Green, output.ToString());
-        assignmentReads.ShouldBe(1);
-        reads.ShouldHaveSingleItem().ShouldBe(next.Id);
-        var pinned = System.Text.Json.JsonSerializer.Deserialize<CheckpointTool.RunRequest>(
+        launches.ShouldBe(1);
+        var pinned = JsonSerializer.Deserialize<CheckpointTool.RunRequest>(
             File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointTool.CheckpointApp.Json)!;
-        pinned.OwnerTaskId.ShouldBe(next.Id.ToString("D"));
+        pinned.OwnerTaskId.ShouldBe(assigned!.Id.ToString("D"));
+        pinned.OwnerAttempt.ShouldBe(assigned.Attempt);
         pinned.OwnerSessionId.ShouldBe(sessionId.ToString("D"));
     }
 
     private sealed class CheckpointOwnerHttpHandler(
-        Func<HttpRequestMessage, CancellationToken, Task<string>> send) : HttpMessageHandler
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(await send(request, cancellationToken)) };
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => send(request, cancellationToken);
     }
 
     [Test]

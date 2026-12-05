@@ -371,6 +371,9 @@ curl -s -X POST http://localhost:17202/api/agents/{id}/attach-herdr \
 
 ```
 POST   /api/agent-tasks                      create (CreateAgentTaskRequest)
+GET    /api/agent-tasks/current-assignment   own assignment for X-Antiphon-Task-Token, including standing session credentials. The route takes no task, session or runner selector and sends Cache-Control: no-store.
+                                            200 { taskId, attempt, state } with state Dispatched, Working or Blocked. A valid credential without work returns null taskId and attempt with state unassigned. A settled task credential returns null taskId and attempt with state ended.
+                                            Missing or unrecognized delegation credentials return 401 or 403. BYOA keys are denied.
 GET    /api/agent-tasks                      list envelope `{ scope, items, excluded }`. Query:
                                              rootId, status (comma list of AgentTaskStatus),
                                              includeChecks (bool, default false; hides Check,

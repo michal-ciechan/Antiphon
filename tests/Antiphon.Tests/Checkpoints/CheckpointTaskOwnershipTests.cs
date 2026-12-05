@@ -130,12 +130,13 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource() });
     }
 
-    private string NewBoundRun(CheckpointManifest? manifest = null)
+    private string NewBoundRun(CheckpointManifest? manifest = null, int? attempt = null)
     {
         var repo = TempDir();
         return CreateFixtureRun(manifest ?? CommandManifest(), new RunRequest
         {
             Slots = "off", KeepOutputs = true, OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
+            OwnerAttempt = attempt,
         }, repo);
     }
 
@@ -179,6 +180,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     [Arguments("forged", "Live", "Working", null, 1)]
     [Arguments("absent", "Live", "Working", null, 1)]
     [Arguments("absent", "Timeout", "Working", "owner-unverified", 2)]
+    [Arguments("absent", "Unassigned", "Working", "owner-unverified", 1)]
     public async Task starter_pins_only_the_authoritative_assignment(
         string launchIdentity, string lookup, string taskStatus, string? failure, int attempts)
     {
@@ -195,7 +197,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
                 "ResetOnce" when call == 1 => throw new HttpRequestException("synthetic connection reset",
                     new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset)),
                 "Denied" => new(HttpStatusCode.Forbidden),
-                _ => OwnerHandler.AssignmentResponse(),
+                "Unassigned" => OwnerHandler.AssignmentResponse("unassigned"),
+                _ => OwnerHandler.AssignmentResponse(taskStatus == "Succeeded" ? "ended" : taskStatus),
             },
         };
         var environment = OwnerEnvironment(envTask.ToString("D"));
@@ -222,6 +225,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             var pinned = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
                 File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
             pinned.OwnerTaskId.ShouldBe(TaskId.ToString("D"));
+            pinned.OwnerAttempt.ShouldBe(1);
             pinned.OwnerSessionId.ShouldBe(SessionId.ToString("D"));
             launches.ShouldBe(1);
         }
@@ -236,7 +240,33 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         }
         handler.AssignmentCalls.ShouldBe(attempts);
         handler.OtherTaskCalls.ShouldBe(0);
-        handler.Calls.ShouldBe(failure == "owner-unverified" ? 0 : 1);
+        handler.Calls.ShouldBe(0, "one assignment read supplies both identity and state");
+    }
+
+    [Test]
+    [Arguments("successor")]
+    [Arguments("new-attempt")]
+    [Arguments("unassigned")]
+    public async Task executor_stops_when_its_pinned_assignment_is_replaced(string transition)
+    {
+        var handler = new OwnerHandler
+        {
+            Assignment = _ => transition switch
+            {
+                "successor" => OwnerHandler.AssignmentResponse(ownerId: OtherTaskId),
+                "new-attempt" => OwnerHandler.AssignmentResponse(attempt: 2),
+                _ => OwnerHandler.AssignmentResponse("unassigned"),
+            },
+        };
+        var driver = new FakeDriver();
+        var run = NewBoundRun(attempt: 1);
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver))).ShouldBe(ExitCodes.OwnerEnded);
+
+        handler.AssignmentCalls.ShouldBe(1);
+        handler.Calls.ShouldBe(0);
+        driver.Count(_ => true).ShouldBe(0);
+        new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull().Reason.ShouldBe("owner-ended");
     }
 
     [Test]
@@ -812,6 +842,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         string.Join(' ', launch.Arguments).ShouldNotContain(Token);
         var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
         request.OwnerTaskId.ShouldBe(TaskId.ToString());
+        request.OwnerAttempt.ShouldBe(1);
+        handler.AssignmentCalls.ShouldBe(1, "the starter pins from one authoritative assignment response");
         image.RunDirectory = started.RunDirectory;
         (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, new CheckpointApp.Runtime
         {
@@ -820,7 +852,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             EnvironmentLookup = OwnerEnvironment(OtherTaskId.ToString("D")), OwnerHandler = handler, Delay = HoldDelay,
             Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
         })).ShouldBe(0);
-        handler.AssignmentCalls.ShouldBe(1, "the executor uses the assignment pinned by the starter");
+        handler.AssignmentCalls.ShouldBeGreaterThan(1, "the executor checks that the pinned attempt stays current");
+        handler.Calls.ShouldBe(0, "the executor does not ask the legacy task-detail route to authorize work");
         foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "executor.log", "report.md", "report.json", "state.json" })
             File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
     }
@@ -1087,7 +1120,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         public bool WrongTask { get; set; }
         public bool WrongSession { get; set; }
         public string? OtherTaskStatus { get; init; }
-        public Func<int, HttpResponseMessage> Assignment { get; init; } = _ => AssignmentResponse();
+        public Func<int, HttpResponseMessage>? Assignment { get; init; }
         public System.Collections.Concurrent.ConcurrentQueue<string> Next { get; } = new();
         public List<TaskCompletionSource> HeldCanceled { get; } = [];
         public int Calls => Volatile.Read(ref _calls);
@@ -1095,18 +1128,29 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         public int OtherTaskCalls { get; private set; }
         public string? SeenToken { get; private set; }
 
-        public static HttpResponseMessage AssignmentResponse() => new(HttpStatusCode.OK)
+        public static HttpResponseMessage AssignmentResponse(string state = "Working", int attempt = 1, Guid? ownerId = null)
         {
-            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(TaskId), Encoding.UTF8, "application/json"),
-        };
+            var assigned = state is not ("ended" or "unassigned");
+            var body = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                taskId = assigned ? ownerId ?? TaskId : (Guid?)null,
+                attempt = assigned ? attempt : (int?)null,
+                state,
+            });
+            return new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             request.Method.ShouldBe(HttpMethod.Get);
             SeenToken = request.Headers.GetValues("X-Antiphon-Task-Token").Single();
             SeenToken.ShouldBe(Token);
-            if (request.RequestUri!.AbsoluteUri == "http://owner.invalid/api/agent-tasks/build-slot-owner/" + SessionId)
-                return Task.FromResult(Assignment(++AssignmentCalls));
+            if (request.RequestUri!.AbsoluteUri == "http://owner.invalid/api/agent-tasks/current-assignment")
+            {
+                AssignmentCalls++;
+                var state = TaskStatus is "Succeeded" or "Failed" or "Canceled" ? "ended" : TaskStatus;
+                return Task.FromResult(Assignment?.Invoke(AssignmentCalls) ?? AssignmentResponse(state));
+            }
 
             var id = Guid.Parse(request.RequestUri.Segments[^1]);
             request.RequestUri.AbsoluteUri.ShouldBe("http://owner.invalid/api/agent-tasks/" + id);

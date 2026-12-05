@@ -208,11 +208,8 @@ public sealed class AgentTaskService
     /// </summary>
     public async Task<Caller> AuthenticateAsync(string? token, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(token))
-            throw new ForbiddenException("A delegation token is required (ANTIPHON_TASK_TOKEN).");
-
-        var hash = HashToken(token);
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+        var hash = RequireDelegationTokenHash(token);
+        var task = await TasksByDelegationHash(hash).FirstOrDefaultAsync(ct);
         if (task is not null)
         {
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
@@ -250,8 +247,7 @@ public sealed class AgentTaskService
         // its own behalf. No parent task — Caller.MayDelegate is true via Task is null — and the
         // session id makes ReplyTo=Session routing work, so reports return to the calling session
         // instead of landing silently on the board.
-        var session = await _db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.DelegationTokenHash == hash, ct);
+        var session = await SessionsByDelegationHash(hash).AsNoTracking().FirstOrDefaultAsync(ct);
         if (session is not null)
         {
             return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd));
@@ -284,6 +280,67 @@ public sealed class AgentTaskService
             capability.ProjectId,
             capability.BoardId,
             extra);
+    }
+
+    private static string RequireDelegationTokenHash(string? token) =>
+        string.IsNullOrWhiteSpace(token)
+            ? throw new ForbiddenException("A delegation token is required (ANTIPHON_TASK_TOKEN).")
+            : HashToken(token);
+
+    private IQueryable<AgentTask> TasksByDelegationHash(string hash) =>
+        _db.AgentTasks.Where(task => task.TokenHash == hash);
+
+    private IQueryable<AgentSession> SessionsByDelegationHash(string hash) =>
+        _db.AgentSessions.Where(session => session.DelegationTokenHash == hash);
+
+    internal sealed record TaskAssignment(Guid? TaskId, int? Attempt, string State);
+
+    internal async Task<TaskAssignment> ReadCurrentAssignmentAsync(string? token, CancellationToken ct)
+    {
+        var hash = RequireDelegationTokenHash(token);
+        var task = await TasksByDelegationHash(hash).AsNoTracking()
+            .Select(row => new
+            {
+                row.Id,
+                row.Attempt,
+                row.Status,
+                Session = _db.AgentSessions.Where(session => session.Id == row.AgentSessionId)
+                    .Select(session => (SessionStatus?)session.Status).FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (task is not null)
+        {
+            if (IsSettled(task.Status) || task.Session is SessionStatus.Stopped or SessionStatus.Stopping or SessionStatus.Failed)
+                return new(null, null, "ended");
+            return task.Session is (SessionStatus.Created or SessionStatus.Starting or SessionStatus.Running)
+                && task.Status is (AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
+                ? new(task.Id, task.Attempt, task.Status.ToString())
+                : new(null, null, "unassigned");
+        }
+
+        // Resolve the standing assignment inside the credential query. A newer working
+        // task on the same composer takes precedence over a previously blocked one.
+        var standing = await (
+            from session in SessionsByDelegationHash(hash).AsNoTracking()
+            from assigned in (
+                from row in _db.AgentTasks.AsNoTracking()
+                join agent in _db.Agents.AsNoTracking() on row.AgentId equals (Guid?)agent.Id
+                where row.AgentSessionId == session.Id && !agent.IsPoolDelegate
+                    && (session.Status == SessionStatus.Starting || session.Status == SessionStatus.Running)
+                    && (session.StandingAgentId == agent.Id
+                        || (session.StandingAgentId == null && agent.PersistentSessionId == session.Id.ToString()))
+                    && (row.Status == AgentTaskStatus.Dispatched || row.Status == AgentTaskStatus.Working
+                        || row.Status == AgentTaskStatus.Blocked)
+                orderby row.Status == AgentTaskStatus.Blocked, (row.DispatchedAt ?? row.CreatedAt) descending, row.Id
+                select new { Id = (Guid?)row.Id, Attempt = (int?)row.Attempt, Status = (AgentTaskStatus?)row.Status }
+            ).Take(1).DefaultIfEmpty()
+            select new { assigned.Id, assigned.Attempt, assigned.Status }
+        ).FirstOrDefaultAsync(ct);
+        if (standing is null)
+            throw new ForbiddenException("Delegation token is not recognised.");
+        return standing.Id is Guid id
+            ? new(id, standing.Attempt, standing.Status!.Value.ToString())
+            : new(null, null, "unassigned");
     }
 
     /// <summary>

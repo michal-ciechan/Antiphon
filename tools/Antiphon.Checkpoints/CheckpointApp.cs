@@ -137,7 +137,7 @@ public static class CheckpointApp
         void Note(string line) => logWriter.Note(line);
         using var owner = new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
             request.OwnerTaskId, request.OwnerSessionId, runtime.OwnerDeadline,
-            runtime.OwnerClock, runtime.OwnerUncertaintyBudget, Note);
+            runtime.OwnerClock, runtime.OwnerUncertaintyBudget, Note, expectedAttempt: request.OwnerAttempt);
         var entryAdmitted = await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
         if (entryAdmitted)
         {
@@ -707,6 +707,7 @@ public static class CheckpointApp
 
         request.OwnerTaskId = owner.TaskId;
         request.OwnerSessionId = owner.SessionId;
+        request.OwnerAttempt = owner.Attempt;
         var runDirectory = CreateRun(manifest, request, repo, runtime);
         var resultsRoot = Path.GetDirectoryName(runDirectory)!;
         var runId = Path.GetFileName(runDirectory);
