@@ -27,12 +27,13 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-2 | Fix | `tests/Antiphon.Tests -> bin-c2248-compat/` | standing-start-green | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/*` | V-1, V-2, V-3 | direct class, 0 failed | 86 | 13 |
 | CP-3 | Fix | CP-2 (-NoBuild) | input-delivery-and-lane-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)\|(StandingSessionSwitchConcurrencyTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | each listed class executes, 0 failed | 11 | 8 |
 | CP-4 | Fix | `tests/Antiphon.Tests.Invariants -> bin-c2248-compat-invariant/` | fixture-cleanup-impact | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | fixture cleanup invariant, 0 failed | 1 | 3 |
-| CP-5 | Repair witnesses | `tests/Antiphon.Tests -> bin-c2248-r2-red/` | repair-red | `/*/Antiphon.Tests.Application/StandingSessionSwitchConcurrencyTests/Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt` | V-4 | one assertion failure | 1 | 11 |
+| CP-5 | Repair witnesses | `tests/Antiphon.Tests -> bin-c2248-r2-red-b/` | repair-red | `/*/Antiphon.Tests.Application/StandingSessionSwitchConcurrencyTests/Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt` | V-4 | one assertion failure | 1 | 11 |
 | CP-6 | Repair witnesses | CP-5 (-NoBuild) | repair-red | `/*/Antiphon.Tests.Application/StandingSessionSwitchConcurrencyTests/Recovery_ownership_after_admission_refuses_the_prompt_before_accepting_a_generation` | V-4 | one assertion failure | 1 | 2 |
 | CP-7 | Repair witnesses | CP-5 (-NoBuild) | repair-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep` | V-5 | one assertion failure | 1 | 2 |
 | CP-8 | Repair witnesses | CP-5 (-NoBuild) | repair-red | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/Codex_start_admitted_while_starting_refuses_prompt_when_failure_cleanup_still_owns_the_session` | V-6 | one assertion failure | 1 | 2 |
-| CP-9 | Repair | `tests/Antiphon.Tests -> bin-c2248-r2-green/` | repair-green | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | each named class, 0 failed | 3 | 18 |
-| CP-10 | Repair | n/a | repair-client | `scripts/antiphon build-slot --label c2248-client -- scripts/antiphon test-client AgentBundleAttachments.test.tsx` | V-7 | pending-result witness executes, 0 failed | n/a | 3 |
+| CP-9 | Repair | `tests/Antiphon.Tests -> bin-c2248-r2-green/` | repair-green | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | each named class, 0 failed | 3 | 14 |
+| CP-10 | Repair | n/a | repair-client | `scripts/antiphon test-client AgentBundleAttachments.test.tsx` | V-7 | pending-result witness executes, 0 failed | n/a | 3 |
+| CP-11 | Repair | CP-9 (-NoBuild) | repair-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | each named class, 0 failed | 10 | 7 |
 
 ### Pending positive control
 
@@ -40,14 +41,14 @@ PC-1, pending SourceLanding Mutation. Restore the idempotent return for prompt-b
 
 ## Round 2 repair
 
-Review `e057a02b` reviewed `45dcae050cbe4ab2003c328cbc04e30dbdf370b0`. The full task base remains unchanged. The historical rows above retain their scope and costs. The repair rows below follow the November 30 direct-class rule. The historical CP-1 witness still runs in CP-9. Adjacent and guard selections CP-3 and CP-4 are carried by rc under that rule.
+Review `e057a02b` reviewed `45dcae050cbe4ab2003c328cbc04e30dbdf370b0`. The full task base remains unchanged. CP-1 through CP-3 record the original round's selections. CP-9 reruns the CP-1 method and the CP-2 class on the repair tip. CP-9 and CP-11 cover the matched delivery and category impact roster without repeating StandingSessionSwitchConcurrencyTests. CP-4 covers the matched fixture cleanup invariant.
 
 | ID | Acceptance | Evidence |
 |---|---|---|
 | V-4 | Recovery cannot claim the committed generation ahead of its prompt-bearing Start worker. If recovery already owns admission, Start returns the retryable conflict and leaves the source generation intact. | CP-5, CP-6 and CP-9 |
 | V-5 | A policy relaunch refused by cleanup exposes a pending result. The next sweep or manual refresh can retry the stopped policy generation and deliver the delta once. | CP-7, CP-9 and V-7 |
 | V-6 | A Codex Start that observes Starting during admission and Failed at reservation returns the cleanup conflict while the failed worker holds its registration. | CP-8 and CP-9 |
-| V-7 | Refresh now displays the pending outcome and explains the automatic retry. | CP-10 |
+| V-7 | Refresh now displays the pending outcome and remains available while the stopped generation has policy drift. | CP-10 |
 | R-4 | Inspect queue ownership through transaction commit, conditional release on errors, current-generation and stop checks, and durable policy-stop eligibility. | Source inspection |
 
 The four witness rows reuse one cold integration build. CP-9 builds once and selects only the three directly changed integration classes, including the existing switch and delivery assertions. Each class is bounded and uses the shared PostgreSQL fixture.
