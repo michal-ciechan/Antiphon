@@ -2,6 +2,8 @@ using System.Data.Common;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -11,6 +13,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -18,6 +21,99 @@ namespace Antiphon.Tests.Application;
 
 public partial class StandingSessionSwitchConcurrencyTests
 {
+    [Test]
+    public async Task Supervisor_resuming_same_conversation_conflicts_with_preflighted_prompt_retry()
+    {
+        const string prompt = "Retry the standing work after supervision.\nKeep the complete second line.";
+        var retryInPreflight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRetry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var supervisorAdapter = new FakeAgentProtocolAdapter();
+        var retryAdapter = new FakeAgentProtocolAdapter().WithClaudeDialogObservation();
+        await using var f = new StandingRecoveryFixture(services =>
+        {
+            services.AddScoped<AgentSupervisorService>();
+            services.AddSingleton(Options.Create(new SupervisionSettings()));
+            services.AddScoped<IAlertStore, AlertStore>();
+            services.AddScoped<IAlertService, AlertService>();
+            services.AddScoped<IAlertRouter, NullAlertRouter>();
+        }, supervisorAdapter, retryAdapter);
+        await f.SeedAsync();
+        var runtime = f.Harness.Provider.GetRequiredService<AgentSessionRuntime>();
+        supervisorAdapter.RegisterOnStart = runtime;
+        retryAdapter.RegisterOnStart = runtime;
+        retryAdapter.OnSubmitted = async body =>
+        {
+            await BridgeQueueHarness.InsertEntryAsync(f.B.Id, TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow);
+            await BridgeQueueHarness.InsertEntryAsync(f.B.Id, TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        };
+
+        await using var db = f.Db();
+        await db.Agents.Where(a => a.Id == f.Agent.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.AlwaysOn, true));
+        db.AgentSupervisionStates.Add(new AgentSupervisionState
+        {
+            AgentId = f.Agent.Id,
+            NextRestartAt = DateTime.UtcNow.AddMinutes(-1),
+            UpdatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        var original = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+        original.Status.ShouldBe(SessionStatus.Stopped);
+
+        var runnerListCalls = 0;
+        f.Harness.Runner.ListOverride = async ct =>
+        {
+            if (Interlocked.Increment(ref runnerListCalls) == 1)
+            {
+                retryInPreflight.TrySetResult();
+                await releaseRetry.Task.WaitAsync(ct);
+            }
+            return [];
+        };
+
+        var request = new StartAgentRequest(Prompt: prompt);
+        var retry = f.StartAsync(request);
+        try
+        {
+            await retryInPreflight.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await using (var scope = f.Harness.Provider.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().TickAsync(default);
+            await f.IdleAsync();
+            var winner = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+            winner.StartedAt.ShouldBeGreaterThan(original.StartedAt);
+            winner.Status.ShouldBe(SessionStatus.Running);
+            supervisorAdapter.StartedSessionId.ShouldBe(f.B.Id);
+            supervisorAdapter.StartedArgs.ShouldContain("--resume");
+
+            releaseRetry.TrySetResult();
+            var conflict = await Should.ThrowAsync<ConflictException>(retry);
+            conflict.StatusCode.ShouldBe(409);
+            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            (await f.StartAsync(new(Prompt: "This Start initially observes a live session.")))
+                .PersistentSessionId.ShouldBe(f.B.Id.ToString("D"));
+
+            var afterRefusal = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+            afterRefusal.StartedAt.ShouldBe(winner.StartedAt);
+            afterRefusal.Status.ShouldBe(SessionStatus.Running);
+            supervisorAdapter.SubmittedBodies.ShouldBeEmpty();
+            retryAdapter.Started.ShouldBeFalse();
+            (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == f.B.Id)).ShouldBeFalse();
+
+            await using (var scope = f.Harness.Provider.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<AgentControlService>().StopAsync(f.Agent.Id, default);
+            (await f.StartAsync(request)).PersistentSessionId.ShouldBe(f.B.Id.ToString("D"));
+            await f.IdleAsync();
+            retryAdapter.StartedAcceptedGeneration!.Value.ShouldBeGreaterThan(winner.StartedAt);
+            (await db.TranscriptEntries.Where(t => t.AgentSessionId == f.B.Id && t.Kind == TranscriptKinds.UserPrompt)
+                .Select(t => t.Text).ToListAsync()).ShouldBe([prompt]);
+        }
+        finally
+        {
+            releaseRetry.TrySetResult();
+            try { await retry; } catch (ConflictException) { }
+            await f.IdleAsync();
+        }
+    }
+
     [Test]
     public async Task Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt()
     {

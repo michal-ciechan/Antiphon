@@ -42,6 +42,12 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 | CP-17 | Round 3 repair | CP-16 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | all four classes execute, 0 failed | 4 | 5 |
 | CP-18 | Round 3 repair | `tests/Antiphon.Tests.Invariants -> bin-c2248-r3-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
 | CP-19 | Round 3 repair | CP-16 (-NoBuild) | input-delivery-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)/*` | R-3 | each listed class executes, 0 failed | 9 | 7 |
+| CP-20 | Round 4 witnesses | `tests/Antiphon.Tests -> bin-c2248-r4-red/` | supervisor-resume-red | `/*/Antiphon.Tests.Application/StandingSessionSwitchConcurrencyTests/Supervisor_resuming_same_conversation_conflicts_with_preflighted_prompt_retry` | V-10 | one failure at the conflict assertion | 1 | 11 |
+| CP-21 | Round 4 witnesses | CP-20 (-NoBuild) | policy-submission-red | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests/Stopped_policy_refresh_blocks_pending_remote_control_submission` | V-11 | sweep and manual cases fail at the refusal assertions | 2 | 2 |
+| CP-22 | Round 4 repairs | `tests/Antiphon.Tests -> bin-c2248-r4-green/` | retry-classes | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests*)\|(PolicyRefreshServiceTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | V-1 through V-6, V-8 through V-11 | each class executes, 0 failed | 169 | 14 |
+| CP-23 | Round 4 repairs | CP-22 (-NoBuild) | named-guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)/*` | R-3, R-6 | each class executes, 0 failed | 4 | 5 |
+| CP-24 | Round 4 repairs | `tests/Antiphon.Tests.Invariants -> bin-c2248-r4-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3, R-6 | fixture cleanup invariant, 0 failed | 1 | 3 |
+| CP-25 | Round 4 repairs | CP-22 (-NoBuild) | input-delivery-impact | `/*/*/(AgentTaskMidTurnRefineTests*)\|(AttentionServiceTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)\|(PhoneHomeOutageMentionTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)/*` | R-3 | each class executes, 0 failed | 9 | 7 |
 
 ### Pending positive control
 
@@ -79,3 +85,14 @@ Review `301910bf` reviewed `03793cca9ac37fcef9c73704b18a9ee2bc76c7fc`. CP-14 and
 | R-6 | Review the shared reservation and policy gates and run the named category, fixture, plan selection and live-lane guard classes. | Source inspection, CP-17, CP-18 |
 
 The two red witnesses reuse one integration build and the existing PostgreSQL fixture. The three green integration classes, four Antiphon.Tests guards and nine input-delivery impact classes share one build. The server-free fixture guard uses its own project. All execution rows bound their filters by method or class.
+
+## Round 4 repair
+
+Review `50fa20d7` reviewed `196108263b4f1f934a36509630069ee635f35598`. CP-20 and CP-21 isolate the new witnesses on the pre-fix source. CP-22 preserves the CP-16 selection and includes the three new cases. CP-23 through CP-25 refresh the named guards and matched input-delivery impact. Earlier receipts retain their original execution source and outcome.
+
+| ID | Acceptance | Evidence |
+|---|---|---|
+| V-10 | A prompt-bearing Start overtaken by a promptless supervisor resume returns a retryable 409. The winner retains its generation and receives no retry text. A Start that first observes the live session remains idempotent. After Stop, resubmission delivers one complete multiline transcript prompt. | CP-20, CP-22 |
+| V-11 | The sweep skips and forced Refresh now returns 409 for a stopped policy generation with a Pending automatic arm whose submission began before its outcome was saved. The generation and maintenance row remain intact. | CP-21, CP-22 |
+
+The red witnesses share one build. The integration and named guard rows reuse one green build. The fixture cleanup guard uses the server-free invariant project. Each database-backed test run uses the shared PostgreSQL fixture. All selections bound their classes and methods. Both repairs run before OS-specific launch or terminal I/O.

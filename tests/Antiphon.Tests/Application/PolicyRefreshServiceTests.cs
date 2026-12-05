@@ -295,6 +295,68 @@ public class PolicyRefreshServiceTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Stopped_policy_refresh_blocks_pending_remote_control_submission(bool refreshNow)
+    {
+        await using var h = await CreateHarnessAsync();
+        await SeedRelaunchReadyAsync(h);
+        await using var db = CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        var submittedAt = DateTime.UtcNow;
+        session.Status = SessionStatus.Stopped;
+        session.TerminationSource = SessionTerminationSource.PolicyRefresh;
+        session.EndedAt = submittedAt;
+        var message = new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(),
+            AgentSessionId = h.SessionId,
+            Body = "/remote-control",
+            Status = QueuedMessageStatus.Pending,
+            Sequence = 1,
+            Origin = QueuedMessageOrigin.Supervision,
+            CreatedAt = submittedAt,
+            MaintenanceKind = RemoteControlMaintenanceKind.AutomaticArm,
+            MaintenanceAcceptedStartedAt = session.StartedAt,
+            MaintenanceResult = RemoteControlArmResult.SubmissionStarted,
+            MaintenanceResultAt = submittedAt,
+            SubmissionStartedAt = submittedAt,
+            MaintenanceSlotActive = true,
+        };
+        db.SessionQueuedMessages.Add(message);
+        await db.SaveChangesAsync();
+
+        try
+        {
+            if (refreshNow)
+            {
+                await using var scope = h.Provider.CreateAsyncScope();
+                var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
+                var conflict = await Should.ThrowAsync<ConflictException>(
+                    () => control.RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None));
+                conflict.StatusCode.ShouldBe(409);
+                conflict.Code.ShouldBe(PolicyRefreshService.SessionWorkingCode);
+            }
+            else
+            {
+                (await SweepAsync(h)).ShouldBe(0, "a pending submission may already have reached the terminal");
+            }
+        }
+        finally
+        {
+            await WaitForLaunchAsync(h);
+        }
+
+        var stopped = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
+        stopped.Status.ShouldBe(SessionStatus.Stopped);
+        stopped.StartedAt.ShouldBe(session.StartedAt);
+        Factory(h).Created.ShouldBeEmpty();
+        var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == message.Id);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.MaintenanceResult.ShouldBe(RemoteControlArmResult.SubmissionStarted);
+    }
+
+    [Test]
     public async Task Working_is_skipped()
     {
         await using var h = await CreateHarnessAsync();
