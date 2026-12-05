@@ -1,3 +1,4 @@
+using System.Text;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -66,12 +67,35 @@ public sealed class LiveFixtureFileSharingTests
     }
 
     [Test]
+    public async Task Wait_retries_a_byte_range_lock_violation_and_returns_the_marker()
+    {
+        var attempts = 0;
+        var observed = await LiveFixtureText.WaitForTextAsync(
+            "locked-marker", IsReady, TimeSpan.FromSeconds(5), PollInterval, (_, _) =>
+            {
+                if (++attempts == 1)
+                    throw new IOException("fixture byte range is locked", unchecked((int)0x80070021));
+
+                return new MemoryStream(Encoding.UTF8.GetBytes(Marker));
+            });
+
+        observed.ShouldBe(Marker);
+        attempts.ShouldBe(2);
+    }
+
+    [Test]
     public async Task Wait_propagates_other_io_errors()
     {
+        var attempts = 0;
         var expected = new IOException("fixture read failed");
         var observed = await Should.ThrowAsync<IOException>(() => LiveFixtureText.WaitForTextAsync(
-            "unreadable-marker", IsReady, TimeSpan.FromSeconds(5), PollInterval, (_, _) => throw expected));
+            "unreadable-marker", IsReady, TimeSpan.FromSeconds(5), PollInterval, (_, _) =>
+            {
+                attempts++;
+                throw expected;
+            }));
         observed.ShouldBeSameAs(expected);
+        attempts.ShouldBe(1);
     }
 
     private static Task<string> WaitForMarkerAsync(string path, TimeSpan timeout) =>
