@@ -530,8 +530,10 @@ public sealed class PolicyRefreshService
         if (stoppedForRefresh)
         {
             // Untouched input can be delivered after resuming this same conversation.
+            // Automatic arms persist submission intent before the first possible write.
             rows = rows.Where(m => m.Status != QueuedMessageStatus.Pending
-                || m.DeliveryAttempts != 0 || m.LastDeliveryStartedAt != null || m.LastDeliveryGeneration != null
+                || m.SubmissionStartedAt != null || m.DeliveryAttempts != 0
+                || m.LastDeliveryStartedAt != null || m.LastDeliveryGeneration != null
                 || m.LastDeliveryBaselineSequence != null || m.DeliveryVerdict != null || m.DeliveryVerdictAt != null
                 || m.SentAt != null || m.CanceledAt != null || m.ChannelReplySettledAt != null);
         }
