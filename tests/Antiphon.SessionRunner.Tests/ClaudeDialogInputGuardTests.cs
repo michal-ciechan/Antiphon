@@ -10,6 +10,136 @@ public class ClaudeDialogInputGuardTests
 {
     private const string Clear = "────────────────────\n❯ \n────────────────────\n? for shortcuts";
     private const string Modal = "Do you want to proceed?\n❯ 1. Yes\n2. No\nEnter to confirm · Esc to cancel";
+    private const string RemoteControl = "/remote-control";
+    private static readonly string ArmDraft = Clear.Replace("❯ ", "❯ " + RemoteControl, StringComparison.Ordinal);
+
+    [Test, Timeout(10_000)]
+    public async Task C2292_ConditionalInputFenceRefusesEarlierWrite()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ct = deadline.Token;
+        await using var f = new Fixture();
+        f.Session.AttachTailerForTest(new Tailer(f.Id));
+        var (fence, delayed) = await CreateArmAsync(f, ct);
+        var first = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        var observation = await f.Runtime.GetSnapshotAsync(f.Id, ct);
+        observation.LastSequence.ShouldBe(delayed.ExpectedLastSequence, "the fence does not redraw the terminal");
+        observation.Dialog!.InputRevision.ShouldBeGreaterThan(fence.ClaimInputRevision,
+            "the runner must revoke pre-fence write authority even on the same output frame");
+        first.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        first.Reason.ShouldBe("composer-settling");
+        first.FenceInputRevision.ShouldBeNull();
+        foreach (var refused in new[]
+        {
+            delayed,
+            delayed with { AutomaticArm = null, RequireClaudeDialogClear = false },
+            delayed with { AutomaticArm = null, RequireClaudeDialogClear = false, ExpectedInputRevision = null },
+            delayed with { AutomaticArm = null, RequireClaudeDialogClear = false,
+                ExpectedInputRevision = observation.Dialog.InputRevision, ExpectedRuntimeEpoch = null },
+            delayed with { ExpectedInputRevision = observation.Dialog.InputRevision },
+            delayed with { ExpectedInputRevision = observation.Dialog.InputRevision,
+                AutomaticArm = new(fence.ArmId, observation.Dialog.InputRevision) },
+        })
+            (await f.Runtime.SendConditionalInputAsync(f.Id, refused, ct)).Outcome
+                .ShouldBe(ConditionalInputOutcomes.StaleObservation);
+        f.Child.Inputs.ShouldBeEmpty();
+
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        var clear = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        clear.ShouldBe(new RunnerConditionalInputFenceResult(fence.Version, f.Id, f.Generation,
+            fence.RuntimeEpoch, fence.ArmId, fence.ClaimInputRevision, ConditionalInputFenceOutcomes.Clear,
+            null, observation.Dialog.InputRevision, observation.Dialog.InputRevision, observation.LastSequence));
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).ShouldBe(clear);
+        (await f.SendAsync("fresh ordinary input")).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        f.Child.Inputs.ShouldBe(["fresh ordinary input"]);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome
+            .ShouldNotBe(ConditionalInputFenceOutcomes.Clear, "later input invalidates the clear proof");
+
+        await AssertBusyFenceAsync(ct);
+        await AssertBufferedArmAsync(submit: false, ct);
+        await AssertBufferedArmAsync(submit: true, ct);
+    }
+
+    private static async Task<(RunnerConditionalInputFenceRequest Fence, RunnerConditionalInputRequest Body)>
+        CreateArmAsync(Fixture fixture, CancellationToken ct)
+    {
+        var current = await fixture.Runtime.GetSnapshotAsync(fixture.Id, ct);
+        var dialog = current.Dialog!;
+        dialog.InputHistoryKnown.ShouldBeTrue();
+        dialog.State.ShouldBe(ProviderDialogState.Clear);
+        var arm = new RunnerAutomaticArmInput(Guid.NewGuid(), dialog.InputRevision);
+        return (new(RunnerConditionalInputFenceRequest.CurrentVersion, fixture.Id, fixture.Generation,
+            dialog.RuntimeEpoch, arm.ArmId, arm.ClaimInputRevision),
+            new(fixture.Generation, current.LastSequence, RemoteControl, true,
+                dialog.InputRevision, dialog.RuntimeEpoch, AutomaticArm: arm));
+    }
+
+    private static async Task AssertBusyFenceAsync(CancellationToken ct)
+    {
+        await using var f = new Fixture();
+        f.Session.AttachTailerForTest(new Tailer(f.Id));
+        var (fence, body) = await CreateArmAsync(f, ct);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Runtime.ConditionalInputBeforeWrite = async (_, _) =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ct);
+        };
+        var writer = f.Runtime.SendConditionalInputAsync(f.Id, body, ct);
+        try
+        {
+            await entered.Task.WaitAsync(ct);
+            var snapshot = await f.Runtime.GetSnapshotAsync(f.Id, ct);
+            snapshot.Dialog!.State.ShouldBe(ProviderDialogState.Clear);
+            var busy = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+            busy.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Busy);
+            busy.Reason.ShouldBe("write-gate-busy");
+            busy.FenceInputRevision.ShouldBeNull();
+            f.Session.RenderDialogScreenForTest(Modal);
+        }
+        finally
+        {
+            release.TrySetResult();
+            (await writer).Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
+        }
+        f.Child.Inputs.ShouldBeEmpty();
+    }
+
+    private static async Task AssertBufferedArmAsync(bool submit, CancellationToken ct)
+    {
+        await using var f = new Fixture();
+        var tailer = new Tailer(f.Id);
+        f.Session.AttachTailerForTest(tailer);
+        var (fence, body) = await CreateArmAsync(f, ct);
+        (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        if (submit)
+        {
+            tailer.Prompt("<command-name>/remote-control</command-name>", 1);
+            f.Session.RenderDialogScreenForTest(ArmDraft);
+            var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
+            (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+            f.Session.RenderDialogScreenForTest(Clear);
+            tailer.Prompt(RemoteControl, 2);
+        }
+        var held = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        held.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        held.Reason.ShouldBe("arm-consumption-unproven");
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
+        if (submit)
+            tailer.Prompt("<command-name>/remote-control</command-name>", 3);
+        else
+        {
+            f.Session.RenderDialogScreenForTest(ArmDraft);
+            await f.Runtime.GetSnapshotAsync(f.Id, ct);
+            f.Session.RenderDialogScreenForTest(Clear);
+        }
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("composer-settling");
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
+        f.Child.Inputs.ShouldBe(submit ? [RemoteControl, "\r"] : [RemoteControl]);
+    }
 
     [Test]
     public async Task C680_EveryWriteRechecksTheCurrentDialog()
@@ -381,9 +511,9 @@ public class ClaudeDialogInputGuardTests
         public string? NativeBindingIdentity => "native-file-conversation";
         public string? BindHow => "exact";
         public string? UnboundReason => null;
-        public void Prompt(string text) => _snapshot = new(id,
-            [new(id, 1, TranscriptKinds.UserPrompt, "native-prompt", null, DateTimeOffset.UtcNow,
-                "user", text, null, null, null, null, null)], 1);
+        public void Prompt(string text, long sequence = 1) => _snapshot = new(id,
+            [new(id, sequence, TranscriptKinds.UserPrompt, "native-prompt", null, DateTimeOffset.UtcNow,
+                "user", text, null, null, null, null, null)], sequence);
         public RunnerTranscriptDto Snapshot() => _snapshot;
         public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
             TranscriptEntries.Page(_snapshot, _snapshot.Entries, since, format);
