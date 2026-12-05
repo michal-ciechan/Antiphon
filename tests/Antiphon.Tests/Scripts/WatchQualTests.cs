@@ -320,6 +320,186 @@ public sealed class WatchQualTests
             CheckLegacyInterleaving(scenario);
     }
 
+    [Test]
+    [NotInParallel("QualificationTimingTests")]
+    [Arguments("I-29")]
+    [Arguments("I-30")]
+    [Arguments("I-31")]
+    [Arguments("I-32")]
+    [Arguments("I-33")]
+    public void FollowRejectsFalseSuccessAtTerminalBoundary(string scenario)
+    {
+        var (exits, lines) = scenario switch
+        {
+            "I-29" => ObserveSupervisorCopyWithoutWrapper(),
+            "I-30" => ObserveLateWrapperExit(),
+            "I-31" => ObserveContradictoryGeneration(),
+            "I-32" => ObserveCompetingChunkOutputs(),
+            "I-33" => ObserveScheduleDroppingFailedChunk(),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+        };
+
+        lines.ShouldNotContain(line => line.StartsWith("COMPLETED exit=0 ", StringComparison.Ordinal),
+            scenario + ": " + string.Join("\n", lines));
+        exits.ShouldAllBe(exit => exit == 1, scenario);
+    }
+
+    private static (int[] Exits, string[] Lines) ObserveSupervisorCopyWithoutWrapper()
+    {
+        var world = new World();
+        var timing = world.PrepareFollow();
+        world.WriteOwnerState(LegacySummary(""", "attempt":1"""));
+        var observed = world.Follow(timing, "--once");
+        return ([observed.Exit], observed.Lines);
+    }
+
+    private static (int[] Exits, string[] Lines) ObserveLateWrapperExit()
+    {
+        using var world = QualificationWorld.Create("watch-late-wrapper");
+        var logs = world.Directory("logs");
+        var task = world.Directory("task");
+        var timing = world.Directory("timing");
+        var state = world.Directory("state");
+        var config = Path.Combine(task, "launch-record.json");
+        var heartbeat = Path.Combine(task, "supervisor-heartbeat.json");
+        File.WriteAllText(heartbeat, """{"runId":"fixture","utc":"2026-11-10T12:00:00Z"}""");
+        File.WriteAllText(Path.Combine(logs, "dispatch-schedule.json"),
+            """{"format":"antiphon-nightly-dispatch-v1","runId":"fixture","attempt":"1","preparationComplete":true,"entries":[]}""");
+        File.WriteAllText(Path.Combine(timing, "active-chunk.json"), """{"runId":"fixture","attempt":"1","state":"Idle"}""");
+        File.WriteAllText(config, JsonSerializer.Serialize(new
+        {
+            checkoutRoot = world.Fixture.Root, expectedSha = FakeGit.DefaultSha,
+            nightlyArguments = new[] { "-RunId", "fixture", "-StateRoot", state },
+        }));
+        var watch = WatchQualOptions.Parse(["--follow", "--once", "--log-dir", logs, "--timing-root", timing,
+            "--heartbeat", heartbeat, "--state-file", world.Fixture.PathOf("follow.json")]);
+        var supervisor = new QualificationSuperviseOptions
+        {
+            TaskRoot = task, LaunchRecord = config, LogRoot = logs, StateRoot = state, RunId = "fixture", PowerShellPath = "pwsh-fake",
+        };
+        var launch = QualificationLaunchOptions.Parse(["--config", config], "fixture", "pwsh-fake");
+        string[] interim = [];
+        world.Seams.OnStart = start =>
+        {
+            var host = new NightlyHost
+            {
+                Git = world.Git.Run, Clock = world.Clock, Probe = world.Probe, Error = world.Fixture.Error,
+                Out = new FailingExitWriter(), Variables = name => start.Environment!.GetValueOrDefault(name)!,
+            };
+            Should.Throw<IOException>(() => QualificationLaunch.Run(launch, host, world.Files, (slot, _) =>
+            {
+                File.WriteAllText(Path.Combine(state, "last-run.json"), JsonSerializer.Serialize(new
+                {
+                    runId = "fixture", attempt = 1, watchQualLaunchNonce = slot.Environment["ANTIPHON_WATCH_QUAL_LAUNCH_NONCE"],
+                    completedAt = Start, exitCode = 0, testsPassed = true, coverageComplete = true, logDir = logs,
+                }));
+                return 0;
+            })).Message.ShouldBe("wrapper final output failed");
+            return new QualificationFakeChild(5200, Start.UtcDateTime)
+            {
+                Exit = 7,
+                OnWait = _ =>
+                {
+                    interim = WatchChunkFollow(watch).Lines;
+                    return true;
+                },
+            };
+        };
+
+        QualificationSupervise.Run(supervisor, world.Host(), world.Files).ShouldBe(0, world.Error);
+        File.ReadAllText(Path.Combine(task, "commission-exit.txt")).Trim().ShouldBe("7");
+        var final = WatchChunkFollow(watch);
+        return ([final.Exit], [.. interim, .. final.Lines]);
+    }
+
+    private sealed class FailingExitWriter : StringWriter
+    {
+        public override void WriteLine(string? value)
+        {
+            if (value?.Contains(" exit ", StringComparison.Ordinal) == true)
+                throw new IOException("wrapper final output failed");
+            base.WriteLine(value);
+        }
+    }
+
+    private static (int[] Exits, string[] Lines) ObserveContradictoryGeneration()
+    {
+        var restored = new World();
+        var timing = restored.PrepareFollow();
+        WriteReceipt(restored.Files, restored.TaskDir, "run", disposition: "completed", logDir: restored.Logs);
+        var claim = VerdictPath(restored.Files, restored.TaskDir, "fixture", "1", "run", "", "", ".claim");
+        restored.Files.File.WriteAllText(claim,
+            """{"runId":"fixture","attempt":"1","nonce":"1ff83df0b21e46f7ac1f869032a5c0fa"}""");
+        var stale = restored.Follow(timing, "--once");
+
+        var legacy = new World();
+        timing = legacy.PrepareFollow();
+        legacy.Files.File.WriteAllText(legacy.Files.Path.Combine(legacy.Logs, "summary.json"),
+            LegacySummary(""", "selection":{"runId":"foreign","attempt":1}"""));
+        var contradictory = legacy.Follow(timing, "--once");
+        return ([stale.Exit, contradictory.Exit], [.. stale.Lines, .. contradictory.Lines]);
+    }
+
+    private static (int[] Exits, string[] Lines) ObserveCompetingChunkOutputs()
+    {
+        var exits = new List<int>();
+        var lines = new List<string>();
+        foreach (var suite in new[] { "client", "antiphon" })
+        {
+            var native = suite == "antiphon";
+            var fake = FakeTestHost.NativePass(NightlyChunkWorld.Rows, NightlyChunkWorld.Nodes);
+            NightlyChunkWorld world = null!;
+            using (world = new NightlyChunkWorld(launch =>
+            {
+                if (launch.Environment["C487_INVOCATION"] == "competing-run")
+                    return fake(launch);
+
+                var competing = world.Context();
+                competing.InvocationId = "competing-run";
+                competing.Attempt = "2";
+                competing.PhaseTimingDirectory = world.Fixture.PathOf("competing-timing");
+                var result = NightlyChunkRunner.Run(competing, world.Suite(suite, native), NightlyChunkWorld.Chunk());
+                result.Error.ShouldBeNull();
+                result.OverallFailed.ShouldBeFalse();
+
+                // A writes execution diagnostics but produces no result artifact.
+                var arguments = launch.Arguments.ToList();
+                var resultIndex = arguments.IndexOf(native ? "--report-trx-filename" : "--json-result-path");
+                arguments.RemoveRange(resultIndex, 2);
+                return fake(launch with { Arguments = arguments });
+            }, "watch-competing-output"))
+            {
+                var options = PrepareChunkFollow(world, suite)(world.Fixture.PathOf("follow.json"));
+                var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite(suite, native), NightlyChunkWorld.Chunk());
+                outcome.Error.ShouldBeNull();
+                File.WriteAllText(world.LogPath("summary.json"), LegacySummary(""", "attempt":1""")
+                    .Replace("fixture", NightlyChunkWorld.InvocationId, StringComparison.Ordinal));
+                var observation = WatchChunkFollow(options);
+                exits.Add(observation.Exit);
+                lines.AddRange(observation.Lines);
+            }
+        }
+        return (exits.ToArray(), lines.ToArray());
+    }
+
+    private static (int[] Exits, string[] Lines) ObserveScheduleDroppingFailedChunk()
+    {
+        var world = new World();
+        var timing = world.PrepareFollow("one");
+        world.WriteTrx("server-one.trx", Trx());
+        world.PublishChunk("one", "failed", "trx-row-failure");
+        world.OnSleep = _ =>
+        {
+            world.PrepareFollow();
+            world.Files.File.WriteAllText(world.Files.Path.Combine(world.Logs, "summary.json"), LegacySummary(""", "attempt":1"""));
+        };
+
+        var during = world.Follow(timing, "--until", "completed", "--timeout-minutes", "3");
+        during.Lines.ShouldContain(line => line.StartsWith("FAIL chunk=server-one ", StringComparison.Ordinal));
+        var rearm = world.Follow(timing, "--once");
+        return ([during.Exit, rearm.Exit], [.. during.Lines, .. rearm.Lines]);
+    }
+
     private static void CheckChunkPublisher(int scenario)
     {
         const string skipReason = "requires a different platform";

@@ -102,12 +102,38 @@ Land the writer, protocol reader and witness as one independently buildable unit
 - Direct tests. Change `tests/Antiphon.Tests/Scripts/WatchQualTests.cs` for the table and compatibility fixtures. Reuse the in-process launch/checkpoint style of `QualificationSupervisorTests` and the native policy examples in `RcRunEvidenceTests`. Fix the parked nullable fixture annotations where touched. The existing classes outside the direct row retain their rc coverage. The [CARD-1782 impacted-classes table](../../testing-and-build.md#impacted-classes-card-1782) matches `nightly-live-lane` (`LiveLaneRunnerTests`, `NightlyCoreGoldenTests`) for the library changes. Those are rc coverage under the November 30 rule. No migration, public API DTO/route, operation label, remote shell function, or statement-budget path is involved.
 - Lane. Both checkpoints run on the portable Code lane. Live `GET /api/runner-defaults` and `GET /api/session-runners` showed an eligible Linux and Windows lane on 2026-12-05. Use normal placement for the portable rows. Native Windows startup is owed in rc. Dispatch that lane by OS requirement when needed.
 
+## Round 2 terminal proof
+
+Review 2d938552 identified five false-success paths on
+`c41ba86ac5a7db325e5ca9a6b6e68692f6d344d8`. The supervisor seals terminal evidence
+after observing the wrapper's actual exit. Supervised success binds the launch nonce,
+run, attempt, schedule and accepted chunk receipts. The chunk producer gives each
+launch its own result paths. The follow state retains confirmed failures across
+schedule updates and re-arms. Explicitly bound unsupervised summaries retain their
+compatibility path.
+
+| Case | Boundary witness |
+|---|---|
+| I-29 | The supervisor's copied state appears beside a generic heartbeat and no other supervisor files. |
+| I-30 | The build-slot return is zero, final wrapper output throws, and the supervisor observes exit 7. |
+| I-31 | An old receipt is restored beside a new claim, and a legacy selection supplies its attempt under a foreign run ID. |
+| I-32 | Another attempt writes client and native outputs after the watched attempt launches, before it judges its output. |
+| I-33 | The watch reports a chunk failure, then the same run and attempt announce an empty replacement schedule and a zero exit. |
+
+The invariant is that success requires terminal proof from the watched launch.
+CP-1 and CP-2 retain the original slice's selections and history. Run CP-3 on the
+round-two witness commit and CP-4 on its repair. The direct class has 78 cases.
+Each row keeps the provisional 15-minute cold-build budget. The full assembly is
+rc coverage.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2289-watch-red/` | portable Unit, red witness | `/*/Antiphon.Tests.Scripts/WatchQualTests/FollowTerminalEvidenceIsAttemptBound` | I-01 through I-28 | 28 executed, expected assertion failures for I-08 and I-16 on the parked baseline | 28 | 15 |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2289-watch-green/` | portable Unit, direct class | `/*/Antiphon.Tests.Scripts/WatchQualTests/*` | I-01 through I-28 and retained legacy/follow cases | 73 executed, zero failed, zero skipped, no extra class | 73 | 15 |
+| CP-3 | S1-round2-red | `tests/Antiphon.Tests -> bin-c2289-watch-r2-red/` | portable Unit, red witness | `/*/Antiphon.Tests.Scripts/WatchQualTests/FollowRejectsFalseSuccessAtTerminalBoundary` | I-29 through I-33 | 5 executed, five false-success assertion failures | 5 | 15 |
+| CP-4 | S1-round2 | `tests/Antiphon.Tests -> bin-c2289-watch-r2-green/` | portable Unit, direct class | `/*/Antiphon.Tests.Scripts/WatchQualTests/*` | I-01 through I-33 and retained legacy/follow cases | 78 executed, zero failed, zero skipped | 78 | 15 |
 
 Run each committed group through the checkpoint tool. Set `CARD2289_CHECKPOINT` to `CP-1` on the red SHA and `CP-2` on the repair SHA, then await the receipt. The class name is unique in the pinned and parked test sources, and neither filter uses a class or method suffix pattern. Inspect the fresh TRX names and counts. Zero discovery, fixture failures, or failure to build do not satisfy CP-1. The Code report should retain the unedited CHECKPOINT lines and provenance for both SHAs.
 
