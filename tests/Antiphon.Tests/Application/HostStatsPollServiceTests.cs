@@ -203,10 +203,121 @@ public sealed class HostStatsPollServiceTests
         }
     }
 
+    [Test]
+    public async Task Admission_fails_open_on_unsupported_or_stale_disk_telemetry()
+    {
+        var logger = new PollLogger();
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake();
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" },
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, logger,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+
+            await ObserveAsync(25);
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldNotBeNull();
+            await ObserveAsync(null);
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldNotBeNull("a partial sample preserves the recent work volume reading");
+
+            peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                ? new PhoneHomeFrame(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                    ErrorCode: PhoneHomeProblemTypes.UnsupportedOperation, StatusCode: 400) : null;
+            await poll.TickOnceAsync();
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldBeNull("an unsupported probe must release the disk hold");
+            await poll.TickOnceAsync();
+            intake.Attempts.Where(attempt => attempt.Raise.Title.Contains("telemetry", StringComparison.Ordinal))
+                .ShouldHaveSingleItem().Raise.Severity.ShouldBe(AlertSeverity.Warning);
+            logger.Messages.Count(message => message.Contains("disk telemetry", StringComparison.Ordinal)).ShouldBe(1);
+
+            await ObserveAsync(null);
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldBeNull("a partial recovery cannot revive the invalidated low reading");
+            await ObserveAsync(35);
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldBeNull();
+
+            await ObserveAsync(25);
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldNotBeNull("fresh low telemetry rearms the floor");
+            time.Advance(TimeSpan.FromSeconds(15));
+            await ObserveAsync(null);
+            pressure.AdmissionRefusal(host.AllowedRunnerId).ShouldBeNull("a fresh partial sample cannot renew the omitted volume");
+            intake.Attempts.Count(attempt => attempt.Raise.Title.Contains("telemetry", StringComparison.Ordinal)).ShouldBe(2);
+            async Task ObserveAsync(long? freeGiB)
+            {
+                time.Advance(TimeSpan.FromSeconds(5));
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                    ? Reply(frame, sample with
+                    {
+                        Current = sample.Current! with
+                        {
+                            Disks = freeGiB is long free ? [new("/work", free << 30, 200L << 30)] : [],
+                        },
+                    }) : null;
+                await poll.TickOnceAsync();
+            }
+        }
+    }
+
+    [Test]
+    public async Task A_pending_critical_crossing_does_not_hide_a_second_crossing()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake { AcceptCritical = false };
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" }, HoldFreeGiB = 0,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+
+            await ObserveAsync(80);
+            var first = Critical().ShouldHaveSingleItem();
+            await ObserveAsync(90);
+            Critical().ShouldBe([first, first]);
+            await ObserveAsync(80);
+            var second = Critical().Where(attempt => attempt.Id != first.Id).ShouldHaveSingleItem();
+            second.Raise.Detail!.ShouldContain("(8%)");
+            Critical().Count(attempt => attempt == first).ShouldBe(3);
+            intake.AcceptCritical = true;
+            await ObserveAsync(80);
+            Critical().Count(attempt => attempt == first).ShouldBe(4);
+            Critical().Count(attempt => attempt == second).ShouldBe(2);
+            await ObserveAsync(80);
+            Critical().Count.ShouldBe(6);
+
+            List<(Guid Id, AlertRaise Raise)> Critical() =>
+                intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical).ToList();
+
+            async Task ObserveAsync(long freeGiB)
+            {
+                time.Advance(TimeSpan.FromSeconds(5));
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                    ? Reply(frame, sample with
+                    {
+                        Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 1000L << 30)] },
+                    }) : null;
+                await poll.TickOnceAsync();
+            }
+        }
+    }
+
     private sealed class DiskAlertIntake : IAlertService
     {
         public bool AcceptError { get; set; }
         public bool AcceptWarning { get; set; } = true;
+        public bool AcceptCritical { get; set; } = true;
         public List<(Guid Id, AlertRaise Raise)> Attempts { get; } = [];
 
         public Task RaiseAsync(AlertRaise alert, CancellationToken ct) => throw new InvalidOperationException();
@@ -218,6 +329,7 @@ public sealed class HostStatsPollServiceTests
             {
                 AlertSeverity.Warning => AcceptWarning,
                 AlertSeverity.Error => AcceptError,
+                AlertSeverity.Critical => AcceptCritical,
                 _ => true,
             });
         }

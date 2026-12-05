@@ -82,6 +82,22 @@ public sealed class DelegateScriptRunnerSwitchTests
         }
     }
 
+    [Test]
+    public void A_disk_floor_conflict_has_a_distinct_deferral_exit()
+    {
+        const string body = """{"status":409,"code":"disk_floor_below","detail":"disk_floor_below: runner=desktop free=25 floor=30"}""";
+        var http = new RecordingOperatorHttp(_ => new NightlyReportHttpResponse(409, body));
+        var run = DelegateCommandRun.Run(http.Transport, ["create", "--role", "Code", "--goal", "later"]);
+
+        run.Exit.ShouldBe(10, run.All);
+        run.Error.ShouldContain(body);
+        http.Calls.ShouldHaveSingleItem();
+
+        var other = new RecordingOperatorHttp(_ => new NightlyReportHttpResponse(409,
+            """{"status":409,"code":"concurrency_limit","detail":"disk_floor_below"}"""));
+        DelegateCommandRun.Run(other.Transport, ["create", "--role", "Code", "--goal", "later"]).Exit.ShouldBe(1);
+    }
+
     private static RecordingOperatorHttp Created() =>
         new(_ => new NightlyReportHttpResponse(201, DelegateCommandRun.Created()));
 }

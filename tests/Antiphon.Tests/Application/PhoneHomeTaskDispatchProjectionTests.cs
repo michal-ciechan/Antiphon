@@ -172,6 +172,113 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         }
     }
 
+    [Test]
+    public async Task Low_desktop_disk_allows_standing_delivery_once_through_a_queue_restart()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var cache = new HostStatsCache(new Antiphon.Server.Application.Settings.HostStatsSettings(), TimeProvider.System);
+        var sample = HostStatsCacheTests.Sample(at: DateTimeOffset.UtcNow);
+        cache.Record("desktop", sample with
+        {
+            AdmissionVolumes = ["C:"],
+            Current = sample.Current! with { Disks = [new("C:", 25L << 30, 200L << 30)] },
+        });
+        var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings()), TimeProvider.System);
+        var sink = new RecordingLaunchSink();
+        var settings = new DelegationSettings { AllowedRoots = [workspace.Path] };
+        var taskId = Guid.NewGuid();
+        var previousId = Guid.NewGuid();
+        var ct = CancellationToken.None;
+        var options = new BridgeQueueHarness.HarnessOptions
+        {
+            ConnectionString = schema.ConnectionString,
+            PreserveDatabaseOnDispose = true,
+            Delegation = settings,
+            ConfigureServices = services =>
+            {
+                services.AddSingleton<IAgentTaskLaunchSink>(sink);
+                services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                services.AddSingleton<DelegationWorkspaceResolver>();
+                services.AddDelegationWorktreeGraph();
+                services.AddSingleton(pressure);
+                services.AddScoped<AgentTaskDispatcher>();
+            },
+        };
+        var first = await BridgeQueueHarness.CreateAsync(options);
+        var sessionId = first.SessionId;
+        var agentId = first.AgentId;
+        var marker = DelegationReportFormatter.TaskMarker(taskId);
+        var now = DateTime.UtcNow;
+        await BridgeQueueHarness.TempRootCleanup.FinishAsync(first.TempRoot, preserveDatabase: false, async () =>
+        {
+            await using var owned = first;
+            await using var db = first.CreateObserverContext();
+            db.AgentTasks.AddRange(
+                NewTask(previousId, AgentTaskStatus.Working, sessionId),
+                NewTask(taskId, AgentTaskStatus.Queued, null));
+            await db.SaveChangesAsync(ct);
+            await first.MarkWorkingAsync();
+
+            pressure.AdmissionRefusal(null).ShouldNotBeNull();
+            await TickAsync(first);
+            (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct)).Status.ShouldBe(AgentTaskStatus.Queued);
+            first.Adapter.SubmittedBodies.ShouldBeEmpty();
+
+            await db.AgentTasks.Where(t => t.Id == previousId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, AgentTaskStatus.Succeeded), ct);
+            await TickAsync(first);
+
+            var accepted = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
+            accepted.AgentSessionId.ShouldBe(sessionId, "low disk must not block reuse of the standing session");
+            accepted.Status.ShouldBe(AgentTaskStatus.Dispatched);
+            var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == taskId, ct);
+            pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+            pending.DeliveryAttempts.ShouldBe(0);
+            first.Adapter.SubmittedBodies.ShouldBeEmpty();
+            (await db.TranscriptEntries.AnyAsync(t => t.Text != null && t.Text.Contains(marker), ct)).ShouldBeFalse();
+        });
+
+        var restarted = await BridgeQueueHarness.CreateAsync(options with { AttachSessionId = sessionId, AttachAgentId = agentId });
+        await BridgeQueueHarness.TempRootCleanup.FinishAsync(restarted.TempRoot, preserveDatabase: false, async () =>
+        {
+            await using var owned = restarted;
+            await restarted.MarkIdleAsync(stopReason: "end_turn");
+            await restarted.Queue.FlushSessionAsync(sessionId, ct);
+            await restarted.Queue.FlushSessionAsync(sessionId, ct);
+
+            await using var db = restarted.CreateObserverContext();
+            var sent = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == taskId, ct);
+            sent.Status.ShouldBe(QueuedMessageStatus.Sent);
+            sent.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+            var prompt = (await db.TranscriptEntries.Where(t => t.Text != null && t.Text.Contains(marker)
+                && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt)).ToListAsync(ct))
+                .ShouldHaveSingleItem();
+            prompt.AgentSessionId.ShouldBe(sessionId);
+            prompt.Kind.ShouldBe(TranscriptKinds.UserPrompt);
+            PromptSubmissionMatch.IsCompleteIn(sent.Body, prompt.Text).ShouldBeTrue();
+            restarted.Adapter.SubmittedBodies.ShouldBe([sent.Body]);
+            sink.Specs.ShouldBeEmpty();
+        });
+
+        AgentTask NewTask(Guid id, AgentTaskStatus status, Guid? session) => new()
+        {
+            Id = id, RootTaskId = previousId, Title = "Standing disk floor witness",
+            Goal = "Check the queue handoff.\nReport both lines of this request.",
+            Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Custom, AgentKind = AgentKind.ClaudeCode,
+            ModelLevel = AgentModelLevel.Medium, Workspace = WorkspaceMode.Shared, WorkingDirectory = workspace.Path,
+            AgentId = agentId, AgentSessionId = session, Status = status, ReplyTo = AgentTaskReplyTo.None,
+            CreatedAt = now.AddMinutes(-1), DispatchedAt = session.HasValue ? now.AddMinutes(-1) : null,
+            ConcurrencyToken = Guid.NewGuid(),
+        };
+
+        static async Task TickAsync(BridgeQueueHarness harness)
+        {
+            await using var scope = harness.Provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
+        }
+    }
+
     private static async Task VerifyProjectionAsync(AgentKind kind)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

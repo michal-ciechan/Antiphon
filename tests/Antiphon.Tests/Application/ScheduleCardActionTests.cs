@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -103,6 +104,45 @@ public class ScheduleCardActionTests
         fire.Detail.ShouldBe("concurrency_limit: Review is at its stage cap.");
         fire.CreatedTaskId.ShouldBeNull();
         delegates.Created.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task a_one_shot_delegate_retries_the_same_fire_after_disk_recovery()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        var delegates = new FakeScheduledDelegates
+        {
+            Refusal = new ConflictException("disk_floor_below: runner=desktop free=25 floor=30", "disk_floor_below"),
+        };
+        await using var world = await World.CreateAsync(delegates: delegates, clock: clock);
+        var due = clock.GetUtcNow().UtcDateTime.AddMinutes(10);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            Repeat = ScheduleRepeat.Once, EveryMinutes = null, AnchorAt = null, FireAt = due, MissedGraceMinutes = 0,
+        };
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await world.ClaimAndFireAsync(created.Id);
+        var original = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        original.CreatedTaskId.ShouldBeNull();
+        original.Detail.ShouldContain("disk_floor_below");
+        (await world.ReloadScheduleAsync(created.Id)).NextFireAt.ShouldBeNull();
+
+        delegates.Refusal = null;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await world.ClaimAndFireAsync(created.Id);
+        delegates.Created.ShouldBeEmpty("the disk deferral backs off even if the next sweep sees recovery");
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await world.ClaimAndFireAsync(created.Id);
+        await world.ClaimAndFireAsync(created.Id);
+        var recovered = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        recovered.Id.ShouldBe(original.Id);
+        recovered.FireNumber.ShouldBe(original.FireNumber);
+        recovered.DueAt.ShouldBe(original.DueAt);
+        recovered.Outcome.ShouldBe(ScheduleFireOutcome.Delegated, recovered.Detail);
+        recovered.CreatedTaskId.ShouldBe(delegates.Created.ShouldHaveSingleItem().Id);
+        (await world.ReloadScheduleAsync(created.Id)).FireCount.ShouldBe(1);
     }
 
     [Test]
@@ -305,7 +345,7 @@ public class ScheduleCardActionTests
     {
         public List<(Guid Id, CreateAgentTaskRequest Request)> Created { get; } = [];
         public HashSet<Guid> OpenTasks { get; } = [];
-        public Exception? Refusal { get; init; }
+        public Exception? Refusal { get; set; }
 
         public Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
         {
@@ -533,7 +573,8 @@ public class ScheduleCardActionTests
             IScheduledDelegates? delegates = null,
             IScheduledReviewRuns? reviewRuns = null,
             bool realDelegates = false,
-            IInterceptor? interceptor = null)
+            IInterceptor? interceptor = null,
+            TimeProvider? clock = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-sched-card-{Guid.NewGuid():N}");
@@ -553,7 +594,7 @@ public class ScheduleCardActionTests
             var eventBus = new MockEventBus();
             services.AddSingleton(eventBus);
             services.AddSingleton<IEventBus>(eventBus);
-            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton(clock ?? TimeProvider.System);
             services.AddSingleton(Options.Create(new AgentSessionSettings
             {
                 FirstDeltaTimeoutMs = 1_000,
