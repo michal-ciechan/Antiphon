@@ -72,6 +72,9 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\TestHelpers\PhoneHomeTestWebSocket.cs"
              Link="TestHelpers\PhoneHomeTestWebSocket.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
+    <Compile Include="../Shared/FixtureHolderProtocol.cs" Link="TestHelpers/FixtureHolderProtocol.cs" />
+    <Compile Include="../Shared/FixtureProcessHandles.cs" Link="TestHelpers/FixtureProcessHandles.cs" />
+    <Compile Include="../Shared/OwnedFixtureProcess.cs" Link="TestHelpers/OwnedFixtureProcess.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\CompletedCardRunnerFixture.cs" Link="TestHelpers\CompletedCardRunnerFixture.cs" />

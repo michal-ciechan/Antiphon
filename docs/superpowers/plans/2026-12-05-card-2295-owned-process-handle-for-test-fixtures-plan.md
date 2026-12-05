@@ -86,7 +86,11 @@ The test owner opens a terminate-and-wait handle while the leaf is parked.
 Windows retains a `SafeProcessHandle` with creation FILETIME from that handle,
 and Linux retains a `pidfd` and the kernel start token from
 [`LinuxProcessIdentity`](../../../src/Antiphon.SessionRunner.Contracts/LinuxProcessIdentity.cs)
-including the boot ID. Read the Linux token while the same leaf is live. After
+including the boot ID. Read the Linux token while the same leaf is live.
+On Linux without pidfd, retain the original procfs stat descriptor and use
+the challenged connection to request cooperative exit. The PID and start
+token verify the admitted generation and the descriptor verifies exit.
+This path sends no numeric PID signal. After
 acquiring the handle and reading the identity, send a fresh challenge down the
 original stream. Accept only the response from that connection echoing the
 nonce, challenge and its own identity. A process that died before a numeric
@@ -318,8 +322,7 @@ script-function or statement-budget row for these test-only changes.
    requirement on the leaf's image name. Use the staged Windows apphost
    for the Git-for-Windows hook.
 2. **S2 — remaining LandingGit holders.** Migrate all remaining callers of
-   both `KillHolder` overloads in `LandingGitTests.cs`, then delete the
-   overloads. Move the registration to the acquired process on the detached,
+   `KillHolder` in `LandingGitTests.cs`, then delete the helper. Move the registration to the acquired process on the detached,
    normal-exit, update-ref and parent-death paths. Put it on the root before
    closing output streams in the living-root case. In the late-holder case,
    bind the root and leaf separately and feed their frozen identities into
@@ -389,7 +392,7 @@ appear in that table and their lanes are mapped here.
 
 | Slice | Red lane | Green lane |
 |---|---|---|
-| S1 | CP-1 native Linux | CP-2 and CP-3 native Linux, CP-4 native Windows |
+| S1 | CP-1 native Linux | CP-2, CP-3 native Linux with pidfd, CP-14 native Linux without pidfd, CP-4 native Windows |
 | S2 | CP-5 native Linux | CP-6 native Linux |
 | S3 | CP-7 native Linux | CP-8 and CP-9 native Linux |
 | S4 | CP-10 native Windows | CP-11 native Windows |
@@ -399,21 +402,20 @@ Select the applicable row IDs with `--rows`.
 
 ### Checkpoints
 
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
-|---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 witness | `tests/Antiphon.Tests -> bin-c2295-git-red/` | git-witness | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | R-1 and live-holder control | 2 executed, G1 fails on replacement signal, live-holder control passes | 2 | 13 | true |
-| CP-2 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-git-linux/` | git-linux | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | V-1, R-1–R-6 | 6 passed, 0 failed or skipped | 6 | 13 | true |
-| CP-3 | S1 repair | CP-2 | hook-linux | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 | 1 passed, 0 failed or skipped | 1 | 1 | true |
-| CP-4 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-win/` | hook-windows | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-3 | 1 passed, 0 failed or skipped | 1 | 10 | true |
-| CP-5 | S2 witness | `tests/Antiphon.Tests -> bin-c2295-git-other-red/` | holders-witness | `/*/*/LandingGitTests/C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder` | retained detached holder before timeout | red on the pre-fix cleanup decision using the safe G1 seam | 1 | 7 | true |
-| CP-6 | S2 repair | `tests/Antiphon.Tests -> bin-c2295-git-other/` | holders | `/*/*/LandingGitTests/(C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder*)\|(C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget*)\|(C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits*)\|(C1076_StrangerPipeHolderDoesNotKeepTheJournal*)\|(C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal*)\|(C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal*)\|(C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal*)\|(C1076_LateJobAssignmentWithNoMembersKeepsTheJournal*)\|(C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal*)\|(C448_ParentDeathGrandchildDoesNotKeepTheJournal*)\|(C448_JournalStaysWhileTheRootLives*)\|(C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved*)` | changed holder fixtures | all pass | 12 | 9 | true |
-| CP-7 | S3 witness | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty-red/` | fake-host-witness | `/*/*/Card1653FreshLaunchIdentityTests/Pid_publication_fails_for_an_empty_directory` | P1 at actual launcher | nonzero/no-PID/exit contract red on predecessor | 1 | 4 | true |
-| CP-8 | S3 repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty/` | fake-host | `/*/*/(Card1653FreshLaunchIdentityTests*)\|(Card1653SocketDirTests*)/*` | P1 and both migrated consumers | 4 fresh-launch and 28 socket cases pass | 32 | 5 | true |
-| CP-9 | S3 repair | `tests/Antiphon.Tests -> bin-c2295-publisher/` | publish-matrix | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | G1–G6 and P1–P5 | all pass | 11 | 7 | true |
-| CP-10 | S4 witness | `tests/Antiphon.Tests.Tui -> bin-c2295-manifest-red/` | manifest-witness | `/*/*/TestOwnedPtyHostPolicyTests/Manifest_open_shares_the_writer_and_preserves_outcomes` | reciprocal sharing/replacement | default reader sharing assertion red with writer held | 4 | 5 | true |
-| CP-11 | S4 repair | `tests/Antiphon.Tests.Tui -> bin-c2295-manifest/` | manifest | `/*/*/TestOwnedPtyHostPolicyTests/*` | new reader cut and existing retry/settle cases | all pass | 36 | 5 | true |
-| CP-12 | S5 witness | `tests/Antiphon.Tests -> bin-c2295-jsonl-red/` | transcript-witness | `/*/*/ClaudeStartupTranscriptReaderTests/Startup_transcript_uses_only_complete_records` | unclosed transcript row | fragment causes premature observation or a parse failure on predecessor | 4 | 7 | true |
-| CP-13 | S5 repair | `tests/Antiphon.Tests -> bin-c2295-jsonl/` | transcript | `/*/*/ClaudeStartupTranscriptReaderTests/*` | complete records and permanent errors | all pass | 4 | 7 | true |
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
+|---|---|---|---|---|---|---|---:|---:|---|---|
+| CP-1 | S1 witness | `tests/Antiphon.Tests -> bin-c2295-git-red/` | git-witness | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | R-1 and live-holder control | 2 executed, G1 fails on replacement signal, live-holder control passes | 2 | 13 | true | |
+| CP-2 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-git-linux/` | git-linux | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | V-1, R-1–R-6 | 6 passed, 0 failed or skipped | 6 | 13 | true | |
+| CP-3 | S1 repair | CP-2 | hook-linux | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 | 1 passed, 0 failed or skipped | 1 | 1 | true | ANTIPHON_C2295_EXPECT_HOLDER_BACKEND=linux-pidfd |
+| CP-4 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-win/` | hook-windows | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-3 | 1 passed, 0 failed or skipped | 1 | 10 | true | |
+| CP-5 | S2 witness | `tests/Antiphon.Tests -> bin-c2295-git-other-red/` | holders-witness | `/*/*/LandingGitTests/C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder` | retained detached holder before timeout | red on the pre-fix cleanup decision using the safe G1 seam | 1 | 7 | true | |
+| CP-6 | S2 repair | `tests/Antiphon.Tests -> bin-c2295-git-other/` | holders | `/*/*/LandingGitTests/(C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder*)\|(C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget*)\|(C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits*)\|(C1076_StrangerPipeHolderDoesNotKeepTheJournal*)\|(C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal*)\|(C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal*)\|(C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal*)\|(C1076_LateJobAssignmentWithNoMembersKeepsTheJournal*)\|(C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal*)\|(C448_ParentDeathGrandchildDoesNotKeepTheJournal*)\|(C448_JournalStaysWhileTheRootLives*)\|(C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved*)` | changed holder fixtures | all pass | 12 | 9 | true | |
+| CP-7 | S3 witness | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty-red/` | fake-host-witness | `/*/*/Card1653FreshLaunchIdentityTests/Pid_publication_fails_for_an_empty_directory` | P1 at actual launcher | nonzero/no-PID/exit contract red on predecessor | 1 | 4 | true | |
+| CP-8 | S3 repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty/` | fake-host | `/*/*/(Card1653FreshLaunchIdentityTests*)\|(Card1653SocketDirTests*)/*` | P1 and both migrated consumers | 4 fresh-launch and 28 socket cases pass | 32 | 5 | true | |
+| CP-9 | S3 repair | `tests/Antiphon.Tests -> bin-c2295-publisher/` | publish-matrix | `/*/*/OwnedFixtureProcessTests/Spawn_and_cleanup_follow_the_owned_generation` | G1–G6 and P1–P5 | all pass | 11 | 7 | true | |
+| CP-10 | S4 witness | `tests/Antiphon.Tests.Tui -> bin-c2295-manifest-red/` | manifest-witness | `/*/*/TestOwnedPtyHostPolicyTests/Manifest_open_shares_the_writer_and_preserves_outcomes` | reciprocal sharing/replacement | default reader sharing assertion red with writer held | 4 | 5 | true | |
+| CP-11 | S4 repair | `tests/Antiphon.Tests.Tui -> bin-c2295-manifest/` | manifest | `/*/*/TestOwnedPtyHostPolicyTests/*` | new reader cut and existing retry/settle cases | all pass | 36 | 5 | true | |
+| CP-14 | S1 repair | CP-2 | hook-linux-fallback | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 fallback | 1 passed on Linux without pidfd, 0 failed or skipped | 1 | 1 | true | ANTIPHON_C2295_EXPECT_HOLDER_BACKEND=linux-procfs/control |
 
 CP-4 needs its own Windows build. The table importer reports an advisory
 duplicate-build warning because CP-2 has the same project and commit group.
@@ -423,6 +425,18 @@ Existing `ParallelLimiter<ProcessSpawnLimit>` coverage stays assembly-local.
 The real Git class keeps its `GitProcessSpawnLimit`. The process-starting
 matrix uses the project-local process limiter. Keep these rows, and any
 `Antiphon.Agents.Pty.Tests` or FakeClaude run, sequential on a shared host.
+
+### Deferred S5 checkpoints
+
+CP-12 and CP-13 are pending until S5 declares `ClaudeStartupTranscriptReaderTests`.
+The checkpoint importer and class-selection guard read the first table in the
+executable `### Checkpoints` section. Restore these rows there with the
+Environment column when S5 adds the class.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-12 | S5 witness | `tests/Antiphon.Tests -> bin-c2295-jsonl-red/` | transcript-witness | `/*/*/ClaudeStartupTranscriptReaderTests/Startup_transcript_uses_only_complete_records` | unclosed transcript row | fragment causes premature observation or a parse failure on predecessor | 4 | 7 | true |
+| CP-13 | S5 repair | `tests/Antiphon.Tests -> bin-c2295-jsonl/` | transcript | `/*/*/ClaudeStartupTranscriptReaderTests/*` | complete records and permanent errors | all pass | 4 | 7 | true |
 
 ## Performance budget
 
@@ -505,8 +519,8 @@ The live control passed with exactly one signal to start time 100.
 CP-1 is historical predecessor evidence. Code runs CP-2 through CP-4 on
 the repaired source. It binds G1 through G6 to the actual owner with
 ordered native-backend doubles and verifies each affected branch.
-The S5 guard failure already exists in the Plan base and resolves when
-S5 adds its class.
+The S5 guard failure already exists in the Plan base. S1 defers CP-12 and
+CP-13 to the separate S5 table until S5 adds their class.
 
 The TRX and timing evidence are under `.antiphon/c2295-testdesign/`.
 Per-case discovery for the fake test and fixture-only handoff, stop and
@@ -611,12 +625,9 @@ leaf. Product sessions already in flight are outside this activation.
   report launch/handshake and process-topology evidence to the orchestrator
   for a fixture implementation decision. Substituting an easier test or
   widening the product budget needs the orchestrator's decision.
-- Confirm that the native Linux test kernel and temp filesystem support
-  pidfd operations and exact no-replace rename. The catalogue shows platform
-  and eligibility, but does not establish these kernel capabilities. If
-  unsupported, fail the fixture and let the orchestrator select the native
-  lane or approve another creation-bound backend. A numeric fallback would
-  reopen the original defect.
+- CP-3 requires native Linux pidfd support. CP-14 exercises the cooperative
+  procfs and control-connection fallback on Linux without pidfd. S3 still
+  requires the exact no-replace rename probe on its fixture filesystem.
 - CARD-2295 retains the broad output-path invariant (including the proposed
   synthetic `File.ReadAllText` guard witness), unclassified reader inventory,
   and migrations of FakeClaude, FakeGrok, CrashWorker and other spawn families.
