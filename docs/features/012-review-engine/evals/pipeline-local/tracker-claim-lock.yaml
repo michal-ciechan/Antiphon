@@ -1,0 +1,11 @@
+host: Local
+repo: antiphon-pipeline-local
+baseSha: b0dad86406ee31f099c3180baf406aaa4a56f7b2
+headSha: 24b7622758f29e20dc9beec7bbcf1061342c3e8c
+expect:
+  mustFind:
+    - file: server/Application/Services/ExternalTrackerSyncService.cs
+      lines: [101, 125]
+      phrases: [tracker, lock]
+      minSeverity: major
+      posted: false
