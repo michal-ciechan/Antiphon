@@ -80,13 +80,18 @@ public sealed class BuildSlotEndpointTests
     public async Task Disk_floor_refuses_new_slots_but_zero_disables_it(int floor, HttpStatusCode expected)
     {
         var probe = new DiskProbe();
+        var liveness = new BuildSlotBrokerTests.FakeLiveness();
+        liveness.Start(101, T0);
+        liveness.Start(102, T0);
         await using var host = await BuildSlotTestHost.StartAsync(new()
         {
+            ["SessionRunner:BuildSlots:MaxConcurrent"] = "1",
+            ["SessionRunner:BuildSlots:MinAvailableMemoryMb"] = "0",
             ["SessionRunner:BuildSlots:MinFreeGiB"] = floor.ToString(),
             ["SessionRunner:HostStats:AdmissionVolumes:0"] = "/work",
             ["SessionRunner:HostStats:AdmissionVolumes:1"] = "/tmp",
             ["PhoneHome:RunnerId"] = "runner-a",
-        }, hostStats: probe);
+        }, liveness: liveness, time: new FakeTimeProvider(T0), hostStats: probe);
         using var response = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
 
         response.StatusCode.ShouldBe(expected);

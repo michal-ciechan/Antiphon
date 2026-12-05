@@ -61,3 +61,14 @@ SourceLanding Mutation owns the candidate controls in
 | CP-10 | S1 | `CP-2` | impact-dispatch-budget | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-5 | every selected class or method, zero failures | 1 | 4 | true |
 | CP-11 | S1 | `n/a` | client-assets | `npm --prefix client run build` | R-7 | exit 0 | n/a | 3 | true |
 | CP-12 | S1 | `tests/Antiphon.E2E -> bin-c2269-contract/` | public-contract | `/*/*/ContractSnapshotTests/*` | R-7 | every selected class or method, zero failures | 5 | 7 | true |
+| CP-13 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-runner-repair/` | runner-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-4 | every selected class, zero failures | 1 | 2 | true |
+| CP-14 | S2 | `tests/Antiphon.Agents.Pty.Tests -> bin-c2269-spawn-pty/` | pty-spawn-roster | `/*/*/ProcessSpawnLimitTests/*` | R-4 | every selected class, zero failures | 1 | 4 | true |
+| CP-15 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2269-cleanup-repair/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-4 | every selected class, zero failures | 1 | 3 | true |
+| CP-16 | S2 | `CP-13` | runner | `/*/*/(BuildSlotEndpointTests*)\|(HostStatsProbeParseTests*)\|(RunnerCapabilitiesTests*)\|(C1677TempFamilyRegistryTests*)/*` | V-2, V-5, R-1 | every selected class, zero failures | 10 | 4 | true |
+| CP-17 | S2 | `tests/Antiphon.Tests -> bin-c2269-guard-repair/` | guards | `/*/*/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(LiveLaneGateScanInvariantTests*)\|(LiveLaneInventoryInvariantTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(ProcessSpawnLimitTests*)/*` | R-4 | rerun first-group red row and verify failures against the pinned task base | 25 | 5 | true |
+| CP-18 | S2 | `CP-17` | impact-runner-and-tool | `/*/*/(PhoneHomeRollingRunnerTests*)\|(RefOnlyProductionCompositionTests*)\|(DelegationTestServicesTests*)\|(HostCleanupCheckpointReceiptTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-3, R-5 | rerun first-group red row and verify failures against the pinned task base | 6 | 7 | true |
+
+S2 reruns the lease-holder witness after registering the scripted holder generation. It also
+runs the runner and pty copies of the spawn-limit class selected by the impact table. The
+cleanup guard rereads the repaired fixture. CP-17 and CP-18 reproduce the first-group red
+guards with `--baseline 9187b163ad460880cb72ba5b93b95f4c77e39376` for attribution.
