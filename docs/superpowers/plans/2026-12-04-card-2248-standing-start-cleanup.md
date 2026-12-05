@@ -31,3 +31,31 @@ The witness reuses the launch failure class and its shared PostgreSQL fixture. A
 ### Pending positive control
 
 PC-1, pending SourceLanding Mutation. Restore the idempotent return for prompt-bearing requests in the early terminal-owner check. The exact CP-1 method must fail because Start completes successfully while cleanup still owns the session. Restore the guard and require that same method to pass. This plan is unbound to a landed SHA.
+
+## Round 2 repair
+
+Review `e057a02b` reviewed `45dcae050cbe4ab2003c328cbc04e30dbdf370b0`. The full task base remains unchanged. The historical rows above retain their scope and costs. The repair rows below follow the November 30 direct-class rule. The historical CP-1 witness still runs in CP-7. Adjacent and guard selections CP-3 and CP-4 are carried by rc under that rule.
+
+| ID | Acceptance | Evidence |
+|---|---|---|
+| V-4 | Recovery cannot claim the committed generation ahead of its prompt-bearing Start worker. If recovery already owns admission, Start returns the retryable conflict and leaves the source generation intact. | CP-5 and CP-7 |
+| V-5 | A policy relaunch refused by cleanup exposes a pending result. The next sweep or manual refresh can retry the stopped policy generation and deliver the delta once. | CP-5, CP-7 and V-7 |
+| V-6 | A Codex Start that observes Starting during admission and Failed at reservation returns the cleanup conflict while the failed worker holds its registration. | CP-5 and CP-7 |
+| V-7 | Refresh now displays the pending outcome and retains the retry action. | CP-8 |
+| R-4 | Inspect queue ownership through transaction commit, conditional release on errors, current-generation and stop checks, and durable policy-stop eligibility. | Source inspection |
+
+### Checkpoints
+
+The red rows reuse one cold integration build. The green integration row builds once and selects only the three directly changed integration classes, including the existing switch and delivery assertions. Each class is bounded and uses the shared PostgreSQL fixture. The green integration build and tests are estimated at 18 minutes, the witness selection at 11 minutes, and the client check at 3 minutes.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-5 | Repair witnesses | `tests/Antiphon.Tests -> bin-c2248-r2-red/` | repair-red | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests)|(PolicyRefreshServiceTests)|(StandingSessionSwitchConcurrencyTests)/(Codex_start_admitted_while_starting_refuses_prompt_when_failure_cleanup_still_owns_the_session)|(Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep)|(Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt)|(Recovery_ownership_after_admission_refuses_the_prompt_before_accepting_a_generation)` | V-4, V-5, V-6 | four assertion failures | 4 | 11 |
+| CP-7 | Repair | `tests/Antiphon.Tests -> bin-c2248-r2-green/` | repair-green | `/*/Antiphon.Tests.Application/(AgentSessionLaunchFailureTests)|(PolicyRefreshServiceTests)|(StandingSessionSwitchConcurrencyTests)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | each named class, 0 failed | 3 | 18 |
+| CP-8 | Repair | n/a | repair-client | `scripts/antiphon test-client AgentBundleAttachments.test.tsx` | V-7 | pending-result witness executes, 0 failed | 1 | 3 |
+
+PC-2, pending SourceLanding Mutation. Let the prompt-bearing worker register only after publishing its generation. `Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt` must fail at the accepted-generation assertion. Independently, discard any refused claim and commit anyway. `Recovery_ownership_after_admission_refuses_the_prompt_before_accepting_a_generation` must fail at the retryable-conflict assertion.
+
+PC-3, pending SourceLanding Mutation. Filter out stopped policy generations from the sweep. `Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep` must fail at the retry assertion. Independently, drop the pending result while preserving retry. The same method must fail its pending-outcome assertion.
+
+PC-4, pending SourceLanding Mutation. Restrict the reservation cleanup refusal to providers with a native resume target. `Codex_start_admitted_while_starting_refuses_prompt_when_failure_cleanup_still_owns_the_session` must fail at the cleanup conflict code.

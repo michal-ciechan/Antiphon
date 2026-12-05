@@ -204,6 +204,58 @@ public class PolicyRefreshServiceTests
     }
 
     [Test]
+    public async Task Refresh_refused_by_launch_cleanup_retries_the_policy_delta_on_the_next_sweep()
+    {
+        await using var h = await CreateHarnessAsync();
+        await SeedRelaunchReadyAsync(h);
+        var queue = h.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        h.Adapter.BeforeKill = () => queue.TryRegister(h.SessionId).ShouldBeTrue();
+        h.Runner.TranscriptPull = async (id, ct) =>
+        {
+            await using var observed = CreateContext();
+            var generation = await observed.AgentSessions.Where(s => s.Id == id)
+                .Select(s => s.StartedAt).SingleAsync(ct);
+            return new(id, [], 0, AcceptedStartedAt: generation,
+                Readiness: new("Ready", "policy-refresh-retry", 0, 0));
+        };
+
+        await using var db = CreateContext();
+        var original = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
+        try
+        {
+            await using var scope = h.Provider.CreateAsyncScope();
+            var response = await scope.ServiceProvider.GetRequiredService<AgentControlService>()
+                .RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None);
+            response.Refreshed.ShouldBeFalse();
+            response.Notified.ShouldBeFalse();
+            queue.Owns(h.SessionId).ShouldBeTrue();
+            var stopped = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == h.SessionId);
+            stopped.Status.ShouldBe(SessionStatus.Stopped);
+            stopped.TerminationSource.ShouldBe(SessionTerminationSource.PolicyRefresh);
+            stopped.StartedAt.ShouldBe(original.StartedAt);
+            stopped.InstructionFileStamp.ShouldBe(original.InstructionFileStamp);
+        }
+        finally
+        {
+            queue.Unregister(h.SessionId);
+        }
+
+        (await SweepAsync(h)).ShouldBe(1, "releasing the cleanup owner must make the stopped policy relaunch retryable");
+        await WaitForLaunchAsync(h);
+        (await SweepAsync(h)).ShouldBe(0);
+        h.Adapter.KillCount.ShouldBe(1);
+        var adapter = Factory(h).Created.ShouldHaveSingleItem();
+        adapter.StartedArgs.ShouldContain("--resume");
+        var prompt = (await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
+            && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync()).ShouldHaveSingleItem();
+        prompt.ShouldNotBeNull();
+        prompt.ShouldContain("board-api");
+        prompt.ShouldContain("AGENTS.md");
+        (await db.AgentIncidents.CountAsync(i => i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.PolicyRefreshed))
+            .ShouldBe(1);
+    }
+
+    [Test]
     public async Task Working_is_skipped()
     {
         await using var h = await CreateHarnessAsync();

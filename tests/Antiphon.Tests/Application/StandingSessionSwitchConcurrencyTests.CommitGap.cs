@@ -1,10 +1,13 @@
 using System.Data.Common;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +18,97 @@ namespace Antiphon.Tests.Application;
 
 public partial class StandingSessionSwitchConcurrencyTests
 {
+    [Test]
+    public async Task Recovery_in_the_commit_to_worker_gap_cannot_drop_the_accepted_prompt()
+    {
+        const string prompt = "Retry the standing launch.\nKeep the complete second line.";
+        var gate = new FreshCommitGate();
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var f = new StandingRecoveryFixture(
+            s => s.AddDbContext<AppDbContext>(b => b.AddInterceptors(gate)), adapter);
+        await f.SeedAsync();
+        gate.AgentId = f.Agent.Id;
+        adapter.OnSubmitted = body => BridgeQueueHarness.InsertEntryAsync(
+            adapter.StartedSessionId!.Value, TranscriptKinds.UserPrompt, body);
+
+        var start = f.StartAsync(new(Fresh: true, Prompt: prompt));
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await using var db = f.Db();
+            var id = Guid.Parse((await db.Agents.FindAsync(f.Agent.Id))!.PersistentSessionId!);
+            var accepted = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id);
+            accepted.Status.ShouldBe(SessionStatus.Starting);
+
+            f.Harness.LaunchQueue.ResumeInterrupted(id, f.Agent.Id);
+            await f.IdleAsync();
+            f.Harness.LaunchQueue.OwnsGeneration(id, accepted.StartedAt)
+                .ShouldBeTrue("the accepted generation must still own its prompt after recovery tries to claim it");
+
+            gate.Release.TrySetResult();
+            (await start).PersistentSessionId.ShouldBe(id.ToString("D"));
+            await f.IdleAsync();
+            adapter.StartedAcceptedGeneration.ShouldBe(accepted.StartedAt);
+            (await db.TranscriptEntries.Where(t => t.AgentSessionId == id && t.Kind == TranscriptKinds.UserPrompt)
+                .Select(t => t.Text).ToListAsync()).ShouldBe([prompt]);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            await start;
+            await f.IdleAsync();
+        }
+    }
+
+    [Test]
+    public async Task Recovery_ownership_after_admission_refuses_the_prompt_before_accepting_a_generation()
+    {
+        var adapter = new FakeAgentProtocolAdapter();
+        var gate = new ClaimBeforeInteractiveCommit();
+        await using var f = new StandingRecoveryFixture(
+            s => s.AddDbContext<AppDbContext>(b => b.AddInterceptors(gate)), adapter);
+        await f.SeedAsync();
+        gate.Claim = () => f.Harness.LaunchQueue.TryRegister(f.B.Id).ShouldBeTrue();
+        var request = new StartAgentRequest(Prompt: "Retry this work.\nKeep the complete second line.");
+        try
+        {
+            var conflict = await Should.ThrowAsync<ConflictException>(() => f.StartAsync(request));
+            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            await using var db = f.Db();
+            var stopped = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.B.Id);
+            stopped.Status.ShouldBe(SessionStatus.Stopped);
+            stopped.StartedAt.ShouldBe(f.B.StartedAt, TimeSpan.FromMilliseconds(1));
+            adapter.Started.ShouldBeFalse();
+        }
+        finally
+        {
+            gate.Claim = null;
+            f.Harness.LaunchQueue.Unregister(f.B.Id);
+        }
+
+        await f.StartAsync(request);
+        await f.IdleAsync();
+        adapter.Started.ShouldBeTrue();
+    }
+
+    private sealed class ClaimBeforeInteractiveCommit : SaveChangesInterceptor
+    {
+        public Action? Claim { get; set; }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData data, int result,
+            CancellationToken ct = default)
+        {
+            if (data.Context!.Database.CurrentTransaction is not null
+                && data.Context.ChangeTracker.Entries<AgentSession>().Any(e => e.Entity.Status == SessionStatus.Starting)
+                && Claim is { } claim)
+            {
+                Claim = null;
+                claim();
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [Test]
     public async Task Delayed_fresh_enqueue_cannot_launch_over_a_later_resumed_generation()
     {

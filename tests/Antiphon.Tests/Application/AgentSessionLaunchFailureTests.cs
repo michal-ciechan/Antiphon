@@ -1956,6 +1956,89 @@ public class AgentSessionLaunchFailureTests
         }
     }
 
+    [Test]
+    [Timeout(10_000)]
+    public async Task Codex_start_admitted_while_starting_refuses_prompt_when_failure_cleanup_still_owns_the_session(CancellationToken ct)
+    {
+        var firstLivenessRead = new PauseBarrier();
+        var workspaceRelease = new PauseBarrier();
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = new FakeAgentProtocolAdapter { ReadyHold = ready };
+        await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed]), services =>
+        {
+            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+            services.AddScoped<WorkspaceUseAdmission>();
+            services.AddSingleton(Options.Create(new SessionRunnerSettings { VerifyExecutablesOnServer = false }));
+            services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
+                new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new()
+                {
+                    DefaultDefinition = "fake",
+                    Definitions = { ["fake"] = new AgentDefinition { Kind = "Codex", Exe = "fake" } },
+                }));
+        }, db => db.AddInterceptors(new FirstStartLivenessRead(firstLivenessRead), new SessionWorkspaceReleasePause(workspaceRelease)));
+
+        await using var db = fixture.CreateObserverContext();
+        var sessions = db.AgentSessions.Where(s => s.Id == fixture.SessionId);
+        await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.StandingAgentId, fixture.AgentId)
+            .SetProperty(s => s.AgentKind, AgentKind.Codex), ct);
+        await db.Agents.Where(a => a.Id == fixture.AgentId).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.WorkingDirectory, fixture.Workspace)
+            .SetProperty(a => a.Kind, AgentKind.Codex), ct);
+
+        var generation = await sessions.Select(s => s.StartedAt).SingleAsync(ct);
+        var queue = fixture.Services.GetRequiredService<AgentSessionLaunchQueue>();
+        queue.EnqueueInteractiveSession(fixture.SessionId, fixture.AgentId, generation,
+            new AgentLaunchSpec("fake", AgentKind.Codex, "fake", [], new Dictionary<string, string>(),
+                fixture.Workspace, 120, 30), remoteControlName: null);
+        var control = fixture.Services.GetRequiredService<AgentControlService>();
+        var start = control.StartAsync(fixture.AgentId, new StartAgentRequest(Prompt: "Retry the Codex launch."), ct);
+        try
+        {
+            await firstLivenessRead.Paused.Task.WaitAsync(ct);
+            (await sessions.Select(s => s.Status).SingleAsync(ct)).ShouldBe(SessionStatus.Starting);
+            ready.SetResult(false);
+            await workspaceRelease.Paused.Task.WaitAsync(ct);
+            (await sessions.Select(s => s.Status).SingleAsync(ct)).ShouldBe(SessionStatus.Failed);
+            queue.OwnsGeneration(fixture.SessionId, generation).ShouldBeTrue();
+
+            firstLivenessRead.SignalRelease();
+            var conflict = await Should.ThrowAsync<ConflictException>(() => start);
+            conflict.StatusCode.ShouldBe(409);
+            conflict.Code.ShouldBe("standing_start_cleanup_pending");
+            (await sessions.Select(s => s.StartedAt).SingleAsync(ct)).ShouldBe(generation);
+            (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == fixture.SessionId, ct)).ShouldBeFalse();
+        }
+        finally
+        {
+            ready.TrySetResult(false);
+            firstLivenessRead.SignalRelease();
+            workspaceRelease.SignalRelease();
+            await Task.WhenAny(start).WaitAsync(ct);
+            await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+            await db.WorkspaceUseReservations.Where(r => r.SessionId == fixture.SessionId)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class FirstStartLivenessRead(PauseBarrier barrier) : DbCommandInterceptor
+    {
+        private int _hits;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken ct = default)
+        {
+            if (command.CommandText.StartsWith("SELECT EXISTS", StringComparison.Ordinal)
+                && command.CommandText.Contains("FROM \"AgentSessions\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"Status\"", StringComparison.Ordinal)
+                && Interlocked.Increment(ref _hits) == 1)
+            {
+                barrier.SignalPaused();
+                await barrier.Release.Task.WaitAsync(ct);
+            }
+            return result;
+        }
+    }
+
     private sealed class SessionWorkspaceReleasePause(PauseBarrier release) : DbCommandInterceptor
     {
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
