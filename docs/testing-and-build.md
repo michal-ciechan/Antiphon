@@ -1042,6 +1042,16 @@ Exit codes: 0 green, 1 failed tests, 2 invalid manifest/build, missing/malformed
 
 CARD-1254 shadow-copy safety boundary: only paths copied and recorded by the starter are sealed; no disk record is imported into SafeWrite's generic creation registry. The cleanup gate, executor-generation check, current-image veto and SafeDelete Git/link/containment checks remain in force. Inventory and bytes are checked before cleanup and again per entry; files are unlinked individually and directories removed nonrecursively. The receipt and ownership journal share the OS-account trust boundary: their hash detects changes to the receipt alone, not an actor able to forge both control records. Cooperating writers use the gate; there is no atomic filesystem transaction against a hostile same-account writer. Linux directories bind device/inode; the portable fallback uses creation time and requires native Windows qualification. A definite native launch refusal now records `not-started`; ambiguous launch or failed custody publication remains retained.
 
+An executor that receives an unassigned result or denial before verifying its
+pinned assignment records **10** (`owner-unverified`). The same result after
+verification records **11** (`owner-replaced`).
+
+`report --merge` preserves terminal owner codes and reasons from contributing
+runs, including when all selected rows passed. The merged verdict orders
+**11**, **7**, and **10** before the ordinary row outcomes. Replacement gives the
+most specific explanation, and confirmed settlement outranks an unverifiable
+owner. For equal owner codes, the latest contributing run supplies the reason.
+
 CARD-1307 caller cancellation returns **130**, with `canceled: caller-requested`.
 Work verbs install a `Console.CancelKeyPress` handler for their invocation and
 remove it on exit; repeated interrupts cancel the same token. Internal `hold`,

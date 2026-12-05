@@ -325,10 +325,10 @@ public sealed class TaskOwnerGuard : IDisposable
             if (assignment.State == "ended")
                 return new("owner-ended");
             // Only a credential observed live by this executor can be revoked during its work.
-            if (assignment.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return _assignmentVerified ? new("owner-replaced") : new("owner-unverified", assignment.Failure, Retry: false);
-            if (assignment.State is "unassigned" or "not-applicable")
-                return new("owner-replaced");
+            if (assignment.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
+                assignment.State is "unassigned" or "not-applicable")
+                return _assignmentVerified ? new("owner-replaced")
+                    : new("owner-unverified", assignment.Failure ?? "credential has no current assignment", Retry: false);
             if (assignment.TaskId is not Guid taskId)
                 return new("owner-unverified", assignment.Failure);
             if (!taskId.ToString("D").Equals(_taskId, StringComparison.OrdinalIgnoreCase) || assignment.Attempt > attempt)
