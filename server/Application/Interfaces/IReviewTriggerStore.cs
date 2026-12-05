@@ -12,5 +12,6 @@ public interface IReviewTriggerStore
         string actor, DateTimeOffset now, CancellationToken ct);
     Task SetEnrollmentAsync(ReviewTriggerRepository repository, CancellationToken ct);
     Task RecordAsync(ReviewTriggerDecision decision, CancellationToken ct);
+    Task FlushSeenAsync(IReadOnlyList<ReviewSeenRepository> rows, DateTimeOffset floor, CancellationToken ct);
     Task<int> PruneAsync(DateTimeOffset floor, CancellationToken ct);
 }

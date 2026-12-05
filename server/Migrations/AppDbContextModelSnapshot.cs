@@ -8862,6 +8862,15 @@ namespace Antiphon.Server.Migrations
                     b.Property<int?>("BlastRollbackAtRelease")
                         .HasColumnType("integer");
 
+                    b.Property<string>("BehindHeadSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("behind_head_sha");
+
+                    b.Property<DateTime?>("BehindSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("behind_since");
+
                     b.Property<int>("BotOnlyRounds")
                         .HasColumnType("integer");
 

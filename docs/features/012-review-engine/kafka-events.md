@@ -72,7 +72,7 @@ emit an event.
 | `review.checks.catalogue_changed` | Check IDs, contributing layers, and base SHA of the observed effective catalogue. |
 | `review.source.pin_moved` | Accepted decision ID, source name, previous and new pin, configured SHA and actor. |
 | `review.settings.changed` | Configuration sections observed changing. Includes policy defaults, catalogue and overlay paths, reviewer instructions configuration, owners, workflow editors, runs-list settings and trigger rule or enrollment changes. |
-| `review.trigger.decided` | Decision ID and time, host, immutable repository ID, repo, PR, head SHA, event, result, reason, deciding rule and per-field provenance. Partitioned by repository identity. |
+| `review.trigger.decided` | Decision ID and time, host, immutable repository ID, repo, PR, head SHA, event, result, reason, deciding rule and per-field provenance. Recorded for individual PR hints and reconciliation, including `Edited`. Partitioned by repository identity. |
 | `review.gate.opened`, `review.gate.assigned`, `review.gate.decided` | Gate ID, node ID, iteration, kind, assignee login, decision and deciding login when available. |
 | `review.gate.superseded` | The same gate fields when an outstanding gate was retired without a decision. |
 

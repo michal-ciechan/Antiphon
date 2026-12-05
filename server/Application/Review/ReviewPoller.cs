@@ -35,7 +35,7 @@ namespace Antiphon.Server.Application.Review;
 /// repo's failure is logged and recorded in its pass result and never stops the others or the loop.
 /// The last pass is kept in memory (<see cref="ReviewPollingState"/>).
 /// </summary>
-public sealed class ReviewPoller(
+public sealed partial class ReviewPoller(
     IServiceScopeFactory scopes,
     ReviewPollingState state,
     IOptions<ReviewPollingSettings> options,
@@ -132,9 +132,10 @@ public sealed class ReviewPoller(
         var settings = options.Value;
         var started = Now();
         var results = new List<ReviewPollingRepoPassDto>();
-        var repositories = repositoryGrants?.Keys ?? (policy is null
+        var snapshot = policy is null ? null : await policy.GetAsync(ct);
+        var repositories = repositoryGrants?.Keys ?? (snapshot is null
             ? ReviewPollingState.ConfiguredRepositories(settings)
-            : policy.PollingRepositories(await policy.GetAsync(ct)));
+            : policy!.PollingRepositories(snapshot));
         foreach (var repo in repositories)
         {
             if (ct.IsCancellationRequested)
@@ -142,19 +143,14 @@ public sealed class ReviewPoller(
 
             results.Add(await PollConfiguredRepoAsync(repo, settings, trigger, repositoryGrants?.GetValueOrDefault(repo), ct));
         }
+        if (repositoryGrants is null && snapshot is not null)
+            await ReconcileTrackedAsync(snapshot, trigger, results, ct);
         return new ReviewPollingPassDto(trigger, started, Now(), !ct.IsCancellationRequested && results.All(r => r.Error is null), results);
     }
 
     /// <summary>GitHub #100: one repository's pass now, for an event that names it; the same admission and history as a timed pass.</summary>
     public Task<ReviewPollingRepoPassDto> PollRepositoryAsync(ReviewPollingRepo repo, string trigger, CancellationToken ct) =>
         PollConfiguredRepoAsync(repo, options.Value, trigger, null, ct);
-
-    /// <summary>GitHub #100: the code host repository id a configured repo was last verified as, or null before its first pass.</summary>
-    public long? KnownRepositoryId(ReviewPollingRepo repo)
-    {
-        var key = state.For(repo).Snapshot.LastRepositoryKey;
-        return key is not null && long.TryParse(key[(key.LastIndexOf('|') + 1)..], out var id) ? id : null;
-    }
 
     private async Task<ReviewPollingRepoPassDto> PollConfiguredRepoAsync(ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger,
         string? grant, CancellationToken ct)
@@ -203,7 +199,7 @@ public sealed class ReviewPoller(
             {
                 var snapshot = await policy.GetAsync(ct);
                 var enrolled = snapshot.ByName(repo.Host, name);
-                if (enrolled is not null && enrolled.RepositoryId != repositoryKey)
+                if (ReviewTriggerSnapshot.HasEnrollment(enrolled) && enrolled!.RepositoryId != repositoryKey)
                     throw new CodeHostException(CodeHostFailureKind.Rejected, "The enrolled repository identity changed.");
                 policy.Identify(repo, repositoryKey);
                 if (!policy.IsEnrolled(snapshot, repositoryKey, repo))
@@ -244,6 +240,25 @@ public sealed class ReviewPoller(
         await HandleCommentsAsync(store, decisions, work, binding, repo, name, repositoryKey, open, settings, tally, ct);
 
         var existing = await store.LatestRunsAsync(repo.Host, repositoryKey, ct);
+        if (policy is not null)
+        {
+            var tracking = await policy.GetAsync(ct);
+            foreach (var closed in tracking.TrackedRuns.Where(r => r.RepositoryId == repositoryKey
+                         && r.State == ReviewTrackedState.ClosedWithPr && open.ContainsKey(r.Pr)))
+            {
+                await ActAsync(tally, $"#{closed.Pr} reopened", async () =>
+                {
+                    var pr = await ReadPrAsync(binding, repositoryKey, closed.Pr, ct);
+                    if (pr.State != CodeHostPullRequestState.Open)
+                        return;
+                    var outcome = ReviewTriggerResolver.Decide(true, closed.State, Facts(pr), ReviewTriggerEvent.Reopened,
+                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct));
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, closed.Pr, pr.HeadSha, ReviewTriggerEvent.Reopened, outcome, ct);
+                    await WithServiceAsync(PollerActor, s => s.RequestRoundAsync(closed.RunId, null, PollerActor, null, ct, pr, reopen: true));
+                    tally.Refreshed++;
+                }, ct);
+            }
+        }
         foreach (var gone in repositoryState.PathVerdicts.Keys.Where(n => !open.ContainsKey(n)).ToList())
             repositoryState.PathVerdicts.TryRemove(gone, out _);
         foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number)).OrderBy(p => p.Number).ToList())
@@ -319,12 +334,19 @@ public sealed class ReviewPoller(
             {
                 await WithServiceAsync(PollerActor, async s =>
                 {
-                    await s.RefreshAsync(run.Id, pr =>
+                    if (policy is null)
                     {
-                        var closed = pr.State is CodeHostPullRequestState.Closed or CodeHostPullRequestState.Merged;
-                        tally.Observe(run.PrNumber, closed ? ReviewTriggerChange.Close : ReviewTriggerChange.Head,
-                            pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? listed?.UpdatedAt);
-                    }, ct, (_, started, sync) => tally.ObserveSync(run.PrNumber, new DateTimeOffset(started), sync));
+                        await s.RefreshAsync(run.Id, pr => ObserveChange(tally, run.PrNumber, pr, listed?.UpdatedAt), ct,
+                            (_, started, sync) => tally.ObserveSync(run.PrNumber, new DateTimeOffset(started), sync));
+                        return true;
+                    }
+
+                    var pr = await ReadPrAsync(binding, repositoryKey, run.PrNumber, ct);
+                    var evt = pr.State == CodeHostPullRequestState.Open ? ReviewTriggerEvent.Synchronize : ReviewTriggerEvent.Closed;
+                    var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Facts(pr), evt,
+                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct));
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, run.PrNumber, pr.HeadSha, evt, outcome, ct);
+                    await ApplyTrackedAsync(s, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
                     return true;
                 });
                 tally.Refreshed++;
@@ -389,7 +411,8 @@ public sealed class ReviewPoller(
 
     private async Task<bool> TryHandleCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo,
         string name, string repositoryKey, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open,
-        CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct)
+        CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct,
+        bool enrolled = true, CodeHostPullRequest? fresh = null)
     {
         var headSha = open.GetValueOrDefault(comment.PrNumber)?.HeadSha;
         var target = binding.Target with { PrNumber = comment.PrNumber, HeadRef = headSha };
@@ -412,7 +435,7 @@ public sealed class ReviewPoller(
                 return false;
             }
 
-            var (text, queuedRun) = await ActOnCommandAsync(store, decisions, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
+            var (text, queuedRun) = await ActOnCommandAsync(store, decisions, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             reply = conversation ? $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}" : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
@@ -508,17 +531,23 @@ public sealed class ReviewPoller(
     /// </summary>
     private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
-        CancellationToken ct)
+        CancellationToken ct, bool enrolled, CodeHostPullRequest? fresh)
     {
         if (!open.TryGetValue(comment.PrNumber, out var pr))
             return ("This PR is not open, so Antiphon will not review it.", null);
 
         var latest = (await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
-        var tracked = latest is not null && latest.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged)
-            ? ReviewTrackedState.Open : ReviewTrackedState.None;
+        var tracked = latest?.Status switch
+        {
+            null or ReviewRunStatus.Merged => ReviewTrackedState.None,
+            ReviewRunStatus.Closed when policy is not null =>
+                (await policy.GetAsync(ct)).Tracked.GetValueOrDefault((repositoryKey, comment.PrNumber)),
+            ReviewRunStatus.Closed => ReviewTrackedState.None,
+            _ => ReviewTrackedState.Open,
+        };
         var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
-        var outcome = ReviewTriggerResolver.Decide(true, tracked, Facts(pr),
+        var outcome = ReviewTriggerResolver.Decide(enrolled, tracked, Facts(pr),
             trigger, rules);
         if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
         {
@@ -528,16 +557,18 @@ public sealed class ReviewPoller(
 
         try
         {
-            if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            if (outcome.Result == ReviewTriggerResult.StartRun)
             {
                 var run = await WithClaimedServiceAsync(store, comment.AuthorLogin, s =>
-                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct), ct);
+                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct, fresh: fresh), ct);
+                await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
                 tally.Started++;
                 return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id);
             }
 
             var updated = await WithClaimedServiceAsync(store, comment.AuthorLogin, s =>
-                s.RequestRoundAsync(latest.Id, command.Steer, comment.AuthorLogin, marker, ct), ct);
+                s.RequestRoundAsync(latest!.Id, command.Steer, comment.AuthorLogin, marker, ct, fresh,
+                    reopen: tracked == ReviewTrackedState.ClosedWithPr), ct);
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
             return ($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id);
         }
@@ -555,7 +586,11 @@ public sealed class ReviewPoller(
 
     private Task RecordDecisionAsync(IReviewTriggerStore? store, ReviewPollingRepo repo, string id,
         CodeHostOpenPullRequest pr, ReviewTriggerEvent trigger, ReviewTriggerOutcome outcome, CancellationToken ct) =>
-        store?.RecordAsync(new(Guid.NewGuid(), time.GetUtcNow(), repo.Host, id, repo.Repo.Trim(), pr.Number, pr.HeadSha, trigger, outcome), ct)
+        RecordDecisionAsync(store, repo, id, pr.Number, pr.HeadSha, trigger, outcome, ct);
+
+    private Task RecordDecisionAsync(IReviewTriggerStore? store, ReviewPollingRepo repo, string id,
+        int number, string head, ReviewTriggerEvent trigger, ReviewTriggerOutcome outcome, CancellationToken ct) =>
+        store?.RecordAsync(new(Guid.NewGuid(), time.GetUtcNow(), repo.Host, id, repo.Repo.Trim(), number, head, trigger, outcome), ct)
         ?? Task.CompletedTask;
 
     private async Task ReportUnboundRunsAsync(IReviewPollingStore store, ReviewHost host, string repo, CancellationToken ct)
@@ -652,6 +687,7 @@ public sealed class ReviewPoller(
     /// </summary>
     private async Task AnnounceAsync(Guid runId, string repo, CancellationToken ct)
     {
+        policy?.TrackingChanged();
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ReviewExecutorSignal>().Wake();
         try

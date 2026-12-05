@@ -16,11 +16,58 @@ public sealed class ReviewTriggerSnapshot(
 {
     private readonly SemaphoreSlim _reload = new(1, 1);
     private readonly ConcurrentDictionary<(ReviewHost, string), string> _configuredIds = new();
+    private readonly object _seenGate = new();
+    private Dictionary<(string Id, DateTimeOffset Bucket), ReviewSeenRepository> _seen = [];
     private Snapshot? _current;
+
+    internal void ObserveSeen(string id, string name, string? owner, bool prEvent)
+    {
+        var now = time.GetUtcNow();
+        var bucket = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute));
+        lock (_seenGate)
+        {
+            var key = (id, bucket);
+            var prior = _seen.GetValueOrDefault(key);
+            _seen[key] = new(id, name, owner ?? Owner(name), now, bucket, (prior?.PrEvents ?? 0) + (prEvent ? 1 : 0));
+        }
+    }
+
+    internal async Task FlushSeenAsync(CancellationToken ct)
+    {
+        Dictionary<(string Id, DateTimeOffset Bucket), ReviewSeenRepository> batch;
+        lock (_seenGate)
+        {
+            batch = _seen;
+            _seen = [];
+        }
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>().FlushSeenAsync(
+                batch.Values.ToArray(), time.GetUtcNow().AddDays(-7), ct);
+        }
+        catch
+        {
+            lock (_seenGate)
+            {
+                foreach (var (key, row) in batch)
+                {
+                    var latest = _seen.GetValueOrDefault(key);
+                    _seen[key] = latest is null ? row : latest with { PrEvents = latest.PrEvents + row.PrEvents };
+                }
+            }
+            throw;
+        }
+    }
+    private long _trackingVersion;
+    private long _loadedTrackingVersion = -1;
+
+    public void TrackingChanged() => Interlocked.Increment(ref _trackingVersion);
     private DateTimeOffset _prunedAt = DateTimeOffset.MinValue;
 
     public async Task<Snapshot> GetAsync(CancellationToken ct) =>
-        Volatile.Read(ref _current) ?? await ReloadAsync(ct, initializeOnly: true);
+        Volatile.Read(ref _current) is { } current && Volatile.Read(ref _loadedTrackingVersion) == Volatile.Read(ref _trackingVersion)
+            ? current : await ReloadAsync(ct, initializeOnly: true);
 
     public void Identify(ReviewPollingRepo repo, string repositoryId) =>
         _configuredIds[(repo.Host, repo.Repo.Trim().ToLowerInvariant())] = repositoryId;
@@ -30,15 +77,17 @@ public sealed class ReviewTriggerSnapshot(
         await _reload.WaitAsync(ct);
         try
         {
-            if (initializeOnly && _current is { } current)
+            var version = Volatile.Read(ref _trackingVersion);
+            if (initializeOnly && _current is { } current && _loadedTrackingVersion == version)
                 return current;
             await using var scope = scopes.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
             var dbRepos = await store.RepositoriesAsync(ct);
             var rules = await store.RulesAsync(ct);
             var tracked = await store.TrackedAsync(time.GetUtcNow() - ReviewTriggerCoverage.Retention, ct);
-            var next = new Snapshot(dbRepos, rules, tracked.ToDictionary(r => (r.RepositoryId, r.Pr), r => r.State));
+            var next = new Snapshot(dbRepos, rules, tracked);
             Volatile.Write(ref _current, next);
+            Volatile.Write(ref _loadedTrackingVersion, version);
             return next;
         }
         finally
@@ -52,15 +101,21 @@ public sealed class ReviewTriggerSnapshot(
         var rows = snapshot.Repositories.ToDictionary(r => r.RepositoryId, StringComparer.Ordinal);
         foreach (var repo in ReviewPollingState.ConfiguredRepositories(polling.Value))
         {
-            if (_configuredIds.TryGetValue((repo.Host, repo.Repo.Trim().ToLowerInvariant()), out var id))
-                rows.TryAdd(id, Configured(repo, id));
+            if (_configuredIds.TryGetValue((repo.Host, repo.Repo.Trim().ToLowerInvariant()), out var id)
+                && !HasEnrollment(rows.GetValueOrDefault(id)))
+                rows[id] = WithConfigurationEnrollment(rows.GetValueOrDefault(id), repo, id);
         }
         return rows.Values.ToArray();
     }
 
-    public ReviewTriggerRepository? FindByName(Snapshot snapshot, ReviewHost host, string name) =>
-        snapshot.ByName(host, name) ?? (_configuredIds.TryGetValue((host, name.Trim().ToLowerInvariant()), out var id)
-            ? snapshot.ById(id) ?? new(host, id, name, Owner(name), true, Source: "configuration") : null);
+    public ReviewTriggerRepository? FindByName(Snapshot snapshot, ReviewHost host, string name)
+    {
+        var row = snapshot.ByName(host, name);
+        if (HasEnrollment(row) || !_configuredIds.TryGetValue((host, name.Trim().ToLowerInvariant()), out var id))
+            return row;
+        var byId = snapshot.ById(id);
+        return HasEnrollment(byId) ? byId : WithConfigurationEnrollment(byId, new() { Host = host, Repo = name }, id);
+    }
 
     public IEnumerable<ReviewPollingRepo> PollingRepositories(Snapshot snapshot)
     {
@@ -68,7 +123,7 @@ public sealed class ReviewTriggerSnapshot(
         foreach (var repo in configured)
         {
             var known = FindByName(snapshot, repo.Host, repo.Repo);
-            if (known is null || (known.Enrolled && known.FullName.Equals(repo.Repo.Trim(), StringComparison.OrdinalIgnoreCase)))
+            if (!HasEnrollment(known) || (known!.Enrolled && known.FullName.Equals(repo.Repo.Trim(), StringComparison.OrdinalIgnoreCase)))
                 yield return repo;
         }
         foreach (var repo in snapshot.Repositories.Where(r => r.Enrolled))
@@ -78,8 +133,28 @@ public sealed class ReviewTriggerSnapshot(
         }
     }
 
-    public bool IsEnrolled(Snapshot snapshot, string repositoryId, ReviewPollingRepo repo) =>
-        snapshot.ById(repositoryId)?.Enrolled ?? FindConfigured(repo, repositoryId) is not null;
+    public bool CommandsOnUnenrolledRepos(Snapshot snapshot) =>
+        ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""),
+            ReviewTriggerEvent.Review, Rules(snapshot, new ReviewPollingRepo(), "", "")).Effective.CommandsOnUnenrolledRepos == true;
+
+    internal string? ConfiguredName(string id) =>
+        ReviewPollingState.ConfiguredRepositories(polling.Value).FirstOrDefault(repo =>
+            _configuredIds.TryGetValue((repo.Host, repo.Repo.Trim().ToLowerInvariant()), out var key) && key == id)?.Repo.Trim();
+
+    public bool IsEventEnrolled(Snapshot snapshot, string repositoryId)
+    {
+        var row = snapshot.ById(repositoryId);
+        return HasEnrollment(row) ? row!.Enrolled : ConfiguredName(repositoryId) is not null;
+    }
+
+    public bool IsEnrolled(Snapshot snapshot, string repositoryId, ReviewPollingRepo repo)
+    {
+        var row = snapshot.ById(repositoryId);
+        return HasEnrollment(row) ? row!.Enrolled : FindConfigured(repo, repositoryId) is not null;
+    }
+
+    internal static bool HasEnrollment(ReviewTriggerRepository? row) =>
+        row is { Enrolled: true } or { EnrolledAt: not null } or { EnrolledBy: not null };
 
     public IReadOnlyList<ReviewTriggerRule> Rules(Snapshot snapshot, ReviewPollingRepo repo, string repositoryId, string author)
     {
@@ -135,15 +210,15 @@ public sealed class ReviewTriggerSnapshot(
     private ReviewPollingRepo? FindConfigured(ReviewPollingRepo repo, string repositoryId)
     {
         var configured = ReviewPollingState.ConfiguredRepositories(polling.Value).Where(r => r.Host == repo.Host);
-        return configured.FirstOrDefault(r => r.Repo.Trim().Equals(repo.Repo.Trim(), StringComparison.OrdinalIgnoreCase))
-            ?? configured.FirstOrDefault(r => _configuredIds.TryGetValue((r.Host, r.Repo.Trim().ToLowerInvariant()), out var id)
-                && id == repositoryId);
+        return configured.FirstOrDefault(r =>
+            _configuredIds.TryGetValue((r.Host, r.Repo.Trim().ToLowerInvariant()), out var id) && id == repositoryId);
     }
 
     public static string Owner(string repo) => repo.Split('/')[0].Trim();
 
-    private static ReviewTriggerRepository Configured(ReviewPollingRepo repo, string id) =>
-        new(repo.Host, id, repo.Repo.Trim(), Owner(repo.Repo), true, Source: "configuration");
+    private static ReviewTriggerRepository WithConfigurationEnrollment(ReviewTriggerRepository? seen, ReviewPollingRepo repo, string id) =>
+        new(repo.Host, id, repo.Repo.Trim(), Owner(repo.Repo), true, LastEventAt: seen?.LastEventAt,
+            PrEvents7d: seen?.PrEvents7d ?? 0, Source: "configuration");
 
     internal static ReviewTriggerRule ConfigRule(ReviewPollingRepo repo, string id) =>
         new(Guid.Empty, new(ReviewTriggerScope.Repo, id, "configuration", DisplayName: repo.Repo), new()
@@ -164,6 +239,7 @@ public sealed class ReviewTriggerSnapshot(
         {
             try
             {
+                await FlushSeenAsync(stoppingToken);
                 await ReloadAsync(stoppingToken);
                 await DiscoverConfiguredAsync(stoppingToken);
                 var now = time.GetUtcNow();
@@ -182,12 +258,31 @@ public sealed class ReviewTriggerSnapshot(
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    public sealed record Snapshot(IReadOnlyList<ReviewTriggerRepository> Repositories, IReadOnlyList<ReviewTriggerRule> Rules,
-        IReadOnlyDictionary<(string RepositoryId, int Pr), ReviewTrackedState> Tracked)
+    public sealed class Snapshot(IReadOnlyList<ReviewTriggerRepository> repositories, IReadOnlyList<ReviewTriggerRule> rules,
+        IReadOnlyList<ReviewTrackedPr> tracked)
     {
-        public ReviewTriggerRepository? ById(string id) => Repositories.FirstOrDefault(r => r.RepositoryId == id);
+        private readonly Dictionary<string, ReviewTriggerRepository> _byId = repositories.ToDictionary(r => r.RepositoryId, StringComparer.Ordinal);
+        private readonly Dictionary<(string RepositoryId, int Pr), ReviewTrackedPr> _trackedPrs =
+            tracked.ToDictionary(r => (r.RepositoryId, r.Pr));
+        private readonly ILookup<(string RepositoryId, string Branch), ReviewTrackedPr> _trackedBases =
+            tracked.ToLookup(r => (r.RepositoryId, r.BaseRef));
+
+        public IReadOnlyList<ReviewTriggerRepository> Repositories { get; } = repositories;
+        public IReadOnlyList<ReviewTriggerRule> Rules { get; } = rules;
+        public IReadOnlyList<ReviewTrackedPr> TrackedRuns { get; } = tracked;
+        public IReadOnlyDictionary<(string RepositoryId, int Pr), ReviewTrackedState> Tracked { get; } =
+            tracked.ToDictionary(r => (r.RepositoryId, r.Pr), r => r.State);
+
+        public ReviewTriggerRepository? ById(string id) => _byId.GetValueOrDefault(id);
 
         public ReviewTriggerRepository? ByName(ReviewHost host, string name) =>
             Repositories.FirstOrDefault(r => r.Host == host && r.FullName.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch)
+        {
+            if (branch is not null)
+                return _trackedBases[(id, branch)].ToArray();
+            return pr is { } number && _trackedPrs.TryGetValue((id, number), out var run) ? [run] : [];
+        }
     }
 }

@@ -76,16 +76,16 @@ public sealed class ReviewTriggerLedger(
         switch (evt.EventType)
         {
             case "pull_request":
-                if (ReviewWebhookEvents.OpenActions.Contains(evt.Action ?? "") ||
-                    (evt.Action == "labeled" && !string.IsNullOrWhiteSpace(requiredLabel)
-                        && string.Equals(requiredLabel.Trim(), ReviewWebhookEvents.Str(evt.Payload, "label", "name"), StringComparison.OrdinalIgnoreCase)))
+                if (ReviewWebhookEvents.CanStart(ReviewWebhookEvents.Trigger(action)) &&
+                    (evt.Action != "labeled" || string.IsNullOrWhiteSpace(requiredLabel)
+                        || string.Equals(requiredLabel.Trim(), ReviewWebhookEvents.Str(evt.Payload, "label", "name"), StringComparison.OrdinalIgnoreCase)))
                     keys.Add(new(pr, ReviewTriggerChange.Open, null));
                 if (evt.Action is "opened" or "synchronize" && ReviewWebhookEvents.Str(evt.Payload, "pull_request", "head", "sha") is { } sha)
                     keys.Add(new(pr, ReviewTriggerChange.Head, sha.ToLowerInvariant()));
                 if (evt.Action == "closed")
                     keys.Add(new(pr, ReviewTriggerChange.Close, null));
                 break;
-            case "issue_comment":
+            case "issue_comment" when action.Kind == ReviewTriggerKind.Command:
                 keys.Add(new(pr, ReviewTriggerChange.Command, ReviewWebhookEvents.Str(evt.Payload, "comment", "id")));
                 break;
             case "pull_request_review" or "pull_request_review_comment" or "pull_request_review_thread":

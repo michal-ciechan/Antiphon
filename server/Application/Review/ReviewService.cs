@@ -43,7 +43,8 @@ public sealed class ReviewService(
     ReviewConfigEvents? configEvents = null,
     IReviewExtensionRegistry? extensions = null,
     ILogger<ReviewService>? logger = null,
-    IOptions<ReviewTraceViewerSettings>? traceViewer = null)
+    IOptions<ReviewTraceViewerSettings>? traceViewer = null,
+    ReviewTriggerSnapshot? triggerSnapshot = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -143,7 +144,8 @@ public sealed class ReviewService(
         CreateRunAsync(request, trigger, steerPrompt, repositoryKey: null, ct);
 
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
-        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null)
+        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
+        CodeHostPullRequest? fresh = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -186,7 +188,7 @@ public sealed class ReviewService(
             throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
 
         var snapshot = await ReadIntakeAsync(
-            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct));
+            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
         var pr = snapshot.PullRequest;
 
         // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
@@ -275,6 +277,8 @@ public sealed class ReviewService(
             }
         }
 
+        if (openKey is not null && db.Database.CurrentTransaction is null)
+            triggerSnapshot?.TrackingChanged();
         await PublishAsync(run.Id, ct);
         executor.Wake();
         return await GetRunAsync(run.Id, ct);
@@ -298,7 +302,8 @@ public sealed class ReviewService(
     public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct);
 
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
-        Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null)
+        Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
+        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -309,15 +314,16 @@ public sealed class ReviewService(
             return;
         }
 
-        if (run.Nodes.Any(n => n.NodeId == ReviewIntake.NodeId && n.Iteration == current.Iteration && n.Status == ReviewNodeStatus.Pending))
+        if (fresh is null && run.Nodes.Any(n => n.NodeId == ReviewIntake.NodeId && n.Iteration == current.Iteration && n.Status == ReviewNodeStatus.Pending))
         {
             executor.Wake();
             await PublishAsync(id, ct);
             return;
         }
 
-        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct));
-        var pr = snapshot.PullRequest;
+        var snapshot = updateOnly && fresh is not null
+            ? null : await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh));
+        var pr = snapshot?.PullRequest ?? fresh!;
         var now = Now();
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
@@ -346,6 +352,7 @@ public sealed class ReviewService(
             // nothing; the finish comment goes out after the commit, never before the save.
             if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct))
             {
+                triggerSnapshot?.TrackingChanged();
                 ReportSync();
                 onChange?.Invoke(pr);
                 if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
@@ -359,6 +366,28 @@ public sealed class ReviewService(
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
         var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
 
+        if (updateOnly)
+        {
+            var retargeted = run.Subject.BaseRef != pr.BaseRef;
+            run.Subject.BaseRef = pr.BaseRef;
+            run.Subject.HeadRef = pr.HeadRef;
+            var newlyBehind = moved && !string.Equals(run.BehindHeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase);
+            run.BehindHeadSha = moved ? pr.HeadSha : null;
+            run.BehindSince = moved ? run.BehindSince ?? now : null;
+            if (!await SaveClaimedAsync(id, requireUnfinished: true, ct))
+                return;
+            if (retargeted)
+                triggerSnapshot?.TrackingChanged();
+            ReportSync();
+            if (newlyBehind)
+            {
+                onChange?.Invoke(pr);
+                await AnnounceBehindAsync(run, pr.HeadSha, ct);
+            }
+            await PublishAsync(id, ct);
+            return;
+        }
+
         // A parked wait takes the event it listens for: a push, or a base move (design 3.1, 8.5).
         if (Parked(run, current) is { Kind: ReviewNodeKind.Wait } wait)
         {
@@ -371,7 +400,7 @@ public sealed class ReviewService(
                 evt = "push";
                 detail = $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}";
             }
-            else if (!moved && awaits.Contains("base-moved"))
+            else if (!moved && awaits.Contains("base-moved") && (fresh is null || baseMoved))
             {
                 var state = await ReadIntakeAsync(() =>
                 {
@@ -387,6 +416,8 @@ public sealed class ReviewService(
 
             if (evt is not null)
             {
+                run.BehindHeadSha = null;
+                run.BehindSince = null;
                 Complete(wait, evt, detail!, now);
                 run.Status = ReviewRunStatus.Queued;
                 run.WaitingOn = ReviewWaitingOn.Bot;
@@ -408,7 +439,7 @@ public sealed class ReviewService(
             }
         }
 
-        var trigger = moved ? "push" : run.Status == ReviewRunStatus.Failed ? "recheck" : null;
+        var trigger = moved ? "push" : fresh is null && run.Status == ReviewRunStatus.Failed ? "recheck" : null;
         await using var iterationWrite = trigger is null ? null : await db.Database.BeginTransactionAsync(ct);
         if (trigger is not null)
         {
@@ -439,7 +470,9 @@ public sealed class ReviewService(
                 await SwitchToPendingRevisionAsync(run, ct);
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
-            ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
+            run.BehindHeadSha = null;
+            run.BehindSince = null;
+            ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot!, now,
                 moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : "recheck after a failure");
             run.BaseTipSha = pr.BaseSha;
             // Added through the context: see Apply() on client-set Guid keys.
@@ -515,20 +548,26 @@ public sealed class ReviewService(
     /// (<c>comment:&lt;id&gt;</c>) is the new iteration's trigger, or goes in the completed wait's
     /// summary, so the poller never acts on the same comment twice.
     /// </summary>
-    public async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker, CancellationToken ct)
+    public Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker, CancellationToken ct) =>
+        RequestRoundAsync(runId, steerPrompt, actor, marker, ct, fresh: null);
+
+    internal async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker,
+        CancellationToken ct, CodeHostPullRequest? fresh, bool reopen = false)
     {
         var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
+        if (reopen && run.Status != ReviewRunStatus.Closed)
+            return await GetRunAsync(runId, ct);
         var steer = Steer(steerPrompt);
         var who = string.IsNullOrWhiteSpace(actor) ? viewer.Login : actor.Trim();
-        if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        if (run.Status == ReviewRunStatus.Merged || (run.Status == ReviewRunStatus.Closed && !reopen))
             throw new ConflictException($"Review run {run.Id} is {run.Status}; it takes no more rounds.", "review_run_finished");
         var current = run.Iterations.MaxBy(i => i.Iteration);
         if (current is null || run.Iterations.All(i => i.HeadSha is null))
             throw new ConflictException($"Review run {run.Id} was never read from a code host (demo data); it takes no rounds.", "review_run_not_walked");
 
         var parked = Parked(run, current);
-        if (run.Status == ReviewRunStatus.AtGate || parked is { Kind: ReviewNodeKind.Gate })
+        if (run.BehindHeadSha is null && (run.Status == ReviewRunStatus.AtGate || parked is { Kind: ReviewNodeKind.Gate }))
         {
             var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
             throw new ConflictException(
@@ -541,7 +580,7 @@ public sealed class ReviewService(
         IReadOnlyList<string> awaits = parked is { Kind: ReviewNodeKind.Wait }
             ? (await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct)).Node(parked.NodeId)?.ListParam("on") ?? []
             : [];
-        if (parked is not null && awaits.Contains("recheck"))
+        if (parked is not null && awaits.Contains("recheck") && run.BehindHeadSha is null && !reopen)
         {
             // The executor follows the wait's recheck edge into a new iteration of the same round.
             Complete(parked, "recheck", source, now);
@@ -562,7 +601,7 @@ public sealed class ReviewService(
 
         // Approved, awaiting merge or failed: a new iteration, as Refresh starts one for a recheck.
         var approved = run.Status is ReviewRunStatus.Approved or ReviewRunStatus.AwaitingMerge;
-        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct));
+        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh));
         var pr = snapshot.PullRequest;
         if (pr.State is not CodeHostPullRequestState.Open)
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
@@ -578,9 +617,9 @@ public sealed class ReviewService(
         }
 
         await SupersedeGatesAsync(run, $"a review round was {source}", now, ct);
-        if (moved)
+        if (moved || reopen)
             run.Round += 1;
-        var trigger = marker ?? "recheck";
+        var trigger = marker ?? (reopen ? "reopened" : "recheck");
         var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
         await SwitchToPendingRevisionAsync(run, ct);
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
@@ -591,6 +630,8 @@ public sealed class ReviewService(
         // Added through the context: see Apply() on client-set Guid keys.
         db.ReviewIterations.Add(iteration);
         db.ReviewNodeExecutions.Add(intakeNode);
+        run.BehindHeadSha = null;
+        run.BehindSince = null;
         run.SteerPrompt = steer;
         run.BotOnlyRounds = 0;
         run.Status = ReviewRunStatus.Queued;
@@ -600,6 +641,8 @@ public sealed class ReviewService(
         await db.SaveChangesAsync(ct);
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);
+        if (reopen)
+            triggerSnapshot?.TrackingChanged();
         await PublishAsync(run.Id, ct);
         executor.Wake();
         return await GetRunAsync(run.Id, ct);
@@ -681,6 +724,7 @@ public sealed class ReviewService(
             await transaction.CommitAsync(ct);
         }
 
+        triggerSnapshot?.TrackingChanged();
         await PublishAsync(id, ct);
         await reviewTasks.ReconcileSupersededAsync(id, ct);
         return await GetRunAsync(id, ct);
@@ -1560,11 +1604,38 @@ public sealed class ReviewService(
             policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
     }
 
-    /// <summary>
-    /// A re-review revokes the approval, as a push does: <c>antiphon/approval</c> goes back to pending
-    /// at the head. Best effort; the new round sets it again. A posted approving review stays on the
-    /// code host (there is no dismissal yet).
-    /// </summary>
+    internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
+
+    private async Task AnnounceBehindAsync(ReviewRun run, string head, CancellationToken ct)
+    {
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
+        if (binding.Host.Capabilities.SupportsCommitStatuses)
+        {
+            try
+            {
+                var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
+                await binding.Host.SetCommitStatusAsync(binding.Target, head,
+                    new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, BehindDescription, link), ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogWarning(ex, "Could not set behind status for review run {RunId}", run.Id);
+            }
+        }
+        if (binding.Host.Capabilities.CanPostConversation)
+        {
+            try
+            {
+                await binding.Host.PostConversationCommentAsync(binding.Target, $"**Antiphon review summary**\n\n{BehindDescription}", ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogWarning(ex, "Could not post behind summary for review run {RunId}", run.Id);
+            }
+        }
+    }
+
+    /// <summary>A re-review returns the commit approval check to pending. The prior approving review remains on the code host.</summary>
     private async Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct)
     {
         if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
@@ -2458,6 +2529,8 @@ public sealed class ReviewService(
         ActiveExecutions = activeExecutions,
         DryRun = run.DryRun,
         ModelCache = run.ModelCache,
+        BehindHeadSha = run.BehindHeadSha,
+        BehindSince = run.BehindSince,
     };
 
     private ReviewRunDetailDto ToDetail(
@@ -2489,6 +2562,8 @@ public sealed class ReviewService(
             ActiveExecutions = summary.ActiveExecutions,
             DryRun = summary.DryRun,
             ModelCache = summary.ModelCache,
+            BehindHeadSha = summary.BehindHeadSha,
+            BehindSince = summary.BehindSince,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,

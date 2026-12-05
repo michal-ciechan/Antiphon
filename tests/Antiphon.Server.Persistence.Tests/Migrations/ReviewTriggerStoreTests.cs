@@ -56,10 +56,27 @@ public sealed class ReviewTriggerStoreTests
             Run(5, ReviewRunStatus.Merged, now, "review-run-finish"));
         await db.SaveChangesAsync();
         var tracked = await store.TrackedAsync(now.AddDays(-30), default);
-        tracked.OrderBy(r => r.Pr).ShouldBe([
-            new ReviewTrackedPr(repoId, 1, ReviewTrackedState.Open),
-            new ReviewTrackedPr(repoId, 2, ReviewTrackedState.ClosedWithPr),
+        tracked.OrderBy(r => r.Pr).Select(r => (r.RepositoryId, r.Pr, r.State)).ShouldBe([
+            (repoId, 1, ReviewTrackedState.Open),
+            (repoId, 2, ReviewTrackedState.ClosedWithPr),
         ]);
+
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(id => id.EndsWith("_AddReviewBehindAndSeenRepositories"));
+        var behind = await db.ReviewRuns.SingleAsync(r => r.GitHubPrNumber == 1);
+        behind.BehindHeadSha.ShouldBeNull();
+        behind.BehindSince.ShouldBeNull();
+        behind.BehindHeadSha = "new-head";
+        behind.BehindSince = now.UtcDateTime;
+        await db.SaveChangesAsync();
+        await db.Entry(behind).ReloadAsync();
+        (behind.BehindHeadSha, behind.BehindSince).ShouldBe(((string?)"new-head", (DateTime?)now.UtcDateTime));
+
+        var seenId = "https://github.example/api/v3/|405";
+        await store.FlushSeenAsync([new(seenId, "acme/seen", "acme", now, now, 3)], now.AddDays(-7), default);
+        var seen = (await store.RepositoriesAsync(default)).Single(row => row.RepositoryId == seenId);
+        (seen.Enrolled, seen.LastEventAt, seen.PrEvents7d).ShouldBe((false, (DateTimeOffset?)now, 3));
+        await store.FlushSeenAsync([], now.AddDays(1), default);
+        (await store.RepositoriesAsync(default)).Single(row => row.RepositoryId == seenId).PrEvents7d.ShouldBe(0);
 
         ReviewRun Run(int pr, ReviewRunStatus status, DateTimeOffset when, string? node = null)
         {

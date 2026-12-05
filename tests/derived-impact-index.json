@@ -10624,7 +10624,7 @@
         "ReviewPromptInputTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTriggerStoreTests",
-        "ReviewPromptExecutionApiTests"
+        "ReviewPollingApiTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
@@ -22980,6 +22980,7 @@
     {
       "path": "server/Application/Core/ReviewTriggerPolicy.cs",
       "classes": [
+        "ReviewPollingApiTests",
         "ReviewTriggerResolverTests",
         "ReviewTriggerStoreTests"
       ]
@@ -25819,6 +25820,16 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewPoller.TriggerEvents.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests",
+        "ReviewPollingPathMatchTests",
+        "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewPoller.cs",
       "classes": [
         "HostedPumpCancellationGuardTests",
@@ -25894,6 +25905,7 @@
       "classes": [
         "ReviewModelCacheManifestTests",
         "ReviewPackDispatchApiTests",
+        "ReviewPollingApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests"
       ]
@@ -26073,6 +26085,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerSnapshot.cs",
       "classes": [
+        "ReviewPollingApiTests",
         "ReviewTriggerResolverTests"
       ]
     },

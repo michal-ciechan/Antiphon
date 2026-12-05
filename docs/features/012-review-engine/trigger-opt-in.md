@@ -353,3 +353,7 @@ Phase 1a accepts an optional repository full name in an enrollment request for a
 catalogue. This allows direct enrolment before Phase 1b starts discovering repositories from events.
 The server verifies the name and identity through the code host. Repo routes use the URL-encoded,
 issuer-qualified identity to keep repository IDs from different code hosts distinct.
+
+Phase 1b posts a short behind summary as a new PR conversation comment when the behind head changes.
+The code-host port can post conversation comments but has no operation to edit an earlier summary.
+The run's current behind head and timestamp clear when a later round starts.

@@ -50,6 +50,9 @@ public sealed record BlastRadiusDto(int Reach, int ExternalContract, int Data, i
 
 public class ReviewRunSummaryDto
 {
+    public string? BehindHeadSha { get; init; }
+    public DateTime? BehindSince { get; init; }
+
     public required Guid Id { get; init; }
     public required ReviewSubjectDto Subject { get; init; }
     public required ReviewRunStatus Status { get; init; }

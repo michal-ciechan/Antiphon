@@ -371,18 +371,28 @@ polling. Antiphon needs no public endpoint and holds no webhook secret.
 | `Envelope:Kind` (`Raw`), `EventType` (`header:X-GitHub-Event`), `Payload` (`value`), `DeliveryId` (`header:X-GitHub-Delivery`), `Redacted` (`none`) | Where each part is. A location is `field:<dotted path>` in the value, `header:<name>`, `key`, `value` or `none`. With no event type found, the message key is used. A value that is a JSON string holding the envelope is unwrapped. For a wrapped envelope such as `{ eventType, payload, isRedacted }`: `Kind: Wrapped`, `EventType: field:eventType`, `Payload: field:payload`, `DeliveryId: none`, `Redacted: field:isRedacted`. |
 | `PollingWhenHealthySeconds` (3600), `MaxLagSecondsBeforePollingFallback` (300) | While the consumer runs and is not lagging, polling slows to this reconciliation interval. When the consumer stops, fails or lags, polling returns to `IntervalSeconds`. |
 
-Events are hints. Each one re-reads the code host, as Refresh does, so a late or reordered event cannot move a run
-backwards. Only repos in `Review:Polling:Repos` count, matched by name or by the repository id their last poll verified,
-and every other event is dropped before any GitHub call.
+The dispatcher checks enrollment and tracked PRs by immutable repository ID before calling GitHub.
+An enrolled repo can start runs under its trigger rules. A tracked PR continues receiving updates even
+after its repo is unenrolled, including base-branch pushes and a reopen within 30 days of a PR close.
+Trusted PR commands also work on new PRs in unenrolled repos when `commandsOnUnenrolledRepos` is on
+(the default). Other repositories are recorded as seen, with their last event and a rolling seven-day
+PR-event count flushed in batches once a minute.
 
 | Event | What Antiphon does |
 |---|---|
-| `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, converted_to_draft, edited, closed | Polls that repo now. New PRs get runs through the usual filters, and closed or merged PRs finish their runs (#65). |
-| `pull_request` synchronize | Refreshes the PR's open run, which starts the next round on a moved head. With no run yet, it polls the repo. |
-| `issue_comment` created on a PR, starting with the command prefix | Polls that repo now. The command goes through the poller's trust rule and claim rows, so it is acted on once even if a poll also sees it. |
-| `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Refreshes the PR's open run, which syncs its threads (#64). |
-| `push` to a branch | Refreshes the open runs whose base is that branch. |
+| `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, edited, synchronize | Evaluates that PR against its trigger rules and reads its current state when needed. Eligible PRs can start a run. |
+| `pull_request` closed | Syncs the tracked run and closes or merges it from current PR state. |
+| `issue_comment` created on a PR | Commands share the poller's trust, claim and reply handling. Other comments reach tracked PRs. |
+| `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Syncs the tracked run's threads and replies. |
+| `push` to a branch | Applies base-movement and update policy to tracked runs with that base. |
 | Unused types, known irrelevant actions and redacted events | Ignored. |
+
+With `updates: auto`, successive head pushes reset the per-PR `updateDebounceSeconds` window
+(default 120 seconds) and start one round after the burst. With `updates: command` or `off`, the run
+keeps its reviewed head and records the new head as behind. Its pending approval check and PR summary
+both say “New commits since the review; comment /antiphon recheck”. Starting a later round clears the
+behind state. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
+repos individually.
 
 A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
 repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the

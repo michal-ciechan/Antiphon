@@ -6,7 +6,7 @@ public enum ReviewTriggerScope { Instance, Org, Team, Repo, User }
 public enum ReviewStartMode { Auto, Label, Command, Off }
 public enum ReviewUpdateMode { Auto, Command, Off }
 public enum ReviewBaseMovedMode { Auto, Off }
-public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Synchronize, Closed, Review, Recheck, BaseMoved, Other }
+public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Edited, Synchronize, Closed, Review, Recheck, BaseMoved, Other }
 public enum ReviewTrackedState { None, Open, ClosedWithPr }
 public enum ReviewTriggerResult { StartRun, NewRound, UpdateRun, Refuse, Ignore }
 
@@ -46,4 +46,7 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
 public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, ReviewHost Host, string RepositoryId,
     string Repo, int Pr, string HeadSha, ReviewTriggerEvent Event, ReviewTriggerOutcome Outcome);
 
-public sealed record ReviewTrackedPr(string RepositoryId, int Pr, ReviewTrackedState State);
+public sealed record ReviewTrackedPr(string RepositoryId, int Pr, ReviewTrackedState State, Guid RunId, string Repo, string BaseRef, string HeadSha, string AuthorLogin);
+
+public sealed record ReviewSeenRepository(string RepositoryId, string FullName, string Owner,
+    DateTimeOffset LastEventAt, DateTimeOffset Bucket, int PrEvents);

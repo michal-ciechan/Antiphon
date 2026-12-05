@@ -62,8 +62,8 @@ public class ReviewKafkaTriggerTests
         sync.DedupeKey.ShouldContain("2222222222222222222222222222222222222222", Case.Sensitive, "no delivery id: a derived key with the head");
 
         var merged = Map(Merged);
-        (merged.Kind, merged.PrNumber, merged.Reason).ShouldBe((ReviewTriggerKind.PollRepository, (int?)43, "merged"));
-        (Map(Command).Kind, Map(Command).PrNumber).ShouldBe((ReviewTriggerKind.PollRepository, (int?)42));
+        (merged.Kind, merged.PrNumber, merged.Reason).ShouldBe((ReviewTriggerKind.RefreshPullRequest, (int?)43, "merged"));
+        (Map(Command).Kind, Map(Command).PrNumber).ShouldBe((ReviewTriggerKind.Command, (int?)42));
         var reply = Map(ThreadReply);
         (reply.Kind, reply.PrNumber, reply.Repo).ShouldBe((ReviewTriggerKind.RefreshPullRequest, (int?)44, "example-org/other-repo"));
         var push = Map(BasePush);
@@ -71,9 +71,11 @@ public class ReviewKafkaTriggerTests
     }
 
     [Test]
-    public void Plain_comments_redacted_and_unused_events_are_ignored_and_bad_messages_fail_to_decode()
+    public void Plain_PR_comments_map_and_redacted_unused_or_bad_messages_are_ignored()
     {
-        Map(Command.Replace("/antiphon review focus", "Looks good")).Kind.ShouldBe(ReviewTriggerKind.Ignore);
+        Map(Command.Replace("/antiphon review focus", "Looks good")).Kind.ShouldBe(ReviewTriggerKind.RefreshPullRequest);
+        var issueComment = Map(Command.Replace("pull_request", "not_pull_request", StringComparison.Ordinal));
+        (issueComment.Kind, issueComment.PrNumber).ShouldBe((ReviewTriggerKind.Ignore, (int?)null));
         Map(Synchronize.Replace("\"isRedacted\":false", "\"isRedacted\":true")).Kind.ShouldBe(ReviewTriggerKind.Ignore);
         Map("""{"eventType":"star","payload":{"action":"created","repository":{"id":1,"full_name":"a/b"}}}""").Kind.ShouldBe(ReviewTriggerKind.Ignore);
         ReviewWebhookEvents.Decode("pull_request", new Dictionary<string, string>(), "not json", Wrapped).Error.ShouldNotBeNull();
@@ -94,7 +96,7 @@ public class ReviewKafkaTriggerTests
     }
 
     [Test]
-    public async Task The_dispatcher_drops_unlisted_repos_dedupes_and_polls_a_PR_with_no_run()
+    public async Task The_dispatcher_drops_irrelevant_repos_and_dedupes_PR_events()
     {
         var actions = new FakeActions();
         var health = Health(enabled: true);
@@ -103,7 +105,7 @@ public class ReviewKafkaTriggerTests
         (await dispatcher.HandleAsync(Map(ThreadReply), CancellationToken.None)).ShouldBeFalse("other-repo is not allowlisted");
         (await dispatcher.HandleAsync(Map(Synchronize), CancellationToken.None)).ShouldBeTrue();
         (await dispatcher.HandleAsync(Map(Synchronize), CancellationToken.None)).ShouldBeFalse("the same derived key again");
-        actions.Calls.ShouldBe(["refresh example-org/example-repo#42", "poll example-org/example-repo"], "no open run: the poll pass decides");
+        actions.Calls.ShouldBe(["refresh example-org/example-repo#42"]);
         (await dispatcher.HandleAsync(Map(BasePush), CancellationToken.None)).ShouldBeTrue();
         actions.Calls[^1].ShouldBe("base example-org/example-repo main");
         health.ToDto().Handled["pull_request"].ShouldBe(1);
@@ -159,7 +161,7 @@ public class ReviewKafkaTriggerTests
         health.ToDto().Failed["pull_request"].ShouldBe(1);
         (await dispatcher.HandleAsync(Map(Synchronize), CancellationToken.None)).ShouldBeTrue("the redelivery is not a duplicate");
         health.ToDto().Handled["pull_request"].ShouldBe(1);
-        actions.Calls.ShouldBe(["refresh example-org/example-repo#42", "refresh example-org/example-repo#42", "poll example-org/example-repo"]);
+        actions.Calls.ShouldBe(["refresh example-org/example-repo#42", "refresh example-org/example-repo#42"]);
     }
 
     /// <summary>GitHub #100 (CARD-2213): lag past the threshold and an expired heartbeat each make the consumer unhealthy.</summary>
@@ -372,6 +374,21 @@ public class ReviewKafkaTriggerTests
     }
 
     [Test]
+    public async Task A_tracked_PR_in_an_unenrolled_repo_supplies_coverage_evidence()
+    {
+        using var fixture = new CoverageFixture();
+        var actions = new FakeActions { Enrolled = false };
+        var dispatcher = new ReviewTriggerDispatcher(actions, fixture.Health, NullLogger<ReviewTriggerDispatcher>.Instance,
+            fixture.Ledger, fixture.Coverage);
+        fixture.ObserveOpen(11);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(10));
+        var evt = OpenEvent("tracked-late", 11);
+        (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+        fixture.Store.Notes.ShouldHaveSingleItem().Kind.ShouldBe("late");
+        fixture.Health.ToDto().FallbackPolls.ShouldBe(0);
+    }
+
+    [Test]
     public async Task Judgement_requires_enabled_kafka_and_changes_since_consumer_start()
     {
         using var beforeStart = new CoverageFixture(start: false);
@@ -476,15 +493,15 @@ public class ReviewKafkaTriggerTests
         private readonly ReviewPollingRepo _repo = new() { Repo = "example-org/example-repo" };
         public List<string> Calls { get; } = [];
         public int FailRefreshes { get; set; }
+        public bool Enrolled { get; init; } = true;
 
-        public ReviewPollingRepo? Allowlisted(string? fullName, long? repositoryId) =>
-            string.Equals(fullName, _repo.Repo, StringComparison.OrdinalIgnoreCase) ? _repo : null;
+        public Task<ReviewTriggerRoute?> RouteAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct) =>
+            Task.FromResult<ReviewTriggerRoute?>(string.Equals(action.Repo, _repo.Repo, StringComparison.OrdinalIgnoreCase)
+                ? new(_repo, "repository", Enrolled, []) : null);
 
-        public Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct)
-        {
-            Calls.Add($"poll {repo.Repo}");
-            return Task.CompletedTask;
-        }
+        public Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct) =>
+            action.Branch is { } branch ? BaseMovedAsync(route.Repo, branch, ct)
+                : RefreshPullRequestAsync(route.Repo, action.PrNumber!.Value, ct);
 
         public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct)
         {

@@ -24,6 +24,10 @@ public sealed class ReviewTriggerResolverTests
     [Arguments("tools", "bob", "main", true, ReviewTrackedState.Open, ReviewTriggerEvent.Synchronize, ReviewTriggerResult.NewRound, "default")]
     [Arguments("tools", "bob", "main", false, ReviewTrackedState.Open, ReviewTriggerEvent.Synchronize, ReviewTriggerResult.NewRound, "default")]
     [Arguments("tools", "bob", "main", false, ReviewTrackedState.Open, ReviewTriggerEvent.Closed, ReviewTriggerResult.UpdateRun, null)]
+    [Arguments("widget", "bob", "main", true, ReviewTrackedState.None, ReviewTriggerEvent.Synchronize, ReviewTriggerResult.StartRun, "default")]
+    [Arguments("widget", "bob", "main", true, ReviewTrackedState.None, ReviewTriggerEvent.Edited, ReviewTriggerResult.StartRun, "default")]
+    [Arguments("widget", "bob", "main", true, ReviewTrackedState.None, ReviewTriggerEvent.Labeled, ReviewTriggerResult.StartRun, "default")]
+    [Arguments("widget", "bob", "main", true, ReviewTrackedState.None, ReviewTriggerEvent.Closed, ReviewTriggerResult.Ignore, null)]
     public void Resolves_worked_example(string repo, string author, string branch, bool enrolled, ReviewTrackedState tracked,
         ReviewTriggerEvent trigger, ReviewTriggerResult result, string? decidingKey)
     {

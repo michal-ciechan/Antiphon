@@ -133,6 +133,8 @@ public partial class AppDbContext
             e.Property(r => r.WorkflowName).HasMaxLength(200);
             e.Property(r => r.WorkflowHash).HasMaxLength(64);
             e.Property(r => r.BaseTipSha).HasMaxLength(64);
+            e.Property(r => r.BehindHeadSha).HasMaxLength(64).HasColumnName("behind_head_sha");
+            e.Property(r => r.BehindSince).HasColumnName("behind_since");
             e.Property(r => r.CliProfile).HasMaxLength(64);
             e.Property(r => r.ModelCache).HasMaxLength(16);
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);

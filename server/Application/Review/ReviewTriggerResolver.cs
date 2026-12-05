@@ -83,8 +83,7 @@ public static class ReviewTriggerResolver
             return Outcome(command ? ReviewTriggerResult.Refuse : ReviewTriggerResult.Ignore, "Not reviewed: start is off", "start");
         if (command)
             return Outcome(ReviewTriggerResult.StartRun, "Review requested by command", enrolled ? "start" : "commandsOnUnenrolledRepos");
-        if (trigger is not (ReviewTriggerEvent.Opened or ReviewTriggerEvent.Reopened or ReviewTriggerEvent.ReadyForReview
-            or ReviewTriggerEvent.Labeled or ReviewTriggerEvent.Unlabeled))
+        if (!ReviewWebhookEvents.CanStart(trigger))
             return Outcome(ReviewTriggerResult.Ignore, "Event does not start a review");
         if (effective.Start == ReviewStartMode.Command)
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: start requires a command", "start");

@@ -31,16 +31,19 @@ public sealed class ReviewTriggerStore(AppDbContext db,
             .Where(r => !r.DryRun && r.GitHubRepositoryKey != null && r.GitHubPrNumber != null)
             .GroupBy(r => new { r.GitHubRepositoryKey, r.GitHubPrNumber })
             .Select(g => g.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
-                .Select(r => new { r.Id, r.GitHubRepositoryKey, r.GitHubPrNumber, r.Status, r.UpdatedAt }).First())
+                .Select(r => new { r.Id, r.GitHubRepositoryKey, r.GitHubPrNumber, r.Status, r.UpdatedAt, r.Subject.Repo, r.Subject.BaseRef, r.Subject.HeadSha, r.Subject.AuthorLogin }).First())
             .ToListAsync(ct);
         var closedIds = rows.Where(r => r.Status == ReviewRunStatus.Closed && r.UpdatedAt >= floor.UtcDateTime)
             .Select(r => r.Id).ToArray();
         var closedWithPr = (await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => closedIds.Contains(n.RunId) && n.Outcome == "closed" && (n.NodeId == "intake" || n.NodeId == "review-run-finish"))
-            .Select(n => n.RunId).Distinct().ToListAsync(ct)).ToHashSet();
+            .Where(n => closedIds.Contains(n.RunId) && (n.NodeId == "review-run-close"
+                || (n.Outcome == "closed" && (n.NodeId == "intake" || n.NodeId == "review-run-finish"))))
+            .GroupBy(n => n.RunId)
+            .Select(g => g.OrderByDescending(n => n.Sequence).Select(n => new { n.RunId, n.NodeId }).First())
+            .ToListAsync(ct)).Where(n => n.NodeId != "review-run-close").Select(n => n.RunId).ToHashSet();
         return rows.Where(r => r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) || closedWithPr.Contains(r.Id))
             .Select(r => new ReviewTrackedPr(r.GitHubRepositoryKey!, r.GitHubPrNumber!.Value,
-                r.Status == ReviewRunStatus.Closed ? ReviewTrackedState.ClosedWithPr : ReviewTrackedState.Open)).ToArray();
+                r.Status == ReviewRunStatus.Closed ? ReviewTrackedState.ClosedWithPr : ReviewTrackedState.Open, r.Id, r.Repo, r.BaseRef, r.HeadSha, r.AuthorLogin)).ToArray();
     }
 
     public async Task<IReadOnlyList<ReviewTriggerRule>> RevisionsAsync(ReviewTriggerScope scope, string key, CancellationToken ct)
@@ -126,6 +129,43 @@ public sealed class ReviewTriggerStore(AppDbContext db,
         }
         if (transaction is not null)
             await transaction.CommitAsync(ct);
+    }
+
+    public async Task FlushSeenAsync(IReadOnlyList<ReviewSeenRepository> rows, DateTimeOffset floor, CancellationToken ct)
+    {
+        var json = JsonSerializer.Serialize(rows, Json);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Serialise counters across consumers so each rollup includes all committed buckets.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('review-seen-repositories', 0))", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO review_repository (repository_id, host, full_name, owner, enrolled, last_event_at, pr_events_7d)
+            SELECT DISTINCT ON ("repositoryId") "repositoryId", 'GitHub', "fullName", owner, false, "lastEventAt", 0
+            FROM jsonb_to_recordset(CAST({json} AS jsonb)) AS
+                seen("repositoryId" text, "fullName" text, owner text, "lastEventAt" timestamptz)
+            ORDER BY "repositoryId", "lastEventAt" DESC
+            ON CONFLICT (repository_id) DO UPDATE SET last_event_at = excluded.last_event_at,
+                full_name = CASE WHEN review_repository.enrolled THEN review_repository.full_name ELSE excluded.full_name END,
+                owner = CASE WHEN review_repository.enrolled THEN review_repository.owner ELSE excluded.owner END
+            WHERE review_repository.last_event_at IS NULL OR excluded.last_event_at >= review_repository.last_event_at
+            """, ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO review_repository_event_bucket (repository_id, bucket, pr_events)
+            SELECT "repositoryId", bucket, "prEvents"
+            FROM jsonb_to_recordset(CAST({json} AS jsonb)) AS seen("repositoryId" text, bucket timestamptz, "prEvents" int)
+            WHERE "prEvents" > 0
+            ON CONFLICT (repository_id, bucket) DO UPDATE SET pr_events = review_repository_event_bucket.pr_events + excluded.pr_events
+            """, ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM review_repository_event_bucket WHERE bucket + interval '1 minute' <= {floor};
+            WITH totals AS (
+                SELECT repository_id, sum(pr_events)::int AS count FROM review_repository_event_bucket GROUP BY repository_id
+            ), counts AS (
+                SELECT r.repository_id, coalesce(t.count, 0) AS count FROM review_repository r LEFT JOIN totals t USING (repository_id)
+            )
+            UPDATE review_repository r SET pr_events_7d = counts.count FROM counts
+            WHERE r.repository_id = counts.repository_id AND r.pr_events_7d <> counts.count
+            """, ct);
+        await tx.CommitAsync(ct);
     }
 
     public Task<int> PruneAsync(DateTimeOffset floor, CancellationToken ct) =>
