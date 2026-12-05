@@ -24,11 +24,11 @@ public sealed class BuildSlotSettings
     /// <summary>A grant is refused while live available memory is below this (D-5); 0 disables the floor.</summary>
     public int MinAvailableMemoryMb { get; set; } = 6144;
 
-    /// <summary>Free GiB required on the runner work and temp filesystems. Zero disables the floor.</summary>
-    public int MinFreeGiB { get; set; } = RunnerDiskFloor.DefaultGiB;
+    /// <summary>Optional soft floor on the runner work and temp filesystems. Zero leaves the emergency floor active.</summary>
+    public int MinFreeGiB { get; set; }
 
-    /// <summary>Minimum free GiB for an admitted task or landing, capped by MinFreeGiB.</summary>
-    public int EmergencyFreeGiB { get; set; } = 2;
+    /// <summary>Minimum free GiB for a new lease, including admitted tasks and landing.</summary>
+    public int EmergencyFreeGiB { get; set; } = RunnerDiskFloor.EmergencyGiB;
 
     /// <summary>Above the 25.5-min full Antiphon.Tests run and the 21-min pathological build (CARD-0222).</summary>
     public int LeaseTtlMinutes { get; set; } = 90;

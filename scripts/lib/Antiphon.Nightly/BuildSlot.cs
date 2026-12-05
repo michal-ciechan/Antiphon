@@ -28,7 +28,7 @@
 // The host carries every outside observation: HTTP (NightlyReportHttp; production 10 s, no proxy), the clock and sleep,
 // the process table (the holder's start time), the environment (ANTIPHON_BUILD_SLOTS_URL, else the runner on this host:
 // Windows http://localhost:17204/build-slots, Linux http://127.0.0.1:8080/build-slots; ANTIPHON_SESSION_ID and
-// ANTIPHON_TASK_ID for the request; PATH and PATHEXT; the offline seams C589_SLOT_WAIT_SECONDS, C589_SLOT_GRACE_SECONDS and
+// the session's current task for the request; PATH and PATHEXT; the offline seams C589_SLOT_WAIT_SECONDS, C589_SLOT_GRACE_SECONDS and
 // C589_SLOT_RETRY_MS), the file system and the children. Plain C#: no PowerShell types. Owner: docs/testing-and-build.md
 // "Build slots (CARD-0589)". ASCII only.
 #nullable disable
@@ -301,7 +301,7 @@ namespace Antiphon.Nightly
                 Error = error,
                 Clock = TimeProvider.System,
                 Sleep = span => cancellation.WaitHandle.WaitOne(span),
-                Http = NightlyReport.HttpTransport(new SocketsHttpHandler { UseProxy = false }, BuildSlotBroker.RequestTimeout),
+                Http = NightlyReport.HttpTransport(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }, BuildSlotBroker.RequestTimeout),
                 Children = new BuildSlotProcesses(platform?.PrepareChild, capture, cancellation),
                 Processes = new NightlyProcessTable(),
                 Variables = System.Environment.GetEnvironmentVariable,
@@ -622,7 +622,7 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Waits in FIFO order for a slot, printing BUILD SLOT lines. The holder is options.HolderPid (else this process) with
-        /// its start time; the request names the label and ANTIPHON_SESSION_ID / ANTIPHON_TASK_ID. A 200 grant (or unlimited)
+        /// its start time; the request names the label, session and current task assignment. A 200 grant (or unlimited)
         /// answers at once; a 409 busy or memory-floor answer waits (the broker's retry hint, 250 ms to 60 s) until the wait
         /// ends (Timeout); anything else (no answer, an old runner's 404) runs unleased once it has lasted the grace, which
         /// starts at the first failed answer, even past the wait's deadline. A renew-mode grant (renewEverySeconds) is renewed
@@ -637,7 +637,10 @@ namespace Antiphon.Nightly
             var graceSeconds = Override(host.Variables("C589_SLOT_GRACE_SECONDS")) ?? 60;
             var retryOverride = (int)(Override(host.Variables("C589_SLOT_RETRY_MS")) ?? 0);
             var holder = options.HolderPid ?? host.Processes.CurrentPid;
-            var body = RequestBody(holder, host.Processes.StartTimeUtc(holder), label, Blank(host.Variables("ANTIPHON_SESSION_ID")), Blank(host.Variables("ANTIPHON_TASK_ID")));
+            var processStart = host.Processes.StartTimeUtc(holder);
+            var sessionId = Blank(host.Variables("ANTIPHON_SESSION_ID"));
+            var taskToken = Blank(host.Variables("ANTIPHON_TASK_TOKEN"));
+            var ownerUri = Antiphon.Build.BuildSlotTaskOwner.LookupUri(host.Variables("ANTIPHON_API"), sessionId, taskToken);
 
             var started = host.Clock.GetTimestamp();
             double Elapsed() => host.Clock.GetElapsedTime(started).TotalSeconds;
@@ -647,7 +650,15 @@ namespace Antiphon.Nightly
             var lastPrinted = -1000.0;
             while (true)
             {
-                var answer = Send(host, "POST", endpoint, body);
+                string taskId = null;
+                if (ownerUri is not null)
+                {
+                    var owner = Send(host, "GET", ownerUri.AbsoluteUri, null,
+                        new Dictionary<string, string> { [Antiphon.Build.BuildSlotTaskOwner.TokenHeader] = taskToken });
+                    if (owner.Status == 200)
+                        taskId = Antiphon.Build.BuildSlotTaskOwner.ReadId(owner.Body);
+                }
+                var answer = Send(host, "POST", endpoint, RequestBody(holder, processStart, label, sessionId, taskId));
                 var json = Parse(answer.Body);
                 var type = Text(json, "type");
                 var elapsed = Elapsed();
@@ -779,11 +790,12 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>One request; a transport failure is status 0 with no body (Invoke-AntiphonBuildSlotHttp).</summary>
-        internal static NightlyReportHttpResponse Send(BuildSlotHost host, string method, string uri, string body)
+        internal static NightlyReportHttpResponse Send(BuildSlotHost host, string method, string uri, string body,
+            IReadOnlyDictionary<string, string> headers = null)
         {
             try
             {
-                return host.Http(method, uri, new Dictionary<string, string>(), body) ?? new NightlyReportHttpResponse(0, "");
+                return host.Http(method, uri, headers ?? new Dictionary<string, string>(), body) ?? new NightlyReportHttpResponse(0, "");
             }
             catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException || e is IOException || e is InvalidOperationException
                 || e is UriFormatException || e is ArgumentException || e is System.Net.Sockets.SocketException)

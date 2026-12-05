@@ -34,6 +34,15 @@ public static class AgentTaskEndpoints
     /// <summary>Header the delegate script sends; matches ANTIPHON_TASK_TOKEN in the agent's env.</summary>
     public const string TokenHeader = "X-Antiphon-Task-Token";
 
+    internal static async Task<IResult> ReadBuildSlotOwnerAsync(
+        Guid sessionId, HttpContext http, AgentTaskService service, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var token = http.Request.Headers[TokenHeader].FirstOrDefault();
+        var owner = await service.ResolveBuildSlotOwnerAsync(sessionId, token, ct);
+        return Results.Ok(owner);
+    }
+
     public static async Task<IResult> ReadPipelineAsync(
         string? projectId,
         string? unscoped,
@@ -47,6 +56,9 @@ public static class AgentTaskEndpoints
     public static void MapAgentTaskEndpoints(this WebApplication app)
     {
         var tasks = app.MapGroup("/api/agent-tasks").WithTags("AgentTasks");
+
+        tasks.MapGet("/build-slot-owner/{sessionId:guid}", ReadBuildSlotOwnerAsync)
+            .WithMetadata(new BuildSlotOwnerEndpoint());
 
         // Exact caller input is private even though ordinary task status is publicly readable.
         tasks.MapGet("/{id:guid}/inputs/{eventId:guid}", async (
@@ -711,3 +723,5 @@ public static class AgentTaskEndpoints
         return statuses.Distinct().ToArray();
     }
 }
+
+internal sealed class BuildSlotOwnerEndpoint;

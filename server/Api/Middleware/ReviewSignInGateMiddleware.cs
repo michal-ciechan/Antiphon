@@ -10,7 +10,7 @@ namespace Antiphon.Server.Api.Middleware;
 /// <summary>
 /// With sign-in on (<c>Review:Auth:Mode</c> GitHub), every <c>/api</c> and <c>/hubs</c> request needs a
 /// session, apart from the sign-in routes, <c>/api/version</c>, the BYOA guide index and guides (GitHub #113), and the
-/// context pack handler's own task credential. A valid BYOA key counts as a session. A repository cookie admits only explicitly scoped routes. Instance-wide
+/// context pack and build-slot owner handlers' own task credentials. A valid BYOA key counts as a session. A repository cookie admits only explicitly scoped routes. Instance-wide
 /// cookies also admit the fleet API. Unsigned requests answer 401 with
 /// <c>error: sign_in_required</c>, which the UI turns into a sign-in redirect. The UI's own files stay
 /// public: they carry no data. <c>/health</c> and <c>/hangfire</c> (operator credential) are outside
@@ -37,7 +37,7 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
                     && context.GetEndpoint()?.Metadata.GetMetadata<RepositoryReviewEndpoint>() is null)
                     throw new MaskedNotFoundException("Resource", context.Request.Path);
             }
-            else if (!HasReviewerTaskCredential(context))
+            else if (!HasEndpointTaskCredential(context))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 await context.Response.WriteAsJsonAsync(new
@@ -53,8 +53,9 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
         await next(context);
     }
 
-    private static bool HasReviewerTaskCredential(HttpContext context) =>
-        context.GetEndpoint()?.Metadata.GetMetadata<ReviewerTaskPackEndpoint>() is not null
+    private static bool HasEndpointTaskCredential(HttpContext context) =>
+        (context.GetEndpoint()?.Metadata.GetMetadata<ReviewerTaskPackEndpoint>() is not null
+            || context.GetEndpoint()?.Metadata.GetMetadata<BuildSlotOwnerEndpoint>() is not null)
         && context.Request.Headers[AgentTaskEndpoints.TokenHeader].FirstOrDefault() is { Length: 64 } token
         && token.All(char.IsAsciiHexDigit);
 

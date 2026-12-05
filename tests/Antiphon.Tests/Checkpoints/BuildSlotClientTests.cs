@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -80,6 +81,47 @@ public sealed class BuildSlotClientTests
         lease.SlotReason.ShouldBe("disk_floor_below");
         lease.Diagnostic!.Detail.ShouldContain("disk_floor_below: runner=runner-a free=25 floor=30");
         handler.Calls.Count(call => call.Method == "POST").ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Acquire_uses_the_current_task_assignment_and_keeps_its_token_off_the_broker(bool lookupSucceeds)
+    {
+        var sessionId = Guid.NewGuid().ToString("D");
+        var currentTask = Guid.NewGuid().ToString("D");
+        var vars = new Dictionary<string, string>
+        {
+            ["ANTIPHON_API"] = "http://assignment.test",
+            ["ANTIPHON_SESSION_ID"] = sessionId,
+            ["ANTIPHON_TASK_ID"] = Guid.NewGuid().ToString("D"),
+            ["ANTIPHON_TASK_TOKEN"] = "fixture-token",
+        };
+        var handler = new ScriptedHttpHandler();
+        handler.Enqueue(request =>
+        {
+            request.Method.ShouldBe(HttpMethod.Get);
+            request.RequestUri!.AbsoluteUri.ShouldBe($"http://assignment.test/api/agent-tasks/build-slot-owner/{sessionId}");
+            request.Headers.GetValues("X-Antiphon-Task-Token").ShouldBe(["fixture-token"]);
+            return new HttpResponseMessage(lookupSucceeds ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable)
+                { Content = new StringContent(JsonSerializer.Serialize(currentTask)) };
+        });
+        handler.Enqueue(request =>
+        {
+            request.Method.ShouldBe(HttpMethod.Post);
+            request.RequestUri!.Host.ShouldBe("slots.test");
+            request.Headers.Contains("X-Antiphon-Task-Token").ShouldBeFalse();
+            using var payload = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            payload.RootElement.GetProperty("sessionId").GetString().ShouldBe(sessionId);
+            payload.RootElement.GetProperty("taskId").GetString().ShouldBe(lookupSucceeds ? currentTask : null);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"unlimited":true,"maxCpuCount":4}""") };
+        });
+        var client = new BuildSlotClient(handler, "http://slots.test/build-slots", pid: 55,
+            processStartUtc: "2026-12-05T00:00:00.0000000Z", environment: vars.GetValueOrDefault);
+
+        await using var lease = await client.AcquireAsync(new SlotSession("enabled", 4), "checkpoint", CancellationToken.None);
+
+        lease.State.ShouldBe("unlimited");
     }
 
     [Test]

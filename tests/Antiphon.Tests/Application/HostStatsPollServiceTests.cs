@@ -216,6 +216,7 @@ public sealed class HostStatsPollServiceTests
             var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
             {
                 Runners = new() { [host.AllowedRunnerId] = "/work" },
+                HoldFreeGiB = 30,
             }), time);
             var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, logger,

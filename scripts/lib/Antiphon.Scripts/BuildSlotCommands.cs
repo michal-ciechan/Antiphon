@@ -4,7 +4,7 @@
 // LinuxCompilerMeasure); this file binds what is not in the core: BuildDriverEnvironment (CARD-1506, each child's start),
 // LeaseTempDirectory (CARD-1981, a dotnet command's private TMPDIR on Linux) and LinuxCompilerToolset (CARD-1885), and turns
 // Ctrl+C and SIGTERM into the command's cancellation (the child's tree is killed and the lease released, exit 130). The
-// slot reads this process's environment through its host (ANTIPHON_BUILD_SLOTS_URL, ANTIPHON_SESSION_ID, ANTIPHON_TASK_ID,
+// slot reads this process's environment through its host (ANTIPHON_BUILD_SLOTS_URL, ANTIPHON_SESSION_ID, ANTIPHON_TASK_TOKEN,
 // PATH, PATHEXT and the C589_SLOT_* offline seams); the measurement gets ANTIPHON_BUILD_SLOT_MAXCPUCOUNT, the outer lease's
 // grant. In-process callers (run-daemon, qualification-launch, post-land-early-warning) take Runner(). ASCII only.
 using System;

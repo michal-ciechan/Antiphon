@@ -127,6 +127,8 @@ public sealed class PhoneHomeTaskCreateTests
             AgentKind: AgentKind.ClaudeCode, Workspace: WorkspaceMode.Worktree, RunnerId: runnerId);
 
         Observe(25);
+        pressure.AdmissionRefusal(runnerId).ShouldBeNull("the default only checks the emergency floor");
+        settings.HoldFreeGiB = 30;
         var refused = await Should.ThrowAsync<ConflictException>(() => service.CreateAsync(request, caller, CancellationToken.None));
         refused.Code.ShouldBe("disk_floor_below");
         refused.StatusCode.ShouldBe(409);
@@ -143,6 +145,12 @@ public sealed class PhoneHomeTaskCreateTests
         Observe(25);
         var disabled = await service.CreateAsync(request with { Goal = "disk floor disabled" }, caller, CancellationToken.None);
         disabled.Status.ShouldBe(AgentTaskStatus.Queued);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        Observe(1);
+        var emergency = await Should.ThrowAsync<ConflictException>(() =>
+            service.CreateAsync(request with { Goal = "emergency floor still active" }, caller, CancellationToken.None));
+        emergency.Message.ShouldBe("disk_floor_below: runner=runner-a free=1 floor=2");
 
         void Observe(long workFreeGiB)
         {

@@ -1652,11 +1652,10 @@ check at **$0.12**.
 
 ### Runner disk admission (CARD-2269)
 
-`WorkspaceDiskAlarm:HoldFreeGiB` sets the dispatch floor and defaults to 30 GiB.
-The server binds it through its typed options. Set `WorkspaceDiskAlarm__HoldFreeGiB=0`
-to disable the dispatch floor while leaving percent alerts active. The build-slot broker
-has its own `SessionRunner__BuildSlots__MinFreeGiB` setting with the same default.
-Keep the two values aligned when adjusting both gates.
+`WorkspaceDiskAlarm:HoldFreeGiB` sets the soft dispatch floor and defaults to 0 GiB (off).
+Set `WorkspaceDiskAlarm__HoldFreeGiB=30` and `SessionRunner__BuildSlots__MinFreeGiB=30`
+to enable a 30 GiB floor at dispatch and build admission. Both gates keep the 2 GiB
+emergency floor active by default.
 
 A new delegate request targeting a runner below the floor returns HTTP 409 with
 code `disk_floor_below` and the runner, available GiB and floor in the detail.

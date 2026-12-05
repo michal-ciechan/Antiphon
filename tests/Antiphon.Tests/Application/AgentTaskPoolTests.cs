@@ -8,6 +8,8 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Nightly;
+using Antiphon.Server.Api.Endpoints;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -351,6 +353,10 @@ public class AgentTaskPoolTests
             agentId, sessionId, workspace.Path, tokenHash: AgentTaskService.HashToken(rawToken));
         var task = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium);
         var probe = new BuildDiskProbe();
+        await using var verify = CreateContext();
+        await verify.AgentTasks.Where(row => row.Id == prior.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, AgentTaskStatus.Dispatched)
+                .SetProperty(row => row.CompletedAt, (DateTime?)null));
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var broker = new Antiphon.SessionRunner.BuildSlotBroker(
             Options.Create(new Antiphon.SessionRunner.BuildSlotSettings
@@ -379,12 +385,18 @@ public class AgentTaskPoolTests
             {
                 if (method == "GET")
                 {
-                    headers.GetValueOrDefault("X-Antiphon-Task-Token").ShouldBe(rawToken);
+                    var path = new Uri(uri).AbsolutePath;
+                    path.ShouldBe($"/api/agent-tasks/build-slot-owner/{sessionId:D}");
+                    var http = new DefaultHttpContext();
+                    http.Request.Headers[AgentTaskEndpoints.TokenHeader] = headers[AgentTaskEndpoints.TokenHeader];
                     using var scope = provider.CreateScope();
-                    var caller = scope.ServiceProvider.GetRequiredService<AgentTaskService>()
-                        .AuthenticateAsync(rawToken, CancellationToken.None).GetAwaiter().GetResult();
-                    return new(200, System.Text.Json.JsonSerializer.Serialize(caller.Task!.Id));
+                    var result = AgentTaskEndpoints.ReadBuildSlotOwnerAsync(sessionId, http,
+                        scope.ServiceProvider.GetRequiredService<AgentTaskService>(), CancellationToken.None)
+                        .GetAwaiter().GetResult();
+                    return new(((IStatusCodeHttpResult)result).StatusCode!.Value,
+                        System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value));
                 }
+                headers.ContainsKey(AgentTaskEndpoints.TokenHeader).ShouldBeFalse();
                 if (method == "DELETE")
                     return new(broker.Release(Guid.Parse(uri.Split('/')[^1])) ? 204 : 404, "");
                 var request = System.Text.Json.JsonSerializer.Deserialize<BuildSlotRequest>(body, json).ShouldNotBeNull();
@@ -407,8 +419,10 @@ public class AgentTaskPoolTests
         acceptedTask.ShouldBe(prior.Id);
         BuildSlotBroker.Exit(continued, host);
 
+        await verify.AgentTasks.Where(row => row.Id == prior.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, AgentTaskStatus.Succeeded)
+                .SetProperty(row => row.CompletedAt, clock.GetUtcNow().UtcDateTime));
         await dispatcher.TickAsync(CancellationToken.None);
-        await using var verify = CreateContext();
         (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id)).AgentSessionId.ShouldBe(sessionId);
         var firstForNewTask = Enter(103);
         BuildSlotBroker.Exit(firstForNewTask, host);

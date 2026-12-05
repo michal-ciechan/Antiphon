@@ -205,6 +205,18 @@ public sealed class AgentTaskService
         public string? FrozenSourceSha { get; init; }
     }
 
+    internal async Task<Guid> ResolveBuildSlotOwnerAsync(Guid sessionId, string? token, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            throw new ForbiddenException("A delegation token is required.");
+
+        var hash = HashToken(token);
+        return await _db.AgentTasks.AsNoTracking()
+            .Where(task => task.AgentSessionId == sessionId && task.TokenHash == hash)
+            .Select(task => (Guid?)task.Id).SingleOrDefaultAsync(ct)
+            ?? throw new ForbiddenException("The delegation token has no task assignment for this session.");
+    }
+
     /// <summary>
     /// Resolve a delegate's bearer token to its task. The token is hashed at rest, so a leaked
     /// database row can't be replayed as a credential.

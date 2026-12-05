@@ -132,6 +132,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         {
             Runners = new() { [host.AllowedRunnerId] = "/work" },
             IncludeRootAndTemp = true,
+            HoldFreeGiB = 30,
         }), time);
         var sink = new RecordingLaunchSink();
         var (dispatcher, preparer, services) = CreateDispatcher(schema, host, sink, diskPressure: pressure);
@@ -185,7 +186,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             AdmissionVolumes = ["C:"],
             Current = sample.Current! with { Disks = [new("C:", 25L << 30, 200L << 30)] },
         });
-        var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings()), telemetryClock);
+        var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings { HoldFreeGiB = 30 }), telemetryClock);
         var sink = new RecordingLaunchSink();
         var settings = new DelegationSettings
         {

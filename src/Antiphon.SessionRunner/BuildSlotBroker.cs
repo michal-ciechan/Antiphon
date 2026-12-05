@@ -39,7 +39,7 @@ public sealed class BuildSlotBroker
     private readonly object _gate = new();
     private readonly List<Lease> _leases = [];
     private readonly List<Waiter> _waiters = [];
-    private readonly Dictionary<(bool IsTask, string Id), DateTime> _recentOwners = [];
+    private readonly Dictionary<string, DateTime> _recentOwners = new(StringComparer.Ordinal);
     private readonly BuildSlotMetricsRecorder _metrics;
 
     public BuildSlotBroker(
@@ -101,9 +101,9 @@ public sealed class BuildSlotBroker
             }
 
             var waiter = _waiters.FirstOrDefault(w => w.Pid == request.Pid && w.ProcessStartUtc == start.Value);
-            var owner = Owner(request.TaskId, request.SessionId);
-            var admitted = request.ForLanding || owner is { } key && (_recentOwners.ContainsKey(key)
-                || _leases.Any(lease => Owner(lease.TaskId, lease.SessionId) == key));
+            var taskId = request.TaskId;
+            var admitted = request.ForLanding || !string.IsNullOrWhiteSpace(taskId)
+                && (_recentOwners.ContainsKey(taskId) || _leases.Any(lease => lease.TaskId == taskId));
             if (DiskRefusal(admitted) is { } disk)
             {
                 if (waiter is not null)
@@ -151,9 +151,9 @@ public sealed class BuildSlotBroker
 
     private RunnerDiskFloor? DiskRefusal(bool admitted)
     {
-        if (_settings.MinFreeGiB == 0 || _hostStats is null || _hostStatsSettings is null)
+        if (_hostStats is null || _hostStatsSettings is null)
             return null;
-        var floor = admitted ? Math.Min(_settings.EmergencyFreeGiB, _settings.MinFreeGiB) : _settings.MinFreeGiB;
+        var floor = admitted ? _settings.EmergencyFreeGiB : Math.Max(_settings.MinFreeGiB, _settings.EmergencyFreeGiB);
         var lowest = _hostStats.ReadDisks()
             .Where(disk => _hostStatsSettings.AdmissionVolumes.Contains(disk.Path, StringComparer.Ordinal)
                 && RunnerDiskFloor.IsBelow(disk.FreeBytes, disk.TotalBytes, floor))
@@ -165,17 +165,10 @@ public sealed class BuildSlotBroker
                 lowest.FreeBytes, floor);
     }
 
-    // A new task can reuse a standing session. Only use the session as the owner when
-    // the driver has no task ID, and keep the two identity domains independent.
-    private static (bool IsTask, string Id)? Owner(string? taskId, string? sessionId) =>
-        !string.IsNullOrWhiteSpace(taskId) ? (true, taskId)
-        : !string.IsNullOrWhiteSpace(sessionId) ? (false, sessionId)
-        : null;
-
     private void RememberOwner(Lease lease, DateTime now)
     {
-        if (_settings.MinFreeGiB > 0 && Owner(lease.TaskId, lease.SessionId) is { } owner)
-            _recentOwners[owner] = now.AddMinutes(_settings.LeaseTtlMinutes);
+        if (_settings.MinFreeGiB > 0 && !string.IsNullOrWhiteSpace(lease.TaskId))
+            _recentOwners[lease.TaskId] = now.AddMinutes(_settings.LeaseTtlMinutes);
     }
 
     /// <summary>False when the lease is unknown (already released, reaped, or never granted).</summary>

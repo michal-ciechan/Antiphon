@@ -1,5 +1,3 @@
-using Antiphon.SessionRunner.Contracts;
-
 namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
@@ -34,8 +32,8 @@ public sealed class WorkspaceDiskAlarmSettings
     /// <summary>Optional absolute warning floor in addition to the percentage warning.</summary>
     public int WarnFreeGiB { get; set; }
 
-    /// <summary>Below this threshold new work waits on the affected runner. Zero disables admission holding.</summary>
-    public int HoldFreeGiB { get; set; } = RunnerDiskFloor.DefaultGiB;
+    /// <summary>Optional soft floor for new work on the affected runner. Zero leaves the emergency floor active.</summary>
+    public int HoldFreeGiB { get; set; }
 
     public bool IncludeRootAndTemp { get; set; }
 

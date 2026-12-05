@@ -75,32 +75,42 @@ public sealed class BuildSlotEndpointTests
     }
 
     [Test]
-    [Arguments(30, HttpStatusCode.Conflict)]
-    [Arguments(0, HttpStatusCode.OK)]
-    public async Task Disk_floor_refuses_new_slots_but_zero_disables_it(int floor, HttpStatusCode expected)
+    [Arguments(30, 25, HttpStatusCode.Conflict)]
+    [Arguments(0, 25, HttpStatusCode.OK)]
+    [Arguments(null, 25, HttpStatusCode.OK)]
+    [Arguments(null, 1, HttpStatusCode.Conflict)]
+    public async Task Disk_floor_refuses_new_slots_but_zero_disables_it(int? floor, int freeGiB, HttpStatusCode expected)
     {
-        var probe = new DiskProbe();
+        var probe = new DiskProbe { TempFreeGiB = freeGiB };
         var liveness = new BuildSlotBrokerTests.FakeLiveness();
         liveness.Start(101, T0);
         liveness.Start(102, T0);
-        await using var host = await BuildSlotTestHost.StartAsync(new()
+        const string floorKey = "SessionRunner:BuildSlots:MinFreeGiB";
+        var config = new Dictionary<string, string?>
         {
             ["SessionRunner:BuildSlots:MaxConcurrent"] = "1",
             ["SessionRunner:BuildSlots:MinAvailableMemoryMb"] = "0",
-            ["SessionRunner:BuildSlots:MinFreeGiB"] = floor.ToString(),
             ["SessionRunner:HostStats:AdmissionVolumes:0"] = "/work",
             ["SessionRunner:HostStats:AdmissionVolumes:1"] = "/tmp",
             ["PhoneHome:RunnerId"] = "runner-a",
-        }, liveness: liveness, time: new FakeTimeProvider(T0), hostStats: probe);
+        };
+        if (floor.HasValue)
+            config[floorKey] = floor.Value.ToString();
+        else
+            config.ContainsKey(floorKey).ShouldBeFalse();
+        await using var host = await BuildSlotTestHost.StartAsync(config,
+            liveness: liveness, time: new FakeTimeProvider(T0), hostStats: probe);
         using var response = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
 
         response.StatusCode.ShouldBe(expected);
-        if (floor == 0)
+        if (expected == HttpStatusCode.OK)
             return;
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("type").GetString().ShouldBe("disk_floor_below");
-        body.RootElement.GetProperty("detail").GetString().ShouldBe("disk_floor_below: runner=runner-a free=25 floor=30");
+        body.RootElement.GetProperty("detail").GetString().ShouldBe($"disk_floor_below: runner=runner-a free={freeGiB} floor={floor ?? 2}");
         host.Broker.List().Waiters.ShouldBeEmpty();
+        if (!floor.HasValue)
+            return;
 
         probe.TempFreeGiB = 30;
         using var recovered = await host.Http.PostAsJsonAsync("build-slots", Request(101, "disk"));
@@ -129,6 +139,7 @@ public sealed class BuildSlotEndpointTests
         {
             ["SessionRunner:BuildSlots:MaxConcurrent"] = "1",
             ["SessionRunner:BuildSlots:MinAvailableMemoryMb"] = "0",
+            ["SessionRunner:BuildSlots:MinFreeGiB"] = "30",
             ["SessionRunner:HostStats:AdmissionVolumes:0"] = "/tmp",
             ["PhoneHome:RunnerId"] = "runner-a",
         }, liveness: liveness, time: time, hostStats: probe);

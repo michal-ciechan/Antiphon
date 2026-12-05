@@ -1281,21 +1281,23 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   its own work root and process temp directory. On server2, the primary and temporary runner each
   measure their `/work` and `/tmp` mounts on that host. The shared server2 build-slot broker measures
   its overlay root on the filesystem backing those Docker volumes. On the desktop, the runner
-  measures the local work and temp drives. With both on `C:\`, less than 30 GiB free on `C:\` holds
-  new desktop tasks, including new desktop qualification launches.
+  measures the local work and temp drives. With both on `C:\`, free space below the enabled
+  floor on `C:\` holds new desktop tasks, including qualification launches.
   Create answers HTTP 409 with `disk_floor_below: runner=<id> free=<GiB> floor=<GiB>`. Queued launches
   keep their runner and wait before workspace preparation. An eligible live session can still receive
   a brief. Scheduled delegates retry the same fire after a one-minute backoff. The delegate CLI
   prints the problem body and exits 10 for this deferral.
-  Set `WorkspaceDiskAlarm:HoldFreeGiB=0` to disable the server dispatch threshold for all runners.
-  Each runner or shared broker has its own `SessionRunner:BuildSlots:MinFreeGiB`.
+  The soft floor defaults to 0 GiB (off). To enable a 30 GiB floor, set
+  `WorkspaceDiskAlarm__HoldFreeGiB=30` on the server and `SessionRunner__BuildSlots__MinFreeGiB=30`
+  on each applicable runner or shared broker. The emergency floor stays active at 2 GiB by default.
   An explicit telemetry failure or an expired volume reading fails open for admission. A partial
   sample preserves a recently observed volume reading until the `HostStats:StaleAfterMs` bound
   (15 seconds by default). A telemetry outage logs and raises one Warning until readings recover.
   Older runners use configured workspace, root and temp readings when present.
   The host poller sends Warning at 15% free and Critical at 8% free through the existing alert sinks.
   Each path rearms after recovering above the threshold, and a second crossing gets its own incident
-  while the first is pending. `WorkspaceDiskLow` also displays the configured absolute Warning and
+  while the first is pending. Pending crossings are recorded under the server's session log path
+  and replayed with their original IDs after a restart. `WorkspaceDiskLow` also displays the configured absolute Warning and
   Error thresholds. The retention emergency budget uses `WorkspaceDiskAlarm:MinFreeGiB`
   (40 GiB in the checked-in profile).
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
@@ -2052,7 +2054,7 @@ share one underlying filesystem.
 
 The same compose file sets the server2 **host build budget** (CARD-0589): `SessionRunner__BuildSlots__MaxConcurrent: "4"`, `SessionRunner__BuildSlots__MaxCpuCount: "6"`, `SessionRunner__BuildSlots__MinAvailableMemoryMb: "16384"`. Ten seats share four concurrent build/test driver leases at `-maxcpucount:6` each, and no lease is granted below 16 GB available (24 cores, no cgroup memory cap, other services on the host). Seats are counted first, then slots, then the memory floor: a free seat can still queue its builds, and a free slot never admits a session. To change the budget, edit those values and redeploy the runner; `SessionRunner__BuildSlots__Enabled: "false"` makes every acquire answer unlimited. Check it after a deploy with `docker exec antiphon-runner-session-runner-1 curl -fsS http://127.0.0.1:8080/build-slots` (200, `budget` equal to the configured value). Delegates in the container reach it at that address, the Linux default of the build-slot command and of the checkpoint row (`ANTIPHON_BUILD_SLOTS_URL` overrides it). Contract, wait lines and exit codes: [testing-and-build.md](testing-and-build.md), Build slots (CARD-0589).
 
-The shared build-slot authority applies the same default disk floor. Its root overlay and the
+The shared build-slot authority keeps the 2 GiB emergency floor on by default. Its root overlay and the
 runner's local Docker work and temp volumes share the host filesystem in this deployment. The broker
 samples its own root through the host-stats probe, so it does not hold a reference to a runner volume
 during recycling. If those paths move to separate filesystems, configure the broker's

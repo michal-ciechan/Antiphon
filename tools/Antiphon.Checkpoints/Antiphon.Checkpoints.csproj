@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Compile Include="../../scripts/lib/BuildDriverEnvironment.cs" Link="BuildDriverEnvironment.cs" />
+    <Compile Include="../../scripts/lib/BuildSlotTaskOwner.cs" Link="BuildSlotTaskOwner.cs" />
     <Compile Include="../../scripts/lib/GitIndexFlags.cs" Link="GitIndexFlags.cs" />
     <Compile Include="../../scripts/lib/LeaseTempDirectory.cs" Link="LeaseTempDirectory.cs" />
     <Compile Include="../../scripts/lib/PhaseJournalDiagnostic.cs" Link="PhaseJournalDiagnostic.cs" />

@@ -4,7 +4,7 @@ namespace Antiphon.SessionRunner.Contracts;
 public sealed record RunnerDiskFloor(string RunnerId, long FreeBytes, int FloorGiB)
 {
     public const string Code = "disk_floor_below";
-    public const int DefaultGiB = 30;
+    public const int EmergencyGiB = 2;
     public const long BytesPerGiB = 1L << 30;
 
     public string Detail => FormattableString.Invariant(

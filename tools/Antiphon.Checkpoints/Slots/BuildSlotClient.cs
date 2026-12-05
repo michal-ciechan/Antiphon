@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Antiphon.Build;
 
 namespace Antiphon.Checkpoints;
 
@@ -45,6 +46,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
     private readonly ILeaseHolderSource? _holders;
     private readonly string? _sensitiveToken;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<string, string?>? _environment;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _held = new(StringComparer.Ordinal);
 
     public BuildSlotClient(HttpMessageHandler handler, string endpoint, TimeSpan? grace = null,
@@ -52,7 +54,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
         Func<TimeSpan, CancellationToken, Task>? delay = null, Action<string>? log = null,
         int? pid = null, string? processStartUtc = null, ILeaseHolderSource? holders = null,
         string? sensitiveToken = null, Func<TimeSpan, CancellationToken, Task>? renewalDelay = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, Func<string, string?>? environment = null)
     {
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
         _endpoint = endpoint.TrimEnd('/');
@@ -68,6 +70,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
         _processStartUtc = processStartUtc;
         _holders = holders;
         _sensitiveToken = sensitiveToken;
+        _environment = environment;
     }
 
     public static string DefaultEndpoint(bool isWindows)
@@ -193,6 +196,9 @@ public sealed class BuildSlotClient : IBuildSlotClient
             if (pid <= 0 || string.IsNullOrWhiteSpace(processStart))
                 return RefusedLease(new SlotDiagnostic("acquire", null, "holder_identity_unavailable", null, null, Seconds(started)), Seconds(started), label);
             var replacements = 0;
+            var sessionId = _environment?.Invoke("ANTIPHON_SESSION_ID");
+            var taskToken = _environment?.Invoke("ANTIPHON_TASK_TOKEN");
+            var ownerUri = BuildSlotTaskOwner.LookupUri(_environment?.Invoke("ANTIPHON_API"), sessionId, taskToken);
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -203,8 +209,8 @@ public sealed class BuildSlotClient : IBuildSlotClient
                         pid,
                         processStartUtc = processStart,
                         label,
-                        sessionId = Environment.GetEnvironmentVariable("ANTIPHON_SESSION_ID"),
-                        taskId = Environment.GetEnvironmentVariable("ANTIPHON_TASK_ID"),
+                        sessionId,
+                        taskId = await ReadTaskOwnerAsync(ownerUri, taskToken, cancellationToken).ConfigureAwait(false),
                     }, Json), Encoding.UTF8, "application/json");
                     using var response = await _http.PostAsync(_endpoint, content, cancellationToken).ConfigureAwait(false);
                     var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -343,6 +349,27 @@ public sealed class BuildSlotClient : IBuildSlotClient
         {
             if (holder is not null)
                 await holder.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string?> ReadTaskOwnerAsync(Uri? uri, string? token, CancellationToken ct)
+    {
+        if (uri is null)
+            return null;
+        try
+        {
+            using var lookupDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            lookupDeadline.CancelAfter(TimeSpan.FromSeconds(3));
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.TryAddWithoutValidation(BuildSlotTaskOwner.TokenHeader, token);
+            using var response = await _http.SendAsync(request, lookupDeadline.Token).ConfigureAwait(false);
+            return response.StatusCode == HttpStatusCode.OK
+                ? BuildSlotTaskOwner.ReadId(await response.Content.ReadAsStringAsync(lookupDeadline.Token).ConfigureAwait(false))
+                : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is (HttpRequestException or OperationCanceledException or IOException))
+        {
+            return null;
         }
     }
 

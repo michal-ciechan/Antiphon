@@ -143,6 +143,8 @@ internal sealed class ScriptedHttpHandler : HttpMessageHandler
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         });
 
+    public void Enqueue(Func<HttpRequestMessage, HttpResponseMessage> reply) => _next.Enqueue(reply);
+
     public void EnqueueThrow() =>
         _next.Enqueue(_ => throw new HttpRequestException("refused"));
 

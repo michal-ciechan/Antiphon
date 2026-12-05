@@ -26,24 +26,25 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
     public RunnerDiskFloor? AdmissionRefusal(string? runnerId)
     {
         var settings = options.Value;
-        if (!settings.Enabled || settings.HoldFreeGiB == 0)
+        if (!settings.Enabled)
             return null;
 
+        var floor = Math.Max(settings.HoldFreeGiB, RunnerDiskFloor.EmergencyGiB);
         var id = RunnerRequestIntent.DisplayRunnerId(RunnerRequestIntent.CanonicalRunnerId(runnerId));
         var (snapshot, _, disks, _) = cache.ReadAdmissionDisks(id, time.GetUtcNow());
         var published = snapshot?.AdmissionVolumes;
         var lowest = disks
             .Where(sample => (published?.Contains(sample.Disk.Path, StringComparer.Ordinal)
                     ?? LegacyVolume(settings, id, sample.Disk.Path))
-                && RunnerDiskFloor.IsBelow(sample.Disk.FreeBytes, sample.Disk.TotalBytes, settings.HoldFreeGiB))
+                && RunnerDiskFloor.IsBelow(sample.Disk.FreeBytes, sample.Disk.TotalBytes, floor))
             .MinBy(sample => sample.Disk.FreeBytes);
-        return lowest is null ? null : new RunnerDiskFloor(id, lowest.Disk.FreeBytes, settings.HoldFreeGiB);
+        return lowest is null ? null : new RunnerDiskFloor(id, lowest.Disk.FreeBytes, floor);
     }
 
     internal string? AdmissionTelemetryWarning(string runnerId)
     {
         var settings = options.Value;
-        if (!settings.Enabled || settings.HoldFreeGiB == 0)
+        if (!settings.Enabled)
             return null;
 
         var (snapshot, failure, disks, knownPaths) = cache.ReadAdmissionDisks(runnerId, time.GetUtcNow());
