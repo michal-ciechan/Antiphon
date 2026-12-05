@@ -10,6 +10,12 @@ The full task base is `9187b163ad460880cb72ba5b93b95f4c77e39376`. The landed del
 - V-4. Bound terminal records, completion verdict and abort evidence. Verify the legacy watchdog view through the same class.
 - V-5. Re-arm reconciles a complete TRX written inside the live poll's minimum file age. A first poll checks that the TRX is complete and stable, then reports the saved pending-to-passed transition.
 - V-6. With `--until never`, the progress heartbeat keeps its interval after announcing the terminal event once.
+- V-7. Native watchdog timeouts and script command failures emit `FAIL` and trigger `--until any-failure`.
+- V-8. The watcher reconciles result rows with the TRX summary and counters before recording a passing chunk.
+- V-9. A re-arm keeps each saved baseline through read errors and flushes the recovered transition before saving it.
+- V-10. Timing-root admission requires timing-specific evidence bound to the qualification run.
+- V-11. A fully prepared empty impact schedule reports its durable completion and mapped exit code.
+- V-12. The encoded test name fits in 200 characters. A truncation includes the TRX filename and one-based result index.
 - R-1. Exercise the named guards and directly matched impacted nightly classes.
 - R-2. Inspect the documented Monitor command and exit map, then verify evidence-diff and the merge tree.
 
@@ -18,6 +24,8 @@ The full task base is `9187b163ad460880cb72ba5b93b95f4c77e39376`. The landed del
 The direct watcher cases use a fake clock and portable directory helpers. They launch no children and need no service or database. One case also checks the real filesystem with a disposable local fixture. The red run measured 740.688 seconds for the build, 9.562 seconds for the test host and 887.651 seconds overall with zero seconds of slot wait. There is no comparable p95 yet. Keep the checkpoint importer's existing deadlines and collect build, host and admission times from the fresh receipts. Budget about 15 minutes for the watcher build and row, another 2 minutes for the guards on the same build, and 2 minutes for the invariant build and row before slot waits.
 
 Budget about 15 minutes each for the fresh-TRX red and green checks, in separate committed runs. The green rerun selects the watcher class, which directly covers the changed startup poll.
+
+The round 2 repair uses CP-7 on the witness commit, then CP-2 through CP-4 on the repair. CP-2 and CP-6 have the same class filter. One fresh CP-2 class run covers both selections and the six repair methods. CP-1 and CP-5 remain the historical red rows. The repair adds one local journal fixture and launches no children.
 
 ### Checkpoints
 
@@ -29,3 +37,4 @@ Budget about 15 minutes each for the fresh-TRX red and green checks, in separate
 | CP-4 | follow | `tests/Antiphon.Tests.Invariants -> bin-c2275-qual-inv/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | All fixture cleanup guard methods | 1 | 2 |
 | CP-5 | fresh-red | `tests/Antiphon.Tests -> bin-c2275-qual-fresh-red/` | fresh-trx-red | `/*/*/WatchQualTests/(FollowRearmsWithChangedChunksAndFlushesCompleteFailureLines*)\|(FollowNeverKeepsItsWindowAfterOneTerminalEventAndRejectsForeignState*)` | V-5, V-6 | The complete fresh TRX is omitted on re-arm and heartbeat falls silent after completion | 2 | 12 |
 | CP-6 | fresh | `tests/Antiphon.Tests -> bin-c2275-qual-fresh-green/` | fresh-trx-green | `/*/*/WatchQualTests/*` | V-1, V-2, V-3, V-4, V-5, V-6 | All 26 watcher methods | 26 | 12 |
+| CP-7 | repair-red | `tests/Antiphon.Tests -> bin-c2275-qual-repair-red/` | repair-witnesses | `/*/*/WatchQualTests/(FollowReportsTerminalTimingFailures*)\|(FollowReportsTrxSummaryFailuresEvenWithPassingRows*)\|(FollowRearmsAfterUnreadableTrxAndFlushesTheSavedTransitionBeforeWritingState*)\|(FollowRefusesTheLogDirectoryAsATimingRoot*)\|(FollowCompletesAValidEmptyImpactSchedule*)\|(FollowBoundsEncodedTestNamesAndLinksToTheFullTrxResult*)` | V-7, V-8, V-9, V-10, V-11, V-12 | Each repair witness fails on the reviewed implementation | 12 | 12 |
