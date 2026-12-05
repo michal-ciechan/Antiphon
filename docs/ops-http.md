@@ -212,6 +212,7 @@ The `delegate`, `status-snapshot`, `checkpoint-task` and `card` commands (`scrip
 | Issue / list / rotate / revoke a Delegation Capability (CARD-0398) | POST / GET / POST rotate / POST revoke | `/api/delegation-capabilities`, `/api/delegation-capabilities/{id}`, `…/rotate`, `…/revoke` — `scripts\antiphon.cmd capability` (Windows). GET never returns the token. |
 | A session's screen | GET | `/api/sessions/{id}/buffer` |
 | A session's transcript | GET | `/api/sessions/{id}/transcript?since={sequence}` |
+| A session's transcript as a trace (GitHub #147) | GET | `/api/sessions/{id}/transcript/trace?format=otlp` (or `jsonl`); add `&content=true` for the redacted text. Span model: [Transcript traces](features/012-review-engine/api.md#transcript-traces-github-147) |
 | Type work into a session | POST | `/api/sessions/{id}/messages` |
 | Schedules for an agent / card | GET | `/api/schedules?agentId=` / `?cardId=` (`scripts/antiphon schedule`) |
 | Kill a session | POST | `/api/sessions/{id}/kill` |

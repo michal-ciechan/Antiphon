@@ -354,7 +354,8 @@ on the `kind` field. See the
 | POST | `/api/review-runs/{id}/template-preview` | `{ template, text, iteration? }` (at most 64 KB); `template` is `categorise`, `select`, `packs`, `verify` or `publish`. | `{ rendered, sectionCharacters, truncated }` for the proposed text against the run's stored evidence (latest iteration by default), with no review posted and no render recorded. 400 for another template, empty text or a template format error (`invalid_review_template`); 404 for an unknown iteration. Instance-wide review access; `Cache-Control: no-store`. |
 | GET | `/api/review-runs/{id}/executions/{executionId}/transcripts` | Optional task ID. | Retained CLI streams, native one-shot files and task ranges for the execution; the task ID filters to ranges that task owns. Repository review scope; `Cache-Control: no-store`. |
 | GET | `/api/review-runs/{id}/executions/{executionId}/transcripts/{part}` | Optional attempt, zero-based event offset and `taskId`. | A bounded page of JSONL events; `taskId` requires the same ownership check. Repository review scope; `Cache-Control: no-store`. |
-| GET | `/api/review-runs/{id}/trace` | Optional `?format=`: `otlp` (default) or `jsonl` (GitHub #112). Optional `?sessions=true` (default `false`, GitHub #127): add the delegated reviewers' session transcripts. | The run as one trace, read through the viewer's scope from what the run already keeps: run, subject, iterations, node executions and gates. No new storage. `otlp` is `application/json`, an OTLP/HTTP JSON `ExportTraceServiceRequest` (resource `service.name` `antiphon-review`, scope `Antiphon.Review.TraceExport`). `jsonl` is `application/x-ndjson`: a header line `{ type: "trace", schema: "antiphon.review-trace.v1", traceId, runId, exportedAt, spanCount }`, then one `{ type: "span", traceId, spanId, parentSpanId, name, kind, startTime, endTime, durationMs, status, attributes, events }` line per span. The trace id is the run id without hyphens, and span ids are stable across exports. Spans are the run (root, with gate events), each iteration, each node execution (a fan-out item under the fan-out that started it) and, for a Prompt execution, one `chat {model}` client span per completion-chain call (start offsets derived from latency). A Decision or Completion execution that stored its chain calls (GitHub #128) gets one `chat {model}` span per stored call too, with `antiphon.call.chain`, `antiphon.call.entry`, `antiphon.call.questions` and `antiphon.call.question_count`; a call placed at its recorded start has `antiphon.timing: recorded`, else `derived`. Calls past the stored cap become one `chat (N more calls)` span holding the rest of the node's usage (`antiphon.calls.omitted`). Older executions keep their usage on the node span. An Agent execution is `invoke_agent {group}` with an `antiphon.agent_task` event per delegated attempt. Attributes use the OTel GenAI names (`gen_ai.operation.name`, `gen_ai.provider.name` and the older `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`/`output_tokens`), the OpenInference names (`openinference.span.kind`, `llm.model_name`, `llm.token_count.*`) and `antiphon.*` (cost, cost basis, transport, CLI, cache, outcome, decision fields, redacted summary). `gen_ai.provider.name` and `gen_ai.system` are the GenAI well-known value (`anthropic`, `openai`, `x_ai`, `gcp.gemini`, `aws.bedrock`, `azure.ai.openai`, …) where Antiphon knows the vendor from the provider's configured dialect, CLI profile, agent kind or base URL host, or from its own reviewer names (`claude-cli`, `delegate-codex`, …), else the stored alias; `llm.provider` is OpenInference's name for the same vendor; `antiphon.provider.alias` is always the stored alias (GitHub #131). Tokens and cost are on model-call spans only. An open run or running node ends at export time with `antiphon.in_progress: true`. **Session spans (`sessions=true`, GitHub #127).** For each delegated (`seat`) reviewer execution, the session of each of its reviewer tasks (`AgentTask.ReviewerRunId`/`ReviewerNodeId`, through `AgentTask.AgentSessionId`) is read through the same scope as the run, windowed to the task (rows from its dispatch, else its creation, to its completion), so a pooled session's other tasks never appear. Its `TranscriptEntry` rows become children of the reviewer's `invoke_agent` span: one `chat {model}` client span per `ApiCallId` (usage counted once per call: `gen_ai.usage.input_tokens`/`output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.response.model`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`; an API-error stub or error class is `ERROR` with `error.type`; start derived from the row that triggered the call) and one `execute_tool {tool}` span per tool call, paired by `ToolUseId` from call to result (`gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments` redacted and cut to 256 characters, `antiphon.tool.arguments_bytes`, `antiphon.tool.result_chars`; an error result is `ERROR`; a call without a recorded result ends at the next row with `antiphon.tool.result: unrecorded`). Every session span carries `antiphon.agent_task.{id,attempt}` and `antiphon.transcript.{session_id,sequence_from,sequence_to}`. Thinking (`antiphon.thinking`, character count only), turn end (`antiphon.turn_end`), compaction (`antiphon.compaction` with trigger `auto`, `manual` or `unknown`), prompts (`antiphon.user_prompt`), queue operations (`antiphon.queue.*`) and session restarts are span events, on the call's `chat` span when the row belongs to one. No prompt, response, thinking or tool result text is exported. The `invoke_agent` span gets an `antiphon.agent_session` event per task session; with chat spans present, its own usage moves to `antiphon.usage.*` so a backend does not count it twice. At most 200 reviewer tasks, 20,000 rows per session, and 2,000 spans and 2,000 events per reviewer; past those, `antiphon.session.rows_truncated` and `antiphon.session.truncated` (`antiphon.session.spans_omitted`, `antiphon.session.events_omitted`). Codex sessions give one `chat` span per turn (usage on the turn end) and no tool spans, because their transcript does not record tool calls; Grok sessions give `chat` spans per recorded call id (the prompt id, or its response segments' ids) and `execute_tool` spans whose results are mostly unrecorded (Grok records only question-tool results). One-shot (`cli`) reviewers get no session spans. Without the flag the export is unchanged. `Cache-Control: no-store`. 404 when out of scope or missing; 422 for another format; 400 when `sessions` is not a boolean. Mapping and viewer loading: [the trace investigation](../../investigations/2026-12-03-agent-trace-viewer.md). The run page's Trace tab (GitHub #124) draws the `jsonl` form as a waterfall. |
+| GET | `/api/review-runs/{id}/trace` | Optional `?format=`: `otlp` (default) or `jsonl` (GitHub #112). Optional `?sessions=true` (default `false`, GitHub #127): add the delegated reviewers' session transcripts. | The run as one trace, read through the viewer's scope from what the run already keeps: run, subject, iterations, node executions and gates. No new storage. `otlp` is `application/json`, an OTLP/HTTP JSON `ExportTraceServiceRequest` (resource `service.name` `antiphon-review`, scope `Antiphon.Review.TraceExport`). `jsonl` is `application/x-ndjson`: a header line `{ type: "trace", schema: "antiphon.review-trace.v1", traceId, runId, exportedAt, spanCount }`, then one `{ type: "span", traceId, spanId, parentSpanId, name, kind, startTime, endTime, durationMs, status, attributes, events }` line per span. The trace id is the run id without hyphens, and span ids are stable across exports. Spans are the run (root, with gate events), each iteration, each node execution (a fan-out item under the fan-out that started it) and, for a Prompt execution, one `chat {model}` client span per completion-chain call (start offsets derived from latency). A Decision or Completion execution that stored its chain calls (GitHub #128) gets one `chat {model}` span per stored call too, with `antiphon.call.chain`, `antiphon.call.entry`, `antiphon.call.questions` and `antiphon.call.question_count`; a call placed at its recorded start has `antiphon.timing: recorded`, else `derived`. Calls past the stored cap become one `chat (N more calls)` span holding the rest of the node's usage (`antiphon.calls.omitted`). Older executions keep their usage on the node span. An Agent execution is `invoke_agent {group}` with an `antiphon.agent_task` event per delegated attempt. Attributes use the OTel GenAI names (`gen_ai.operation.name`, `gen_ai.provider.name` and the older `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`/`output_tokens`), the OpenInference names (`openinference.span.kind`, `llm.model_name`, `llm.token_count.*`) and `antiphon.*` (cost, cost basis, transport, CLI, cache, outcome, decision fields, redacted summary). `gen_ai.provider.name` and `gen_ai.system` are the GenAI well-known value (`anthropic`, `openai`, `x_ai`, `gcp.gemini`, `aws.bedrock`, `azure.ai.openai`, …) where Antiphon knows the vendor from the provider's configured dialect, CLI profile, agent kind or base URL host, or from its own reviewer names (`claude-cli`, `delegate-codex`, …), else the stored alias; `llm.provider` is OpenInference's name for the same vendor; `antiphon.provider.alias` is always the stored alias (GitHub #131). Tokens and cost are on model-call spans only. An open run or running node ends at export time with `antiphon.in_progress: true`. **Session spans (`sessions=true`, GitHub #127).** For each delegated (`seat`) reviewer execution, the session of each of its reviewer tasks (`AgentTask.ReviewerRunId`/`ReviewerNodeId`, through `AgentTask.AgentSessionId`) is read through the same scope as the run, windowed to the task (rows from its dispatch, else its creation, to its completion), so a pooled session's other tasks never appear. Its `TranscriptEntry` rows become children of the reviewer's `invoke_agent` span: one `chat {model}` client span per `ApiCallId` (usage counted once per call: `gen_ai.usage.input_tokens`/`output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.response.model`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`; an API-error stub or error class is `ERROR` with `error.type`; start derived from the row that triggered the call) and one `execute_tool {tool}` span per tool call, paired by `ToolUseId` from call to result (`gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments` redacted and cut to 256 characters, `antiphon.tool.arguments_bytes`, `antiphon.tool.result_chars`; an error result is `ERROR`; a call without a recorded result ends at the next row with `antiphon.tool.result: unrecorded`). Every session span carries `antiphon.agent_task.{id,attempt}` and `antiphon.transcript.{session_id,sequence_from,sequence_to}`. Thinking (`antiphon.thinking`, character count only), turn end (`antiphon.turn_end`), compaction (`antiphon.compaction` with trigger `auto`, `manual` or `unknown`), prompts (`antiphon.user_prompt`), queue operations (`antiphon.queue.*`) and session restarts are span events, on the call's `chat` span when the row belongs to one. No prompt, response, thinking or tool result text is exported. The `invoke_agent` span gets an `antiphon.agent_session` event per task session; with chat spans present, its own usage moves to `antiphon.usage.*` so a backend does not count it twice. At most 200 reviewer tasks, 20,000 rows per session, and 2,000 spans and 2,000 events per reviewer; past those, `antiphon.session.rows_truncated` and `antiphon.session.truncated` (`antiphon.session.spans_omitted`, `antiphon.session.events_omitted`). Codex sessions give one `chat` span per turn (usage on the turn end) and no tool spans, because their transcript does not record tool calls; Grok sessions give `chat` spans per recorded call id (the prompt id, or its response segments' ids) and `execute_tool` spans whose results are mostly unrecorded (Grok records only question-tool results). One-shot (`cli`) reviewers get no session spans. Without the flag the export is unchanged. `Cache-Control: no-store`. 404 when out of scope or missing; 422 for another format; 400 when `sessions` is not a boolean. Mapping and viewer loading: [the trace investigation](../../investigations/2026-12-03-agent-trace-viewer.md). The run page's Trace tab (GitHub #124) draws the `jsonl` form as a waterfall. **GitHub #147:** optional `?content=true` (default `false`) adds the transcripts' text (`input.value`, `output.value`, `antiphon.thinking.text`, `antiphon.prompt.text`), redacted and capped; `sessions=true` also nests each one-shot (`cli`) reviewer's retained attempts and transcripts under its `invoke_agent` span; with either flag the spans get the error roll-up and usage-once passes. 400 when `content` is not a boolean. See [Transcript traces](#transcript-traces-github-147). |
+| GET | `/api/review-runs/{id}/executions/{executionId}/trace` | Optional `?format=`: `otlp` (default) or `jsonl`. Optional `?attempt=N` (one retained attempt, 1 or more), `?part=` (`transcript`, `transcript-native` or `transcript-range-{id}`: map only that transcript) and `?content=true` (default `false`). | GitHub #147. One execution's retained attempts and transcripts (Claude Code session JSONL, `claude -p` stream-json, Codex rollouts and `codex exec --json`, Grok session updates) as one trace, in the run's trace (trace id = run id; the root is the execution's own run-trace span, same span id). Read through the viewer's scope first, then the attempts under the artifact routes' rules (no transcripts while `Review:Artifacts:ExcludePullRequestText`; a delegated reviewer's brief and answer from its task when the store keeps none). Content off by default; with `content=true`, redacted and capped. `Cache-Control: no-store`. 404 (masked with sign-in) when the run or execution is out of scope or missing, or the execution belongs to another run; 422 for another `format`, `attempt` below 1 or a `part` that is not a transcript part; 400 when `content` is not a boolean. Span model: [Transcript traces](#transcript-traces-github-147). |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }` |
 | GET | `/api/review-runs/{id}/findings/dropped` | none | `{ items: DroppedFindingDto[] }` |
 | GET | `/api/review-runs/{id}/findings/export` | none | `{ runId, exportedAt, posted, notPosted, dropped }` |
@@ -438,7 +439,8 @@ fetch path and the environment variable name. Task credentials authorize this pa
 | `GET /api/review-runs/{id}/executions/{executionId}/summary` | A bounded page of one execution's stored summary | Yes | Yes |
 | `GET /api/review-runs/{id}/executions/{executionId}/artifacts[/{part}]` | One execution's raw parts: the pack, the reviewer task brief and answer | Yes | Yes |
 | `GET /api/review-runs/{id}/nodes/{executionId}/cache` | One execution's cache status, key manifest and kept reason; for a miss, up to 5 earlier executions of the same node and item on the same repository and PR (each shown only when its run is in scope); for a hit, the entry and its origin run (named only when in scope) | Yes | Yes |
-| `GET /api/review-runs/{id}/trace` | Run, subject, iterations, executions and gates, exported as one trace; with `sessions=true`, also the run's reviewer task session transcripts (GitHub #127) | Yes | Yes |
+| `GET /api/review-runs/{id}/trace` | Run, subject, iterations, executions and gates, exported as one trace; with `sessions=true`, also the run's reviewer task session transcripts (GitHub #127) and one-shot reviewers' retained transcripts (GitHub #147) | Yes | Yes |
+| `GET /api/review-runs/{id}/executions/{executionId}/trace` | One execution's retained attempts and transcripts as a trace (GitHub #147) | Yes | Yes |
 | `GET /api/review-evals/runs/{evalId}/trace-diff` | Two evals' case runs (subject, iterations, executions), aligned node by node | Yes: instance-wide access, then each run through the viewer's scope | Yes |
 | `GET /api/review-artifacts/status` | The artifact store's per-run sizes across every repository, and the volume's free space | Yes: instance-wide access | Not applicable |
 | `POST /api/review-artifacts/prune` | The artifact store's per-run sizes, and each stored run's status and last update, across every repository | Yes: instance-wide access | Not applicable |
@@ -546,3 +548,137 @@ loop and seeding. Their screens stay as Storybook proposals until their APIs exi
 Both operations use the repository review scope and return no-store responses. The node panel
 shows attempt, snapshot timestamp and status. `review.node.transcript_partial` Kafka notices
 contain the execution, task, attempt and scoped artifact link.
+
+## Transcript traces (GitHub #147)
+
+Every transcript Antiphon keeps can be read as one OTLP trace in the OpenTelemetry GenAI shape, with
+OpenInference content keys, so a trace viewer (the client's AgentPrism port) renders one-shot,
+session, Codex and Grok transcripts the same way.
+
+| Route | What it maps | Trace id |
+|---|---|---|
+| `GET /api/review-runs/{id}/executions/{executionId}/trace?format=&attempt=&part=&content=` | One execution's retained attempts: the output header, the snapshot header and the transcript artifacts (`transcript`, else `transcript-native`, plus every `transcript-range-*`), read by format | The run id |
+| `GET /api/review-runs/{id}/trace?format=otlp&sessions=true&content=true` | The run trace (GitHub #112), with delegated reviewers' session rows (GitHub #127) and one-shot reviewers' retained attempts, and their text | The run id |
+| `GET /api/sessions/{id}/transcript/trace?format=&content=` | One session's stored `TranscriptEntry` rows (what `GET /api/sessions/{id}/transcript` reads, without syncing from the runner first; the first 20,000 rows) | The session id |
+
+**Encoding.** `format=otlp` (default) is `application/json`, an OTLP/HTTP JSON
+`ExportTraceServiceRequest`: `resourceSpans[0].scopeSpans[0].spans[]`, resource `service.name`
+`antiphon-review`, scope `Antiphon.Review.TraceExport`. Ids are lower-case hex (trace 32, span 16),
+times are `startTimeUnixNano`/`endTimeUnixNano` decimal strings, `kind` is 1 (internal) or 3
+(client), `status.code` is 0 (unset), 1 (ok) or 2 (error), and attribute values are
+`stringValue`, `intValue` (a decimal string), `doubleValue`, `boolValue` or `arrayValue` of strings.
+`format=jsonl` is the run trace's JSONL form (a header line, then one flat-attribute line per span).
+Span ids are deterministic: the same export twice gives the same ids. Spans are in creation order
+(parents before children within a transcript); build the tree from `parentSpanId`.
+
+**Span tree.**
+
+- Execution trace root: the execution's own span from the run trace (same span id, no parent):
+  `invoke_agent {group}` for a reviewer, the node span for a Decision, Completion or Prompt execution
+  (whose stored `chat` call spans are kept only when no attempt was retained).
+- One attempt span per retained attempt (the latest 20), `antiphon.attempt` = N:
+  `invoke_agent {cli}` (`gen_ai.operation.name: invoke_agent`, `openinference.span.kind: AGENT`,
+  kind 1) when the attempt kept a transcript or the execution is a reviewer; otherwise
+  `chat {model}` (`chat`, `LLM`, kind 3), an HTTP model call. It ends at the snapshot's `capturedAt`
+  (else the execution's end) and starts the header's duration before.
+- Session trace root: `invoke_agent {definition}` with `gen_ai.conversation.id` = `session.id` =
+  the session id, `antiphon.agent.kind`, and `antiphon.in_progress: true` while the session runs.
+- Under the attempt span, the session root or (run trace) the reviewer's `invoke_agent` span:
+  - `chat {model}`: one per model call (a Claude `message.id`, a Codex response closed by its
+    `token_count`, a Codex exec turn, a Grok response segment, a session row's `ApiCallId`). Kind 3,
+    `gen_ai.operation.name: chat`, `openinference.span.kind: LLM`.
+  - `execute_tool {tool}`: one per tool call, from call to result. Kind 1,
+    `gen_ai.operation.name: execute_tool`, `openinference.span.kind: TOOL`.
+  - `invoke_agent {agent}`: a sub-agent, nested under the `Task`/`Agent` tool span that started it
+    (Claude session sidechains matched by `toolUseResult.agentId`, else by prompt, else in order; a
+    stream-json sub-agent by `parent_tool_use_id`). An unmatched sidechain sits under the root with
+    `antiphon.subagent.unmatched: true`. Its own `chat` and `execute_tool` spans nest under it.
+
+**Attributes.**
+
+| Span | Keys |
+|---|---|
+| Every model span | `gen_ai.provider.name` and `gen_ai.system` (the same well-known value: `anthropic`, `openai`, `x_ai`, ...), `llm.provider`, `gen_ai.request.model`, `gen_ai.response.model`, `llm.model_name` |
+| `chat` | `gen_ai.response.id`, `gen_ai.response.finish_reasons` (string array), `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `llm.token_count.prompt`/`completion`/`total`, `antiphon.usage.reasoning_tokens`, `antiphon.output.chars`, `antiphon.thinking.chars`, `antiphon.tool_calls` (string array of tool names the call asked for), `antiphon.timing` |
+| `execute_tool` | `gen_ai.tool.name`, `tool.name`, `gen_ai.tool.call.id`, `antiphon.tool.arguments_bytes`, `antiphon.tool.result_chars`, `antiphon.tool.is_error`, `antiphon.tool.result: unrecorded` (no result was recorded; the span ends at the next row or the transcript's end), `antiphon.tool.diff.hunks` (Claude `structuredPatch`), `antiphon.tool.kind` (Grok), `antiphon.subagent.id`, `antiphon.subagent.duration_ms`, `antiphon.subagent.total_tokens`, `antiphon.subagent.tool_uses` (a Claude `Task`/`Agent` call) |
+| Attempt | `antiphon.attempt`, `antiphon.node.execution_id`, `antiphon.provider.alias`, `antiphon.call.kind`, `antiphon.transport`, `antiphon.cli.name`, `antiphon.cli.version`, `antiphon.duration_ms`, `antiphon.duration_api_ms`, `antiphon.exit_code`, `http.response.status_code`, `antiphon.call.status` (`completed`, `failed`, `timed_out`, `cancelled`), `gen_ai.conversation.id`, `antiphon.turns`, `antiphon.result.subtype`, `antiphon.model_usage` (the Claude `result` event's `modelUsage`, compact JSON), `antiphon.usage.source` (`result` or `calls`), `antiphon.subagents`, `antiphon.compactions`, `antiphon.transcript.format` (`claude-session`, `claude-stream-json`, `codex-rollout`, `codex-exec-json`, `grok-updates`, `unknown`), `antiphon.transcript.part`, `antiphon.transcript.parts`, `antiphon.transcript.status`, `antiphon.transcript.final`, `antiphon.transcript.captured_at`, `antiphon.transcript.event_offset`, `antiphon.transcript.byte_offset`, `antiphon.transcript.truncated`, `antiphon.transcript.omitted_tool_summaries`, `antiphon.transcript.skipped_lines`, `antiphon.agent_task.id` |
+| Sub-agent | `gen_ai.agent.name`, `antiphon.subagent.id`, `antiphon.subagent.tool_call_id`, `antiphon.subagent.unmatched` |
+| Session spans | as the run trace's session spans (GitHub #127): `antiphon.transcript.session_id`, `antiphon.transcript.sequence_from`/`sequence_to`, `antiphon.agent_task.*` (run trace only) |
+
+**Usage and cost, counted once.** A span whose descendants carry `gen_ai.usage.input_tokens` or
+`output_tokens` drops its own token keys and keeps them as `antiphon.usage.input_tokens` and
+`antiphon.usage.output_tokens`; one whose descendants carry `gen_ai.usage.cost` drops its own and
+keeps `antiphon.cost_usd`. So the `chat` spans carry tokens, and the attempt (or root) carries the
+cost, which no call records (a Claude `result` event's `total_cost_usd`, else the output header's
+reported cost). The attempt's `antiphon.usage.*` are the transcript's own totals when it has a
+`result` event (`antiphon.usage.source: result`), else the sum of its calls. The session root's
+`antiphon.usage.*` are the sum of its `chat` spans.
+
+**Status and error roll-up.** A failed tool call (`is_error`, a non-zero `exit_code`, a Codex or
+Grok `failed` status) is `ERROR` with `error.type: tool_error`; an API error is a `chat` span `ERROR`
+with `error.type` (`api_error` or the recorded class); a failed attempt is `ERROR` with
+`error.type` = its status. Every ancestor of an `ERROR` span gets `antiphon.descendant_errors` (how
+many are below it), and the root and every `invoke_agent` ancestor of a failed tool call get
+`antiphon.tool_errors`. A parent's own status never changes because of its children.
+
+**Events.** On the span they belong to (a `chat` span when the row is part of a call, else the
+agent span): `antiphon.user_prompt` (`antiphon.prompt.chars`; with content, `antiphon.prompt.text`),
+`antiphon.meta_prompt` (a Claude `isMeta` row), `antiphon.thinking` (`antiphon.thinking.chars`),
+`antiphon.turn_end` (`antiphon.stop_reason`), `antiphon.compaction` (`antiphon.compaction.trigger`
+`auto`/`manual`/`unknown`, `antiphon.compaction.tokens_before`, `antiphon.compaction.tokens_after`;
+a Claude `compact_boundary`, a Codex `compacted`/`context_compacted`, a Grok
+`auto_compact_completed`), `antiphon.compaction.summary` (a Claude `isCompactSummary` row:
+`antiphon.compaction.summary_chars`; with content, `antiphon.compaction.summary_text`),
+`antiphon.error` (a Codex error; with content, `antiphon.error`), `antiphon.tool.orphan_result`,
+`antiphon.transcript.gap` (the capture missed part of the file), and on the root
+`antiphon.trace.truncated`. Session rows add the run trace's `antiphon.queue.*`,
+`antiphon.session_restart`, `antiphon.agent_session` and `antiphon.session.truncated` events.
+
+**Timing.** `antiphon.timing: recorded` when every row carried its own time (session files,
+rollouts, Grok updates); `derived` when times were spread evenly in row order: a `claude -p`
+stream ends at its snapshot's `capturedAt` and starts the `result` event's `duration_ms` before
+(else the attempt's start); a `codex exec --json` stream runs from the attempt's start to its
+`capturedAt`. Session spans keep the run trace's rule (`derived` starts).
+
+**Content (off by default).** Without `content=true` no prompt, answer, thinking, tool input or
+result, diff, stderr or HTTP body text is exported: only counts, ids, names, models, usage, cost,
+times and statuses (the session-row mapping keeps its existing 256-character redacted
+`gen_ai.tool.call.arguments` preview). With `content=true`:
+
+| Key | On |
+|---|---|
+| `input.value` (+ `input.mime_type`: `text/plain` or `application/json`) | `chat` (the prompt that started the call), `execute_tool` (the arguments, JSON), attempt (the retained input: brief or request), agent and session roots (the first prompt) |
+| `output.value` (+ `output.mime_type`) | `chat` (the call's text), `execute_tool` (the result), attempt (the parsed answer, else the transcript's final text) |
+| `antiphon.thinking.text` | `chat` (thinking folded into the call) |
+| `antiphon.tool.diff` | `execute_tool` (a unified diff built from Claude's `structuredPatch`) |
+| `gen_ai.tool.call.arguments` | `execute_tool` (as `input.value`) |
+| `antiphon.stderr`, `antiphon.error`, `antiphon.http.body` | attempt |
+| `antiphon.prompt.text`, `antiphon.compaction.summary_text` | events |
+
+Every value is redacted whole (the repository's diagnostics redactor, paths kept; in JSON, the
+`authorization`, `password`, `api_key`, `token`, `access_token` and `refresh_token` keys become
+`***`) and then cut to 16,384 characters: the first two thirds and the last third, joined by the
+visible marker `\n…[antiphon: N characters truncated]…\n`, with `antiphon.content.truncated: true`
+on the span. A trace keeps at most 2,000,000 characters of content: past that, the spans between
+the earliest and latest halves of the budget lose their content keys and get
+`antiphon.content.omitted: true`, and the root gets `antiphon.content.spans_omitted`.
+
+**Caps.** An execution or session trace keeps at most 5,000 spans: middle leaf `chat` spans go
+first, then middle leaf `execute_tool` spans (every tool summary survives first); the root gets
+`antiphon.trace.spans_omitted` and an `antiphon.trace.truncated` event. Session rows keep the run
+trace's caps (20,000 rows, 2,000 spans and 2,000 events per session). Retained artifacts are
+already capped at capture (head, tail and every tool summary; `antiphon.transcript.truncated`).
+
+**Format coverage.** Claude session files and stream-json map prompts, calls, thinking, tools,
+sub-agents, diffs and compaction. Codex rollouts and exec streams map calls (usage per response or
+turn), reasoning, tool calls with outputs and exit codes, prompts, turn ends and compaction. Grok
+updates map prompts, response segments, thinking, tool calls closed by their `completed`/`failed`
+update, turn usage and compaction. Session rows (the session route and the run trace) carry what
+the runner's normalizers keep: Codex rows have no tool calls and Grok rows record only question-tool
+results.
+
+**Scope.** Both review routes read the run through the viewer's scope before anything else (a
+denied id is the same masked 404 as a missing one, with sign-in on); a BYOA key needs
+`reviews.read`. The session route admits the same callers as `GET /api/sessions/{id}/transcript`
+(an instance-wide cookie with sign-in on; `agents.read` for a BYOA key); a repository cookie gets
+the masked 404.
