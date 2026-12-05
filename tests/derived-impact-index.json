@@ -11037,11 +11037,11 @@
       "reason": "cap",
       "owed": 677,
       "first": [
-        "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
         "ProjectCascadeForeignKeyTests",
         "RolePolicyToolBundleDispatchTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentTaskLandMonitoringTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
@@ -11265,7 +11265,6 @@
         "ChannelOutboundContractTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDiscoveryTests",
-        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundDurabilitySchemaTests",
         "ChannelOutboundEndpointTests",
         "ChannelOutboundFailureRecordingTests",
@@ -11637,6 +11636,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -11732,11 +11732,11 @@
       "reason": "cap",
       "owed": 676,
       "first": [
-        "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
         "ProjectCascadeForeignKeyTests",
         "RolePolicyToolBundleDispatchTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentTaskLandMonitoringTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
@@ -11960,7 +11960,6 @@
         "ChannelOutboundContractTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDiscoveryTests",
-        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundDurabilitySchemaTests",
         "ChannelOutboundEndpointTests",
         "ChannelOutboundFailureRecordingTests",
@@ -12331,6 +12330,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -12728,11 +12728,11 @@
       "reason": "cap",
       "owed": 676,
       "first": [
-        "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
         "ProjectCascadeForeignKeyTests",
         "RolePolicyToolBundleDispatchTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentTaskLandMonitoringTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
@@ -12956,7 +12956,6 @@
         "ChannelOutboundContractTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDiscoveryTests",
-        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundDurabilitySchemaTests",
         "ChannelOutboundEndpointTests",
         "ChannelOutboundFailureRecordingTests",
@@ -13327,6 +13326,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -13467,11 +13467,11 @@
       "reason": "cap",
       "owed": 677,
       "first": [
-        "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
         "ProjectCascadeForeignKeyTests",
         "RolePolicyToolBundleDispatchTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentTaskLandMonitoringTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
@@ -13695,7 +13695,6 @@
         "ChannelOutboundContractTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDiscoveryTests",
-        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundDurabilitySchemaTests",
         "ChannelOutboundEndpointTests",
         "ChannelOutboundFailureRecordingTests",
@@ -14067,6 +14066,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -18125,6 +18125,32 @@
         "WorktreeRemovalAuthorityTests",
         "WorktreeResiduePublicationLaneTests",
         "WorktreeResidueRecoveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/LiveFixtureText.cs",
+      "classes": 33,
+      "reason": "cap",
+      "owed": 8,
+      "first": [
+        "GrokRulesCompactionAcceptanceTests",
+        "GrokSignInRuntimeTests",
+        "HostJqPrerequisiteScriptTests",
+        "NightlyNativeOwnershipTests",
+        "RunnerChildClaudeTokenInheritanceTests",
+        "RunnerProcessProbeTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
+        "VolumeRetirementReceiptTests"
+      ],
+      "owedClasses": [
+        "GrokRulesCompactionAcceptanceTests",
+        "GrokSignInRuntimeTests",
+        "HostJqPrerequisiteScriptTests",
+        "NightlyNativeOwnershipTests",
+        "RunnerChildClaudeTokenInheritanceTests",
+        "RunnerProcessProbeTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
+        "VolumeRetirementReceiptTests"
       ]
     },
     {
@@ -35341,6 +35367,7 @@
         "CapacityLockOrderTests",
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
+        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundRecoveryTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -35353,7 +35380,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -35473,6 +35499,7 @@
         "CapacityLockOrderTests",
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
+        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundRecoveryTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -35485,7 +35512,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -35961,6 +35987,7 @@
         "CapacityLockOrderTests",
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
+        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundRecoveryTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -35973,7 +36000,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -36288,6 +36314,7 @@
         "CapacityLockOrderTests",
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
+        "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundRecoveryTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -36300,7 +36327,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -46254,6 +46280,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/GrokRulesCompactionAcceptanceTests.cs",
+      "classes": [
+        "LiveFixtureTextTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/GrokRulesCompactionRecoveryTests.cs",
       "classes": [
         "GrokRulesTransactionTests"
@@ -49470,6 +49502,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/CrashWorkerProcess.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
+        "LiveFixtureTextTests",
         "WorktreeResidueRecoveryTests"
       ]
     },
@@ -50177,12 +50210,30 @@
       "path": "tests/Antiphon.Tests/TestHelpers/LiveFixtureText.cs",
       "classes": [
         "BuildSlotEndToEndTests",
+        "BuildSlotScriptTests",
+        "C1793SessionPwshCacheTests",
+        "Card1653FreshLaunchIdentityTests",
+        "Card1653SocketDirTests",
+        "CardFileGitFailureAcceptanceTests",
         "ChannelOutboundRecoveryTests",
+        "ClaudeCompactionCanaryTests",
+        "ClaudeHookAdditionalContextCanaryTests",
+        "ClaudeInterruptCanaryTests",
+        "ClaudeLocalCommandCanaryTests",
+        "ClaudePasteLossCanaryTests",
+        "ClaudeSubmitConfirmCanaryTests",
+        "CodexBootWedgeProbeTests",
         "FakeClaudeContractTests",
         "FakeGrokContractTests",
+        "GrokDelegateEndToEndTests",
+        "GrokRulesAutoCompactionCalibrationTests",
+        "GrokRulesHerdrAcceptanceTests",
+        "GrokRulesLiveMappedDispatchTests",
+        "HerdrAlwaysOnChannelParityTests",
+        "LinuxCgroupCustodyTests",
+        "LinuxRunnerCustodyLifecycleTests",
         "LiveFixtureFileSharingTests",
-        "LiveFixtureTextTests",
-        "NightlyNativeOwnershipTests"
+        "LiveFixtureTextTests"
       ]
     },
     {
@@ -51201,6 +51252,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/SessionQueueTranscriptPump.cs",
       "classes": [
+        "LiveFixtureTextTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionQueueReceiptPlumbingTests"
       ]
