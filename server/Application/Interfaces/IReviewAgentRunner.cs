@@ -23,6 +23,9 @@ public interface IReviewAgentRunner
 /// <see cref="Tier"/> is the group's tier (<c>deep</c> or <c>standard</c>); <see cref="LocalPath"/>
 /// is the repository of a local-git subject. <see cref="CliProfile"/> is the run's own CLI profile (GitHub #120), which
 /// the <c>cli</c> transport puts ahead of the group, repo and instance profiles; other transports ignore it.
+/// GitHub #143: <see cref="Chain"/> is a completion chain the group's checks chose (the reviewer then answers from its pack through
+/// that chain, with no checkout); <see cref="ModelProfile"/> a CLI profile they chose, which the <c>cli</c> transport puts after the
+/// run's own profile and the <c>delegation</c> transport maps to an agent kind. <see cref="Tier"/> may also be a named tier such as <c>cheap</c>.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -44,7 +47,9 @@ public sealed record ReviewAgentRequest(
     string? CliProfile = null,
     DateTime? NodeStartedAt = null,
     ReviewArtifactLocation? ArtifactLocation = null,
-    IReadOnlyList<ReviewPromptSpan>? PackSpans = null);
+    IReadOnlyList<ReviewPromptSpan>? PackSpans = null,
+    string? Chain = null,
+    string? ModelProfile = null);
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 

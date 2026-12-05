@@ -1024,7 +1024,11 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var runs = await db.ReviewRuns.OrderBy(run => run.Id).Select(run => new { Run = run, run.Subject.Repo }).ToListAsync();
+        // The class shares one database and every SeedDemoAsync adds ten more runs, so a second caller would pick the same
+        // lowest-id runs again and collide on their fixture pack: choose only runs no earlier caller has pinned.
+        var runs = await db.ReviewRuns
+            .Where(run => !db.ReviewContextPacks.Any(pack => pack.RunId == run.Id && pack.GroupKey == "fixture"))
+            .OrderBy(run => run.Id).Select(run => new { Run = run, run.Subject.Repo }).ToListAsync();
         var allowed = runs.First(run => run.Repo == WritableRepo).Run;
         var other = runs.First(run => run.Repo == "acme/orders-service").Run;
         var original = (await db.ReviewWorkflowRevisions.FindAsync(allowed.WorkflowRevisionId))!;
@@ -1032,8 +1036,10 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         {
             Id = Guid.NewGuid(), Name = original.Name, Hash = hash, GraphJson = original.GraphJson, CreatedAt = original.CreatedAt,
         };
-        var alternate = Revision(new string('a', 64));
-        var allowedOnly = Revision(new string('b', 64));
+        // Revision hashes are unique, and every caller adds two more: a fresh 64-hex hash per revision.
+        static string FreshHash() => Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        var alternate = Revision(FreshHash());
+        var allowedOnly = Revision(FreshHash());
         db.ReviewWorkflowRevisions.AddRange(alternate, allowedOnly);
         other.WorkflowRevisionId = alternate.Id;
         allowed.WorkflowRevisionId = allowedOnly.Id;

@@ -532,7 +532,8 @@ public sealed class PublishedCardCompletionTests
         public AppDbContext Db() => Land.CreateContext();
         public CardService Cards(AppDbContext db, TrackerCardStatePushService? push = null,
             AgentReviewCheckpointService? checkpoints = null) =>
-            new(db, null!, null!, null!, Events, TimeProvider.System, checkpoints!, trackerStatePush: push);
+            new(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),
+                null!, null!, null!, Events, TimeProvider.System, checkpoints!, trackerStatePush: push);
         public async Task<CompletePublishedCardResult> CloseWithEvidenceAsync(FakeBidirectionalTracker tracker)
         {
             await using var db = Db();

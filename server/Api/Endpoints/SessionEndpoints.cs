@@ -66,6 +66,20 @@ public static class SessionEndpoints
             return Results.Ok(await service.GetTranscriptAsync(id, since ?? 0, cancellationToken));
         });
 
+        // GitHub #147: the same stored transcript as one OTLP/JSON (default) or JSONL trace; ?content=true adds its text.
+        sessions.MapGet("/{id:guid}/transcript/trace", async (
+            Guid id,
+            string? format,
+            bool? content,
+            HttpContext http,
+            SessionTranscriptTraceService traces,
+            CancellationToken cancellationToken) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var document = await traces.ExportAsync(id, format, content ?? false, cancellationToken);
+            return ReviewRunEndpoints.TraceDocument(http, document);
+        });
+
         sessions.MapPost("/{id:guid}/input", async (
             Guid id,
             SendSessionInputRequest request,

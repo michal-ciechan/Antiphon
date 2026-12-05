@@ -25,6 +25,49 @@ public sealed record ReviewerOutput(
 {
     /// <summary>GitHub #115: the reviewer's optional <c>outstanding</c> rows on earlier findings; null in outputs stored before it existed.</summary>
     public IReadOnlyList<AbfOutstanding>? Outstanding { get; init; }
+
+    /// <summary>GitHub #143: the model this reviewer was given and why; null in outputs stored before it existed.</summary>
+    public ReviewerModel? Model { get; init; }
+}
+
+/// <summary>
+/// GitHub #143: a reviewer group's model as the fan-out resolved it. <see cref="Kind"/>, <see cref="Name"/> and
+/// <see cref="Source"/> are the group's route (<c>tier cheap</c> from <c>check</c>, or the severity rule's tier from
+/// <c>severity</c>); <see cref="Tier"/> the group tier; <see cref="Model"/> the CLI model or the delegation kind and level (null
+/// for a chain, which records its model with its usage); <see cref="Fallback"/> <c>cheap -> standard</c> when the profile or
+/// the delegation levels had no row for the tier and a more capable tier's row stood in.
+/// </summary>
+public sealed record ReviewerModel(string Kind, string Name, string Source, string Tier, string? Model, string? Fallback)
+{
+    /// <summary>
+    /// The fan-out's resolution for <paramref name="group"/>: the chain, else the CLI profile and its model on the <c>cli</c>
+    /// transport, else the delegation kind and level.
+    /// </summary>
+    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo)
+    {
+        var route = group.EffectiveRoute;
+        if (group.Chain is not null)
+            return new(route.Kind, route.Name, route.Source, group.Tier, null, null);
+        if (ReviewAgentTransports.IsKnown(settings.Transport) && ReviewAgentTransports.IsCli(settings.Transport))
+        {
+            var (name, _) = settings.CliProfileFor(runProfile, group.Key, repo, group.Profile);
+            var profile = ReviewCliProfiles.Find(name) ?? ReviewCliProfiles.Default;
+            var model = settings.CliModelFor(profile, group.Tier);
+            return new(route.Kind, route.Name, route.Source, group.Tier,
+                model.Value.Length == 0 ? $"{profile.Name} default" : $"{profile.Name} {model.Value}", model.FallbackNote);
+        }
+
+        var level = settings.ResolveLevel(group.Tier);
+        return new(route.Kind, route.Name, route.Source, group.Tier, $"{settings.KindFor(group.Profile)} {level.Value}", level.FallbackNote);
+    }
+
+    /// <summary><c>tier cheap from check (claude-code haiku)</c>, with <c>; tier cheap -> standard</c> when it fell back.</summary>
+    public string Describe() => $"{Kind} {Name} from {Source}" + (Model is null ? "" : $" ({Model})")
+        + (Fallback is null ? "" : $"; tier {Fallback}");
+
+    /// <summary>True when the summary should say which model ran: a chosen model, or a tier that fell back.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsNotable => Source != ReviewModelRoute.SeveritySource || Fallback is not null;
 }
 
 /// <summary>
@@ -115,8 +158,11 @@ public static class ReviewReviewSteps
             .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
             .ToDictionaryAsync(p => p.GroupKey, ct);
         // GitHub #118: the reviewer session behind the model-call cache (a pass-through when the cache is off).
-        var runner = Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(),
-            walk.Services.GetService<Cache.ReviewModelCache>());
+        var agentSettings = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
+        // GitHub #143: a group whose checks chose a completion chain is answered by that chain (which has its own cache).
+        IReviewAgentRunner runner = new ChainReviewAgentRunner(
+            Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(), walk.Services.GetService<Cache.ReviewModelCache>()),
+            walk.Services.GetService<CompletionChain>(), agentSettings);
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
@@ -139,6 +185,8 @@ public static class ReviewReviewSteps
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
             ReviewModelCacheLookup? cacheLookup = null;
+            // GitHub #143: the model this group runs on and why, kept on every output the child stores.
+            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo);
             try
             {
                 while (true)
@@ -147,7 +195,8 @@ public static class ReviewReviewSteps
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
-                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans), ct);
+                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
+                        group.Chain, group.Profile), ct);
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
@@ -157,7 +206,7 @@ public static class ReviewReviewSteps
                         unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = retrySummary;
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt));
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt) { Model = model });
                         break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
@@ -166,7 +215,7 @@ public static class ReviewReviewSteps
                         unchanged = previous?.Handle is { } polled && polled == result.Handle;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = $"reviewer running ({result.Handle})";
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt));
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt) { Model = model });
                         break;
                     }
 
@@ -196,10 +245,12 @@ public static class ReviewReviewSteps
                         .Select(d => d.Name is null ? d.Code : $"{d.Code} ({d.Name})").Distinct().ToList();
                     var counts = doc.Checks.GroupBy(c => c.Status).Select(g => $"{g.Count()} {g.Key}");
                     Complete(walk, child, ReviewNodeStatus.Succeeded,
-                        $"{doc.Findings.Count} findings; checks: {string.Join(", ", counts)}",
+                        $"{doc.Findings.Count} findings; checks: {string.Join(", ", counts)}"
+                        + (model.IsNotable ? $"; model: {model.Describe()}" : ""),
                         new ReviewerOutput(doc.Findings, doc.Checks, doc.Summary, warnings, null, attempt)
                         {
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
+                            Model = model,
                         });
                     break;
                 }
@@ -285,6 +336,47 @@ public static class ReviewReviewSteps
             }
             if (findings.Count > 0)
                 outputs.Add((group, new ReviewerOutput(findings, [], null, [])));
+        }
+
+        // GitHub #142: file-convention findings sit on an exact line, so they are located by line, like extension evidence.
+        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)) is { Findings.Count: > 0 } conventions)
+        {
+            var located = new List<AbfFinding>();
+            foreach (var finding in conventions.Findings)
+            {
+                var location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line);
+                if (location is null && walk.Host.Capabilities.CanReadFiles)
+                {
+                    if (!files.TryGetValue(finding.File, out var text))
+                    {
+                        try
+                        {
+                            text = await walk.Host.ReadFileAsync(walk.Binding.Target, walk.Iteration.HeadSha ?? walk.HeadSha, finding.File, ct);
+                        }
+                        catch (CodeHostException)
+                        {
+                            text = null;
+                        }
+
+                        files[finding.File] = text;
+                    }
+
+                    location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line, text);
+                }
+
+                if (location is { } resolved)
+                {
+                    var row = finding with { Anchor = resolved.Anchor };
+                    extensionLocations[row] = resolved.Location;
+                    located.Add(row);
+                }
+                else
+                {
+                    located.Add(finding);
+                }
+            }
+
+            outputs.Add((ReviewFileConventions.Group, conventions with { Findings = located }));
         }
 
         foreach (var (group, output) in outputs)
@@ -391,10 +483,17 @@ public static class ReviewReviewSteps
     /// </summary>
     public static async Task<NodeResult> VerifyAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
-        var candidates = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
-        var all = candidates.Select(c => c.Cid).ToList();
+        var collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
+        var all = collated.Select(c => c.Cid).ToList();
+        // GitHub #142: a file-convention finding is a fact about the file's bytes, found by code: it is kept without a verifier question.
+        var deterministic = collated.Where(c => c.Group == ReviewFileConventions.Group).Select(c => c.Cid).ToList();
+        var candidates = collated.Where(c => c.Group != ReviewFileConventions.Group).ToList();
         if (candidates.Count == 0)
-            return NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false));
+        {
+            return deterministic.Count == 0
+                ? NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false))
+                : NodeResult.Ok(null, $"{deterministic.Count} file-convention findings kept without verification", new VerifyOutput(deterministic, [], true));
+        }
 
         VerifyOutput UnverifiedOutput(IReadOnlyList<ReviewFindingContext>? contextSelections = null) =>
             new(all, [], false)
@@ -502,7 +601,7 @@ public static class ReviewReviewSteps
         }
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
-        var keptIds = new List<string>();
+        var keptIds = new List<string>(deterministic);
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var decisions = new List<VerifyDecision>();

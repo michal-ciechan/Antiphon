@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -68,6 +69,10 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
         services.AddScoped(_ => CreateContext());
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.Combine(Git.Root, "trees") });
         services.AddScoped<AgentTaskLandingProtocol>();
+        services.TryAddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();
+        services.TryAddScoped<ILandingProtocolAdmissionReader, LandingProtocolAdmissionReader>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         if (_registerHostedLand)
         {
             services.AddSingleton(Queue);

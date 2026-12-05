@@ -1,37 +1,59 @@
-import { Alert, Anchor, Group, Skeleton, Stack, Switch, Text } from '@mantine/core'
+import { Alert, Anchor, Group, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core'
 import { useState } from 'react'
 import { TbDownload } from 'react-icons/tb'
 import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
 import { reviewRunTraceUrl } from '../../../../api/reviewTrace'
+import { TraceViewer } from '../../../trace-viewer/TraceViewer'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { currentReviewApiMode } from '../../reviewApi'
-import { useReviewMe, useReviewRunTrace } from '../../useReview'
+import { useReviewMe, useReviewRunOtlpTrace, useReviewRunTrace } from '../../useReview'
 import { TraceWaterfall } from './TraceWaterfall'
 
+type TraceView = 'tree' | 'waterfall'
+
 /**
- * GitHub #124: the run page's Trace tab (`?tab=trace`). It reads `GET /api/review-runs/{id}/trace?format=jsonl`, adding
- * `sessions=true` when "Include sessions" is on (GitHub #127: reviewer session transcripts as chat and tool spans), and
- * draws it with {@link TraceWaterfall}. The external viewer template is `traceViewerUrl` on `GET /api/review-me`.
+ * GitHub #124: the run page's Trace tab (`?tab=trace`). GitHub #147: it opens on the span tree (the OTLP form,
+ * `GET /api/review-runs/{id}/trace?format=otlp`, drawn by the AgentPrism-based {@link TraceViewer}: run, iterations,
+ * nodes, reviewers and model calls with tokens, cost and latency; content off until "Show content" asks for
+ * `content=true`); the JSONL waterfall ({@link TraceWaterfall}) is the other view. "Include sessions" adds
+ * `sessions=true` to both (GitHub #127: reviewer session transcripts; GitHub #147: one-shot reviewers' retained
+ * transcripts too). The external viewer template is `traceViewerUrl` on `GET /api/review-me`.
  */
 export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
   const [sessions, setSessions] = useState(false)
+  const [view, setView] = useState<TraceView>('tree')
+  const [content, setContent] = useState(false)
   const fake = currentReviewApiMode() === 'fake'
   const me = useReviewMe()
-  const trace = useReviewRunTrace(run.id, sessions)
+  const tree = useReviewRunOtlpTrace(run.id, sessions, content, view === 'tree')
+  const trace = useReviewRunTrace(run.id, sessions, view === 'waterfall')
+
+  const sessionsToggle = (
+    <Switch
+      size="xs"
+      checked={sessions}
+      onChange={(event) => setSessions(event.currentTarget.checked)}
+      label="Include sessions"
+      description="Each reviewer's transcript as chat and tool spans; slower on a long run"
+      data-testid="trace-sessions-toggle"
+    />
+  )
 
   return (
     <Stack gap="sm" data-testid="trace-tab">
       <Group justify="space-between" wrap="wrap" gap="xs">
-        <Switch
+        <SegmentedControl
           size="xs"
-          checked={sessions}
-          onChange={(event) => setSessions(event.currentTarget.checked)}
-          label="Include sessions"
-          description="Each delegated reviewer's session as chat and tool spans; slower on a long run"
-          data-testid="trace-sessions-toggle"
+          value={view}
+          onChange={(value) => setView(value as TraceView)}
+          data={[
+            { value: 'tree', label: 'Tree' },
+            { value: 'waterfall', label: 'Waterfall' },
+          ]}
+          aria-label="Trace view"
         />
         <Group gap="sm">
-          <Anchor href={`/api${reviewRunTraceUrl(run.id, 'otlp', sessions)}`} target="_blank" rel="noreferrer" size="xs">
+          <Anchor href={`/api${reviewRunTraceUrl(run.id, 'otlp', sessions, content)}`} target="_blank" rel="noreferrer" size="xs">
             <Group gap={4}>
               <TbDownload size={12} /> OTLP/JSON
             </Group>
@@ -44,23 +66,43 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
         </Group>
       </Group>
       {fake ? (
-        <Alert color="gray" title="No trace in fake mode">
-          The trace is exported by the server from the stored run; the in-memory review API has none.
-        </Alert>
-      ) : trace.isLoading ? (
-        <Stack gap={4}>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} h={18} radius="sm" />
-          ))}
-        </Stack>
-      ) : trace.error && !trace.data ? (
-        <QueryErrorAlert title="Could not load the trace" error={trace.error} onRetry={() => void trace.refetch()} retrying={trace.isFetching} />
-      ) : trace.data ? (
-        <TraceWaterfall key={sessions ? 'sessions' : 'run'} trace={trace.data} viewerUrlTemplate={me.data?.traceViewerUrl} />
+        <>
+          {sessionsToggle}
+          <Alert color="gray" title="No trace in fake mode">
+            The trace is exported by the server from the stored run; the in-memory review API has none.
+          </Alert>
+        </>
+      ) : view === 'tree' ? (
+        <TraceViewer
+          key={sessions ? 'sessions' : 'run'}
+          document={tree.data}
+          loading={tree.isPending}
+          error={tree.error}
+          onRetry={() => void tree.refetch()}
+          content={content}
+          onContentChange={setContent}
+          toolbar={sessionsToggle}
+          treeHeight={560}
+        />
       ) : (
-        <Text size="sm" c="dimmed">
-          No trace.
-        </Text>
+        <>
+          {sessionsToggle}
+          {trace.isLoading ? (
+            <Stack gap={4}>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} h={18} radius="sm" />
+              ))}
+            </Stack>
+          ) : trace.error && !trace.data ? (
+            <QueryErrorAlert title="Could not load the trace" error={trace.error} onRetry={() => void trace.refetch()} retrying={trace.isFetching} />
+          ) : trace.data ? (
+            <TraceWaterfall key={sessions ? 'sessions' : 'run'} trace={trace.data} viewerUrlTemplate={me.data?.traceViewerUrl} />
+          ) : (
+            <Text size="sm" c="dimmed">
+              No trace.
+            </Text>
+          )}
+        </>
       )}
     </Stack>
   )

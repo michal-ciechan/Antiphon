@@ -205,6 +205,11 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
         builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
+        // GitHub #143: per-folder and per-category reviewer models; a row naming no model, two, an unknown tier or an unsafe profile stops startup.
+        builder.Services.AddOptions<ReviewReviewerSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewReviewerSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewReviewerSettings>, ReviewReviewerSettingsValidator>();
         // GitHub #118: an unknown Review:ModelCache:Mode stops startup with its key.
         builder.Services.AddOptions<ReviewModelCacheSettings>()
             .Bind(builder.Configuration.GetSection(ReviewModelCacheSettings.SectionName))
@@ -580,6 +585,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WorkflowTemplateService>();
         builder.Services.AddScoped<WorkspaceHookService>();
         builder.Services.AddScoped<AgentSessionService>();
+        // GitHub #147: a session's stored transcript as an OTLP/JSONL trace.
+        builder.Services.AddScoped<SessionTranscriptTraceService>();
         builder.Services.AddScoped<AgentSessionLaunchComposer>();
         // Cancel/escalate on a delegated task must actually stop the delegate, not just relabel the row.
         builder.Services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
@@ -707,6 +714,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTaskLandMonitorService>();
         builder.Services.AddSingleton<LandDeliveryBoundary>();
         builder.Services.AddScoped<AgentTaskLandingProtocol>();
+        builder.Services.AddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();
+        builder.Services.AddScoped<ILandingProtocolAdmissionReader, LandingProtocolAdmissionReader>();
         // CARD-0589 S4: the land verifier holds a host build slot from the local session runner.
         builder.Services.Configure<LandingSettings>(builder.Configuration.GetSection("Landing"));
         builder.Services.AddSingleton<IBuildSlotGate, SessionRunnerBuildSlotGate>();
@@ -810,6 +819,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<BoardService>();
         builder.Services.AddScoped<CardTaskSettlement>();
         builder.Services.AddScoped<CardService>();
+        builder.Services.AddScoped<ICardStore, CardStore>();
+        builder.Services.AddScoped<ICardContextUsageReader, CardContextUsageReader>();
         builder.Services.AddScoped<IScheduledCardActions>(sp => sp.GetRequiredService<CardService>());
         builder.Services.AddSingleton<CardTaskFileSyncGate>();
         builder.Services.AddSingleton<CardFileBoardLookup>();
@@ -830,6 +841,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardCommentService>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.
+        builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
         builder.Services.AddScoped<CardThreadService>();
         builder.Services.AddScoped<CardWorkflowRunFactory>();
         builder.Services.AddScoped<AgentService>();
@@ -1211,6 +1223,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTuiLaunchResolver>();
         // CARD-0106: API key store CRUD. The protector itself is registered by
         // DataProtectionKeyRingSetup.Configure, alongside the key ring both stores share.
+        builder.Services.AddScoped<IApiKeyStore, ApiKeyStore>();
         builder.Services.AddScoped<ApiKeyService>();
         builder.Services.AddScoped<DelegationCapabilityService>();
         // CARD-0106 S2: launch-time placeholder resolution. Scoped, because it reads the key store.
@@ -1220,6 +1233,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TrackerTokenResolver>();
         // CARD-0347: per-card close/reopen state push, shared with the bidirectional run.
         builder.Services.AddScoped<TrackerCardStatePushService>();
+        builder.Services.AddScoped<ICardStatePush>(sp => sp.GetRequiredService<TrackerCardStatePushService>());
         // CARD-0166 S4+: bidirectional sync (never on the orchestrator tick — trigger endpoints in S7).
         builder.Services.AddScoped<TrackerBidirectionalSyncService>();
         // CARD-0171: opt-in change summary to the board's tracker.notify_channel, after a sync commits.
@@ -1316,6 +1330,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewArtifactPruner>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewArtifactPruner>());
         builder.Services.AddScoped<ReviewTraceExportService>();
+        // GitHub #147: one execution's retained attempts and transcripts as a trace.
+        builder.Services.AddScoped<ReviewExecutionTraceService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;

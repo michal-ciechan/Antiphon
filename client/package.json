@@ -19,6 +19,8 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@evilmartians/agent-prism-data": "1.0.0",
+    "@evilmartians/agent-prism-types": "1.0.0",
     "@mantine/code-highlight": "^8.3.17",
     "@mantine/core": "^8.3.17",
     "@mantine/hooks": "^8.3.17",

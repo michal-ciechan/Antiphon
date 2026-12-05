@@ -64,7 +64,8 @@ public class ReviewSimpleChangeTests
     [Test]
     public void A_release_tag_bump_in_any_values_file_is_simple()
     {
-        var after = Values.Replace("7.1.275", "7.1.287").Replace("# the web tenant", "# the web tenant, bumped");
+        // A comment edit beside the bump is no longer simple (GitHub #141): see the raw-text tests below.
+        var after = Values.Replace("7.1.275", "7.1.287");
         var verdict = Evaluate([Modified("tenants/a/values.yaml", after), Modified("tenants/b/prod/values.yaml", after)], Rules);
 
         verdict.Simple.ShouldBeTrue(verdict.Broken);
@@ -387,5 +388,113 @@ public class ReviewSimpleChangeTests
         var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
         (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
         mismatch.Reason.ShouldBe($"simple-change release-image-bump: pattern {invalid} is invalid, so the value of image.tag in tenants/a/values.yaml was not checked");
+    }
+
+    // GitHub #141: only the parsed YAML was compared, so a whole-file LF to CRLF rewrite (or a whitespace, comment or reorder
+    // edit) beside one allowed bump was classed simple and bot-approved. The fixtures spell out their line endings, so they
+    // do not depend on the checkout's.
+    private const string LfFile = "image:\n  repository: registry/app\n  tag: 7.1.275\n";
+
+    private static readonly ReviewSimpleChangeRule AnyTag = new() { Id = "any-tag", Files = ImageBump.Files, AllowedKeys = ["**.image.tag"] };
+
+    [Test]
+    [Arguments("lf-to-crlf")]
+    [Arguments("crlf-to-lf")]
+    [Arguments("lf-to-mixed")]
+    public void A_line_ending_rewrite_beside_an_allowed_bump_is_not_simple_and_names_the_line_endings(string flip)
+    {
+        var (before, after, reason) = flip switch
+        {
+            "lf-to-crlf" => (LfFile, "image:\r\n  repository: registry/app\r\n  tag: 7.1.287\r\n",
+                "line endings changed LF -> CRLF; raw diff changes 3 lines but only 1 allowed key changed (head line 1 is not a line of a changed key)"),
+            "crlf-to-lf" => ("image:\r\n  repository: registry/app\r\n  tag: 7.1.275\r\n", "image:\n  repository: registry/app\n  tag: 7.1.287\n",
+                "line endings changed CRLF -> LF; raw diff changes 3 lines but only 1 allowed key changed (head line 1 is not a line of a changed key)"),
+            _ => (LfFile, "image:\r\n  repository: registry/app\n  tag: 7.1.287\n",
+                "line endings changed LF -> mixed (1 CRLF, 2 LF); raw diff changes 2 lines but only 1 allowed key changed (head line 1 is not a line of a changed key)"),
+        };
+
+        var verdict = Evaluate([new("tenants/a/values.yaml", true, before, after)], [ImageBump]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldBe($"tenants/a/values.yaml: release-image-bump: {reason}");
+    }
+
+    [Test]
+    [Arguments("trailing-whitespace", "# web\nimage:  \n  repository: registry/app\n  tag: 7.1.287\n", "raw diff changes 2 lines but only 1 allowed key changed (head line 2 is not")]
+    [Arguments("comment", "# web, bumped\nimage:\n  repository: registry/app\n  tag: 7.1.287\n", "raw diff changes 2 lines but only 1 allowed key changed (head line 1 is not")]
+    [Arguments("blank-line", "# web\n\nimage:\n  repository: registry/app\n  tag: 7.1.287\n", "raw diff changes 2 lines but only 1 allowed key changed (head line 2 is not")]
+    [Arguments("reorder", "# web\nimage:\n  tag: 7.1.287\n  repository: registry/app\n", "raw diff changes 1 line but only 1 allowed key changed (head line 3 is not")]
+    public void A_formatting_or_comment_edit_beside_an_allowed_bump_is_not_simple(string edit, string after, string reason)
+    {
+        const string before = "# web\nimage:\n  repository: registry/app\n  tag: 7.1.275\n";
+
+        var verdict = Evaluate([new("tenants/a/values.yaml", true, before, after)], [ImageBump]);
+
+        verdict.Simple.ShouldBeFalse(edit);
+        verdict.Broken.ShouldNotBeNull().ShouldContain(reason);
+        verdict.Broken.ShouldNotContain("line endings");
+    }
+
+    [Test]
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public void A_pure_tag_bump_stays_simple_with_either_line_ending(string eol)
+    {
+        string File(string tag) => string.Join(eol, "# the web tenant", "image:", "  repository: registry/app", $"  tag: {tag}  # pinned",
+            "web:", "  replicas: 2", "  image:", $"    tag: {tag}", "");
+
+        var verdict = Evaluate([new("tenants/a/values.yaml", true, File("7.1.275"), File("7.1.287"))], Rules);
+
+        verdict.Simple.ShouldBeTrue(verdict.Broken);
+        verdict.RuleIds.ShouldBe(["release-image-bump"]);
+        verdict.Files.ShouldHaveSingleItem().Keys.ShouldBe(["image.tag", "web.image.tag"]);
+    }
+
+    [Test]
+    public void AllowFormattingChanges_keeps_the_parsed_only_comparison()
+    {
+        var lenient = new ReviewSimpleChangeRule
+        {
+            Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = ImageBump.ValuePattern,
+            AllowFormattingChanges = true,
+        };
+        const string crlfBump = "image:\r\n  repository: registry/app\r\n  tag: 7.1.287\r\n";
+        const string commentBump = "# bumped\nimage:\n  repository: registry/app\n  tag: 7.1.287   \n";
+
+        var flip = Evaluate([new("tenants/a/values.yaml", true, LfFile, crlfBump)], [lenient]);
+        flip.Simple.ShouldBeTrue(flip.Broken);
+        flip.Files.ShouldHaveSingleItem().Keys.ShouldBe(["image.tag"]);
+        Evaluate([new("tenants/a/values.yaml", true, LfFile, commentBump)], [lenient]).Simple.ShouldBeTrue();
+
+        new ReviewSimpleChangeRule().AllowFormattingChanges.ShouldBeFalse("the raw-text check is the default");
+        Evaluate([new("tenants/a/values.yaml", true, LfFile, crlfBump)], [ImageBump]).Simple.ShouldBeFalse();
+        Evaluate([new("tenants/a/values.yaml", true, LfFile, crlfBump)], [ImageBump, lenient]).RuleIds
+            .ShouldBe(["release-image-bump"], "a later lenient rule can still explain the file");
+    }
+
+    [Test]
+    public void A_block_scalar_owns_its_own_lines_but_not_the_next_key()
+    {
+        const string before = "image:\n  tag: |\n    1.0.0\n    notes\n  repository: r\n";
+
+        var longer = Evaluate([new("tenants/a/values.yaml", true, before, "image:\n  tag: |\n    1.0.1\n    notes\n    more\n  repository: r\n")], [AnyTag]);
+        longer.Simple.ShouldBeTrue(longer.Broken);
+
+        var touched = Evaluate([new("tenants/a/values.yaml", true, before, "image:\n  tag: |\n    1.0.1\n    notes\n  repository: r  \n")], [AnyTag]);
+        touched.Simple.ShouldBeFalse("the line after the block scalar is not the tag's");
+        touched.Broken.ShouldNotBeNull().ShouldContain("head line 5 is not a line of a changed key");
+    }
+
+    [Test]
+    public void An_added_allowed_key_is_simple_only_when_no_parent_line_is_added()
+    {
+        const string before = "image:\n  repository: r\n";
+
+        var added = Evaluate([new("tenants/a/values.yaml", true, before, "image:\n  repository: r\n  tag: 1.0.0\n")], [AnyTag]);
+        added.Simple.ShouldBeTrue(added.Broken);
+
+        var withParents = Evaluate([new("tenants/a/values.yaml", true, before, "image:\n  repository: r\nweb:\n  image:\n    tag: 1.0.0\n")], [AnyTag]);
+        withParents.Simple.ShouldBeFalse("the new web: and image: lines are parent lines, not the tag's own line");
+        withParents.Broken.ShouldNotBeNull().ShouldContain("head line 3 is not a line of a changed key");
     }
 }

@@ -6,6 +6,7 @@ import {
   reviewRunChangedKeys,
   type CloseReviewRunRequest,
   type CreateReviewRunRequest,
+  type DryRunBulkPublishRequest,
   type FindingResponseRequest,
   type GateDecisionRequest,
   type QueueScope,
@@ -18,7 +19,7 @@ import {
   type WorkflowGraphDto,
   type WorkflowScope,
 } from '../../api/reviewEngine'
-import { getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
+import { getReviewRunOtlpTrace, getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
 import { reviewProblem, notifyReviewError } from './reviewErrors'
 import { currentReviewApiMode, reviewApi } from './reviewApi'
 import { IN_REVIEW_STATUSES } from './runs/runFilters'
@@ -270,6 +271,47 @@ export function useCloseReviewRun(runId: string) {
   })
 }
 
+/**
+ * GitHub #88/#145: publish a dry run's recorded review (`approve`: and its recorded approval). No notification on failure:
+ * the publish modal shows the refusal, a stale head (`review_dry_run_stale`) as "PR moved since this dry run".
+ */
+export function usePublishDryRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (approve: boolean) => reviewApi().publishDryRun(runId, approve),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/**
+ * GitHub #145 item 3: promote a dry run to a live run (`approve`: also post its recorded approval). No notification on
+ * failure: the promote modal shows the refusal (an open live run, a moved or closed PR, an approval that needs approve).
+ */
+export function usePromoteDryRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (approve: boolean) => reviewApi().promoteDryRun(runId, approve),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/**
+ * GitHub #145 item 2: bulk publish of unposted dry runs (`preview` lists them and posts nothing). No notification on
+ * failure: the bulk publish modal shows the refusal and the per-run report.
+ */
+export function usePublishDryRuns() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: DryRunBulkPublishRequest) => reviewApi().publishDryRuns(request),
+    onSuccess: (report) => {
+      if (report.preview) return
+      for (const item of report.items) if (item.result === 'published') invalidateRun(queryClient, item.runId)
+    },
+  })
+}
+
 /** Code host polling: the settings and the last pass (`GET /api/review-polling`), refetched every minute. */
 export function useReviewPolling() {
   return useQuery({
@@ -331,10 +373,36 @@ export function useSaveWorkflowRevision() {
  * sessions), for the Trace tab. Keyed under the run, so `ReviewRunChanged` refetches it while the tab is open. The fake
  * API keeps no trace, so it is off in fake mode.
  */
-export function useReviewRunTrace(runId: string, sessions: boolean) {
+export function useReviewRunTrace(runId: string, sessions: boolean, enabled = true) {
   return useQuery({
     queryKey: reviewTraceKeys.run(runId, sessions),
     queryFn: () => getReviewRunTrace(runId, sessions),
-    enabled: !!runId && isHttp(),
+    enabled: enabled && !!runId && isHttp(),
+  })
+}
+
+/**
+ * GitHub #147: the run trace as OTLP/JSON for the span tree (`sessions`, `content`). The previous answer stays on screen
+ * while a toggle refetches. Off in fake mode, like the waterfall.
+ */
+export function useReviewRunOtlpTrace(runId: string, sessions: boolean, content: boolean, enabled = true) {
+  return useQuery({
+    queryKey: reviewTraceKeys.otlp(runId, sessions, content),
+    queryFn: () => getReviewRunOtlpTrace(runId, sessions, content),
+    enabled: enabled && !!runId && isHttp(),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * GitHub #147: one execution's transcripts as an OTLP trace, for the node panel's Transcript tab. Content is off unless
+ * asked for; turning it on refetches with `content=true` and keeps the tree on screen meanwhile.
+ */
+export function useExecutionTrace(runId: string, executionId: string, content: boolean, enabled = true) {
+  return useQuery({
+    queryKey: reviewTraceKeys.execution(runId, executionId, content),
+    queryFn: () => reviewApi().getExecutionTrace(runId, executionId, { content }),
+    enabled: enabled && !!runId && !!executionId,
+    placeholderData: keepPreviousData,
   })
 }

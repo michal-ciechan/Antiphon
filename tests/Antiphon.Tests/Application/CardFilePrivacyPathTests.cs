@@ -40,7 +40,7 @@ public class CardFilePrivacyPathTests
             if (placement == "root") await db.Projects.Where(p => p.Id == world.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.LocalRepositoryPath, link));
             var policy = world.Service(db); var events = new MockEventBus();
             (await Should.ThrowAsync<ConflictException>(() => policy.SyncBoardAsync(world.BoardId))).Code.ShouldBe("unsafe_card_file_path");
-            var cards = new CardService(db, null!, null!, null!, events, TimeProvider.System, null!, cardFiles: policy);
+            var cards = new CardService(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db), null!, null!, null!, events, TimeProvider.System, null!, cardFiles: policy);
             (await Should.ThrowAsync<ConflictException>(() => cards.CreateAsync(world.BoardId, new(null, "C408_NEW"), default))).Code.ShouldBe("unsafe_card_file_path");
             var before = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == id);
             (await Should.ThrowAsync<ConflictException>(() => cards.UpdateContentAsync(id, new(before.ConcurrencyToken, "edit", PrivateNotes: "C408_NEW"), default))).Code.ShouldBe("unsafe_card_file_path");

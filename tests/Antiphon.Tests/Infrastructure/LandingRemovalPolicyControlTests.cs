@@ -176,7 +176,7 @@ public sealed class LandingRemovalPolicyControlTests
             File.WriteAllText(Path.Combine(linked, "gitdir"), Path.Combine(f.Root, "other", ".git") + "\n");
         }
         f.Operation.CommonDirectory = common;
-        var protocol = new AgentTaskLandingProtocol(null!, f, f, null!, null!, TimeProvider.System);
+        var protocol = new AgentTaskLandingProtocol(null!, null!, null!, null!, f, f, null!, null!, TimeProvider.System);
         // Exercise the existing decision directly without adding a production API for tests.
         // Real-Git boundary cases separately assert the target index, files and remote state.
         var method = typeof(AgentTaskLandingProtocol).GetMethod("CanonicalDecisionAsync",

@@ -18,7 +18,7 @@ namespace Antiphon.Server.Application.Review;
 /// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged.
 /// </summary>
 public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IEventBus events, TimeProvider time,
-    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger)
+    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy)
 {
     public const int MaxEventsPerPass = 50;
 
@@ -54,6 +54,7 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
             var findingLink = ReviewRunUrl.FindingLink(publicBaseUrl, finding.RunId, finding.Key);
             var run = subjects[finding.RunId];
             var subject = run.Subject;
+            var trustAuthor = policy.Value.ForRepo(subject.Repo).Policy.FixVerify.TrustAuthorFixed;
             CodeHostBinding? binding = null;
             try
             {
@@ -74,7 +75,7 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                 }
 
                 // GitHub #135: a reply with no text is never posted.
-                var reply = ReplyText(evt, findingLink);
+                var reply = ReplyText(evt, findingLink, trustAuthor);
                 if (ReviewPostGuard.SkipEmpty(reply, logger, finding.RunId, $"reply on finding {finding.Key}"))
                 {
                     evt.SyncState = ReviewSyncState.NotApplicable;
@@ -86,7 +87,7 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
                 try
                 {
                     await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
-                    var resolves = Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin);
+                    var resolves = Resolves(evt, trustAuthor);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
@@ -120,8 +121,16 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
         return handled;
     }
 
+    /// <summary>
+    /// Whether syncing <paramref name="evt"/> resolves the thread: a dismissal, a cleared blocker, a deferral, or a bot <c>Fixed</c>
+    /// (a confirmed fix). A person's <c>Fixed</c> is a claim the next check confirms (GitHub #146) and resolves only with
+    /// <paramref name="trustAuthor"/> (<c>Review:Policy:FixVerify:TrustAuthorFixed</c>).
+    /// </summary>
+    public static bool Resolves(ReviewFindingEvent evt, bool trustAuthor) =>
+        Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && (evt.ActorLogin == Execution.ReviewWalk.BotLogin || trustAuthor));
+
     /// <summary>The reply posted for a response: who did what, their text, then the finding's backlink when there is one.</summary>
-    public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null)
+    public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null, bool trustAuthor = false)
     {
         // GitHub #133: a response made through a BYOA key is attributed "via BYOA" on the code host.
         var who = (evt.ActorDisplayName ?? evt.ActorLogin) + ReviewViewer.Via(evt.ViaByoaKeyId);
@@ -129,7 +138,8 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
         var head = evt.Action switch
         {
             ReviewFindingAction.WillFix => $"{who} will fix this.",
-            ReviewFindingAction.Fixed => evt.ActorLogin == Execution.ReviewWalk.BotLogin ? "Fixed." : $"{who} says this is fixed; the next push rechecks it.",
+            ReviewFindingAction.Fixed => evt.ActorLogin == Execution.ReviewWalk.BotLogin ? "Fixed."
+                : trustAuthor ? $"{who} marked this fixed." : $"{who} says this is fixed; the next push rechecks it.",
             ReviewFindingAction.Dismiss => $"{who} dismissed this{reason}{(evt.Scope is { } s and not ReviewDismissScope.Instance ? $", scope {s}" : "")}.",
             ReviewFindingAction.Dispute => $"{who} disputes this.",
             ReviewFindingAction.Defer => $"{who} deferred this.",

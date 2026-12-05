@@ -1,3 +1,4 @@
+import type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
 import { apiGet, apiPost } from './client'
 
 /**
@@ -174,6 +175,57 @@ export interface DryRunWriteDto {
   comments?: { path: string; line: number; body: string }[] | null
 }
 
+/** GitHub #145: which dry runs a bulk publish takes: `clean` has no open findings, `findings` has some. */
+export type DryRunOutcomeFilter = 'any' | 'clean' | 'findings'
+
+/** GitHub #145: `POST /api/review-runs/publish-dry-runs` query. */
+export interface DryRunBulkPublishRequest {
+  repo?: string | null
+  maxAgeDays?: number | null
+  outcome?: DryRunOutcomeFilter
+  approve?: boolean
+  preview?: boolean
+}
+
+/** GitHub #145: what happened to one dry run in a bulk publish. */
+export type DryRunBulkResult =
+  | 'would-publish'
+  | 'published'
+  | 'skipped-stale'
+  | 'skipped-closed'
+  | 'skipped-live'
+  | 'skipped-superseded'
+  | 'skipped-limit'
+  | 'failed'
+
+export interface DryRunPublishItemDto {
+  runId: string
+  repo: string
+  prNumber: number
+  title: string
+  headSha: string | null
+  startedAt: string
+  outcome: 'clean' | 'findings'
+  openFindings: number
+  /** what is left to post, one line per write */
+  writes: string[]
+  result: DryRunBulkResult
+  detail: string | null
+}
+
+export interface DryRunBulkPublishDto {
+  preview: boolean
+  approve: boolean
+  items: DryRunPublishItemDto[]
+  wouldPublish: number
+  published: number
+  skippedStale: number
+  skippedClosed: number
+  skippedOther: number
+  failed: number
+  truncated: boolean
+}
+
 export interface NodeExecutionDto {
   reviewerTaskId?: string | null
   id: string
@@ -248,6 +300,17 @@ export interface RetainedReviewTranscriptDto {
 export interface RetainedReviewTranscriptEventsDto {
   events: string[]
   nextOffset: number | null
+}
+
+/**
+ * GitHub #147: `GET /api/review-runs/{id}/executions/{executionId}/trace?format=otlp`, one execution's retained
+ * attempts and transcripts as an OTLP/JSON trace. `content` adds the redacted, capped text (off by default); `attempt`
+ * (1 or more) and `part` (`transcript`, `transcript-native` or `transcript-range-{id}`) narrow it.
+ */
+export interface ExecutionTraceOptions {
+  content: boolean
+  attempt?: number
+  part?: ExecutionArtifactPart
 }
 
 export interface ExecutionArtifactDto {
@@ -919,6 +982,8 @@ export interface ReviewApi {
   getExecutionTranscriptEvents(
     runId: string, executionId: string, transcript: RetainedReviewTranscriptDto, offset: number,
   ): Promise<RetainedReviewTranscriptEventsDto>
+  /** GitHub #147: the execution's transcripts as an OTLP trace. 404 (masked) outside the viewer's scope. */
+  getExecutionTrace(runId: string, executionId: string, options: ExecutionTraceOptions): Promise<OpenTelemetryDocument>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   /** Candidates collate and the verifier dropped, newest iteration first. */
   listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
@@ -936,6 +1001,23 @@ export interface ReviewApi {
    * closed run comes back unchanged.
    */
   closeRun(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
+  /**
+   * GitHub #88/#145: `POST /api/review-runs/{id}/publish-dry-run[?approve=true]`: posts a dry run's recorded review (and
+   * with `approve` its recorded approval) to the code host. 409 `review_dry_run_stale` once the PR head has moved,
+   * `review_dry_run_published`, `review_dry_run_nothing_recorded`, `review_dry_run_in_progress`, `review_not_a_dry_run`.
+   */
+  publishDryRun(runId: string, approve: boolean): Promise<ReviewRunDetailDto>
+  /**
+   * GitHub #145: `POST /api/review-runs/publish-dry-runs`: publishes every unposted dry run whose PR is open and still at the
+   * recorded head (newest per PR), with a per-run report; `preview` posts nothing.
+   */
+  publishDryRuns(request: DryRunBulkPublishRequest): Promise<DryRunBulkPublishDto>
+  /**
+   * GitHub #145: `POST /api/review-runs/{id}/promote-dry-run[?approve=true]`: posts what the dry run recorded and makes it a
+   * live run that continues from the step it stopped at. 409 `review_open_run_exists` (with `openRunId`),
+   * `review_dry_run_approval_required`, `review_dry_run_stale`, `review_dry_run_pr_closed`, `review_dry_run_not_promotable`.
+   */
+  promoteDryRun(runId: string, approve: boolean): Promise<ReviewRunDetailDto>
   /** GitHub #100: the Kafka webhook trigger source's health (instance-wide access). */
   getTriggers(): Promise<ReviewTriggerStatusDto>
   /** Code host polling: the settings and the last pass. */
@@ -1007,12 +1089,28 @@ export const httpReviewApi: ReviewApi = {
   getExecutionTranscriptEvents: (runId, executionId, transcript, offset) =>
     apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/transcripts/${enc(transcript.part)}${
       query({ attempt: transcript.attempt.toString(), taskId: transcript.taskId ?? undefined, offset: offset.toString() })}`),
+  getExecutionTrace: (runId, executionId, { content, attempt, part }) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/trace${
+      query({ format: 'otlp', attempt: attempt?.toString(), part, content: content ? 'true' : undefined })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
+  publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
+  promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),
+  publishDryRuns: (request) =>
+    apiPost(
+      `/review-runs/publish-dry-runs${query({
+        repo: request.repo ?? undefined,
+        maxAgeDays: request.maxAgeDays ? String(request.maxAgeDays) : undefined,
+        outcome: request.outcome && request.outcome !== 'any' ? request.outcome : undefined,
+        approve: request.approve ? 'true' : undefined,
+        preview: request.preview ? 'true' : undefined,
+      })}`,
+      {},
+    ),
   getTriggers: () => apiGet('/review-triggers'),
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),

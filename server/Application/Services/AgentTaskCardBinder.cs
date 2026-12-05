@@ -179,7 +179,7 @@ internal static class AgentTaskCardBinder
 
         if (result.Candidates.Count > 0)
             return new AgentTaskCardBinding(
-                null, null, CardIdentifierScope.DescribeCandidates(canonical, result.Candidates));
+                null, null, CardScopeResult.DescribeCandidates(canonical, result.Candidates));
 
         return new AgentTaskCardBinding(
             null, null, $"Identifier {canonical} matches no card on any board.");

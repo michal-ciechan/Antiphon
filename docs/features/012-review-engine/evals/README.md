@@ -1,0 +1,78 @@
+# Historical pipeline Review evals
+
+`pipeline-local` contains three hand-labelled findings from commissioned repair reviews.
+Each YAML file pins one Local range and one inclusive head-line window. The engine
+uses the filename as the case name. All three findings were reported on the
+pinned heads during Review. This cohort provides no observations of defects
+escaping a Clean decision.
+
+| Case | Commissioned Review and attribution | Anchor and repair evidence |
+| --- | --- | --- |
+| `checkpoint-numbered-list` | CARD-2274 S2, round 2, Full scope. Report `50d3e0c6`, subject `bff5c4c6-c552-4174-bbcc-ea231159921a`. The repair after `95346074` introduced this defect. | At `c0a118434f20d6730031478d05a875f4c8669873..71092d1eb498a4a3e676302d65ba55dc7b0372ac`, the checkpoint guard uses the collected block spans at lines 234–241. The sibling numbered list loses the context of the prose that introduced it. At `f55ae41a533f29cb3ee9b02f32d4bb2ff317966c`, the scanner carries context from the preceding paragraph into the list. Round 3 report `37105ca0` confirms closure for this finding. |
+| `tracker-claim-lock` | CARD-0363, round 3, Full scope. Report `2f84afe4`, subject `cea3522f-39ff-42a6-88e5-0a919d9d0f3e`. The atomic claim repair requested in `640dc26d` introduced this availability defect. | At `b0dad86406ee31f099c3180baf406aaa4a56f7b2..24b7622758f29e20dc9beec7bbcf1061342c3e8c`, lines 101–125 hold the shared transaction and claim lock during the import loop. The tracker read near line 214 corroborates the stall mechanism. Repair `4afcdac57c16efbbaac65b5e656f72cc17fb04eb` reads tracker data before acquiring the lock. |
+| `watch-input-deadline` | CARD-2275, round 2, Interim scope. Report `a5312782`, subject `44b5cf91-ae4c-44d7-aa90-09e480cc060e`. The round 1 repair left the deadline defect from `4d5bc5c1` partially open. | At `f6dfd9d4768d770b0197b9251d6a06adc6e34538..e73d457337143d4bd441302e3013a50d97b84516`, lines 149–158 validate the input path and later open it for reading. The state-file path at lines 79–89 corroborates the same deadline gap. Follow-up source `613d0349401621eeb3263b8acd2bcbe3ec40f100` reads through a verified handle under the input deadline. |
+
+The table records the scope reported by each historical reviewer. Read the
+reports with `scripts/antiphon delegate status <report-id>`. The checkpoint
+provisioning exception, tracker key-store rollback and Watch cross-parent
+visibility each have separate dispositions in the historical reports and are
+outside these three labels.
+
+## Run the pilot
+
+Use the [first-slice checkpoint](../../../superpowers/plans/2026-12-05-card-2272-local-eval-first-slice-plan.md#checkpoints)
+from a committed checkout containing the pinned objects.
+
+```sh
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2272-local-eval-first-slice-plan.md --rows CP-1 --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 24m
+```
+
+The Integration test checks the canonical YAML in every run. The checkpoint
+sets `ANTIPHON_C2272_HISTORICAL=1` to require the historical objects and exact
+merge bases, then starts one isolated Local dry run. It uses the shipped
+`pr-review` graph and real Local Git adapter with scripted decision, reviewer
+and verifier responses. The script emits the finding only when its assigned
+check receives the added line in the real diff. The test checks that the graph
+scoped, selected, reviewed, collated and verified the change before scoring.
+The two other cases contribute labelled inventory and history checks. The
+pilot reports one detected label out of one run, zero external model spend
+and no measurement of model quality, rounds to Clean or post-Clean escapes.
+
+## Replay the bundle
+
+Copy only `pipeline-local/checkpoint-numbered-list.yaml`, byte for byte, into
+a fresh isolated eval root under the same `pipeline-local` directory name.
+Point the isolated server's `Review:EvalSuitesPath` at that root. With
+instance-wide review access, confirm the single case via
+`GET /api/review-evals/suites`, then submit the saved `bundle.json` unchanged
+as the JSON body of `POST /api/review-evals/replay`. Replay grades against the
+configured YAML. With the complete three-case corpus configured, the two
+absent captures appear as missing. A fresh engine run, as opposed to a bundle
+regrade, also needs an isolated Local registration for
+`Review:CodeHosts:Repos` with repo `antiphon-pipeline-local`, host `local` and
+`LocalPath` at the mirror, plus test-owned artifact retention with
+`ExcludePullRequestText=false` for phrase matching.
+
+## Read the evidence
+
+The checkpoint keeps its source and test receipts. The test writes the
+unchanged, engine-redacted bundle, live and replay scores, evidence and timing
+JSON, and a short annotation to the ignored
+`.antiphon/card-2272-eval/<evalId>/` directory. Use the checkpoint receipt's
+verified source SHA to identify the build. The evidence records the historical
+ranges and label hashes, run and graph identity, selected checks and pack
+hashes, verification disposition, invocation counts, and scripted usage and cost.
+The timing record includes HTTP calls, Git operations and child starts, and host
+setup and teardown. The checkpoint phase journal records isolated database and
+host subphases where emitted by the shared fixture.
+
+Local findings are unposted, so engine posted noise does not count unmatched
+Local findings. Count recall against the labelled findings for the executed
+cases and show missing cases. Adjudicate each unmatched retained finding by its
+key as a false positive, an additional valid finding, a duplicate or unresolved.
+The pilot asserts that its one retained finding matches and leaves zero
+unmatched findings. It also scores an in-memory copy with no findings to prove
+the same label fails at recall `0/1`. For this pilot, the eval score carries
+the scripted decision and verifier subtotal. The run detail adds the reviewer's
+API-equivalent estimate. Evidence records both amounts and zero billed spend.
+Cost per confirmed catch is undefined when there are no confirmed catches.

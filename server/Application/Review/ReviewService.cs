@@ -192,7 +192,8 @@ public sealed class ReviewService(
         // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
         // open run for the captured repository identity and PR number is returned unchanged.
         // GitHub #88/#94: a dry run is never the PR's open run, so it neither blocks nor replaces a live review.
-        var dryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.DryRun;
+        // GitHub #145: a repo's ShadowUntil keeps its runs dry until that moment, then they start live on their own.
+        var dryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.IsDryRunAt(Now());
         var openKey = request.Host == ReviewHost.GitHub && !dryRun ? pr.Repository?.Key : null;
         var openNumber = openKey is null ? null : request.PrNumber;
         if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)
@@ -689,7 +690,8 @@ public sealed class ReviewService(
     /// GitHub #88: "publish now" for a dry run. Posts the dry run's last recorded review (and, with
     /// <paramref name="approve"/>, its recorded approval) to the code host as it was recorded, without re-running any
     /// model. Refused for a live run, a run the executor may still be walking (Queued or Running, 409
-    /// <c>review_dry_run_in_progress</c>), when there is no recorded review (409), when the PR's head moved past the
+    /// <c>review_dry_run_in_progress</c>), when there is no recorded review (409; with <paramref name="approve"/> a recorded
+    /// approval alone is enough, GitHub #145), when the PR's head moved past the
     /// recorded SHA (409 <c>review_dry_run_stale</c>), and once everything asked for is posted (409
     /// <c>review_dry_run_published</c>).
     /// CARD-2217: each post runs under the run's write lock (the lock a walk's save and a close take), so two calls never
@@ -702,21 +704,37 @@ public sealed class ReviewService(
         if (!await store.RunVisibleAsync(Scope, id, ct))
             throw reads.RunNotFound(id);
 
+        await PublishRecordedAsync(id, approve, strict: true, requireOpen: false, ct);
+        await PublishAsync(id, ct);
+        return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>
+    /// The posts behind <see cref="PublishDryRunAsync"/>, <see cref="PublishDryRunsAsync"/> and <see cref="PromoteDryRunAsync"/>
+    /// (GitHub #145). <paramref name="strict"/> refuses when there is nothing left to post (409
+    /// <c>review_dry_run_nothing_recorded</c> or <c>review_dry_run_published</c>); without it, nothing left to post is not an
+    /// error. <paramref name="requireOpen"/> refuses a merged or closed PR (409 <c>review_dry_run_pr_closed</c>). Returns what
+    /// this call posted.
+    /// </summary>
+    private async Task<(bool Review, bool Approval)> PublishRecordedAsync(Guid id, bool approve, bool strict, bool requireOpen, CancellationToken ct)
+    {
         var approval = false;
+        var reviewed = false;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
             await ReviewWalk.LockIterationWriteAsync(db, id, ct);
-            var (run, sha, recorded, binding) = await PublishableDryRunAsync(id, ct);
+            var publishable = await PublishableDryRunAsync(id, strict, approve, requireOpen, ct);
+            var (run, sha, binding) = (publishable.Run, publishable.Sha, publishable.Binding);
             var writes = ReviewDryRunCodeHost.Read(run);
-            var reviewPosted = writes.Any(w => w.Kind == DryRunPublished && Same(w.Sha, sha));
-            approval = approve && binding.Host.Capabilities.CanApprove
-                && writes.Any(w => w.Kind == "approve" && Same(w.Sha, sha))
+            var reviewPosted = publishable.Review is null || writes.Any(w => w.Kind == DryRunPublished && Same(w.Sha, sha));
+            approval = approve && binding.Host.Capabilities.CanApprove && publishable.Approval is not null
                 && !writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, sha));
-            if (reviewPosted && !approval)
+            if (strict && reviewPosted && !approval)
                 throw new ConflictException($"The recorded review for {ReviewIntake.Short(sha)} was already published.", "review_dry_run_published");
 
             if (!reviewPosted)
             {
+                var recorded = publishable.Review!;
                 if (!binding.Host.Capabilities.CanPostReviews)
                     throw new ConflictException("The code host takes no reviews.", "review_host_cannot_post");
                 // GitHub #135: a review is never posted with an empty body; one recorded before the guard keeps a heading.
@@ -738,6 +756,7 @@ public sealed class ReviewService(
                 RecordPublished(run, DryRunPublished, sha, $"published review {posted.ReviewId} with {posted.Comments.Count} comments", posted.Url);
                 // Saved under the lock (CancellationToken.None): once posted, the record must not be lost to a cancelled request.
                 await db.SaveChangesAsync(CancellationToken.None);
+                reviewed = true;
             }
 
             await transaction.CommitAsync(CancellationToken.None);
@@ -747,11 +766,17 @@ public sealed class ReviewService(
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await ReviewWalk.LockIterationWriteAsync(db, id, ct);
-            var (run, sha, _, binding) = await PublishableDryRunAsync(id, ct);
+            var publishable = await PublishableDryRunAsync(id, requireRecorded: false, approve, requireOpen, ct);
+            var (run, sha, binding) = (publishable.Run, publishable.Sha, publishable.Binding);
             var writes = ReviewDryRunCodeHost.Read(run);
             if (writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, sha)))
+            {
+                if (!strict)
+                    return (reviewed, false);
                 throw new ConflictException($"The recorded approval for {ReviewIntake.Short(sha)} was already published.", "review_dry_run_published");
-            var recorded = writes.Last(w => w.Kind == "approve" && Same(w.Sha, sha));
+            }
+
+            var recorded = publishable.Approval!;
             await WriteCodeHostAsync(async () =>
             {
                 await binding.Host.ApproveAsync(binding.Target, sha, recorded.Body ?? "", ct);
@@ -762,8 +787,7 @@ public sealed class ReviewService(
             await transaction.CommitAsync(CancellationToken.None);
         }
 
-        await PublishAsync(id, ct);
-        return await GetRunAsync(id, ct);
+        return (reviewed, approval);
     }
 
     /// <summary>The dry-run write that records a published review (GitHub #88).</summary>
@@ -772,11 +796,22 @@ public sealed class ReviewService(
     /// <summary>The dry-run write that records a published approval, apart from its review (CARD-2217).</summary>
     public const string DryRunPublishedApproval = "published-approval";
 
+    /// <summary>The dry-run write that records a dry run promoted to a live run (GitHub #145).</summary>
+    public const string DryRunPromoted = "promoted";
+
     /// <summary>
-    /// Under the run's write lock: the run read fresh, checked publishable (a settled dry run of a PR with a recorded review
-    /// for the PR's current head), with that review and the code host.
+    /// A dry run checked publishable under its write lock: the run read fresh, the head its recording is for, its last
+    /// non-empty recorded review and its recorded approval at that head (either may be null), the code host and the PR.
     /// </summary>
-    private async Task<(ReviewRun Run, string Sha, DryRunWriteDto Recorded, CodeHostBinding Binding)> PublishableDryRunAsync(Guid id, CancellationToken ct)
+    private sealed record PublishableDryRun(ReviewRun Run, string Sha, DryRunWriteDto? Review, DryRunWriteDto? Approval, CodeHostBinding Binding,
+        CodeHostPullRequest PullRequest);
+
+    /// <summary>
+    /// Under the run's write lock: the run read fresh and checked publishable: a settled dry run of a PR whose recording is
+    /// for the PR's current head. <paramref name="requireRecorded"/> refuses a run with no recorded review (an approval is
+    /// enough with <paramref name="approve"/>, GitHub #145); <paramref name="requireOpen"/> refuses a merged or closed PR.
+    /// </summary>
+    private async Task<PublishableDryRun> PublishableDryRunAsync(Guid id, bool requireRecorded, bool approve, bool requireOpen, CancellationToken ct)
     {
         var run = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == id, ct);
         await db.Entry(run).ReloadAsync(ct);
@@ -784,18 +819,25 @@ public sealed class ReviewService(
             throw new ConflictException("Only a dry run of a pull request can be published.", "review_not_a_dry_run");
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
             throw new ConflictException($"The dry run is still {run.Status}; publish it once it has settled.", "review_dry_run_in_progress");
+
+        var writes = ReviewDryRunCodeHost.Read(run);
         // GitHub #135: a recorded review with no body and no comments is never posted.
-        if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review" && (!ReviewPostGuard.IsEmpty(w.Body) || w.Comments is { Count: > 0 }))
-            is not { Sha: { Length: > 0 } sha } recorded)
+        var review = writes.LastOrDefault(w => w.Kind == "review" && w.Sha is { Length: > 0 }
+            && (!ReviewPostGuard.IsEmpty(w.Body) || w.Comments is { Count: > 0 }));
+        var sha = review?.Sha ?? writes.LastOrDefault(w => w.Kind == "approve" && w.Sha is { Length: > 0 })?.Sha ?? run.Subject.HeadSha;
+        var approval = writes.LastOrDefault(w => w.Kind == "approve" && Same(w.Sha, sha));
+        if (requireRecorded && review is null && !(approve && approval is not null))
             throw new ConflictException("The dry run recorded no review to publish.", "review_dry_run_nothing_recorded");
 
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
+        if (requireOpen && pr.State != CodeHostPullRequestState.Open)
+            throw new ConflictException($"The PR is {pr.State} on the code host, so there is nothing to publish to.", "review_dry_run_pr_closed");
         if (!Same(pr.HeadSha, sha))
             throw new ConflictException(
                 $"The PR head moved from the recorded {ReviewIntake.Short(sha)} to {ReviewIntake.Short(pr.HeadSha)}; start a new dry run.",
                 "review_dry_run_stale");
-        return (run, sha, recorded, binding);
+        return new(run, sha, review, approval, binding, pr);
     }
 
     private void RecordPublished(ReviewRun run, string kind, string sha, string summary, string? url)
@@ -807,6 +849,311 @@ public sealed class ReviewService(
     }
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // ---- GitHub #145: promotion of a dry run to a live run ----
+
+    /// <summary>The outcomes a dry run's stopping step records: a gate or wait it would wait at, or branch maintenance.</summary>
+    private static readonly string[] DryRunStopOutcomes = ["would-wait", "dry-run-complete"];
+
+    /// <summary>
+    /// GitHub #145 item 3: turns a settled dry run into a live run on the same head. It refuses (409) unless the dry run
+    /// stopped where a live run would park or go on (its last step's outcome is <c>would-wait</c> at a gate or wait, or
+    /// <c>dry-run-complete</c> before branch maintenance; <c>review_dry_run_not_promotable</c>), the PR is open
+    /// (<c>review_dry_run_pr_closed</c>) and still at the recorded head (<c>review_dry_run_stale</c>), no live run is open on the
+    /// PR (<c>review_open_run_exists</c>, with <c>openRunId</c>; one open run per PR), and, when the dry run recorded an
+    /// approval, <paramref name="approve"/> is set (<c>review_dry_run_approval_required</c>), because a live run that approved
+    /// has posted its approval. Then it posts what the dry run recorded and is not yet published (the review, the approval, and
+    /// the last recorded commit status per context at that head), makes the run live (it becomes the PR's open run), and
+    /// re-queues the stopping step, so the executor runs that gate, wait or branch step live and continues the workflow from
+    /// there. Earlier steps are not run again and no model is called for them. Returns the run detail.
+    /// </summary>
+    public async Task<ReviewRunDetailDto> PromoteDryRunAsync(Guid id, bool approve, CancellationToken ct)
+    {
+        if (!await store.RunVisibleAsync(Scope, id, ct))
+            throw reads.RunNotFound(id);
+
+        // Every refusal that does not need the code host comes before anything is posted.
+        await PromotableAsync(id, approve, ct);
+        await PublishRecordedAsync(id, approve, strict: false, requireOpen: true, ct);
+        await ReplayRecordedStatusesAsync(id, ct);
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            db.ChangeTracker.Clear();
+            var (run, stop, openKey) = await PromotableAsync(id, approve, ct);
+            var now = Now();
+            run.DryRun = false;
+            run.GitHubRepositoryKey = openKey;
+            run.GitHubPrNumber = openKey is null ? null : run.Subject.PrNumber;
+            stop.Status = ReviewNodeStatus.Pending;
+            stop.Outcome = null;
+            stop.Summary = null;
+            stop.Warnings = null;
+            stop.OutputJson = null;
+            stop.StartedAt = null;
+            stop.CompletedAt = null;
+            run.Status = ReviewRunStatus.Queued;
+            run.WaitingOn = ReviewWaitingOn.Bot;
+            RecordPublished(run, DryRunPromoted, run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha,
+                $"promoted to a live run; continues at {stop.NodeId}", null);
+            run.UpdatedAt = now;
+            try
+            {
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (DbUpdateException ex) when (IsOpenRunConflict(ex))
+            {
+                throw new ConflictException("A live review run opened on this PR while promoting; the dry run stays a dry run.", ex,
+                    "review_open_run_exists");
+            }
+
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        await PublishAsync(id, ct);
+        executor.Wake();
+        return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>
+    /// The checks of <see cref="PromoteDryRunAsync"/> that need no code host, on the tracked run: the run, its stopping step
+    /// and the repository key it takes as the PR's open run (null off GitHub).
+    /// </summary>
+    private async Task<(ReviewRun Run, ReviewNodeExecution Stop, string? OpenKey)> PromotableAsync(Guid id, bool approve, CancellationToken ct)
+    {
+        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
+            .AsSplitQuery().SingleAsync(r => r.Id == id, ct);
+        await db.Entry(run).ReloadAsync(ct);
+        if (!run.DryRun || run.Subject.PrNumber is not { } number)
+            throw new ConflictException("Only a dry run of a pull request can be promoted.", "review_not_a_dry_run");
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+            throw new ConflictException($"The dry run is still {run.Status}; promote it once it has settled.", "review_dry_run_in_progress");
+
+        var iteration = run.Iterations.MaxBy(i => i.Iteration);
+        // The walk's frontier: the newest top-level step of the last iteration.
+        var stop = iteration is null ? null : run.Nodes
+            .Where(n => n.Iteration == iteration.Iteration && n.ItemKey == null)
+            .OrderByDescending(n => n.Sequence)
+            .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
+            .FirstOrDefault();
+        if (run.Status != ReviewRunStatus.Closed || stop is null || stop.Outcome is null || !DryRunStopOutcomes.Contains(stop.Outcome))
+            throw new ConflictException(
+                $"The dry run ended {run.Status} at {stop?.NodeId ?? "intake"} ({stop?.Outcome ?? "no outcome"}), not at a gate, a wait or "
+                + "branch maintenance, so there is nothing to continue; start a live run instead.", "review_dry_run_not_promotable");
+
+        var head = iteration!.HeadSha ?? run.Subject.HeadSha;
+        var writes = ReviewDryRunCodeHost.Read(run);
+        if (!approve && writes.Any(w => w.Kind == "approve" && Same(w.Sha, head))
+            && !writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, head)))
+            throw new ConflictException(
+                "The dry run approved the PR. A live run would have posted that approval, so promoting posts it: send approve=true.",
+                "review_dry_run_approval_required");
+
+        var openKey = run.Subject.Host == ReviewHost.GitHub ? run.Subject.ProviderRepositoryKey : null;
+        if (openKey is not null && await FindOpenRunAsync(openKey, number, ct) is { } open && open != run.Id)
+            throw new ConflictException($"Review run {open} is the PR's open run; close it before promoting this dry run.", "review_open_run_exists",
+                new Dictionary<string, object?> { ["openRunId"] = open });
+        return (run, stop, openKey);
+    }
+
+    /// <summary>
+    /// Promotion posts the last recorded commit status of each context at the dry run's head, as the live run would have set
+    /// them (best effort, as a live run's statuses are unless <c>StatusesRequired</c>).
+    /// </summary>
+    private async Task ReplayRecordedStatusesAsync(Guid id, CancellationToken ct)
+    {
+        var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Iterations).AsSplitQuery()
+            .SingleAsync(r => r.Id == id, ct);
+        var head = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
+        var statuses = ReviewDryRunCodeHost.Read(run)
+            .Where(w => w.Kind == "status" && Same(w.Sha, head))
+            .Select(w => ReviewDryRunCodeHost.ParseStatus(w.Summary))
+            .OfType<(string Context, CodeHostStatusState State, string Description)>()
+            .GroupBy(s => s.Context, StringComparer.Ordinal)
+            .Select(g => g.Last())
+            .ToList();
+        if (statuses.Count == 0 || run.Subject.Host != ReviewHost.GitHub)
+            return;
+
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
+        if (!binding.Host.Capabilities.SupportsCommitStatuses)
+            return;
+        var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
+        foreach (var status in statuses)
+        {
+            try
+            {
+                await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(status.Context, status.State, status.Description, link), ct);
+            }
+            catch (CodeHostException ex)
+            {
+                if (policy.Value.ForRepo(run.Subject.Repo).Policy.StatusesRequired)
+                    throw CodeHostRouter.ToHttp(ex);
+                logger?.LogInformation("Review run {RunId}: the recorded {Context} status was not posted on promotion: {Reason}", id, status.Context, ex.Message);
+            }
+        }
+    }
+
+    // ---- GitHub #145: bulk publish of dry runs ----
+
+    /// <summary>GitHub #145: the most dry runs one bulk publish posts; the rest are reported <c>skipped-limit</c>.</summary>
+    public const int MaxBulkPublish = 100;
+
+    /// <summary>GitHub #145: the most dry runs one bulk publish reads, newest first.</summary>
+    public const int MaxBulkScan = 2000;
+
+    /// <summary>
+    /// GitHub #145 item 2: publishes every settled dry run that still has something to post (its recorded review, and with
+    /// <c>approve</c> its recorded approval), newest dry run per PR only, filtered by repo, age (<c>maxAgeDays</c> since it
+    /// started) and outcome (<c>clean</c>: no open findings, <c>findings</c>: some). A run is posted only when its PR is open,
+    /// still at the recorded head, and has no open live run. Eval runs are never published. With <c>preview</c> nothing is
+    /// posted and each run that would be is reported <c>would-publish</c>. One result per run: <c>would-publish</c>,
+    /// <c>published</c>, <c>skipped-stale</c>, <c>skipped-closed</c>, <c>skipped-live</c>, <c>skipped-superseded</c>,
+    /// <c>skipped-limit</c> or <c>failed</c> (with the reason).
+    /// </summary>
+    public async Task<ReviewDryRunBulkPublishDto> PublishDryRunsAsync(ReviewDryRunBulkPublishRequest request, CancellationToken ct)
+    {
+        var outcome = string.IsNullOrWhiteSpace(request.Outcome) ? "any" : request.Outcome.Trim().ToLowerInvariant();
+        if (outcome is not ("any" or "clean" or "findings"))
+            throw new ValidationException("outcome", "outcome is any, clean or findings.");
+        if (request.MaxAgeDays is <= 0)
+            throw new ValidationException("maxAgeDays", "maxAgeDays is a positive number of days.");
+
+        var query = db.ReviewRuns.AsNoTracking().Include(r => r.Subject)
+            .Where(r => r.DryRun && r.Subject.PrNumber != null && r.Status == ReviewRunStatus.Closed
+                && !r.Iterations.Any(i => i.Trigger.StartsWith(ReviewEvals.TriggerPrefix)));
+        if (Scope.RepositoryKeys is { } grants)
+        {
+            var keys = grants.ToArray();
+            query = query.Where(r => r.Subject.Host == ReviewHost.GitHub && r.Subject.ProviderRepositoryKey != null
+                && keys.Contains(r.Subject.ProviderRepositoryKey));
+        }
+        if (!string.IsNullOrWhiteSpace(request.Repo))
+        {
+            var repo = request.Repo.Trim().ToLowerInvariant();
+            query = query.Where(r => r.Subject.Repo.ToLower() == repo);
+        }
+
+        var dryRuns = await query.OrderByDescending(r => r.StartedAt).Take(MaxBulkScan).ToListAsync(ct);
+        var ids = dryRuns.Select(r => r.Id).ToList();
+        var openFindings = await db.ReviewFindings.AsNoTracking()
+            .Where(f => ids.Contains(f.RunId) && OpenStatuses.Contains(f.Status))
+            .GroupBy(f => f.RunId)
+            .Select(g => new { RunId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.RunId, g => g.Count, ct);
+        DateTime? since = request.MaxAgeDays is { } days ? Now().AddDays(-days) : null;
+
+        var items = new List<ReviewDryRunPublishItemDto>();
+        foreach (var pr in dryRuns.GroupBy(r => ((r.Subject.ProviderRepositoryKey ?? r.Subject.Repo).ToLowerInvariant(), r.Subject.PrNumber!.Value)))
+        {
+            // Newest first: only the PR's latest dry run is published; an older one with writes left is reported superseded.
+            var latest = pr.First();
+            foreach (var run in pr)
+            {
+                var (sha, pending) = Unposted(run, request.Approve);
+                var findings = openFindings.GetValueOrDefault(run.Id);
+                var kind = findings > 0 ? "findings" : "clean";
+                if (pending.Count == 0 || (outcome != "any" && outcome != kind) || (since is { } from && run.StartedAt < from))
+                    continue;
+                var item = new ReviewDryRunPublishItemDto(run.Id, run.Subject.Repo, run.Subject.PrNumber!.Value, run.Subject.Title, sha, run.StartedAt,
+                    kind, findings, pending, null, null);
+                items.Add(run == latest ? item : item with { Result = BulkSkippedSuperseded, Detail = $"dry run {latest.Id} is newer on this PR" });
+            }
+        }
+
+        var report = new List<ReviewDryRunPublishItemDto>(items.Count);
+        var attempted = 0;
+        foreach (var item in items.OrderByDescending(i => i.StartedAt))
+        {
+            if (item.Result is not null)
+            {
+                report.Add(item);
+                continue;
+            }
+
+            if (attempted++ >= MaxBulkPublish)
+            {
+                report.Add(item with { Result = BulkSkippedLimit, Detail = $"one call publishes at most {MaxBulkPublish} dry runs; call again" });
+                continue;
+            }
+
+            report.Add(await PublishOneDryRunAsync(dryRuns.First(r => r.Id == item.RunId), item, request, ct));
+        }
+
+        int Count(string result) => report.Count(i => i.Result == result);
+        return new ReviewDryRunBulkPublishDto(request.Preview, request.Approve, report, Count(BulkWouldPublish), Count(BulkPublished),
+            Count(BulkSkippedStale), Count(BulkSkippedClosed), report.Count(i => i.Result is BulkSkippedLive or BulkSkippedSuperseded or BulkSkippedLimit),
+            Count(BulkFailed), Count(BulkSkippedLimit) > 0);
+    }
+
+    public const string BulkWouldPublish = "would-publish";
+    public const string BulkPublished = "published";
+    public const string BulkSkippedStale = "skipped-stale";
+    public const string BulkSkippedClosed = "skipped-closed";
+    public const string BulkSkippedLive = "skipped-live";
+    public const string BulkSkippedSuperseded = "skipped-superseded";
+    public const string BulkSkippedLimit = "skipped-limit";
+    public const string BulkFailed = "failed";
+
+    /// <summary>What a dry run recorded and has not published: the head it is for, and one line per write left to post.</summary>
+    private static (string? Sha, IReadOnlyList<string> Pending) Unposted(ReviewRun run, bool approve)
+    {
+        var writes = ReviewDryRunCodeHost.Read(run);
+        var review = writes.LastOrDefault(w => w.Kind == "review" && w.Sha is { Length: > 0 }
+            && (!ReviewPostGuard.IsEmpty(w.Body) || w.Comments is { Count: > 0 }));
+        var sha = review?.Sha ?? writes.LastOrDefault(w => w.Kind == "approve" && w.Sha is { Length: > 0 })?.Sha;
+        var pending = new List<string>();
+        if (review is not null && !writes.Any(w => w.Kind == DryRunPublished && Same(w.Sha, sha)))
+            pending.Add($"review with {review.Comments?.Count ?? 0} inline comments");
+        if (approve && writes.Any(w => w.Kind == "approve" && Same(w.Sha, sha))
+            && !writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, sha)))
+            pending.Add("approval");
+        return (sha, pending);
+    }
+
+    private async Task<ReviewDryRunPublishItemDto> PublishOneDryRunAsync(ReviewRun run, ReviewDryRunPublishItemDto item,
+        ReviewDryRunBulkPublishRequest request, CancellationToken ct)
+    {
+        try
+        {
+            // A repo that went live has its own review on the PR: a dry run is not posted beside it.
+            if (run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey is { } key
+                && await FindOpenRunAsync(key, item.PrNumber, ct) is { } live)
+                return item with { Result = BulkSkippedLive, Detail = $"live run {live} is open on this PR" };
+
+            var binding = router.Resolve(run.Subject);
+            var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
+            if (pr.State != CodeHostPullRequestState.Open)
+                return item with { Result = BulkSkippedClosed, Detail = $"the PR is {pr.State}" };
+            if (!Same(pr.HeadSha, item.HeadSha))
+                return item with { Result = BulkSkippedStale, Detail = $"PR moved since this dry run (now at {ReviewIntake.Short(pr.HeadSha)})" };
+            if (request.Preview)
+                return item with { Result = BulkWouldPublish };
+
+            var (review, approval) = await PublishRecordedAsync(run.Id, request.Approve, strict: false, requireOpen: true, ct);
+            await PublishAsync(run.Id, ct);
+            var posted = new[] { review ? "review" : null, approval ? "approval" : null }.OfType<string>().ToList();
+            return item with { Result = BulkPublished, Detail = posted.Count == 0 ? "already published by another call" : "posted " + string.Join(" and ", posted) };
+        }
+        catch (HttpException ex) when (ex.Code == "review_dry_run_stale")
+        {
+            return item with { Result = BulkSkippedStale, Detail = ex.Message };
+        }
+        catch (HttpException ex) when (ex.Code == "review_dry_run_pr_closed")
+        {
+            return item with { Result = BulkSkippedClosed, Detail = ex.Message };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Bulk publish: dry run {RunId} was not published", run.Id);
+            return item with { Result = BulkFailed, Detail = ex.Message };
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
 
     /// <summary>A code host write's failure as the API's answer (503 with the host's reason), not a 500.</summary>
     private static async Task<T> WriteCodeHostAsync<T>(Func<Task<T>> write)
@@ -901,11 +1248,19 @@ public sealed class ReviewService(
         if (added.Count == 0)
             return;
         var ids = added.Select(e => e.FindingId).Distinct().ToList();
-        var saved = (await db.ReviewFindingEvents.AsNoTracking().Where(e => ids.Contains(e.FindingId) && e.ActorLogin == ReviewWalk.BotLogin)
-                .Select(e => new { e.FindingId, e.Text }).ToListAsync(ct))
+        var savedEvents = await db.ReviewFindingEvents.AsNoTracking().Where(e => ids.Contains(e.FindingId))
+            .Select(e => new { e.FindingId, e.ActorLogin, e.Action, e.Text, e.CreatedAt }).ToListAsync(ct);
+        var saved = savedEvents.Where(e => e.ActorLogin == ReviewWalk.BotLogin)
             .Select(e => (e.FindingId, Key: ReviewThreadVerdicts.RepeatKey(e.Text))).ToHashSet();
         var statuses = await db.ReviewFindings.AsNoTracking().Where(f => ids.Contains(f.Id)).Select(f => new { f.Id, f.Status }).ToListAsync(ct);
-        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).Select(f => f.Id).ToHashSet();
+        // GitHub #146: a person's unconfirmed Fixed, as saved, is not closed: the bot Fixed that confirms it must reach the thread.
+        var claimed = statuses.Where(f => f.Status == ReviewFindingStatus.Fixed && ReviewRoundsPolicy.IsClaimedFixed(new ReviewFinding
+            {
+                Status = f.Status,
+                Events = savedEvents.Where(e => e.FindingId == f.Id)
+                    .Select(e => new ReviewFindingEvent { ActorLogin = e.ActorLogin, Action = e.Action, Text = e.Text, CreatedAt = e.CreatedAt }).ToList(),
+            })).Select(f => f.Id).ToHashSet();
+        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && !claimed.Contains(f.Id)).Select(f => f.Id).ToHashSet();
         foreach (var evt in added.Where(e => saved.Contains((e.FindingId, ReviewThreadVerdicts.RepeatKey(e.Text)))
                      || e.Action == ReviewFindingAction.Fixed && closed.Contains(e.FindingId)))
         {
@@ -1067,7 +1422,8 @@ public sealed class ReviewService(
         try
         {
             report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), ReadAsync, now,
-                e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest);
+                e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest,
+                trustAuthor: policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
         }
         catch (CodeHostException ex)
         {
@@ -1180,7 +1536,8 @@ public sealed class ReviewService(
         }
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
-        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin);
+        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
+            policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
     }
 
     /// <summary>

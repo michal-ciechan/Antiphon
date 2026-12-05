@@ -97,17 +97,23 @@ public sealed record ReviewerTranscriptRow(
     long Sequence, string Kind, DateTime Time, string? Uuid, string? ApiCallId, string? Model, string? StopReason,
     string? ToolName, string? ToolUseId, bool? ToolIsError, string? ToolInput, int TextChars, string? BoundaryText,
     int? InputTokens, int? OutputTokens, int? CacheReadTokens, int? CacheCreationTokens,
-    bool? IsApiError, string? ApiErrorClass, int? ApiErrorStatus)
+    bool? IsApiError, string? ApiErrorClass, int? ApiErrorStatus, string? Text = null)
 {
     /// <summary>The slim row of a stored entry, as the database store projects it.</summary>
-    public static ReviewerTranscriptRow From(TranscriptEntry entry) => new(
+    public static ReviewerTranscriptRow From(TranscriptEntry entry) => From(entry, includeText: false);
+
+    /// <summary>
+    /// GitHub #147: the slim row, and with <paramref name="includeText"/> also the row's full <see cref="Text"/>, for a trace
+    /// export that asked for content.
+    /// </summary>
+    public static ReviewerTranscriptRow From(TranscriptEntry entry, bool includeText) => new(
         entry.Sequence, entry.Kind, entry.Timestamp ?? entry.CreatedAt, entry.Uuid, entry.ApiCallId, entry.Model, entry.StopReason,
         entry.ToolName, entry.ToolUseId, entry.ToolIsError,
         entry.Kind == TranscriptKinds.ToolCall ? entry.ToolInput : null,
         entry.Text?.Length ?? 0,
         entry.Kind == TranscriptKinds.CompactBoundary ? entry.Text : null,
         entry.InputTokens, entry.OutputTokens, entry.CacheReadTokens, entry.CacheCreationTokens,
-        entry.IsApiError, entry.ApiErrorClass, entry.ApiErrorStatus);
+        entry.IsApiError, entry.ApiErrorClass, entry.ApiErrorStatus, includeText ? entry.Text : null);
 }
 
 /// <summary>
@@ -211,10 +217,11 @@ public interface IReviewStore
     /// GitHub #127: the session transcripts of the run's reviewer tasks (tasks whose reviewer run is
     /// <paramref name="runId"/> and that are bound to a session), when the run is in scope; empty otherwise. At most
     /// <paramref name="maxTasks"/> tasks (by execution, attempt and id) and <paramref name="maxRowsPerSession"/> rows each, in
-    /// sequence order, each windowed to its task (see <see cref="ReviewerSessionTranscript"/>).
+    /// sequence order, each windowed to its task (see <see cref="ReviewerSessionTranscript"/>). GitHub #147:
+    /// <paramref name="includeText"/> also loads each row's full text (<see cref="ReviewerTranscriptRow.Text"/>).
     /// </summary>
     Task<List<ReviewerSessionTranscript>> ReviewerSessionsAsync(ReviewRunScope scope, Guid runId, int maxTasks, int maxRowsPerSession,
-        CancellationToken ct);
+        CancellationToken ct, bool includeText = false);
 
     /// <summary>The context pack's content when its run is in scope.</summary>
     Task<string?> ContextPackAsync(ReviewRunScope scope, Guid runId, int iteration, string group, CancellationToken ct);

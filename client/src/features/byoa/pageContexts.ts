@@ -54,8 +54,15 @@ function runRoutes(runId: string): ByoaApiRoute[] {
     { method: 'GET', path: `/api/review-runs/${runId}/findings`, description: 'the findings', scope: 'reviews.read' },
     { method: 'GET', path: `/api/review-runs/${runId}/findings/dropped`, description: 'candidates dropped by collate or the verifier, and why', scope: 'reviews.read' },
     { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
-    { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'what publishing would post, without posting', scope: 'reviews.dryrun' },
+    { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'publish a dry run: posts its recorded review to the code host (approve=true also approves and needs reviews.approve)', scope: 'reviews.write' },
     { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
+    // GitHub #145 item 3.
+    {
+      method: 'POST',
+      path: `/api/review-runs/${runId}/promote-dry-run`,
+      description: 'promote a dry run to a live run: posts what it recorded and continues from where it stopped (approve=true posts its approval and needs reviews.approve)',
+      scope: 'reviews.write',
+    },
   ]
 }
 
@@ -259,6 +266,19 @@ export function reviewRunsContribution(input: {
     apiRoutes: [
       { method: 'GET', path: '/api/review-runs?active=true', description: 'the runs (filters: status, repo, stage, q, gate, active)', scope: 'reviews.read' },
       { method: 'GET', path: '/api/review-runs/kpis', description: 'the KPIs', scope: 'reviews.read' },
+      // GitHub #145 item 2.
+      {
+        method: 'POST',
+        path: '/api/review-runs/publish-dry-runs?preview=true',
+        description: 'which unposted dry runs would be published (filters: repo, maxAgeDays, outcome=clean|findings); posts nothing',
+        scope: 'reviews.read',
+      },
+      {
+        method: 'POST',
+        path: '/api/review-runs/publish-dry-runs',
+        description: 'publish every unposted dry run whose PR is open and still at the recorded head; approve=true also posts approvals (reviews.approve)',
+        scope: 'reviews.write',
+      },
     ],
     omitted,
   }

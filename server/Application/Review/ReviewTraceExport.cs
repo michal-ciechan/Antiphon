@@ -5,6 +5,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.TranscriptTrace;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -45,7 +46,8 @@ public sealed record ReviewTrace(Guid RunId, string TraceId, DateTime ExportedAt
 /// </summary>
 /// <remarks>GitHub #131: provider aliases resolve against today's decision and completion provider settings.</remarks>
 public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time,
-    IOptions<ReviewDecisionSettings> decisions, IOptions<ReviewCompletionSettings> completions)
+    IOptions<ReviewDecisionSettings> decisions, IOptions<ReviewCompletionSettings> completions,
+    ReviewExecutionArtifactReadService? artifacts = null)
 {
     public const string Otlp = "otlp";
     public const string Jsonl = "jsonl";
@@ -56,29 +58,78 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
     /// <summary>GitHub #127: at most this many transcript rows are read per reviewer task session.</summary>
     public const int MaxSessionRows = 20_000;
 
-    public Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct) =>
-        ExportAsync(runId, format, sessions: false, ct);
-
-    /// <param name="sessions">
-    /// GitHub #127: also map each delegated reviewer task's session transcript under its <c>invoke_agent</c> span. The
-    /// sessions are read through the same scope as the run, after the run itself, so a viewer who cannot read the run
-    /// reads none of them.
-    /// </param>
-    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, bool sessions, CancellationToken ct)
+    /// <summary>The export format: <c>otlp</c> (default) or <c>jsonl</c>; anything else is a 422.</summary>
+    public static string ParseFormat(string? format)
     {
         var chosen = string.IsNullOrWhiteSpace(format) ? Otlp : format.Trim().ToLowerInvariant();
         if (chosen is not (Otlp or Jsonl))
             throw new ValidationException("format", "format must be otlp or jsonl.");
+        return chosen;
+    }
+
+    public Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, CancellationToken ct) =>
+        ExportAsync(runId, format, sessions: false, ct);
+
+    public Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, bool sessions, CancellationToken ct) =>
+        ExportAsync(runId, format, sessions, content: false, ct);
+
+    /// <param name="sessions">
+    /// GitHub #127: also map each delegated reviewer task's session transcript under its <c>invoke_agent</c> span. The
+    /// sessions are read through the same scope as the run, after the run itself, so a viewer who cannot read the run
+    /// reads none of them. GitHub #147: also each one-shot reviewer's retained attempts and transcripts.
+    /// </param>
+    /// <param name="content">
+    /// GitHub #147: export the transcripts' text (prompts, answers, thinking, tool inputs and results), redacted and capped.
+    /// </param>
+    public async Task<ReviewTraceDocument> ExportAsync(Guid runId, string? format, bool sessions, bool content, CancellationToken ct)
+    {
+        var chosen = ParseFormat(format);
 
         var scope = reads.ScopeFor(viewer);
         var run = await store.FindRunAsync(scope, runId, ReviewRunGraph.Detail, tracked: false, ct)
             ?? throw reads.RunNotFound(runId);
-        var transcripts = sessions ? await store.ReviewerSessionsAsync(scope, runId, MaxSessionTasks, MaxSessionRows, ct) : null;
+        var transcripts = sessions
+            ? await store.ReviewerSessionsAsync(scope, runId, MaxSessionTasks, MaxSessionRows, ct, includeText: content)
+            : null;
         var providers = ReviewTraceProviderCatalog.From(decisions.Value, completions.Value);
-        var trace = ReviewTraceMapper.Map(run, time.GetUtcNow().UtcDateTime, providers, transcripts);
+        var now = time.GetUtcNow().UtcDateTime;
+        var options = TranscriptTraceOptions.For(content);
+        var trace = ReviewTraceMapper.Map(run, now, providers, transcripts, options);
+        if (sessions || content)
+        {
+            var spans = trace.Spans.ToList();
+            if (sessions && artifacts is not null)
+                spans.AddRange(await OneShotTranscriptsAsync(run, trace, now, providers, options, ct));
+            trace = trace with { Spans = TranscriptTraceFinisher.FinishRunTrace(spans, options) };
+        }
         return chosen == Otlp
             ? new ReviewTraceDocument(ReviewTraceWriter.ToOtlpJson(trace), "application/json", $"review-run-{runId:N}.otlp.json")
             : new ReviewTraceDocument(ReviewTraceWriter.ToJsonLines(trace), "application/x-ndjson", $"review-run-{runId:N}.jsonl");
+    }
+
+    /// <summary>
+    /// GitHub #147: each one-shot (<c>cli</c>) reviewer's retained attempts as spans under its <c>invoke_agent</c> span, as
+    /// the execution trace builds them (without the execution's own span, which the run trace already has).
+    /// </summary>
+    private async Task<List<ReviewTraceSpan>> OneShotTranscriptsAsync(ReviewRun run, ReviewTrace trace, DateTime now,
+        ReviewTraceProviderCatalog providers, TranscriptTraceOptions options, CancellationToken ct)
+    {
+        var added = new List<ReviewTraceSpan>();
+        var reviewers = run.Nodes
+            .Where(n => n is { Kind: ReviewNodeKind.Agent, ItemKey: not null, Transport: ReviewTransport.OneShot })
+            .OrderBy(n => n.Iteration).ThenBy(n => n.Sequence).Take(MaxSessionTasks);
+        foreach (var node in reviewers)
+        {
+            var execution = new ReviewExecutionRef(node.Id, run.Id, node.Iteration, node.Kind, node.ItemKey, node.Transport, node.OutputJson,
+                ReviewArtifactLocation.For(run, node));
+            var attempts = await artifacts!.ReadAttemptsAsync(execution, options.IncludeContent, ct);
+            if (attempts.Count == 0)
+                continue;
+            var own = ReviewExecutionTraceBuilder.Build(trace, node, attempts, now, providers, options);
+            var nodeSpan = ReviewTraceIds.Node(run.Id, node.Id);
+            added.AddRange(own.Where(span => span.SpanId != nodeSpan));
+        }
+        return added;
     }
 }
 
@@ -106,8 +157,9 @@ public static partial class ReviewTraceMapper
     /// GitHub #127: reviewer task session transcripts to map under their executions' <c>invoke_agent</c> spans; null or
     /// empty leaves the trace exactly as without them.
     /// </param>
+    /// <param name="content">GitHub #147: with content on, the session spans carry the rows' text, redacted and capped.</param>
     public static ReviewTrace Map(ReviewRun run, DateTime now, ReviewTraceProviderCatalog? providers = null,
-        IReadOnlyList<ReviewerSessionTranscript>? sessions = null)
+        IReadOnlyList<ReviewerSessionTranscript>? sessions = null, TranscriptTraceOptions? content = null)
     {
         providers ??= ReviewTraceProviderCatalog.Empty;
         now = Utc(now);
@@ -156,7 +208,7 @@ public static partial class ReviewTraceMapper
             if (node is { Kind: ReviewNodeKind.Agent, ItemKey: not null } && node.Transport != ReviewTransport.OneShot
                 && transcripts.TryGetValue(node.Id, out var reviewerSessions))
             {
-                var (agentSpan, sessionSpans) = SessionSpans(run.Id, node, produced[0], reviewerSessions, now, providers);
+                var (agentSpan, sessionSpans) = SessionSpans(run.Id, node, produced[0], reviewerSessions, now, providers, content);
                 produced[0] = agentSpan;
                 produced.AddRange(sessionSpans);
             }

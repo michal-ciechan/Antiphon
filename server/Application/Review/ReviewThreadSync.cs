@@ -29,8 +29,13 @@ public static class ReviewThreadSync
     /// The login Antiphon posts as on this code host (CARD-2219): a thread it opened that no finding maps yet is its own, never
     /// another reviewer's. Null: the default app bot, <see cref="ReviewWalk.BotLogin"/>.
     /// </param>
+    /// <param name="trustAuthor">
+    /// GitHub #146: <c>Review:Policy:FixVerify:TrustAuthorFixed</c>. Off: a person's unconfirmed <c>Fixed</c> on a thread the code host
+    /// reports outdated is confirmed with a bot <c>Fixed</c> event, which finding sync posts and resolves the thread with. On:
+    /// finding sync has already resolved it.
+    /// </param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
-        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null)
+        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false)
     {
         int imported = 0, replies = 0, resolved = 0;
         // CARD-2219: a duplicate comment id (two findings mapped to one thread) must not make every later sync throw.
@@ -71,6 +76,16 @@ public static class ReviewThreadSync
 
                 if (FollowState(finding, thread, external, now, addEvent))
                     resolved++;
+                // GitHub #146: the person said fixed and the code host says the code under the thread changed: confirmed.
+                if (!trustAuthor && !external && thread.IsOutdated && !thread.IsResolved && ReviewRoundsPolicy.IsClaimedFixed(finding))
+                {
+                    finding.UpdatedAt = now;
+                    ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Fixed,
+                        $"The thread is outdated: the code it was on has changed since, and {ReviewRoundsPolicy.ClaimedBy(finding)} marked this fixed.",
+                        reply: true, now, (_, e) => addEvent(e));
+                    resolved++;
+                }
+
                 continue;
             }
 

@@ -658,3 +658,43 @@ public static class ReviewJsonValues
         _ => null,
     };
 }
+
+/// <summary>
+/// GitHub #145 item 2: <c>POST /api/review-runs/publish-dry-runs</c>. <see cref="Repo"/> (<c>owner/name</c>, any case) and
+/// <see cref="MaxAgeDays"/> (dry runs started within that many days) narrow it; <see cref="Outcome"/> is <c>any</c> (the
+/// default), <c>clean</c> (no open findings) or <c>findings</c>. <see cref="Approve"/> also posts each recorded approval;
+/// <see cref="Preview"/> posts nothing.
+/// </summary>
+public sealed record ReviewDryRunBulkPublishRequest(string? Repo, int? MaxAgeDays, string? Outcome, bool Approve, bool Preview);
+
+/// <summary>
+/// One dry run in a bulk publish: the PR, the head its recording is for, whether it is clean, what is left to post
+/// (<see cref="Writes"/>), and the <see cref="Result"/>: <c>would-publish</c> (preview), <c>published</c>,
+/// <c>skipped-stale</c>, <c>skipped-closed</c>, <c>skipped-live</c>, <c>skipped-superseded</c>, <c>skipped-limit</c> or
+/// <c>failed</c>, with the reason in <see cref="Detail"/>.
+/// </summary>
+public sealed record ReviewDryRunPublishItemDto(
+    Guid RunId,
+    string Repo,
+    int PrNumber,
+    string Title,
+    string? HeadSha,
+    DateTime StartedAt,
+    string Outcome,
+    int OpenFindings,
+    IReadOnlyList<string> Writes,
+    string? Result,
+    string? Detail);
+
+/// <summary>GitHub #145 item 2: the per-run report of a bulk publish, newest dry run first, with counts per result.</summary>
+public sealed record ReviewDryRunBulkPublishDto(
+    bool Preview,
+    bool Approve,
+    IReadOnlyList<ReviewDryRunPublishItemDto> Items,
+    int WouldPublish,
+    int Published,
+    int SkippedStale,
+    int SkippedClosed,
+    int SkippedOther,
+    int Failed,
+    bool Truncated);

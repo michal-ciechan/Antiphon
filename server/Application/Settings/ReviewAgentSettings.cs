@@ -27,12 +27,46 @@ public sealed class ReviewAgentSettings
     /// <summary>The agent program every reviewer runs. Only the delegatable kinds (ClaudeCode, Codex, Grok) are accepted.</summary>
     public AgentKind Kind { get; set; } = AgentKind.ClaudeCode;
 
-    /// <summary>The level per group tier (<c>deep</c>, <c>standard</c>); a tier with no row takes <see cref="DefaultLevel"/>.</summary>
+    /// <summary>
+    /// The level per group tier (<c>cheap</c>, <c>standard</c>, <c>deep</c>, or another tier in <see cref="Tiers"/>). A tier with
+    /// no row takes the nearest more capable tier that has one (GitHub #143), else <see cref="DefaultLevel"/>.
+    /// </summary>
     public Dictionary<string, AgentModelLevel> Levels { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["cheap"] = AgentModelLevel.Low,
         ["deep"] = AgentModelLevel.High,
         ["standard"] = AgentModelLevel.Medium,
     };
+
+    /// <summary>
+    /// GitHub #143: the named reviewer tiers, least capable first. Absent, <see cref="DefaultTiers"/> (<c>cheap</c>,
+    /// <c>standard</c>, <c>deep</c>). A check, folder or category may name only a tier listed here; a tier a profile or the
+    /// delegation levels do not map falls back to the next tier up the list that they do.
+    /// </summary>
+    public string[]? Tiers { get; set; }
+
+    public static readonly IReadOnlyList<string> DefaultTiers = ["cheap", "standard", "deep"];
+
+    /// <summary><see cref="Tiers"/> trimmed, lower-cased and de-duplicated, or <see cref="DefaultTiers"/> when none are set.</summary>
+    public IReadOnlyList<string> EffectiveTiers =>
+        Tiers?.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim().ToLowerInvariant()).Distinct().ToList() is { Count: > 0 } tiers
+            ? tiers
+            : DefaultTiers;
+
+    public bool IsKnownTier(string? tier) => tier is not null && EffectiveTiers.Contains(tier.Trim(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #143: <paramref name="tier"/> and then each more capable tier in <see cref="EffectiveTiers"/>; only
+    /// <paramref name="tier"/> itself when it is not listed, and nothing for null.
+    /// </summary>
+    public IReadOnlyList<string> TierLadder(string? tier)
+    {
+        if (string.IsNullOrWhiteSpace(tier))
+            return [];
+        var tiers = EffectiveTiers.ToList();
+        var index = tiers.FindIndex(t => string.Equals(t, tier.Trim(), StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? [tier.Trim()] : tiers.Skip(index).ToList();
+    }
 
     public AgentModelLevel DefaultLevel { get; set; } = AgentModelLevel.Medium;
 
@@ -71,8 +105,40 @@ public sealed class ReviewAgentSettings
     public ReviewAgentRepo? FindRepo(string repo) =>
         Repos.FirstOrDefault(r => string.Equals(r.Repo.Trim(), repo, StringComparison.OrdinalIgnoreCase));
 
-    public AgentModelLevel LevelFor(string? tier) =>
-        tier is not null && Levels.TryGetValue(tier, out var level) ? level : DefaultLevel;
+    public AgentModelLevel LevelFor(string? tier) => ResolveLevel(tier).Value;
+
+    /// <summary>
+    /// GitHub #143: the delegation level for <paramref name="tier"/>: its <see cref="Levels"/> row, else the nearest more capable
+    /// tier's row (recorded as <see cref="ReviewTierResolution{T}.Tier"/>), else <see cref="DefaultLevel"/>.
+    /// </summary>
+    public ReviewTierResolution<AgentModelLevel> ResolveLevel(string? tier)
+    {
+        foreach (var candidate in TierLadder(tier))
+        {
+            if (Levels.TryGetValue(candidate, out var level))
+                return new(level, candidate, tier);
+        }
+
+        return new(DefaultLevel, null, tier);
+    }
+
+    /// <summary>
+    /// GitHub #143: the <c>--model</c> for <paramref name="profile"/> and <paramref name="tier"/>, with the fallback up
+    /// <see cref="EffectiveTiers"/> (<see cref="ReviewAgentCliSettings.ResolveModel"/>).
+    /// </summary>
+    public ReviewTierResolution<string> CliModelFor(ReviewCliProfile profile, string? tier) => Cli.ResolveModel(profile, tier, TierLadder(tier));
+
+    /// <summary>
+    /// GitHub #143: the delegation agent kind for a reviewer whose checks chose CLI profile <paramref name="modelProfile"/>
+    /// (<c>claude-code</c> is Claude Code, <c>codex</c> Codex, <c>grok</c> Grok); <see cref="Kind"/> when none was chosen.
+    /// </summary>
+    public AgentKind KindFor(string? modelProfile) => ReviewCliProfiles.Find(modelProfile)?.Name switch
+    {
+        ReviewCliProfiles.ClaudeCodeName => AgentKind.ClaudeCode,
+        ReviewCliProfiles.CodexName => AgentKind.Codex,
+        ReviewCliProfiles.GrokName => AgentKind.Grok,
+        _ => Kind,
+    };
 
     /// <summary>
     /// GitHub #120: the CLI profile name for one reviewer of the <c>cli</c> transport, and where it came from. Precedence,
@@ -81,10 +147,14 @@ public sealed class ReviewAgentSettings
     /// repo row's <see cref="ReviewAgentRepo.CliProfile"/>, the instance's <c>Cli:Profile</c>, else <c>claude-code</c>.
     /// The name is not checked here: <see cref="ReviewCliProfiles.RequireReadOnly"/> refuses an unknown or unsafe one.
     /// </summary>
-    public (string Profile, ReviewCliProfileSource Source) CliProfileFor(string? runProfile, string? groupKey, string? repo)
+    /// <param name="modelProfile">GitHub #143: the profile the group's checks chose (front matter, folder or category); after the run's own.</param>
+    public (string Profile, ReviewCliProfileSource Source) CliProfileFor(string? runProfile, string? groupKey, string? repo,
+        string? modelProfile = null)
     {
         if (!string.IsNullOrWhiteSpace(runProfile))
             return (runProfile.Trim(), ReviewCliProfileSource.Run);
+        if (!string.IsNullOrWhiteSpace(modelProfile))
+            return (modelProfile.Trim(), ReviewCliProfileSource.Model);
         if (GroupProfile(groupKey) is { } group)
             return (group, ReviewCliProfileSource.Group);
         if (repo is not null && FindRepo(repo)?.CliProfile is { Length: > 0 } repoProfile && !string.IsNullOrWhiteSpace(repoProfile))
@@ -99,6 +169,12 @@ public sealed class ReviewAgentSettings
         if (string.IsNullOrWhiteSpace(groupKey) || Cli.GroupProfiles.Count == 0)
             return null;
         var key = groupKey.Trim();
+        if (Cli.GroupProfiles.TryGetValue(key, out var routed) && !string.IsNullOrWhiteSpace(routed))
+            return routed.Trim();
+        // GitHub #143: a group split off by its model (security@cheap) takes its base key's row.
+        var at = key.IndexOf('@');
+        if (at > 0)
+            key = key[..at];
         if (Cli.GroupProfiles.TryGetValue(key, out var exact) && !string.IsNullOrWhiteSpace(exact))
             return exact.Trim();
         var dash = key.LastIndexOf('-');
@@ -163,9 +239,13 @@ public sealed class ReviewAgentCliSettings
     /// <summary>The program to run: <c>claude</c> on the PATH, or a full path to the executable.</summary>
     public string Command { get; set; } = "claude";
 
-    /// <summary>The <c>--model</c> per group tier; a tier with no row takes <see cref="DefaultModel"/>.</summary>
+    /// <summary>
+    /// The <c>--model</c> per group tier; a tier with no row takes the nearest more capable tier's row (GitHub #143), else
+    /// <see cref="DefaultModel"/>.
+    /// </summary>
     public Dictionary<string, string> Models { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["cheap"] = "haiku",
         ["deep"] = "opus",
         ["standard"] = "sonnet",
     };
@@ -220,14 +300,39 @@ public sealed class ReviewAgentCliSettings
     /// The model for <paramref name="profile"/> and <paramref name="tier"/>: claude-code uses <see cref="ModelFor(string?)"/>
     /// unless its row names models; another profile uses its row, else empty (the CLI's own default model).
     /// </summary>
-    public string ModelFor(ReviewCliProfile profile, string? tier)
+    public string ModelFor(ReviewCliProfile profile, string? tier) =>
+        ResolveModel(profile, tier, string.IsNullOrWhiteSpace(tier) ? [] : [tier]).Value;
+
+    /// <summary>
+    /// GitHub #143: the model for <paramref name="profile"/> and <paramref name="tier"/>. Each tier of <paramref name="ladder"/>
+    /// (the tier, then the more capable ones) is tried in the profile's row, then the row's default; for claude-code then each
+    /// tier in <see cref="Models"/>, then <see cref="DefaultModel"/>; another profile with nothing configured is empty (the
+    /// CLI's own default). <see cref="ReviewTierResolution{T}.Tier"/> is the tier whose row answered, null for a default.
+    /// </summary>
+    public ReviewTierResolution<string> ResolveModel(ReviewCliProfile profile, string? tier, IReadOnlyList<string> ladder)
     {
         Profiles.TryGetValue(profile.Name, out var row);
-        if (row is not null && tier is not null && row.Models.TryGetValue(tier, out var model) && !string.IsNullOrWhiteSpace(model))
-            return model.Trim();
-        if (row is not null && !string.IsNullOrWhiteSpace(row.DefaultModel))
-            return row.DefaultModel.Trim();
-        return profile.Name == ReviewCliProfiles.ClaudeCodeName ? ModelFor(tier) : "";
+        if (row is not null)
+        {
+            foreach (var candidate in ladder)
+            {
+                if (row.Models.TryGetValue(candidate, out var model) && !string.IsNullOrWhiteSpace(model))
+                    return new(model.Trim(), candidate, tier);
+            }
+
+            if (!string.IsNullOrWhiteSpace(row.DefaultModel))
+                return new(row.DefaultModel.Trim(), null, tier);
+        }
+
+        if (profile.Name != ReviewCliProfiles.ClaudeCodeName)
+            return new("", null, tier);
+        foreach (var candidate in ladder)
+        {
+            if (Models.TryGetValue(candidate, out var model) && !string.IsNullOrWhiteSpace(model))
+                return new(model.Trim(), candidate, tier);
+        }
+
+        return new(DefaultModel, null, tier);
     }
 }
 
@@ -244,7 +349,11 @@ public sealed class ReviewCliProfileSettings
     public string? DefaultModel { get; set; }
 }
 
-/// <summary>Where a reviewer's CLI profile came from (GitHub #120), most specific first.</summary>
+/// <summary>
+/// Where a reviewer's CLI profile came from (GitHub #120). Precedence, most specific first: the run, <see cref="Model"/>
+/// (GitHub #143: the group's checks chose it in front matter or in folder or category settings), the group row, the repo row,
+/// the instance, the default.
+/// </summary>
 public enum ReviewCliProfileSource
 {
     Run,
@@ -252,6 +361,19 @@ public enum ReviewCliProfileSource
     Repo,
     Instance,
     Default,
+    Model,
+}
+
+/// <summary>
+/// GitHub #143: what a tier resolved to. <see cref="Tier"/> is the tier whose row answered (null when a default did) and
+/// <see cref="Requested"/> the tier asked for; <see cref="FellBack"/> is true when a more capable tier's row stood in.
+/// </summary>
+public sealed record ReviewTierResolution<T>(T Value, string? Tier, string? Requested)
+{
+    public bool FellBack => Tier is not null && Requested is not null && !string.Equals(Tier, Requested.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary><c>cheap -> standard</c> when it fell back, else null.</summary>
+    public string? FallbackNote => FellBack ? $"{Requested} -> {Tier}" : null;
 }
 
 /// <summary>One repo's project: by id or by name, with the local checkout to branch from when the project has none.</summary>

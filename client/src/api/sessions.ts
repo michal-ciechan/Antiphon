@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { boardKeys } from './boards'
 import { apiDelete, apiGet, apiPost } from './client'
 
@@ -182,6 +183,30 @@ export function useSessionCommands(sessionId: string, enabled: boolean) {
     enabled,
     staleTime: 10_000,
     gcTime: 60_000,
+  })
+}
+
+/**
+ * GitHub #147: one session's stored transcript rows as an OTLP trace (`GET /api/sessions/{id}/transcript/trace`, trace
+ * id = session id). `content=true` adds the redacted, capped text. OTLP cannot show open spans, so the live tail stays
+ * on SignalR; this is a snapshot, refetched on demand.
+ */
+export async function getSessionTranscriptTrace(sessionId: string, content: boolean) {
+  const params = new URLSearchParams({ format: 'otlp' })
+  if (content) params.set('content', 'true')
+  return apiGet<OpenTelemetryDocument>(`/sessions/${encodeURIComponent(sessionId)}/transcript/trace?${params.toString()}`)
+}
+
+export const sessionTraceKeys = {
+  trace: (sessionId: string, content: boolean) => ['session', sessionId, 'transcriptTrace', content] as const,
+}
+
+export function useSessionTranscriptTrace(sessionId: string, content: boolean, enabled: boolean) {
+  return useQuery({
+    queryKey: sessionTraceKeys.trace(sessionId, content),
+    queryFn: () => getSessionTranscriptTrace(sessionId, content),
+    enabled: enabled && !!sessionId,
+    placeholderData: keepPreviousData,
   })
 }
 
