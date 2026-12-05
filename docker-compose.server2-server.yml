@@ -88,6 +88,7 @@ services:
       Git__WorktreeBasePath: /work/worktrees
       AgentSessions__SessionLogPath: /runner-state/session-runner
       ZombieCensus__SessionLogPath: /runner-state/session-runner
+      WorkspaceDiskAlarm__AlertStateDirectory: /state
       Serilog__LogPath: /state/logs
       DataProtection__KeyRingPath: /state/keyring
       DataProtection__KeyProtection__Mode: X509Certificate

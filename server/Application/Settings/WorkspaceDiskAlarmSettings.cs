@@ -17,6 +17,9 @@ public sealed class WorkspaceDiskAlarmSettings
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>Writable server directory for pending disk crossings and their threshold state.</summary>
+    public string AlertStateDirectory { get; set; } = "logs";
+
     /// <summary>The row raises at this used percentage or above (integer compare, S-7). 50..99.</summary>
     public int UsedPercent { get; set; } = 85;
 

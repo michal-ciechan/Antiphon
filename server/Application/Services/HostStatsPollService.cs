@@ -13,6 +13,9 @@ namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
 public sealed class HostStatsPollService : BackgroundService
 {
+    private const int DiskAlertAttemptsPerTick = 16;
+    private const string DiskAlertStateFile = "workspace-disk-alerts.json";
+
     private readonly ISessionRunnerDirectory _directory;
     private readonly HostStatsCache _cache;
     private readonly IHostStatsAntiphonCounters _counters;
@@ -26,6 +29,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
     private readonly string? _diskAlertStatePath;
+    private readonly string? _legacyDiskAlertStatePath;
     private bool _diskAlertStateLoaded;
     private bool _diskAlertStateDirty;
     private sealed record DiskThresholdState(AlertSeverity? Severity, bool AtWarningPercent);
@@ -33,7 +37,7 @@ public sealed class HostStatsPollService : BackgroundService
     private sealed record DiskAlertState(Dictionary<Guid, AlertRaise> Pending, DiskVolumeState[] Volumes, string[] Outages);
 
     private readonly Dictionary<(string Runner, string Volume), DiskThresholdState> _diskAlerts = [];
-    private readonly Dictionary<Guid, AlertRaise> _pendingDiskAlerts = [];
+    private readonly Queue<(Guid Id, AlertRaise Raise)> _pendingDiskAlerts = new();
     private readonly HashSet<string> _diskTelemetryOutages = new(StringComparer.Ordinal);
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
@@ -41,7 +45,7 @@ public sealed class HostStatsPollService : BackgroundService
         TimeProvider time, ILogger<HostStatsPollService> logger,
         IOptions<DelegationSettings>? delegation = null, HostLoadCounterCache? historyCounters = null,
         WorkspaceDiskPressure? diskPressure = null, IServiceScopeFactory? scopes = null,
-        IOptions<AgentSessionSettings>? sessions = null)
+        IOptions<AgentSessionSettings>? sessions = null, IOptions<WorkspaceDiskAlarmSettings>? diskSettings = null)
     {
         _directory = directory;
         _cache = cache;
@@ -54,8 +58,10 @@ public sealed class HostStatsPollService : BackgroundService
         _historyCounters = historyCounters;
         _diskPressure = diskPressure;
         _scopes = scopes;
+        if (diskSettings is not null)
+            _diskAlertStatePath = Path.Combine(diskSettings.Value.AlertStateDirectory, DiskAlertStateFile);
         if (sessions is not null)
-            _diskAlertStatePath = Path.Combine(sessions.Value.SessionLogPath, "workspace-disk-alerts.json");
+            _legacyDiskAlertStatePath = Path.Combine(sessions.Value.SessionLogPath, DiskAlertStateFile);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -150,15 +156,21 @@ public sealed class HostStatsPollService : BackgroundService
 
         // Preserve the crossing before sending it to alert storage, which may be down.
         await SaveDiskAlertStateAsync(ct);
-        // Each pending crossing keeps its own payload and ID, even after recovery or a
-        // new crossing of the same threshold. Intake can persist before acknowledging.
-        foreach (var (crossing, alert) in _pendingDiskAlerts.OrderByDescending(entry => entry.Value.Severity).ToArray())
+        // Rotate failed deliveries behind the rest of the queue. Each crossing keeps its ID
+        // because intake can persist it before acknowledging.
+        for (var remaining = Math.Min(_pendingDiskAlerts.Count, DiskAlertAttemptsPerTick); remaining > 0; remaining--)
         {
+            var pending = _pendingDiskAlerts.Peek();
             await using var scope = _scopes.CreateAsyncScope();
-            if (await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(crossing, alert, ct))
+            var accepted = await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(pending.Id, pending.Raise, ct);
+            _pendingDiskAlerts.Dequeue();
+            if (accepted)
             {
-                _pendingDiskAlerts.Remove(crossing);
                 _diskAlertStateDirty = true;
+            }
+            else
+            {
+                _pendingDiskAlerts.Enqueue(pending);
             }
         }
         await SaveDiskAlertStateAsync(ct);
@@ -170,17 +182,22 @@ public sealed class HostStatsPollService : BackgroundService
             return true;
         try
         {
-            await using var file = File.OpenRead(_diskAlertStatePath);
-            var state = await JsonSerializer.DeserializeAsync<DiskAlertState>(file, cancellationToken: ct);
-            if (state is not { Pending: not null, Volumes: not null, Outages: not null })
-                throw new JsonException("Incomplete workspace disk alert state.");
-            foreach (var (id, raise) in state.Pending)
-                _pendingDiskAlerts.Add(id, raise);
-            foreach (var volume in state.Volumes)
-                _diskAlerts.Add((volume.Runner, volume.Volume), volume.Threshold);
-            _diskTelemetryOutages.UnionWith(state.Outages);
+            var state = await ReadDiskAlertStateAsync(_diskAlertStatePath, ct);
+            if (state is null && _legacyDiskAlertStatePath is { } legacy && File.Exists(legacy))
+            {
+                // Native installations could persist state in the old runner-log directory.
+                state = await ReadDiskAlertStateAsync(legacy, ct);
+                _diskAlertStateDirty = state is not null;
+            }
+            if (state is not null)
+            {
+                foreach (var (id, raise) in state.Pending)
+                    _pendingDiskAlerts.Enqueue((id, raise));
+                foreach (var volume in state.Volumes)
+                    _diskAlerts[(volume.Runner, volume.Volume)] = volume.Threshold;
+                _diskTelemetryOutages.UnionWith(state.Outages);
+            }
         }
-        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.LogWarning(ex, "Workspace disk alert state could not be read");
@@ -190,6 +207,21 @@ public sealed class HostStatsPollService : BackgroundService
         return true;
     }
 
+    private static async Task<DiskAlertState?> ReadDiskAlertStateAsync(string path, CancellationToken ct)
+    {
+        try
+        {
+            await using var file = File.OpenRead(path);
+            var state = await JsonSerializer.DeserializeAsync<DiskAlertState>(file, cancellationToken: ct);
+            return state is { Pending: not null, Volumes: not null, Outages: not null }
+                ? state : throw new JsonException("Incomplete workspace disk alert state.");
+        }
+        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
     private async Task SaveDiskAlertStateAsync(CancellationToken ct)
     {
         if (!_diskAlertStateDirty || _diskAlertStatePath is null)
@@ -197,7 +229,7 @@ public sealed class HostStatsPollService : BackgroundService
         var temporary = _diskAlertStatePath + ".tmp";
         try
         {
-            var state = new DiskAlertState(_pendingDiskAlerts,
+            var state = new DiskAlertState(_pendingDiskAlerts.ToDictionary(entry => entry.Id, entry => entry.Raise),
                 _diskAlerts.Select(entry => new DiskVolumeState(entry.Key.Runner, entry.Key.Volume, entry.Value)).ToArray(),
                 _diskTelemetryOutages.ToArray());
             Directory.CreateDirectory(Path.GetDirectoryName(_diskAlertStatePath)!);
@@ -227,10 +259,10 @@ public sealed class HostStatsPollService : BackgroundService
             return;
         _diskAlertStateDirty = true;
         _logger.LogWarning("Runner {RunnerId} disk telemetry unavailable for admission ({Reason})", id, warning);
-        _pendingDiskAlerts.Add(Guid.NewGuid(), new AlertRaise(
+        _pendingDiskAlerts.Enqueue((Guid.NewGuid(), new AlertRaise(
             AlertSeverity.Warning, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk telemetry is unavailable",
             $"Disk admission fails open for volumes without a fresh reading ({warning}).",
-            $"workspace-disk-telemetry:{id}"));
+            $"workspace-disk-telemetry:{id}")));
     }
 
     private void ObserveDiskThresholds(string id, WorkspaceDiskPressure.Reading reading)
@@ -265,10 +297,10 @@ public sealed class HostStatsPollService : BackgroundService
             var holdDetail = _diskPressure?.AdmissionRefusal(id) is not null
                 ? " Fresh launches were held on this runner at the time of this reading."
                 : string.Empty;
-            _pendingDiskAlerts.Add(Guid.NewGuid(), new AlertRaise(
+            _pendingDiskAlerts.Enqueue((Guid.NewGuid(), new AlertRaise(
                 level, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
                 $"{disk.Path} has {free} free ({percent}).{holdDetail}",
-                $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{level}"));
+                $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{level}")));
         }
     }
 
