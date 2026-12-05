@@ -33,6 +33,7 @@ public sealed class C1677DiskAlarmTests
     public void C2126_partial_sample_cannot_release_the_affected_volume()
     {
         var world = new World();
+        world.Settings.HoldFreeGiB = 30;
         world.Record(Server2, ("/work", 29 * GiB, 200 * GiB));
         var pressure = new WorkspaceDiskPressure(world.Cache!, Options.Create(world.Settings), world.Clock);
         pressure.Read(Server2, retainStaleHold: true)!.Hold.ShouldBeTrue();
