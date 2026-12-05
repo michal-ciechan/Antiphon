@@ -21,6 +21,7 @@ public sealed partial class LandDeliveryFixture
     public Guid ReviewTaskId { get; private set; }
     public Guid HeldReviewQueueId { get; private set; }
     public string ReviewReportText { get; private set; } = "";
+    internal Func<bool?>? ReadReviewChildExited { get; init; }
 
     // The API writes enums as names; the default reader expects numbers.
     private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web)
@@ -222,7 +223,7 @@ public sealed partial class LandDeliveryFixture
             reportHeld = File.Exists(Path.Combine(Root, "review-report-hold.held")),
             reportReleased = File.Exists(Path.Combine(Root, "review-report-hold.release")),
             childPid = _child?.Id,
-            childExited = _child?.HasExited,
+            childExited = ReadReviewChildExited?.Invoke() ?? _child?.HasExited,
         };
         var completionScanCount = CountReviewObservations("completion-scan");
         var notificationScanCount = CountReviewObservations("notification-scan");

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using Antiphon.E2E.Fixtures;
@@ -7,6 +8,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.TestSupport;
+using Antiphon.Tests.TestHelpers;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -48,6 +50,54 @@ public class LandDeliveryFixtureProbeTests
             timeout.InnerException.ShouldBeOfType<TimeoutException>().Message.ShouldBe("queue-committed-before-wakeup");
         }
         finally { Directory.Delete(f.Root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Missing_review_wakeup_barrier_diagnostics_preserve_timeout_when_child_status_throws()
+    {
+        const string cut = "queue-committed-before-wakeup";
+        const string privateDetail = "fixture-private-child-status-detail";
+        await using var f = new LandDeliveryFixture
+        {
+            ReadReviewChildExited = () => throw new Win32Exception(privateDetail),
+        };
+
+        var timeout = await Should.ThrowAsync<TimeoutException>(() => f.AssertReviewHeldAsync(cut, seconds: 0));
+
+        timeout.Message.ShouldStartWith(cut);
+        timeout.Message.ShouldContain("diagnostics unavailable: Win32Exception");
+        timeout.Message.ShouldNotContain(privateDetail);
+        timeout.InnerException.ShouldBeOfType<TimeoutException>().Message.ShouldBe(cut);
+    }
+
+    [Test]
+    public async Task Missing_review_wakeup_barrier_diagnostics_limit_observations_and_message()
+    {
+        const string cut = "queue-committed-before-wakeup";
+        await using var f = new LandDeliveryFixture();
+        Directory.CreateDirectory(f.Root);
+        var longName = new string('\u754c', 65);
+        try
+        {
+            foreach (var boundary in new[] { "completion-scan", "notification-scan", "queue-existing-key", "wakeup-dropped-completion-schedule" })
+            {
+                for (var i = 0; i < 40; i++)
+                    File.WriteAllText(Path.Combine(f.Root, $"{boundary}-{longName}-{i}.observation.json"), "{}");
+            }
+
+            var timeout = await Should.ThrowAsync<TimeoutException>(() => f.AssertReviewHeldAsync(cut, seconds: 0));
+
+            timeout.Message.ShouldStartWith(cut);
+            timeout.Message.ShouldContain("message truncated");
+            timeout.Message.Length.ShouldBeLessThanOrEqualTo(4096);
+            timeout.Message.ShouldContain("\"completionScanCount\":33");
+            timeout.Message.ShouldContain("\"notificationScanCount\":33");
+            timeout.Message.ShouldContain("\"queueRelinkCount\":33");
+            timeout.Message.ShouldContain("\"droppedScheduleCount\":33");
+            timeout.Message.ShouldContain("completion-scan-");
+            timeout.InnerException.ShouldBeOfType<TimeoutException>().Message.ShouldBe(cut);
+        }
+        finally { ReadOnlyDirectory.Delete(f.Root); }
     }
 
     [Test]
