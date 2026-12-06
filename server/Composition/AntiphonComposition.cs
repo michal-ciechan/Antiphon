@@ -1142,6 +1142,7 @@ internal static class AntiphonComposition
         builder.Services.AddTransient<Antiphon.Server.Infrastructure.Agents.KeepSixReminderJob>();
         // CARD-0082 S3: idle auto-compact sweep. Singleton because the in-memory per-session attempt
         // stamp has to survive the supervisor hosted service's per-tick scope.
+        builder.Services.AddScoped<IContextCompactionStore, ContextCompactionStore>();
         builder.Services.AddSingleton<ContextCompactionService>();
         // CARD-0334 S2: idle-boundary relaunch when standing instructions drifted. Singleton for
         // the same reason as compaction — the in-memory per-agent cooldown stamp has to survive

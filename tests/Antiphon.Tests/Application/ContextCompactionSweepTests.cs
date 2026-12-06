@@ -484,10 +484,10 @@ public class ContextCompactionSweepTests
     private static async Task<List<Guid>> EligibleSessionIdsAsync()
     {
         await using var db = CreateContext();
-        return await ContextCompactionService
-            .WhereEligibleForContextWindow(db.AgentSessions.AsNoTracking())
+        return (await new ContextCompactionStore(db)
+                .ListRunningSessionsAsync(ContextCompactionService.ContextWindowEligibleKinds, CancellationToken.None))
             .Select(s => s.Id)
-            .ToListAsync();
+            .ToList();
     }
 
     private static async Task<Guid> SeedRunningSessionAsync(BridgeQueueHarness h, AgentKind kind)

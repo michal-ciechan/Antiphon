@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,6 +29,9 @@ namespace Antiphon.Server.Application.Services;
 /// (the CARD-0041 auto-boundary rule exists because ending a turn mid-turn is wrong). A wedged
 /// working session is <c>TaskProgressStalled</c>'s business. The <c>IdleMinutes</c> and
 /// <c>working=false</c> gates do not move.</para>
+///
+/// <para>CARD-1729 Phase 9: each step resolves <see cref="IContextCompactionStore"/> (and, for an owner's incident,
+/// <see cref="IUnitOfWork"/>) from the same scope it opened for the context before.</para>
 /// </summary>
 public sealed class ContextCompactionService
 {
@@ -99,18 +101,6 @@ public sealed class ContextCompactionService
     }
 
     /// <summary>
-    /// Running sessions whose context-window contract is Supported or Degraded. The filter is
-    /// an EF-translatable <c>IN</c> over <see cref="ContextWindowEligibleKinds"/> so Unknown
-    /// and Unsupported kinds never leave the database.
-    /// </summary>
-    internal static IQueryable<AgentSession> WhereEligibleForContextWindow(
-        IQueryable<AgentSession> sessions)
-    {
-        var eligible = ContextWindowEligibleKinds;
-        return sessions.Where(s => s.Status == SessionStatus.Running && eligible.Contains(s.AgentKind));
-    }
-
-    /// <summary>
     /// Scan running sessions whose context-window contract is Supported or Degraded; enqueue at
     /// most one compact per eligible session. Returns how many sessions this pass actually
     /// enqueued for. Other sessions may ride along on a shared database — callers must not
@@ -122,18 +112,16 @@ public sealed class ContextCompactionService
         Dictionary<Guid, Agent> owners = [];
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var rows = await WhereEligibleForContextWindow(db.AgentSessions.AsNoTracking())
-                .Select(s => new { s.Id, s.EffectiveModelId, s.AgentKind })
-                .ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<IContextCompactionStore>();
+            // Running sessions whose context-window contract is Supported or Degraded: an IN over
+            // ContextWindowEligibleKinds, so Unknown and Unsupported kinds never leave the database.
+            var rows = await store.ListRunningSessionsAsync(ContextWindowEligibleKinds, ct);
             sessions = rows.Select(s => (s.Id, s.EffectiveModelId, s.AgentKind)).ToList();
             if (sessions.Count == 0)
                 return 0;
 
             var idTexts = sessions.Select(s => s.Item1.ToString("D")).ToList();
-            var claimed = await db.Agents.AsNoTracking()
-                .Where(a => a.PersistentSessionId != null && idTexts.Contains(a.PersistentSessionId))
-                .ToListAsync(ct);
+            var claimed = await store.ListClaimingAgentsAsync(idTexts, ct);
             owners = new Dictionary<Guid, Agent>();
             foreach (var agent in claimed)
             {
@@ -224,40 +212,22 @@ public sealed class ContextCompactionService
     {
         _ = pullFirst;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IContextCompactionStore>();
 
-        var stillRunning = await db.AgentSessions.AsNoTracking()
-            .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct);
+        var stillRunning = await store.IsRunningAsync(sessionId, ct);
         if (!stillRunning)
             return false;
 
-        if (await HasOpenSupervisionCompactAsync(db, sessionId, now, ct))
+        if (await HasOpenSupervisionCompactAsync(store, sessionId, now, ct))
             return false;
 
-        var rows = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .Select(t => new
-            {
-                t.Sequence,
-                t.Kind,
-                t.Text,
-                t.InputTokens,
-                t.OutputTokens,
-                t.CacheReadTokens,
-                t.CacheCreationTokens,
-                t.Model,
-                t.IsApiError,
-                t.ModelCalls,
-                t.Timestamp,
-                t.CreatedAt,
-            })
-            .ToListAsync(ct);
+        var rows = await store.ListTranscriptRowsAsync(sessionId, ct);
 
         // Zero transcript rows: unknown on both idle and fullness. Bind-failed sessions skip.
         if (rows.Count == 0)
             return false;
 
-        if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+        if (await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct))
             return false;
 
         var newest = rows.Max(r => r.Timestamp ?? r.CreatedAt);
@@ -299,73 +269,44 @@ public sealed class ContextCompactionService
         Guid sessionId, Agent? owner, DateTime now, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IContextCompactionStore>();
         var cutoff = now - TimeSpan.FromMinutes(_settings.BoundaryTimeoutMinutes);
 
-        var timedOut = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.Supervision
-                && m.Status == QueuedMessageStatus.Sent
-                && m.SentAt != null
-                && m.SentAt < cutoff)
-            .OrderBy(m => m.SentAt)
-            .ToListAsync(ct);
+        var timedOut = await store.ListTimedOutSupervisionMessagesAsync(sessionId, cutoff, ct);
         if (timedOut.Count == 0)
             return;
 
-        var alreadyRaised = await HasAutoCompactFailedSinceAsync(db, sessionId, timedOut[0].SentAt!.Value, ct);
+        var alreadyRaised = await HasAutoCompactFailedSinceAsync(store, sessionId, timedOut[0].SentAt!.Value, ct);
         if (alreadyRaised)
             return;
 
         var floor = timedOut.Min(m => m.LastDeliveryBaselineSequence ?? 0);
-        var boundaryLanded = await db.TranscriptEntries.AsNoTracking()
-            .AnyAsync(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.CompactBoundary
-                && t.Text != null
-                && t.Text.Contains(TranscriptKinds.ManualCompactMarker)
-                && t.Sequence > floor, ct);
+        var boundaryLanded = await store.HasManualCompactBoundaryAfterAsync(sessionId, floor, ct);
         if (boundaryLanded)
             return;
 
         var message =
             $"Idle auto-compact on session {sessionId:D} was submitted at {timedOut[0].SentAt:u} "
             + $"but no (manual) CompactBoundary appeared within {_settings.BoundaryTimeoutMinutes} minutes.";
-        await RaiseAutoCompactFailedAsync(scope, db, sessionId, owner, message, "BoundaryTimeout", ct);
+        await RaiseAutoCompactFailedAsync(scope, sessionId, owner, message, "BoundaryTimeout", ct);
     }
 
     private async Task<bool> HasOpenSupervisionCompactAsync(
-        AppDbContext db, Guid sessionId, DateTime now, CancellationToken ct)
+        IContextCompactionStore store, Guid sessionId, DateTime now, CancellationToken ct)
     {
         // A Pending row is in flight (or waiting for the idle path). A Sent row still inside
         // the boundary-timeout window may yet land a CompactBoundary. Older Sent rows have
         // either succeeded (cooldown from the boundary) or timed out (incident already raised).
         var sentCutoff = now - TimeSpan.FromMinutes(_settings.BoundaryTimeoutMinutes);
-        return await db.SessionQueuedMessages.AsNoTracking()
-            .AnyAsync(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.Supervision
-                && (m.Status == QueuedMessageStatus.Pending
-                    || (m.Status == QueuedMessageStatus.Sent
-                        && m.SentAt != null
-                        && m.SentAt >= sentCutoff)), ct);
+        return await store.HasOpenSupervisionMessageAsync(sessionId, sentCutoff, ct);
     }
 
-    private static async Task<bool> HasAutoCompactFailedSinceAsync(
-        AppDbContext db, Guid sessionId, DateTime sinceUtc, CancellationToken ct)
-    {
-        if (await db.AgentIncidents.AsNoTracking()
-            .AnyAsync(i => i.SessionId == sessionId
-                && i.Kind == AgentIncidentKind.AutoCompactFailed
-                && i.CreatedAt >= sinceUtc, ct))
-            return true;
-
-        var key = AutoCompactFailedDedupKey(sessionId);
-        return await db.Alerts.AsNoTracking()
-            .AnyAsync(a => a.SessionId == sessionId && a.DedupKey == key && a.CreatedAt >= sinceUtc, ct);
-    }
+    private static Task<bool> HasAutoCompactFailedSinceAsync(
+        IContextCompactionStore store, Guid sessionId, DateTime sinceUtc, CancellationToken ct) =>
+        store.HasAutoCompactFailedSinceAsync(sessionId, AutoCompactFailedDedupKey(sessionId), sinceUtc, ct);
 
     private async Task RaiseAutoCompactFailedAsync(
         IServiceScope scope,
-        AppDbContext db,
         Guid sessionId,
         Agent? owner,
         string message,
@@ -383,7 +324,7 @@ public sealed class ContextCompactionService
                 message,
                 failureReason: failureReason,
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
             return;
         }
 
@@ -441,6 +382,14 @@ public sealed class ContextCompactionService
         return trimmed.Length == CompactCommandName.Length
             || char.IsWhiteSpace(trimmed[CompactCommandName.Length]);
     }
+
+    /// <summary>
+    /// CARD-1729 Phase 9: the tag-safe <c>file.member</c> caller the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from this file's <c>IsEligibleFromStoreAsync</c>.
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 
     private bool RecentlyAttempted(Guid sessionId, DateTime now) =>
         _attempts.TryGetValue(sessionId, out var at) && now - at < AttemptStampTtl;

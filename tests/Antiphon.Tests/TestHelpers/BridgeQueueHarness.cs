@@ -269,6 +269,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        // CARD-1729 Phase 9: the idle auto-compact sweep resolves its store from each scope it opens.
+        services.TryAddScoped<IContextCompactionStore, ContextCompactionStore>();
         // CARD-1729 Phase 9: the runtime's compaction note reads the instructions population through this store.
         services.TryAddScoped<IOrchestratorInstructionsStore, OrchestratorInstructionsStore>();
         services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
