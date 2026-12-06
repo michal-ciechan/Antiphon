@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -394,6 +395,7 @@ public class HomeTaskServiceIntegrationTests
                     npgsql.SetPostgresVersion(16, 0);
                 }));
             services.AddSingleton(TimeProvider.System);
+            services.AddScoped<IHomeTaskStore, HomeTaskStore>();
             services.AddScoped<HomeTaskService>();
             services.AddLogging();
 
