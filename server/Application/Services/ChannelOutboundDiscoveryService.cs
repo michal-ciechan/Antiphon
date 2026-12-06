@@ -1,7 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -10,6 +8,8 @@ namespace Antiphon.Server.Application.Services;
 /// Fair, bounded historical source discovery in the existing outbound hosted loop. Cursors
 /// are hints only: a fresh process wraps from the beginning and committed sources dedupe capture.
 /// Sources and open roots have independent budgets so idle history cannot starve tails.
+/// CARD-1729 Phase 9: each tick reads its pages through the <see cref="IChannelOutboundDiscoveryStore"/> of the scope
+/// it opens.
 /// </summary>
 public sealed class ChannelOutboundDiscoveryService(
     IServiceScopeFactory scopes, ChannelReplyDispatcher dispatcher,
@@ -33,17 +33,12 @@ public sealed class ChannelOutboundDiscoveryService(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IChannelOutboundDiscoveryStore>();
             RootsExaminedLastTick = 0;
             var examined = 0;
             for (var page = 0; page < settings.Value.MaximumPages; page++)
             {
-                var query = ChannelOutboundEvidence.DiscoverySources(db).AsNoTracking();
-                if (_afterCreatedAt is DateTime after)
-                    query = query.Where(m => m.CreatedAt > after
-                        || m.CreatedAt == after && m.Id.CompareTo(_afterId) > 0);
-                var sources = await query.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
-                    .Take(settings.Value.PageSize).ToListAsync(ct);
+                var sources = await store.ListSourcesAsync(_afterCreatedAt, _afterId, settings.Value.PageSize, ct);
                 if (sources.Count == 0)
                 {
                     _afterCreatedAt = null;
@@ -69,14 +64,7 @@ public sealed class ChannelOutboundDiscoveryService(
             }
             for (var page = 0; page < settings.Value.MaximumPages; page++)
             {
-                var rootsQuery = db.ChannelOutboundDeliveries.AsNoTracking().Where(d =>
-                    d.CaptureJson != null && d.RootDeliveryId == null && d.ReservedThroughSequence != null
-                    && d.TailClosedAt == null && (d.SendKind == "main" || d.SendKind == "machine"));
-                if (_afterRootCreatedAt is DateTime afterRoot)
-                    rootsQuery = rootsQuery.Where(d => d.CreatedAt > afterRoot
-                        || d.CreatedAt == afterRoot && d.Id.CompareTo(_afterRootId) > 0);
-                var roots = await rootsQuery.OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
-                    .Take(settings.Value.PageSize).ToListAsync(ct);
+                var roots = await store.ListOpenRootsAsync(_afterRootCreatedAt, _afterRootId, settings.Value.PageSize, ct);
                 if (roots.Count == 0)
                 {
                     _afterRootCreatedAt = null;
