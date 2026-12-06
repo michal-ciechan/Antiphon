@@ -32,7 +32,7 @@ public sealed class CapabilityScriptTests
     private const string OtherId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
     private const string ThirdId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
     private const string Collection = "/api/delegation-capabilities";
-    private const string StoreLockFile = ".capability-store.lock";
+    private const string StoreLockFile = ".capability-script-cap.dpapi.lock";
 
     [Test]
     [Arguments("oversized")]
@@ -167,11 +167,12 @@ public sealed class CapabilityScriptTests
         using var rotateOrigin = LoopbackHttpStub.Start(
             (Collection, ActiveGrant(name, fixture.Root)),
             ("/rotate", new LoopbackHttpStub.Response(200, Issued(rotated, name, fixture.Root))));
-        var rotate = await fixture.RunAsync(rotateOrigin, "rotate", "--name", name);
+        var rotate = await fixture.RunAsync(rotateOrigin, "rotate", "--name", "SCRIPT-CAP");
         rotate.Exit.ShouldBe(0, "the staged Windows CLI must replace the DPAPI blob");
         fixture.AssertSafeOutput(rotate, issued, rotated);
         rotate.Output.ShouldContain("Rotated capability 'script-cap' stored at " + blob);
         AssertNativeBlob(blob, rotated);
+        Directory.EnumerateFiles(fixture.Store, "*.lock").Select(Path.GetFileName).ToArray().ShouldBe(new[] { StoreLockFile });
 
         var requests = rotateOrigin.RequestHeaders;
         requests.Count.ShouldBe(2);
@@ -199,7 +200,7 @@ public sealed class CapabilityScriptTests
         using var fixture = new AdminCliFixture();
         var grant = Metadata("script-cap", fixture.Root);
         var revoked = Metadata("script-cap", fixture.Root, revokedAt: DateTimeOffset.UtcNow.AddMinutes(-1));
-        using var revoke = LoopbackHttpStub.Start(($"/{Id}", grant), ($"/{Id}/revoke", revoked));
+        using var revoke = LoopbackHttpStub.Start(($"/{Id}", revoked), ($"/{Id}/revoke", revoked));
         var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
         run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
         revoke.RequestHeaders.Count.ShouldBe(2);
@@ -207,13 +208,15 @@ public sealed class CapabilityScriptTests
         AssertRequest(revoke.RequestHeaders[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
         fixture.AssertSafeOutput(run);
 
-        using var lookup = LoopbackHttpStub.Start((Collection, ActiveGrant("script-cap", fixture.Root)), ($"/{Id}/revoke", revoked));
+        using var lookup = LoopbackHttpStub.Start((Collection, "[" + grant + "]"),
+            ($"/{Id}/revoke", revoked), ($"/{Id}", revoked));
         var byName = await fixture.RunAsync(lookup, "revoke", "--name", "script-cap");
         byName.Exit.ShouldBe(0);
         var requests = lookup.RequestHeaders;
-        requests.Count.ShouldBe(2);
+        requests.Count.ShouldBe(3);
         AssertRequest(requests[0], "GET " + Collection, null);
         AssertRequest(requests[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
+        AssertRequest(requests[2], $"GET {Collection}/{Id}", null);
 
         File.Delete(fixture.OperatorPath);
         using var listOrigin = LoopbackHttpStub.Start((Collection, ActiveGrant("script-cap", fixture.Root)));
@@ -451,14 +454,22 @@ public sealed class CapabilityScriptTests
             "before-creation" => "2026-09-01T00:00:00Z",
             _ => null,
         };
-        var http = new RecordingOperatorHttp(call => call.Method == "GET" ? new(200, grant) : new(200, response.ToJsonString()));
+        var receipt = response.ToJsonString();
+        var posted = false;
+        var http = new RecordingOperatorHttp(call =>
+        {
+            if (call.Method == "POST")
+            {
+                posted = true;
+                return new(200, receipt);
+            }
+            return new(200, posted && state is ("past" or "before-creation") ? receipt : grant);
+        });
         var run = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
 
         fixture.AssertSafeOutput(run);
-        run.Exit.ShouldBe(1, "the CLI must refuse to confirm an unproven revocation");
-        run.Output.ShouldBeEmpty();
-        run.Error.ShouldContain("server did not report the grant revoked");
-        http.Calls.Count(call => call.Method == "POST").ShouldBe(1);
+        AssertRevokeUnconfirmed(run);
+        http.Calls.Select(call => call.Method).ShouldBe(["GET", "POST", "GET"]);
     }
 
     [Test]
@@ -475,10 +486,47 @@ public sealed class CapabilityScriptTests
         var result = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
 
         fixture.AssertSafeOutput(result);
-        result.Exit.ShouldBe(1, "a timestamp before the observed active state is not confirmation of revocation");
-        result.Output.ShouldBeEmpty();
-        result.Error.ShouldContain("server did not report the grant revoked");
-        http.Calls.Count(call => call.Method == "POST").ShouldBe(1);
+        AssertRevokeUnconfirmed(result);
+        http.Calls.Select(call => call.Method).ShouldBe(["GET", "POST", "GET"]);
+    }
+
+    [Test]
+    [Arguments("unreadable")]
+    [Arguments("wrong-id")]
+    [Arguments("wrong-name")]
+    public void Revoke_refuses_an_unreadable_or_mismatched_confirmation(string variant)
+    {
+        using var fixture = new AdminCliFixture();
+        const string name = "script-cap";
+        var canary = NewCanary();
+        var revokedAt = DateTimeOffset.UtcNow;
+        var active = Metadata(name, fixture.Root);
+        var receipt = Metadata(name, fixture.Root, revokedAt: revokedAt);
+        var confirmation = variant switch
+        {
+            "unreadable" => new NightlyReportHttpResponse(503, JsonSerializer.Serialize(new { detail = canary })),
+            "wrong-id" => new NightlyReportHttpResponse(200, Metadata(name, fixture.Root, OtherId, revokedAt)),
+            _ => new NightlyReportHttpResponse(200, Metadata("other-cap", fixture.Root, revokedAt: revokedAt)),
+        };
+        var posted = false;
+        var http = new RecordingOperatorHttp(call =>
+        {
+            if (call.Method == "POST")
+            {
+                posted = true;
+                return new(200, receipt);
+            }
+            return posted ? confirmation : new(200, active);
+        });
+
+        var result = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
+
+        fixture.AssertSafeOutput(result, canary);
+        AssertRevokeUnconfirmed(result);
+        http.Calls.Select(call => (call.Method, call.Path)).ShouldBe([
+            ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"), ("GET", Collection + "/" + Id),
+        ]);
+        http.Calls[2].Headers.ShouldBeEmpty();
     }
 
     [Test]
@@ -516,10 +564,7 @@ public sealed class CapabilityScriptTests
         }
         else
         {
-            result.Output.ShouldBeEmpty();
-            result.Error.ShouldContain("could not confirm", Case.Insensitive);
-            result.Error.ShouldContain("may still be active", Case.Insensitive);
-            result.Error.ShouldContain("capability list");
+            AssertRevokeUnconfirmed(result);
         }
         http.Calls.Select(call => (call.Method, call.Path)).ShouldBe([
             ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"), ("GET", Collection + "/" + Id),
@@ -674,8 +719,8 @@ public sealed class CapabilityScriptTests
         finally
         {
             releaseIssue.Set();
-            await first;
-            if (second is not null) await second;
+            if (second is null) await first;
+            else await Task.WhenAll(first, second);
         }
 
         fixture.AssertSafeOutput(first.Result, firstBearer, secondBearer);
@@ -740,8 +785,8 @@ public sealed class CapabilityScriptTests
         finally
         {
             releaseIssue.Set();
-            await issue;
-            if (rotate is not null) await rotate;
+            if (rotate is null) await issue;
+            else await Task.WhenAll(issue, rotate);
         }
 
         fixture.AssertSafeOutput(issue.Result, issued, rotated);
@@ -756,20 +801,27 @@ public sealed class CapabilityScriptTests
     [Test]
     public void Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused()
     {
-        var http = new RecordingOperatorHttp(call => new(200, Metadata("gone", "/test",
-            revokedAt: call.Method == "POST" ? DateTimeOffset.UtcNow : null)));
+        DateTimeOffset? revokedAt = null;
+        var http = new RecordingOperatorHttp(call =>
+        {
+            if (call.Method == "POST") revokedAt = DateTimeOffset.UtcNow;
+            return new(200, Metadata("gone", "/test", revokedAt: revokedAt));
+        });
         var revoke = Run(http, "unused", null, "revoke", "--id", Id);
         revoke.Exit.ShouldBe(0, revoke.Error);
         revoke.Output.Trim().ShouldBe("Revoked capability 'gone'");
         http.Calls.Select(call => (call.Method, call.Path)).ShouldBe([
-            ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"),
+            ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"), ("GET", Collection + "/" + Id),
         ]);
         http.Calls[0].Headers.ShouldBeEmpty();
+        http.Calls[2].Headers.ShouldBeEmpty();
 
         var historical = Metadata("gone", "/test", revokedAt: DateTimeOffset.UtcNow.AddDays(-1));
-        var repeat = Run(new RecordingOperatorHttp(_ => new(200, historical)), "unused", null, "revoke", "--id", Id);
+        var repeatHttp = new RecordingOperatorHttp(_ => new(200, historical));
+        var repeat = Run(repeatHttp, "unused", null, "revoke", "--id", Id);
         repeat.Exit.ShouldBe(0);
         repeat.Output.Trim().ShouldBe("Revoked capability 'gone'");
+        repeatHttp.Calls.Select(call => call.Method).ShouldBe(["GET", "POST"]);
 
         var rows = new RecordingOperatorHttp(_ => new(200, "[" + Metadata("twin", "/test") + "," + Metadata("twin", "/test", OtherId) + "]"));
         var ambiguous = Run(rows, "unused", null, "revoke", "--name", "twin");
@@ -821,6 +873,13 @@ public sealed class CapabilityScriptTests
         (antiphonHeaders.Length == 1 && antiphonHeaders[0].StartsWith(OperatorApi.OperatorTokenHeader + ":", StringComparison.OrdinalIgnoreCase)
             && antiphonHeaders[0][(antiphonHeaders[0].IndexOf(':') + 1)..].Trim() == operatorToken)
             .ShouldBeTrue("POST must send only the credential read from the operator file");
+    }
+
+    private static void AssertRevokeUnconfirmed(BoardCommandRun.Result result)
+    {
+        result.Exit.ShouldBe(1, "the CLI must refuse to confirm an unproven revocation");
+        result.Output.ShouldBeEmpty();
+        result.Error.Trim().ShouldBe("Could not confirm the revoke. The grant may still be active. Check the grant with capability list before retrying.");
     }
 
     private static string ActiveGrant(string name, string root) => "[" + Metadata(name, root) + "]";

@@ -111,13 +111,12 @@ namespace Antiphon.Nightly
         private const string MissingCredential = "Operator credential file is unavailable or unsafe. Set ANTIPHON_OPERATOR_TOKEN_FILE to the absolute local path of the owner-private file for this server (4 KiB maximum).";
         private const string RefusedCredential = "Operator credential was refused. Verify ANTIPHON_API and refresh the operator credential file from the server.";
         private const string CheckGrant = "Check the grant with capability list before retrying.";
+        private const string RevokeUnconfirmed = "Could not confirm the revoke. The grant may still be active. " + CheckGrant;
         private const string RecoverBearer = "Check the grant with capability list, then rotate or revoke it to recover.";
         private const string InvalidStoreName = "Capability name is invalid for the DPAPI store.";
         private const string StoreCollision = "Capability name collides with an installed DPAPI filename.";
 
         private static readonly DateTimeOffset EarliestRevocation = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        // Allow five minutes of client/server clock skew around an active lookup and the revoke response.
-        private static readonly TimeSpan RevocationClockSkew = TimeSpan.FromMinutes(5);
 
         private sealed record Grant(string Id, string Name, string[] Roots, DateTimeOffset? CreatedAt, DateTimeOffset? RevokedAt, bool Rotated)
         {
@@ -181,7 +180,7 @@ namespace Antiphon.Nightly
                     var body = new JsonObject { ["name"] = name, ["roots"] = new JsonArray(options.Roots.Select(root => (JsonNode)JsonValue.Create(root)).ToArray()) };
                     if (!string.IsNullOrWhiteSpace(options.BoardId)) body["boardId"] = options.BoardId;
                     if (!string.IsNullOrWhiteSpace(options.ProjectId)) body["projectId"] = options.ProjectId;
-                    using var publication = AcquireStoreLock(host, files, options.Store);
+                    using var publication = AcquireDestinationLock(host, files, options.Store, name);
                     if (publication == null || !CheckDestination(host, files, options.Store, name)) return 1;
                     if (!Send(http, options.Api, options.Verb, "POST", Collection, headers, OperatorApi.Json(body), out answer, out failure)) return BoardCli.Refuse(host, failure);
                     var issued = ReadGrant(answer.Payload);
@@ -195,39 +194,54 @@ namespace Antiphon.Nightly
                     host.Out.WriteLine("Roots: " + string.Join(", ", options.Roots));
                     return 0;
                 }
-                default:
+                case "rotate":
                 {
-                    var target = ResolveTarget(options, host, http);
-                    if (target == null) return 1;
-                    var lookupObservedAt = DateTimeOffset.UtcNow;
-                    var rotating = options.Verb == "rotate";
-                    if (rotating && !IsStoreName(target.Name)) return BoardCli.Refuse(host, InvalidStoreName);
-                    using var publication = rotating ? AcquireStoreLock(host, files, options.Store) : null;
-                    if (rotating && (publication == null || !CheckDestination(host, files, options.Store, target.Name))) return 1;
-                    var route = Collection + "/" + target.Id + "/" + options.Verb;
-                    if (!Send(http, options.Api, options.Verb, "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var result = ReadGrant(answer.Payload);
-                    if (result == null || !string.Equals(result.Id, target.Id, StringComparison.Ordinal)
-                        || !string.Equals(result.Name, target.Name, StringComparison.Ordinal))
-                        return BoardCli.Refuse(host, "Capability " + options.Verb + " returned invalid data. "
-                            + (options.Verb == "revoke" ? CheckGrant : RecoverBearer));
-                    if (options.Verb == "revoke")
-                    {
-                        if (result.RevokedAt is not { } revokedAt || revokedAt < EarliestRevocation
-                            || revokedAt < result.CreatedAt || revokedAt < target.CreatedAt
-                            || (!target.Revoked && revokedAt < lookupObservedAt - RevocationClockSkew)
-                            || revokedAt > DateTimeOffset.UtcNow + RevocationClockSkew)
-                            return BoardCli.Refuse(host, "The server did not report the grant revoked. " + CheckGrant);
-                        host.Out.WriteLine("Revoked capability '" + target.Name + "'");
-                        return 0;
-                    }
+                    var byId = !string.IsNullOrWhiteSpace(options.Id);
+                    var target = byId ? ResolveTarget(options, host, http) : null;
+                    if (byId && target == null) return 1;
+                    var name = byId ? target.Name : options.Name;
+                    if (!IsStoreName(name)) return BoardCli.Refuse(host, InvalidStoreName);
+                    using var publication = AcquireDestinationLock(host, files, options.Store, name);
+                    if (publication == null) return 1;
+                    target ??= ResolveTarget(options, host, http);
+                    if (target == null || !CheckDestination(host, files, options.Store, target.Name)) return 1;
+                    var route = Collection + "/" + target.Id + "/rotate";
+                    if (!Send(http, options.Api, "rotate", "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
+                    if (!MatchesTarget(ReadGrant(answer.Payload), target))
+                        return BoardCli.Refuse(host, "Capability rotate returned invalid data. " + RecoverBearer);
                     var path = Store(host, files, options.Store, target.Name, StringProperty(answer.Payload, "token"), protect);
                     if (path == null) return 1;
                     host.Out.WriteLine("Rotated capability '" + target.Name + "' stored at " + path);
                     return 0;
                 }
+                default:
+                {
+                    var target = ResolveTarget(options, host, http);
+                    if (target == null) return 1;
+                    var route = Collection + "/" + target.Id;
+                    if (!Send(http, options.Api, "revoke", "POST", route + "/revoke", headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
+                    var confirmed = ReadGrant(answer.Payload);
+                    if (!MatchesTarget(confirmed, target))
+                        return BoardCli.Refuse(host, "Capability revoke returned invalid data. " + CheckGrant);
+                    if (!target.Revoked)
+                    {
+                        if (!Send(http, options.Api, "revoke confirmation", "GET", route, null, null, out answer, out _))
+                            return BoardCli.Refuse(host, RevokeUnconfirmed);
+                        confirmed = ReadGrant(answer.Payload);
+                        if (!MatchesTarget(confirmed, target)) return BoardCli.Refuse(host, RevokeUnconfirmed);
+                    }
+                    if (confirmed.RevokedAt is not { } revokedAt || revokedAt < EarliestRevocation
+                        || revokedAt < confirmed.CreatedAt || revokedAt < target.CreatedAt)
+                        return BoardCli.Refuse(host, RevokeUnconfirmed);
+                    host.Out.WriteLine("Revoked capability '" + target.Name + "'");
+                    return 0;
+                }
             }
         }
+
+        private static bool MatchesTarget(Grant actual, Grant target) => actual != null
+            && string.Equals(actual.Id, target.Id, StringComparison.Ordinal)
+            && string.Equals(actual.Name, target.Name, StringComparison.Ordinal);
 
         private static bool Send(NightlyReportHttp http, string api, string action, string method, string route,
             IReadOnlyDictionary<string, string> headers, string body, out Reply answer, out string failure)
@@ -484,14 +498,17 @@ namespace Antiphon.Nightly
             .Select(Path.GetFileName).Any(existing => string.Equals(existing, filename, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(existing, filename, StringComparison.Ordinal));
 
-        private static Stream AcquireStoreLock(NightlyHost host, IFileSystem files, string store)
+        /// <summary>
+        /// Lock the full store path and case-folded blob name. Issue and rotation by name can both derive this
+        /// key before HTTP because the blob is named after the grant, and name lookup ignores case.
+        /// Keep the empty lock file after close so each contender opens the same file.
+        /// </summary>
+        private static Stream AcquireDestinationLock(NightlyHost host, IFileSystem files, string store, string name)
         {
             try
             {
                 files.Directory.CreateDirectory(store);
-                // Issue learns its grant ID from POST, so both writers use one lock per store.
-                // Keep the lock file after close so all contenders serialize on one file.
-                var path = Path.Combine(store, ".capability-store.lock");
+                var path = Path.GetFullPath(Path.Combine(store, ".capability-" + name.ToLowerInvariant() + ".dpapi.lock"));
                 var elapsed = Stopwatch.StartNew();
                 while (true)
                 {
@@ -503,7 +520,7 @@ namespace Antiphon.Nightly
                     {
                         if (elapsed.Elapsed >= TimeSpan.FromSeconds(5))
                         {
-                            host.Error.WriteLine("Could not acquire the capability store lock within 5 seconds.");
+                            host.Error.WriteLine("Could not acquire the capability destination lock within 5 seconds.");
                             return null;
                         }
                         Thread.Sleep(50);
@@ -512,7 +529,7 @@ namespace Antiphon.Nightly
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                host.Error.WriteLine("Could not open the capability store lock.");
+                host.Error.WriteLine("Could not open the capability destination lock.");
             }
             return null;
         }
