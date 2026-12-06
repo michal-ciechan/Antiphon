@@ -1,6 +1,12 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -9,12 +15,202 @@ namespace Antiphon.Tests.Review;
 /// <summary>
 /// GitHub #142: the deterministic file-conventions step. Each config source (.gitattributes, .editorconfig, .yamllint), their
 /// precedence, inference from sibling files, the LF to CRLF flip that is always reported, final newline, trailing whitespace
-/// and indentation on added lines only, the anchor line, the severity settings, and the node's place on every path. Pure:
-/// no code host, no model.
+/// and indentation on added lines only, the anchor line, the severity settings, and the node's place on every path.
+/// Also exercises the production step with base and head blobs from an in-memory code host.
 /// </summary>
 [Category("Unit")]
 public class ReviewFileConventionsTests
 {
+    private const string FilePath = "tenants/web/values.yaml";
+    private const string LfRule = "[*.yaml]\nend_of_line = lf\n";
+    private const string FinalNewlineRule = "[*.yaml]\ninsert_final_newline = true\n";
+    private const string NoFinalNewlineRule = "[*.yaml]\ninsert_final_newline = false\n";
+    private const string LfBase = "image:\n  tag: 7.1.275\n";
+    private const string LfHead = "image:\n  tag: 7.1.287\n";
+    private const string CrlfBase = "image:\r\n  tag: 7.1.275\r\n";
+    private const string CrlfHead = "image:\r\n  tag: 7.1.287\r\n";
+    private static readonly CodeHostChangedFile Modified = new(FilePath, CodeHostFileStatus.Modified, 1, 1);
+
+    [Test]
+    public async Task Existing_crlf_under_an_lf_rule_is_not_a_finding_after_a_content_edit()
+    {
+        var output = await CheckAsync(Modified, CrlfBase, CrlfHead, LfRule);
+
+        output.Findings.Select(finding => finding.Check).ShouldBeEmpty("CRLF was already present at base");
+    }
+
+    [Test]
+    public async Task Existing_missing_final_newline_is_not_a_finding_after_a_content_edit()
+    {
+        var output = await CheckAsync(Modified, LfBase.TrimEnd('\n'), LfHead.TrimEnd('\n'), FinalNewlineRule);
+
+        output.Findings.Select(finding => finding.Check).ShouldBeEmpty("the final newline was already missing at base");
+    }
+
+    [Test]
+    public async Task Existing_final_newline_under_a_no_newline_rule_is_not_a_finding_after_a_content_edit()
+    {
+        var output = await CheckAsync(Modified, LfBase, LfHead, NoFinalNewlineRule);
+
+        output.Findings.Select(finding => finding.Check).ShouldBeEmpty("the unwanted final newline was already present at base");
+    }
+
+    [Test]
+    public async Task Added_crlf_under_an_lf_rule_is_a_finding()
+    {
+        var output = await CheckAsync(new(FilePath, CodeHostFileStatus.Added, 2, 0), null, CrlfHead, LfRule);
+
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.File, finding.Line).ShouldBe(("file-conventions/line-endings", FilePath, 1));
+        finding.Title.ShouldBe("Line endings do not match the repository standard");
+    }
+
+    [Test]
+    public async Task A_conforming_file_rewritten_to_crlf_is_a_finding_under_an_lf_rule()
+    {
+        var output = await CheckAsync(Modified, LfBase, CrlfHead, LfRule);
+
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.File, finding.Line).ShouldBe(("file-conventions/line-endings", FilePath, 1));
+        finding.Title.ShouldBe("Line endings changed LF -> CRLF");
+        finding.Body.ShouldContain("the repository standard is LF");
+    }
+
+    [Test]
+    public async Task A_new_wrong_terminator_is_a_finding_even_without_a_baseline_line_ending_style()
+    {
+        var output = await CheckAsync(Modified, "tag: 7.1.275", "tag: 7.1.287\r\n", LfRule);
+
+        output.Findings.ShouldHaveSingleItem().Check.ShouldBe("file-conventions/line-endings");
+    }
+
+    [Test]
+    public async Task Removing_a_required_final_newline_is_a_finding()
+    {
+        var output = await CheckAsync(Modified, LfBase, LfHead.TrimEnd('\n'), FinalNewlineRule);
+
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.File, finding.Line).ShouldBe(("file-conventions/final-newline", FilePath, 2));
+        finding.Title.ShouldBe("No newline at end of file");
+    }
+
+    [Test]
+    public async Task Adding_a_prohibited_final_newline_is_a_finding()
+    {
+        var output = await CheckAsync(Modified, LfBase.TrimEnd('\n'), LfHead, NoFinalNewlineRule);
+
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.File, finding.Line).ShouldBe(("file-conventions/final-newline", FilePath, 2));
+        finding.Title.ShouldBe("Newline at end of file");
+    }
+
+    [Test]
+    public async Task Correcting_crlf_to_lf_under_an_lf_rule_has_no_convention_finding()
+    {
+        var output = await CheckAsync(Modified, CrlfBase, LfBase, LfRule);
+
+        output.Findings.Select(finding => finding.Check).ShouldBeEmpty("the line-ending rewrite brings the file into compliance");
+    }
+
+    [Test]
+    public void A_corrective_line_ending_rewrite_with_an_allowed_tag_bump_still_requires_normal_review()
+    {
+        var rule = new ReviewSimpleChangeRule { Id = "tag-bump", Files = ["tenants/**/values.yaml"], AllowedKeys = ["image.tag"] };
+        var verdict = ReviewSimpleChange.Evaluate([new(FilePath, true, CrlfBase, LfHead)], [rule]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("line endings changed CRLF -> LF");
+    }
+
+    [Test]
+    public async Task Binary_attributes_skip_a_file_matching_the_editorconfig_rules()
+    {
+        var output = await CheckAsync(Modified, LfBase, CrlfHead, LfRule, gitAttributes: "*.yaml binary\n");
+
+        output.Findings.ShouldBeEmpty();
+        output.Summary.ShouldContain("1 skipped");
+    }
+
+    [Test]
+    public async Task An_empty_head_has_no_finding_even_with_explicit_rules()
+    {
+        var output = await CheckAsync(Modified, LfBase, "", "[*.yaml]\nend_of_line = lf\ninsert_final_newline = true\n");
+
+        output.Findings.ShouldBeEmpty();
+        output.Summary.ShouldStartWith("No file-convention findings in 1 files");
+    }
+
+    [Test]
+    public async Task A_rename_uses_the_previous_path_to_find_the_inherited_violation()
+    {
+        var renamed = new CodeHostChangedFile(FilePath, CodeHostFileStatus.Renamed, 1, 1, "tenants/web/old-values.yaml");
+        var output = await CheckAsync(renamed, CrlfBase, CrlfHead, LfRule);
+
+        output.Findings.Select(finding => finding.Check).ShouldBeEmpty("the CRLF base blob lives at the previous path");
+    }
+
+    [Test]
+    public async Task A_rename_checks_the_original_blob_against_the_destination_rule()
+    {
+        var renamed = new CodeHostChangedFile(FilePath, CodeHostFileStatus.Renamed, 1, 1, "tenants/web/old-values.yaml");
+        const string editorConfig = "[old-values.yaml]\nend_of_line = crlf\n[values.yaml]\nend_of_line = lf\n";
+        var output = await CheckAsync(renamed, "tag: 7.1.275", "tag: 7.1.287\r\n", editorConfig);
+
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.File).ShouldBe(("file-conventions/line-endings", FilePath));
+        finding.Body.ShouldContain(".editorconfig [values.yaml]");
+    }
+
+    [Test]
+    public async Task A_deleted_file_is_not_read_or_reported()
+    {
+        var reads = new List<string>();
+        var output = await CheckAsync(new(FilePath, CodeHostFileStatus.Deleted, 0, 2), CrlfBase, null, LfRule, reads: reads);
+
+        output.Findings.ShouldBeEmpty();
+        reads.ShouldNotContain(FilePath);
+    }
+
+    private static async Task<ReviewerOutput> CheckAsync(CodeHostChangedFile file, string? before, string? after,
+        string editorConfig, string? gitAttributes = null, List<string>? reads = null)
+    {
+        var baseSha = new string('a', 40);
+        var headSha = new string('b', 40);
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { CanReadFiles = true };
+        host.Open(1, "Bump the web image tag", "dana", baseSha, headSha, [file], "");
+        host.FileContents[(baseSha, ".editorconfig")] = editorConfig;
+        if (gitAttributes is not null)
+            host.FileContents[(baseSha, ".gitattributes")] = gitAttributes;
+        if (before is not null)
+            host.FileContents[(baseSha, file.PreviousPath ?? file.Path)] = before;
+        if (after is not null)
+            host.FileContents[(headSha, file.Path)] = after;
+        if (reads is not null)
+        {
+            host.ReadFailure = path =>
+            {
+                reads.Add(path);
+                return null;
+            };
+        }
+
+        var hosts = new ReviewCodeHostSettings();
+        hosts.ApplyDefaults();
+        using var services = new ServiceCollection()
+            .AddSingleton(Options.Create(new ReviewPolicySettings { FileConventions = new() { InferenceSamples = 0 } }))
+            .AddSingleton(new CodeHostRouter([host], Options.Create(hosts)))
+            .BuildServiceProvider();
+        var workflow = ReviewWorkflowYaml.LoadDefault();
+        var run = new ReviewRun { Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1 } };
+        var iteration = new ReviewIteration { Iteration = 1, BaseSha = baseSha, HeadSha = headSha };
+        var walk = new ReviewWalk(services, null!, run, iteration, workflow, TimeProvider.System);
+
+        var result = await ReviewFileConventions.CheckAsync(walk, workflow.Node("conventions").ShouldNotBeNull(), new(), CancellationToken.None);
+        result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+        return result.Output.ShouldBeOfType<ReviewerOutput>();
+    }
+
     [Test]
     public void Raw_lines_keep_their_terminators_and_the_style_reads_them()
     {
