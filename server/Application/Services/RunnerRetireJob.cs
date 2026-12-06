@@ -1,12 +1,15 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
 using Hangfire;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
+/// <summary>
+/// The recurring idle-retirement pass. CARD-1729 Phase 9: each pass resolves <see cref="IRunnerRetireStore"/> and
+/// <see cref="IUnitOfWork"/> from its own scope, as it resolved the context before.
+/// </summary>
 public sealed class RunnerRetireJob(
     IServiceScopeFactory scopes,
     ISessionRunnerDirectory directory,
@@ -20,8 +23,8 @@ public sealed class RunnerRetireJob(
     public async Task<int> RunAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await new RunnerRetireService(new RunnerRetireStore(db), new EfUnitOfWork(db), directory, settings.Value, time, logger)
-            .RunAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IRunnerRetireStore>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        return await new RunnerRetireService(store, unitOfWork, directory, settings.Value, time, logger).RunAsync(ct);
     }
 }

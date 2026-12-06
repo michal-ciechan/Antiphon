@@ -132,7 +132,11 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         if (connectionString is not null)
+        {
             builder.Services.AddScoped<IRunnerStateStore, DbRunnerStateStore>();
+            // CARD-1729 Phase 9: RunnerRetireJob resolves its store from each pass's scope.
+            builder.Services.AddScoped<IRunnerRetireStore, RunnerRetireStore>();
+        }
         else
             builder.Services.AddSingleton<IRunnerStateStore, MemoryRunnerStateStore>();
         builder.Services.AddScoped<RunnerStateService>();
