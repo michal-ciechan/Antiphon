@@ -1,10 +1,11 @@
-import { Alert, Anchor, Button, Code, Group, Loader, NumberInput, Paper, Stack, Table, Tabs, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Code, Group, Loader, NumberInput, Paper, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type TriggerRepository, type TriggerRuleScope } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerExplanation, type TriggerRepository, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
+import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
-import { decidingRule, isLiveReview, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery } from './useTriggerPolicy'
+import { decidingRule, isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery } from './useTriggerPolicy'
 
 export function triggerRuleLink(scope: TriggerRuleScope, key: string) {
   return `/reviews/rules/${scope}?${new URLSearchParams({ key })}`
@@ -25,21 +26,54 @@ function ExplainPr({ repo }: { repo: string }) {
         <Button size="xs" type="submit" loading={explain.isPending} disabled={!isLiveReview() || typeof pr !== 'number' || pr < 1}>Explain PR</Button>
       </Group>
       {explain.error && <Alert color="red">{triggerError(explain.error)}</Alert>}
-      {result && (
-        <>
-          <Text size="sm"><strong>{result.result}</strong> · {result.reason}</Text>
-          <Table.ScrollContainer minWidth={370}>
-            <Table fz="sm">
-              <Table.Thead><Table.Tr>{['Field', 'Value', 'Scope', 'Source'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
-              <Table.Tbody>{Object.entries(result.provenance).map(([field, origin]) => (
-                <Table.Tr key={field}>
-                  <Table.Td>{field}</Table.Td><Table.Td>{triggerValue(result.effective[field as keyof typeof result.effective])}</Table.Td>
-                  <Table.Td>{origin.scope} {origin.displayName ?? origin.key}</Table.Td><Table.Td>{origin.source}</Table.Td>
-                </Table.Tr>
-              ))}</Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        </>
+      {result && <TriggerExplanationDetails result={result} />}
+    </Stack>
+  )
+}
+
+export function TriggerExplanationDetails({ result }: { result: TriggerExplanation }) {
+  const userRule = result.contributions?.find((rule) => rule.origin.scope.toLowerCase() === 'user')
+  const userFields = Object.keys(result.locks ?? {}).filter((field) =>
+    result.provenance[field as keyof TriggerRuleSettings]?.scope.toLowerCase() === 'user')
+  return (
+    <Stack gap="xs">
+      <Text size="sm"><strong>{result.result}</strong> · {result.reason}</Text>
+      <Table.ScrollContainer minWidth={500}>
+        <Table fz="sm">
+          <Table.Thead><Table.Tr>{['Field', 'Value', 'Scope', 'Source', 'Lock'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
+          <Table.Tbody>{Object.entries(result.provenance).map(([field, origin]) => {
+            const key = field as keyof TriggerRuleSettings
+            const lock = result.locks?.[key]
+            return (
+              <Table.Tr key={field}>
+                <Table.Td>{field}</Table.Td>
+                <Table.Td>{triggerValue(result.effective[key])}</Table.Td>
+                <Table.Td>{origin.scope} {origin.displayName ?? origin.key}</Table.Td>
+                <Table.Td>{origin.source}</Table.Td>
+                <Table.Td>{lock ? ruleOrigin(lock) : '—'}</Table.Td>
+              </Table.Tr>
+            )
+          })}</Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      {result.blocked?.map(({ field, lock, attempt }) => (
+        <Text size="sm" key={JSON.stringify([field, lock, attempt])}>
+          {field} · {attempt ? `Blocked ${ruleOrigin(attempt)}` : 'Skip requires a reason'} · Locked by {ruleOrigin(lock)}
+        </Text>
+      ))}
+      {!!result.conflicts?.length && (
+        <Stack gap={4}>
+          <Title order={5}>Team rule conflicts</Title>
+          {result.conflicts.map(({ field, firstTeam, secondTeam, winner }) => (
+            <Text size="sm" key={JSON.stringify([field, firstTeam, secondTeam])}>
+              {field} · {firstTeam} and {secondTeam} · Winner {winner}
+            </Text>
+          ))}
+        </Stack>
+      )}
+      {!!result.overrides?.length && <TriggerOverridesTable overrides={result.overrides} />}
+      {!!userFields.length && userRule?.settings.reason && (
+        <Text size="sm">User override by {userRule.updatedBy ?? userRule.origin.key} · {userFields.join(', ')} · {userRule.settings.reason}</Text>
       )}
     </Stack>
   )
@@ -61,6 +95,51 @@ function RepoDetails({ repo }: { repo: TriggerRepository }) {
         </Text>
       ))}
       <ExplainPr repo={repo.fullName} />
+    </Stack>
+  )
+}
+
+export function teamRuleLink(team: string) {
+  return `/reviews/teams/${team.split('/').map(encodeURIComponent).join('/')}`
+}
+
+function LayerTeamEditor({ repo }: { repo: TriggerRepository }) {
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  const explicit = repo.layerTeamSource === 'explicit'
+  const save = useMutation({
+    mutationFn: (team: string | null) => reviewTriggerApi.setLayerTeam(repo.repositoryId, team),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: triggerQueries })
+      setDraft(null)
+    },
+  })
+  return (
+    <Stack gap="xs" mt="xs">
+      <Text size="sm">
+        Layer team{' '}
+        {repo.layerTeam
+          ? <Anchor component={Link} to={teamRuleLink(repo.layerTeam)}>{repo.layerTeam}</Anchor>
+          : 'None'}
+        {repo.layerTeamSource && ` · ${explicit ? 'Explicit' : repo.layerTeamSource}`}
+      </Text>
+      {draft === null ? (
+        <Button w="fit-content" size="xs" variant="subtle" disabled={!isLiveReview()}
+          onClick={() => setDraft(explicit ? repo.layerTeam ?? '' : '')}>Edit layer team</Button>
+      ) : (
+        <Group component="form" align="flex-end" onSubmit={(event) => {
+          event.preventDefault()
+          if (!save.isPending) save.mutate(draft.trim() || null)
+        }}>
+          <TextInput size="xs" label={`Layer team for ${repo.fullName}`} placeholder="org/team"
+            description="Leave blank to use CODEOWNERS." value={draft} disabled={save.isPending}
+            onChange={(event) => setDraft(event.currentTarget.value)} />
+          <Button size="xs" type="submit" loading={save.isPending}>Save layer team</Button>
+          <Button size="xs" variant="default" disabled={save.isPending}
+            onClick={() => { setDraft(null); save.reset() }}>Cancel</Button>
+        </Group>
+      )}
+      {save.error && <Alert color="red">{triggerError(save.error)}</Alert>}
     </Stack>
   )
 }
@@ -94,6 +173,7 @@ function RepoRow({ repo, enrolled }: { repo: TriggerRepository; enrolled: boolea
           )}
         </Group>
       </Group>
+      <LayerTeamEditor repo={repo} />
       {enrollment.error && <Alert mt="xs" color="red">{triggerError(enrollment.error)}</Alert>}
       {expanded && <RepoDetails repo={repo} />}
     </Paper>

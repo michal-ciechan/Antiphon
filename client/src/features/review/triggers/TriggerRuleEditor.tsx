@@ -1,8 +1,8 @@
-import { Alert, Button, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Checkbox, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Text, TextInput, Textarea, Title } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { reviewTriggerApi, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
-import { isLiveReview, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery, useTriggerRule } from './useTriggerPolicy'
+import { isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery, useTriggerRule } from './useTriggerPolicy'
 
 interface RuleField {
   key: keyof TriggerRuleSettings
@@ -17,6 +17,7 @@ const fields: RuleField[] = [
   { key: 'updateDebounceSeconds', label: 'Update debounce (seconds)', type: 'number' },
   { key: 'includeDrafts', label: 'Include drafts', type: 'boolean' },
   { key: 'baseBranches', label: 'Base branches', type: 'list' },
+  { key: 'allowSkipLabel', label: 'Allow skip label', type: 'boolean' },
   { key: 'skipLabels', label: 'Skip labels', type: 'list' },
   { key: 'optInLabel', label: 'Opt-in label' },
   { key: 'includePaths', label: 'Include paths', type: 'list' },
@@ -87,6 +88,9 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
 }) {
   const visibleFields = fields.filter(({ key }) => scope === 'instance' || key !== 'commandsOnUnenrolledRepos')
   const [draft, setDraft] = useState<Partial<Record<keyof TriggerRuleSettings, string | null>>>({})
+  const [locks, setLocks] = useState(() => rule?.settings.lockedFields ?? [])
+  const [appliesTo, setAppliesTo] = useState(rule?.settings.appliesTo ?? '')
+  const [reason, setReason] = useState(rule?.settings.reason ?? '')
   const client = useQueryClient()
   const configured = rule?.origin.source === 'configuration'
   const save = useMutation({
@@ -101,16 +105,46 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   })
   const disabled = configured || !isLiveReview() || save.isPending
 
+  const alias = rule?.settings.requireLabel?.trim()
+  function fieldValue(key: RuleField['key']) {
+    const pending = draft[key]
+    if (pending !== undefined) return pending
+    const raw = alias && key === 'start' ? 'Label' : alias && key === 'optInLabel' ? alias : rule?.settings[key]
+    return raw == null ? null : Array.isArray(raw) ? raw.join(', ') : String(raw)
+  }
+
+  const hasValue = (field: RuleField) => {
+    const value = fieldValue(field.key)
+    return value !== null && (field.type === 'list' || value.trim() !== '')
+  }
+  const reasonRequired = scope === 'user' && (
+    visibleFields.some((field) => inherited.locks?.[field.key] && hasValue(field))
+    || /^A reason is required to override /i.test(save.error ? triggerError(save.error) : '')
+  )
+  const saveDisabled = disabled || (reasonRequired && !reason.trim())
+
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (disabled) return
+    if (saveDisabled) return
     const settings = { ...rule?.settings }
+    if (alias && (draft.start !== undefined || draft.optInLabel !== undefined)) {
+      delete settings.requireLabel
+      settings.start = 'Label'
+      settings.optInLabel = alias
+    }
     for (const field of visibleFields) {
-      const value = draft[field.key]
-      if (value === undefined) continue
+      if (draft[field.key] === undefined) continue
+      const value = fieldValue(field.key)
       if (value === null || (field.type !== 'list' && value.trim() === '')) delete settings[field.key]
       else Object.assign(settings, { [field.key]: toSetting(field, value) })
     }
+    const lockedFields = visibleFields.filter((field) => locks.includes(field.key) && hasValue(field)).map(({ key }) => key)
+    if (lockedFields.length) settings.lockedFields = lockedFields
+    else delete settings.lockedFields
+    if (scope === 'team' && appliesTo === 'authors') settings.appliesTo = appliesTo
+    else delete settings.appliesTo
+    if (scope === 'user' && reason.trim()) settings.reason = reason.trim()
+    else delete settings.reason
     save.mutate(settings)
   }
 
@@ -120,38 +154,63 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
         {configured && <Alert>Configuration supplies this rule. Change it in the server configuration.</Alert>}
         {save.error && <Alert color="red">{triggerError(save.error)}</Alert>}
         {save.isSuccess && <Text size="sm" role="status">Rule updated.</Text>}
+        {scope === 'team' && (
+          <NativeSelect label="Applies to" description="Author rules also apply when this is the repository’s layer team."
+            disabled={disabled} value={appliesTo}
+            data={[{ value: '', label: 'Layer team' }, { value: 'authors', label: 'Authors' }]}
+            onChange={(event) => setAppliesTo(event.currentTarget.value)} />
+        )}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           {visibleFields.map((field) => {
             const { key, label, type } = field
-            const alias = rule?.settings.requireLabel?.trim()
-            const raw = alias && key === 'start' ? 'Label' : alias && key === 'optInLabel' ? alias : rule?.settings[key]
-            const value = draft[key] !== undefined ? draft[key] : raw == null ? null : Array.isArray(raw) ? raw.join(', ') : String(raw)
+            const value = fieldValue(key)
+            const lockOrigin = inherited.locks?.[key]
+            const lock = lockOrigin?.scope.toLowerCase() === scope ? undefined : lockOrigin
+            const fieldDisabled = disabled || (!!lock && scope !== 'user')
             const origin = inherited.provenance[key]
-            const description = value === null
-              ? `Inherited: ${triggerValue(inherited.effective[key])}${origin ? ` from ${origin.scope} ${origin.displayName ?? origin.key} (${origin.source})` : ''}`
-              : 'Set by this rule'
-            const onChange = (next: string | null) => setDraft((previous) => ({ ...previous, [key]: next }))
+            const description = lock
+              ? `Locked by ${ruleOrigin(lock)} · ${triggerValue(inherited.effective[key])}`
+              : value === null
+                ? `Inherited: ${triggerValue(inherited.effective[key])}${origin ? ` from ${origin.scope} ${origin.displayName ?? origin.key} (${origin.source})` : ''}`
+                : 'Set by this rule'
+            const onChange = (next: string | null) => {
+              if (save.error) save.reset()
+              if (next === null) setLocks((previous) => previous.filter((field) => field !== key))
+              setDraft((previous) => ({ ...previous, [key]: next }))
+            }
             const choices = type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : field.choices ?? []
             return (
-              <Group key={key} align="flex-end" wrap="nowrap" gap="xs">
-                {choices.length ? (
-                  <NativeSelect flex={1} label={label} description={description} disabled={disabled}
-                    data={[{ value: '', label: 'Inherit' }, ...choices]} value={value ?? ''}
-                    onChange={(event) => onChange(event.currentTarget.value || null)} />
-                ) : (
-                  <TextInput flex={1} label={label} description={description} disabled={disabled} value={value ?? ''}
-                    type={type === 'number' ? 'number' : 'text'} min={type === 'number' ? 0 : undefined}
-                    placeholder={type === 'list' ? 'Comma-separated values' : undefined}
-                    onChange={(event) => onChange(event.currentTarget.value)} />
+              <Stack key={key} gap="xs">
+                <Group align="flex-end" wrap="nowrap" gap="xs">
+                  {choices.length ? (
+                    <NativeSelect flex={1} label={label} description={description} disabled={fieldDisabled}
+                      data={[{ value: '', label: 'Inherit' }, ...choices]} value={value ?? ''}
+                      onChange={(event) => onChange(event.currentTarget.value || null)} />
+                  ) : (
+                    <TextInput flex={1} label={label} description={description} disabled={fieldDisabled} value={value ?? ''}
+                      type={type === 'number' ? 'number' : 'text'} min={type === 'number' ? 0 : undefined}
+                      placeholder={type === 'list' ? 'Comma-separated values' : undefined}
+                      onChange={(event) => onChange(event.currentTarget.value)} />
+                  )}
+                  <Button variant="subtle" size="xs" aria-label={`Clear ${label}`} disabled={disabled || value === null}
+                    onClick={() => onChange(null)}>Clear</Button>
+                </Group>
+                {scope !== 'user' && (
+                  <Checkbox size="xs" label={`Lock ${label}`} checked={locks.includes(key) && hasValue(field)}
+                    disabled={disabled || !hasValue(field) || (!!lock && !locks.includes(key))}
+                    onChange={(event) => setLocks(event.currentTarget.checked ? [...locks, key] : locks.filter((item) => item !== key))} />
                 )}
-                <Button variant="subtle" size="xs" aria-label={`Clear ${label}`} disabled={disabled || value === null}
-                  onClick={() => onChange(null)}>Clear</Button>
-              </Group>
+              </Stack>
             )
           })}
         </SimpleGrid>
+        {scope === 'user' && (
+          <Textarea label="Override reason" description="Required when your settings override a locked field."
+            required={reasonRequired} disabled={disabled} value={reason}
+            onChange={(event) => setReason(event.currentTarget.value)} />
+        )}
         <Group>
-          <Button type="submit" disabled={disabled} loading={save.isPending}>Save rule</Button>
+          <Button type="submit" disabled={saveDisabled} loading={save.isPending}>Save rule</Button>
           {rule && !configured && <Button color="red" variant="light" disabled={disabled} onClick={() => save.mutate(null)}>Delete rule</Button>}
         </Group>
       </Stack>

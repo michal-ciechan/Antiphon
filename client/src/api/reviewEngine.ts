@@ -147,6 +147,7 @@ export interface ReviewRunSummaryDto {
   dryRun?: boolean
   behindHeadSha?: string | null
   behindSince?: string | null
+  triggerPolicyReason?: string | null
   /** GitHub #118: the run's model-call cache directive ('use', 'refresh', 'bypass'); absent or null is 'use' */
   modelCache?: ModelCacheDirective | null
 }
@@ -1220,8 +1221,11 @@ export function reviewRunChangedKeys(runId: string | undefined): ReadonlyArray<r
 }
 
 
-export type TriggerRuleScope = 'instance' | 'org' | 'repo' | 'user'
+export type TriggerRuleScope = 'instance' | 'org' | 'team' | 'repo' | 'user'
 export interface TriggerRuleSettings {
+  appliesTo?: 'authors' | null
+  lockedFields?: (keyof TriggerRuleSettings)[] | null
+  reason?: string | null
   start?: 'Auto' | 'Label' | 'Command' | 'Off' | null
   updates?: 'Auto' | 'Command' | 'Off' | null
   updateDebounceSeconds?: number | null
@@ -1257,12 +1261,32 @@ export interface TriggerRule {
 interface TriggerResolution {
   effective: TriggerRuleSettings
   provenance: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>>
+  locks?: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>> | null
+}
+
+export interface TriggerOverride {
+  id: string
+  repositoryId: string
+  repo: string
+  pr?: number | null
+  userLogin?: string | null
+  rule: TriggerRuleOrigin
+  fields: string[]
+  reason: string
+  actor: string
+  createdAt: string
+  removedAt?: string | null
+  removedBy?: string | null
 }
 
 export interface TriggerExplanation extends TriggerResolution {
   result: string
   reason: string
   needsChangedPaths: boolean
+  contributions?: TriggerRule[]
+  conflicts?: { field: string; firstTeam: string; secondTeam: string; winner: string }[] | null
+  blocked?: { field: string; lock: TriggerRuleOrigin; attempt?: TriggerRuleOrigin | null }[] | null
+  overrides?: TriggerOverride[] | null
 }
 
 export interface TriggerRepository {
@@ -1270,6 +1294,8 @@ export interface TriggerRepository {
   fullName: string
   owner: string
   source: string
+  layerTeam?: string | null
+  layerTeamSource?: string | null
   enrolledBy?: string | null
   enrolledAt?: string | null
   lastEventAt?: string | null
@@ -1292,6 +1318,7 @@ export interface TriggerDecision {
   decidingKey?: string | null
   decidingSource?: string | null
   decidingRevision?: number | null
+  overrides?: TriggerOverride[] | null
 }
 
 export interface TriggerCoverageGroup {
@@ -1313,6 +1340,11 @@ export const reviewTriggerApi = {
   repos: (state: 'enrolled' | 'seen') => apiGet<TriggerRepository[]>(`${triggersPath}/repos?state=${state}`),
   enroll: (id: string, enrolled: boolean) =>
     apiPut<TriggerRepository>(`${triggersPath}/repos/${encodeURIComponent(id)}/enrollment`, { enrolled }),
+  setLayerTeam: (id: string, team: string | null) =>
+    apiPut<Pick<TriggerRepository, 'repositoryId' | 'layerTeam' | 'layerTeamSource'>>(
+      `${triggersPath}/repos/${encodeURIComponent(id)}/layer-team`, { team }),
+  overrides: (scope: TriggerRuleScope, key: string) =>
+    apiGet<TriggerOverride[]>(`${triggerRulePath(scope, key)}/overrides`),
   rule: (scope: TriggerRuleScope, key: string) => apiGet<TriggerRule>(triggerRulePath(scope, key)),
   inherited: (scope: TriggerRuleScope, key: string) => apiGet<TriggerResolution>(`${triggerRulePath(scope, key)}/inherited`),
   revisions: (scope: TriggerRuleScope, key: string) => apiGet<TriggerRule[]>(`${triggerRulePath(scope, key)}/revisions`),

@@ -1,7 +1,9 @@
-import { Alert, Loader, Stack, Table, Text, Title } from '@mantine/core'
-import { useParams, useSearchParams } from 'react-router'
+import { Alert, Anchor, Loader, Stack, Table, Text, Title } from '@mantine/core'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { reviewTriggerApi, type TriggerRuleScope } from '../../../api/reviewEngine'
 import { useReviewMe } from '../useReview'
+import { triggerRuleLink } from './ReviewReposPage'
+import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
 import { triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
@@ -17,8 +19,51 @@ export function ReviewTriggerRulePage() {
       <ReviewRunsLink />
       <Title order={2}>Review trigger rule</Title>
       {scope && ruleScopes.includes(scope) && key
-        ? <TriggerRuleEditor scope={scope as TriggerRuleScope} ruleKey={key} />
+        ? <>
+            <TriggerRuleEditor scope={scope as TriggerRuleScope} ruleKey={key} />
+            <RuleOverrides scope={scope as TriggerRuleScope} ruleKey={key} />
+          </>
         : <Alert color="red">Choose an instance, organization or repository rule.</Alert>}
+    </Stack>
+  )
+}
+
+function RuleOverrides({ scope, ruleKey }: { scope: TriggerRuleScope; ruleKey: string }) {
+  const overrides = useTriggerQuery(['overrides', scope, ruleKey], () => reviewTriggerApi.overrides(scope, ruleKey))
+  return (
+    <>
+      {overrides.isLoading && <Loader size="sm" />}
+      {overrides.error && <Alert color="red">{triggerError(overrides.error)}</Alert>}
+      {overrides.data && <TriggerOverridesTable overrides={overrides.data} />}
+    </>
+  )
+}
+
+export function ReviewTeamPage() {
+  const { org, team } = useParams()
+  const key = `${org}/${team}`.toLowerCase()
+  const repos = useTriggerQuery(['repos', 'enrolled'], () => reviewTriggerApi.repos('enrolled'))
+  const seen = useTriggerQuery(['repos', 'seen'], () => reviewTriggerApi.repos('seen'))
+  const teamRepos = [...(repos.data ?? []), ...(seen.data ?? [])]
+    .filter((repo) => repo.layerTeam?.toLowerCase() === key)
+    .sort((a, b) => a.fullName.localeCompare(b.fullName))
+  return (
+    <Stack p="md">
+      <Anchor component={Link} to="/reviews/repos" size="sm">Review repos</Anchor>
+      <Title order={2}>{key} team rule</Title>
+      <TriggerRuleEditor scope="team" ruleKey={key} />
+      <Stack gap="xs">
+        <Title order={3}>Layer team repositories</Title>
+        {(repos.isLoading || seen.isLoading) && <Loader size="sm" />}
+        {(repos.error || seen.error) && <Alert color="red">{triggerError(repos.error ?? seen.error)}</Alert>}
+        {repos.data && seen.data && !teamRepos.length && <Text size="sm" c="dimmed">No layer team repositories.</Text>}
+        {teamRepos.map((repo) => (
+          <Anchor key={repo.repositoryId} size="sm" component={Link} to={triggerRuleLink('repo', repo.repositoryId)}>
+            {repo.fullName}
+          </Anchor>
+        ))}
+      </Stack>
+      <RuleOverrides scope="team" ruleKey={key} />
     </Stack>
   )
 }
@@ -29,7 +74,7 @@ export function MyReviewSettingsPage() {
     <Stack p="md">
       <ReviewRunsLink />
       <Title order={2}>My review settings</Title>
-      <Text size="sm">This rule applies to your own pull requests. Inherited settings here are instance values. Repository and organization rules can also apply to a specific PR.</Text>
+      <Text size="sm">This rule applies to your own pull requests. Inherited settings here are instance values. Repository, team and organization rules can also apply to a specific PR.</Text>
       {me.isLoading && <Loader size="sm" />}
       {me.error && <Alert color="red">{triggerError(me.error)}</Alert>}
       {me.data?.login && <TriggerRuleEditor scope="user" ruleKey={me.data.login} />}

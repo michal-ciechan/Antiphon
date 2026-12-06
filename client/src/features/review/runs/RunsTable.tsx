@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
 import { PersonChip } from '../components/PersonChip'
-import { BehindBadge } from '../triggers/RunTriggerDetails'
+import { BehindBadge, RunTriggerPolicyStatus } from '../triggers/RunTriggerDetails'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
@@ -99,6 +99,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                 <Table.Td>
                   <StageText stage={r.stage} openGate={r.openGate} />
                   <Group gap={4}><RunStatusBadge status={displayedRunStatus(r)} size="xs" /><BehindBadge run={r} /></Group>
+                  <RunTriggerPolicyStatus run={r} />
                   <RunActivity run={r} now={now} />
                 </Table.Td>
                 <Table.Td>

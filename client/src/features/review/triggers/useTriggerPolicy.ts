@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, getApiErrorMessage } from '../../../api/client'
-import { reviewTriggerApi, type TriggerDecision } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerDecision, type TriggerRuleOrigin } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
 
 export const triggerQueries = ['reviewTriggerPolicy'] as const
@@ -32,4 +32,9 @@ export function decidingRule(decision: TriggerDecision) {
   if (!decidingScope) return ''
   const revision = decidingRevision == null ? '' : `, revision ${decidingRevision}`
   return `${decidingScope} ${decidingKey} (${decidingSource}${revision})`
+}
+
+export function ruleOrigin(origin: TriggerRuleOrigin) {
+  const revision = origin.revision == null ? '' : `, revision ${origin.revision}`
+  return `${origin.scope} ${origin.displayName ?? origin.key} (${origin.source}${revision})`
 }

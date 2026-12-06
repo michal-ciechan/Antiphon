@@ -60,6 +60,9 @@ const ReviewRunsPage = lazy(() =>
 const ReviewReposPage = lazy(() =>
   import('./features/review/triggers/ReviewReposPage').then((m) => ({ default: m.ReviewReposPage })),
 )
+const ReviewTeamPage = lazy(() =>
+  import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTeamPage })),
+)
 const ReviewTriggerRulePage = lazy(() =>
   import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTriggerRulePage })),
 )
@@ -243,6 +246,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review trigger settings error">
                       <SuspenseBoundary variant="page">
                         <ReviewReposPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/teams/:org/:team"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review trigger settings error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewTeamPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

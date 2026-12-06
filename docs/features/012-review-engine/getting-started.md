@@ -368,6 +368,12 @@ The PR author or a trusted commenter can use these commands.
 Antiphon acknowledges these commands in the PR conversation. Overrides record the affected rule
 revision, fields, reason and actor. The rule's override history includes removed overrides.
 
+In **Review repos**, follow a repository's layer team link to open the team's rule, its
+repositories, and its **Overrides** history. The rule editor shows which upstream rule
+locked a field. In **My review settings**, enter an override reason before saving a value
+for a locked field. The team's history shows the affected fields, actor, reason, PR or
+user scope, and when the override was recorded or removed.
+
 Use the same review sign-in or header/default viewer as the other review endpoints.
 
 | Endpoint | Request and result |

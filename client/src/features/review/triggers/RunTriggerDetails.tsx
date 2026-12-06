@@ -1,6 +1,6 @@
 import { Alert, Anchor, Badge, Group, Text, Tooltip } from '@mantine/core'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type ReviewRunSummaryDto, type TriggerDecision } from '../../../api/reviewEngine'
 import { decidingRule, triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
 
 export function BehindBadge({ run, detail = false }: { run: ReviewRunSummaryDto; detail?: boolean }) {
@@ -17,15 +17,46 @@ export function BehindBadge({ run, detail = false }: { run: ReviewRunSummaryDto;
   )
 }
 
+export function RunTriggerPolicyStatus({ run }: { run: ReviewRunSummaryDto }) {
+  return run.triggerPolicyReason
+    ? <Text size="xs" style={{ whiteSpace: 'pre-line' }}>{run.triggerPolicyReason}</Text>
+    : null
+}
+
+function DecisionWhy({ decision, title }: { decision: TriggerDecision; title: string }) {
+  const rule = decidingRule(decision)
+  const overrides = decision.overrides?.filter((override) => {
+    const removed = decision.event === 'Unskip' || decision.event === 'Resume'
+    if (Boolean(override.removedAt) !== removed) return false
+    if (decision.decidingScope?.toLowerCase() === 'user' && override.userLogin === decision.decidingKey) return true
+    if (override.pr == null) return false
+    if (['Skip', 'Unskip'].includes(decision.event) || decision.reason.startsWith('Review skipped:'))
+      return override.fields.includes('allowSkipLabel')
+    return (['Pause', 'Resume'].includes(decision.event) || decision.result === 'UpdateRun' && decision.decidingScope != null &&
+        ['Synchronize', 'BaseMoved'].includes(decision.event) && decision.reason.includes('updates the tracked run'))
+      && override.fields.includes('updates')
+  })
+  return (
+    <Text size="sm">
+      <strong>{title}</strong> · {decision.reason}{rule && ` · ${rule}`}
+      {overrides?.map((override) => (
+        <span key={override.id}> · Override by {override.actor} ({override.fields.join(', ')}) · {override.reason}</span>
+      ))}
+    </Text>
+  )
+}
+
 export function RunTriggerDetails({ run }: { run: ReviewRunSummaryDto }) {
-  const decisions = useTriggerQuery(['run', run.id], () => reviewTriggerApi.decisions({ runId: run.id, limit: 1 }))
-  const start = decisions.data?.[0]
-  const rule = start && decidingRule(start)
+  const decisions = useTriggerQuery(['run', run.id], () => reviewTriggerApi.decisions({ runId: run.id, limit: 100 }))
+  const latest = decisions.data?.[0]
+  const start = decisions.data?.find((decision) => decision.result === 'StartRun')
   return (
     <>
       <BehindBadge run={run} detail />
+      <RunTriggerPolicyStatus run={run} />
       {decisions.error && <Alert color="red" title="Could not load the trigger decision">{triggerError(decisions.error)}</Alert>}
-      {start && <Text size="sm"><strong>Why this review started</strong> · {start.reason}{rule && ` · ${rule}`}</Text>}
+      {start && <DecisionWhy decision={start} title="Why this review started" />}
+      {latest && latest !== start && <DecisionWhy decision={latest} title="Latest trigger decision" />}
       {decisions.data && !start && <Text size="sm" c="dimmed">No trigger start decision recorded.</Text>}
     </>
   )

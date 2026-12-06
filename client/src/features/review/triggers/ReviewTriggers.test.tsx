@@ -8,6 +8,7 @@ import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewReposPage } from './ReviewReposPage'
+import { ReviewTeamPage } from './ReviewTriggerPages'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
 
 const policy = '/api/review-triggers'
@@ -17,7 +18,7 @@ const when = '2026-12-01T10:30:00Z'
 beforeEach(() => forceReviewApiMode('http'))
 afterEach(() => forceReviewApiMode(null))
 
-function serveRule(source: string) {
+function serveRule(source: string, locked = false) {
   const url = `${policy}/rules/user/alice`
   let settings: TriggerRuleSettings = { updates: 'Command', includeDrafts: false }
   const writes: unknown[] = []
@@ -27,6 +28,7 @@ function serveRule(source: string) {
     http.get(`${url}/inherited`, () => HttpResponse.json({
       effective: { updates: 'Auto', start: 'Auto', includeDrafts: true },
       provenance: { updates: instance, start: instance, includeDrafts: instance },
+      locks: locked ? { updates: instance } : {},
     })),
     http.get(`${url}/revisions`, () => HttpResponse.json([])),
     http.put(url, async ({ request }) => {
@@ -90,18 +92,154 @@ test('shows the start decision and behind head on the run page', async () => {
   const run = createSeed(Date.parse(when)).runs.find((entry) => entry.id === runId)!
   server.use(
     http.get('/api/review-me', () => HttpResponse.json({ login: 'alice', teams: [] })),
-    http.get('/api/review-runs/:id', () => HttpResponse.json({ ...run, behindHeadSha: '0123456789abcdef', behindSince: when })),
+    http.get('/api/review-runs/:id', () => HttpResponse.json({ ...run, behindHeadSha: '0123456789abcdef', behindSince: when,
+      triggerPolicyReason: 'Review skipped by alice: Paired review\nReview updates paused by bob' })),
     http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: [], total: 0 })),
     http.get(`${policy}/decisions`, ({ request }) => {
       expect(new URL(request.url).searchParams.get('runId')).toBe(runId)
-      return HttpResponse.json([{ reason: 'Review requested by command', decidingScope: 'Repo', decidingKey: 'acme/widget',
-        decidingSource: 'database', decidingRevision: 2 }])
+      return HttpResponse.json([
+        { event: 'Skip', result: 'UpdateRun', reason: 'Review skipped: Paired review',
+          overrides: [{ id: 'skip', actor: 'alice', pr: 612, fields: ['allowSkipLabel'], reason: 'Paired review' }] },
+        { result: 'StartRun', reason: 'Review requested by command', decidingScope: 'Repo', decidingKey: 'acme/widget',
+          decidingSource: 'database', decidingRevision: 2 },
+      ])
     }),
   )
   window.history.replaceState(null, '', `/reviews/${runId}`)
   renderWithProviders(<Routes><Route path="/reviews/:runId" element={<ReviewRunPage />} /></Routes>)
   expect(await screen.findByText('Why this review started')).toBeVisible()
   expect(screen.getByText(/Review requested by command.*Repo acme\/widget.*revision 2/)).toBeVisible()
+  expect(screen.getByText(/Override by alice .*allowSkipLabel/)).toBeVisible()
   expect(screen.getByText('Behind')).toBeVisible()
+  expect(screen.getByText(/Review skipped by alice: Paired review.*Review updates paused by bob/)).toBeVisible()
   expect(screen.getByText(/0123456789abcdef.*Since.*comment \/antiphon recheck/)).toBeVisible()
+})
+
+const team = { scope: 'Team', key: 'acme/payments', source: 'database', revision: 2 }
+const repo = { repositoryId: 'widget', owner: 'acme', fullName: 'acme/widget', source: 'database',
+  layerTeam: team.key, layerTeamSource: '.github/CODEOWNERS' }
+const prOverride = { id: 'skip', repo: repo.fullName, pr: 612, rule: team, actor: 'alice',
+  fields: ['allowSkipLabel'], reason: 'Reviewed in pairing', createdAt: when }
+
+test('edits and locks a team policy field and shows the inherited lock', async () => {
+  const writes: unknown[] = []
+  const url = `${policy}/rules/team/:key`
+  server.use(
+    http.get(url, () => HttpResponse.json({ origin: team, settings: { start: 'Auto' } })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({
+      effective: { updates: 'Off' }, provenance: { updates: instance }, locks: { updates: instance },
+    })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+    http.put(url, async ({ request, params }) => {
+      expect(params.key).toBe(team.key)
+      writes.push(await request.json())
+      return HttpResponse.json({ origin: team, settings: writes.at(-1) })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="team" ruleKey={team.key} />)
+  expect(await screen.findByLabelText('Updates', { selector: 'select' })).toBeDisabled()
+  expect(screen.getByText(/Locked by Instance default/)).toBeVisible()
+  await user.selectOptions(screen.getByLabelText('Applies to'), 'authors')
+  await user.click(screen.getByRole('checkbox', { name: 'Lock Start' }))
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{ start: 'Auto', appliesTo: 'authors', lockedFields: ['start'] }]))
+})
+
+test('requires a nonblank reason to save a user override of an inherited lock', async () => {
+  const writes = serveRule('database', true)
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="user" ruleKey="alice" />)
+  expect(await screen.findByLabelText('Updates', { selector: 'select' })).toBeEnabled()
+  const save = screen.getByRole('button', { name: 'Save rule' })
+  expect(save).toBeDisabled()
+  const reason = screen.getByRole('textbox', { name: 'Override reason' })
+  await user.type(reason, '  ')
+  expect(save).toBeDisabled()
+  await user.type(reason, 'Reviewed in pairing')
+  await user.click(save)
+  await waitFor(() => expect(writes).toEqual([{ updates: 'Command', includeDrafts: false, reason: 'Reviewed in pairing' }]))
+})
+
+test('shows a server validation error for a lock outside the user inheritance preview', async () => {
+  serveRule('database')
+  const message = 'A reason is required to override updates, locked by Team acme/payments.'
+  server.use(http.put(`${policy}/rules/user/alice`, () => HttpResponse.json({ detail: message }, { status: 400 })))
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="user" ruleKey="alice" />)
+  await user.click(await screen.findByRole('button', { name: 'Save rule' }))
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save rule' })).toBeDisabled()
+})
+
+test('lists team repositories and active and removed overrides', async () => {
+  const url = `${policy}/rules/team/:key`
+  server.use(
+    http.get(`${policy}/repos`, ({ request }) => HttpResponse.json(new URL(request.url).searchParams.get('state') === 'enrolled'
+      ? [repo, { ...repo, repositoryId: 'other', fullName: 'acme/other', layerTeam: 'acme/other-team' }] : [])),
+    http.get(url, () => HttpResponse.json({ origin: team, settings: {} })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({ effective: {}, provenance: {} })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+    http.get(`${url}/overrides`, () => HttpResponse.json([
+      prOverride, { ...prOverride, id: 'user', pr: null, userLogin: 'bob', actor: 'bob', fields: ['start'],
+        reason: 'Automated change', removedAt: when, removedBy: 'bob' },
+    ])),
+  )
+  window.history.replaceState(null, '', '/reviews/teams/acme/payments')
+  renderWithProviders(<Routes><Route path="/reviews/teams/:org/:team" element={<ReviewTeamPage />} /></Routes>)
+  expect(await screen.findByRole('link', { name: repo.fullName })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'acme/other' })).toBeNull()
+  expect(await screen.findByText('PR acme/widget #612')).toBeVisible()
+  expect(screen.getByText('alice')).toBeVisible()
+  expect(screen.getByText('Reviewed in pairing')).toBeVisible()
+  expect(screen.getByText('User bob · acme/widget')).toBeVisible()
+  expect(screen.getByText(/Removed .* by bob/)).toBeVisible()
+})
+
+test('replaces a CODEOWNERS layer team and clears the explicit assignment', async () => {
+  const assignments: unknown[] = []
+  let current = repo
+  server.use(
+    http.get(`${policy}/repos`, () => HttpResponse.json([current])),
+    http.put(`${policy}/repos/widget/layer-team`, async ({ request }) => {
+      const body = await request.json() as { team: string | null }
+      assignments.push(body)
+      current = body.team ? { ...repo, layerTeam: body.team, layerTeamSource: 'explicit' } : repo
+      return HttpResponse.json(current)
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<ReviewReposPage />)
+  expect(await screen.findByRole('link', { name: team.key })).toHaveAttribute('href', '/reviews/teams/acme/payments')
+  expect(screen.getByText(/\.github\/CODEOWNERS/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Edit layer team' }))
+  await user.type(screen.getByRole('textbox', { name: 'Layer team for acme/widget' }), 'acme/platform')
+  await user.click(screen.getByRole('button', { name: 'Save layer team' }))
+  expect(await screen.findByText(/Explicit/)).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: 'Edit layer team' }))
+  await user.clear(screen.getByRole('textbox', { name: 'Layer team for acme/widget' }))
+  await user.click(screen.getByRole('button', { name: 'Save layer team' }))
+  expect(await screen.findByRole('link', { name: team.key })).toBeVisible()
+  expect(assignments).toEqual([{ team: 'acme/platform' }, { team: null }])
+})
+
+test('explains conflicts, lock provenance and a PR override', async () => {
+  server.use(
+    http.get(`${policy}/repos`, () => HttpResponse.json([repo])),
+    http.get(`${policy}/decisions`, () => HttpResponse.json([])),
+    http.post(`${policy}/explain`, () => HttpResponse.json({
+      result: 'Ignore', reason: 'Review skipped', effective: { start: 'Auto' },
+      provenance: { start: team }, locks: { start: instance },
+      conflicts: [{ field: 'start', firstTeam: 'acme/platform', secondTeam: team.key, winner: team.key }],
+      overrides: [prOverride],
+    })),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<ReviewReposPage />)
+  await user.click(await screen.findByRole('button', { name: 'Decisions and explain' }))
+  await user.type(screen.getByRole('textbox', { name: 'PR number' }), '612')
+  await user.click(screen.getByRole('button', { name: 'Explain PR' }))
+  expect(await screen.findByText(/start.*acme\/platform and acme\/payments.*Winner acme\/payments/)).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Instance default (default)' })).toBeVisible()
+  expect(screen.getByText('Reviewed in pairing')).toBeVisible()
 })
