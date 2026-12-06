@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.Versioning;
+using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -22,6 +26,107 @@ namespace Antiphon.SessionRunner.Tests;
 public class Card1653FreshLaunchIdentityTests
 {
     private const string MismatchToken = "pty_host_identity_mismatch";
+
+    [Test]
+    public Task Pid_publication_write_failure_releases_the_child() =>
+        RunPublicationAsync(PidDestination.MissingParent, (marker, result) =>
+        {
+            result.ChildExited.ShouldBeTrue(
+                $"PID publication failed with its parent absent but the owned child survived ({result})");
+            result.ExitCode.ShouldNotBe(0);
+            result.Stdout.ShouldBeEmpty();
+            File.Exists(marker).ShouldBeFalse();
+        });
+
+    [Test]
+    public Task Pid_publication_fails_for_an_empty_directory() =>
+        RunPublicationAsync(PidDestination.EmptyDirectory, (marker, result) =>
+        {
+            (result.ExitCode != 0 && result.Stdout.Length == 0 && result.ChildExited).ShouldBeTrue(
+                $"an empty PID directory requires nonzero exit, no PID on stdout, and owned child exit ({result})");
+            Directory.Exists(marker).ShouldBeTrue();
+            Directory.EnumerateFileSystemEntries(marker).ShouldBeEmpty();
+        });
+
+    [Test]
+    public Task Pid_publication_reports_the_live_child_at_the_exact_path() =>
+        RunPublicationAsync(PidDestination.Available, async (marker, result) =>
+        {
+            result.ExitCode.ShouldBe(0, result.ToString());
+            var pidLine = result.Identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
+            result.Stdout.ShouldBe(pidLine);
+            (await LiveFixtureText.ReadWithRetryAsync(marker)).ShouldBe(pidLine);
+            Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(marker)!).ShouldBe([marker]);
+            result.ChildExited.ShouldBeFalse("successful publication leaves the admitted child running");
+        });
+
+    private enum PidDestination { MissingParent, EmptyDirectory, Available }
+
+    private sealed record Publication(int ExitCode, string Stdout, string Stderr,
+        FixtureProcessIdentity Identity, bool ChildExited)
+    {
+        public override string ToString() =>
+            $"exit={ExitCode}, stdout={Stdout.Trim()}, childAlive={!ChildExited}, stderr={Stderr.Trim()}";
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static Task RunPublicationAsync(PidDestination destination, Action<string, Publication> assert) =>
+        RunPublicationAsync(destination, (marker, result) =>
+        {
+            assert(marker, result);
+            return Task.CompletedTask;
+        });
+
+    [SupportedOSPlatform("linux")]
+    private static async Task RunPublicationAsync(PidDestination destination, Func<string, Publication, Task> assert)
+    {
+        var root = ShortSocketRoot.Create("c1653p");
+        try
+        {
+            var markerRoot = Path.Combine(root, "publication");
+            var source = PtyHostFakeHost.WriteFakeHostSource(markerRoot);
+            // Keep the real intermediary runnable even when its embedded destination loses its parent.
+            var runnableSource = Path.Combine(root, "source");
+            Directory.Move(source, runnableSource);
+            var marker = Path.Combine(markerRoot, "fake-host.pid");
+            if (destination == PidDestination.MissingParent) Directory.Delete(markerRoot);
+            if (destination == PidDestination.EmptyDirectory) Directory.CreateDirectory(marker);
+
+            await using var owner = new FixtureHolderConnection();
+            // Replace the sleep asset for observation. The predecessor's intermediary and PID write run verbatim.
+            var leaf = Path.Combine(runnableSource, "fakePtyHost.exe");
+            var permissions = File.GetUnixFileMode(leaf);
+            File.WriteAllText(leaf, """
+                #!/bin/sh
+                exec "$C1653_DOTNET" "$C1653_HOLDER" owned-fixture-holder "$C1653_PIPE" "$C1653_NONCE"
+                """ + "\n");
+            File.SetUnixFileMode(leaf, permissions);
+            var holderDll = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.dll");
+            File.Exists(holderDll).ShouldBeTrue("the build staged the cooperating child");
+            var start = new ProcessStartInfo(Path.Combine(runnableSource, PtyHostLauncher.HostExeName))
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.Environment["C1653_DOTNET"] = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+            start.Environment["C1653_HOLDER"] = holderDll;
+            start.Environment["C1653_PIPE"] = owner.PipeName;
+            start.Environment["C1653_NONCE"] = owner.Nonce;
+            using var launcher = Process.Start(start) ?? throw new IOException("The fake host intermediary did not start.");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var stdout = launcher.StandardOutput.ReadToEndAsync(deadline.Token);
+            var stderr = launcher.StandardError.ReadToEndAsync(deadline.Token);
+            var child = await owner.AcceptAsync(deadline.Token);
+            await launcher.WaitForExitAsync(deadline.Token);
+            await assert(marker, new Publication(launcher.ExitCode, await stdout, await stderr,
+                child.Identity, child.HasExited));
+        }
+        finally
+        {
+            ShortSocketRoot.Delete(root);
+        }
+    }
 
     [Test]
     [Arguments("other-session")]

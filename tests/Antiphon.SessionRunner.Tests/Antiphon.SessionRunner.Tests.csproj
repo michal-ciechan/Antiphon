@@ -40,6 +40,9 @@
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestSupport\HerdrTestProcess.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
+    <Compile Include="..\Shared\FixtureHolderProtocol.cs" Link="TestSupport\FixtureHolderProtocol.cs" />
+    <Compile Include="..\Shared\FixtureProcessHandles.cs" Link="TestSupport\FixtureProcessHandles.cs" />
+    <Compile Include="..\Shared\OwnedFixtureProcess.cs" Link="TestSupport\OwnedFixtureProcess.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestSupport\TestTrace.cs" />
     <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
