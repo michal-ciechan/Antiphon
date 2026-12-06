@@ -1133,6 +1133,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ExpectationResponseService>();
         builder.Services.AddScoped<IExpectationOperatorDeliveryStore, ExpectationOperatorDeliveryStore>();
         builder.Services.AddScoped<ExpectationOperatorDeliveryService>();
+        builder.Services.AddScoped<IExpectationSnapshotStore, ExpectationSnapshotStore>();
         builder.Services.AddScoped<IExpectationWatchdogStatusStore, ExpectationWatchdogStatusStore>();
         builder.Services.AddScoped<ExpectationWatchdogStatusService>();
         builder.Services.AddTransient<ExpectationWatchdogJob>();

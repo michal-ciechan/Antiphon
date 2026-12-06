@@ -14,7 +14,7 @@ internal static class ExpectationWatchdogFactory
         ExpectationTimingSettings? timing = null, SessionDeliveryProfile? deliveryProfile = null,
         RetentionSettings? retention = null)
     {
-        var reader = new ExpectationSnapshotReader(db, delegation, supervision, timing, retention);
+        var reader = new ExpectationSnapshotReader(new ExpectationSnapshotStore(db), delegation, supervision, timing, retention);
         return new ExpectationWatchdogService(store, work, writer, reader.ReadAsync, ledger, time, catchUp, timing,
             deliveryProfile is null ? null : async (destination, ct) =>
                 (await deliveryProfile.ForSessionAsync(new SessionDeliveryProfileStore(db), destination, ct)).SingleWriteMaxBytes);

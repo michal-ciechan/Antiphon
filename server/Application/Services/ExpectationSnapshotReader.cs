@@ -1,43 +1,29 @@
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// Read-only board snapshot. Does not tick dispatch, run git, or touch a repository journal.
+/// Read-only board snapshot. Does not tick dispatch, run git, or touch a repository journal. CARD-1729 Phase 9: the
+/// reads go through <see cref="IExpectationSnapshotStore"/>.
 /// </summary>
 public sealed class ExpectationSnapshotReader
 {
-    private static readonly AgentTaskStatus[] OpenStatuses =
-    [
-        AgentTaskStatus.Queued,
-        AgentTaskStatus.Dispatched,
-        AgentTaskStatus.Working,
-        AgentTaskStatus.Blocked,
-    ];
-
-    private static readonly SessionStatus[] LiveSessions =
-    [
-        SessionStatus.Starting,
-        SessionStatus.Running,
-        SessionStatus.Stopping,
-    ];
-
-    private readonly AppDbContext _db;
+    private readonly IExpectationSnapshotStore _store;
     private readonly DelegationSettings _delegation;
     private readonly SupervisionSettings _supervision;
     private readonly ExpectationTimingSettings _timing;
     private readonly RetentionSettings _retention;
 
     public ExpectationSnapshotReader(
-        AppDbContext db, DelegationSettings? delegation = null, SupervisionSettings? supervision = null,
+        IExpectationSnapshotStore store, DelegationSettings? delegation = null, SupervisionSettings? supervision = null,
         ExpectationTimingSettings? timing = null, RetentionSettings? retention = null)
     {
-        _db = db;
+        _store = store;
         _delegation = delegation ?? new DelegationSettings();
         _supervision = supervision ?? new SupervisionSettings();
         _timing = timing ?? new ExpectationTimingSettings();
@@ -67,10 +53,7 @@ public sealed class ExpectationSnapshotReader
             };
         }
 
-        var board = await _db.Boards.AsNoTracking()
-            .Where(row => row.Id == directive.BoardId)
-            .Select(row => new { row.Id, row.ProjectId, row.ArchivedAt })
-            .SingleOrDefaultAsync(ct);
+        var board = await _store.FindBoardAsync(directive.BoardId, ct);
         if (board is null)
         {
             return new ExpectationSnapshot
@@ -93,38 +76,11 @@ public sealed class ExpectationSnapshotReader
 
         var scope = new ExpectationScopeContext(board.Id, board.ProjectId, directive.AgentId);
         var windowStart = asOf - TimeSpan.FromMinutes(_timing.QueuedMinutes);
-        var cardBindings = await _db.Cards.AsNoTracking()
-            .Where(card => card.BoardId == board.Id || card.Board.ProjectId == board.ProjectId)
-            .Select(card => new { card.Id, card.BoardId, ProjectId = card.Board.ProjectId })
-            .ToListAsync(ct);
+        var cardBindings = await _store.ListCardBindingsAsync(board.Id, board.ProjectId, ct);
         var cardById = cardBindings.ToDictionary(card => card.Id);
         var cardIds = cardById.Keys.ToList();
 
-        var taskQuery = _db.AgentTasks.AsNoTracking().Where(task =>
-            OpenStatuses.Contains(task.Status)
-            || (task.DispatchedAt != null && task.DispatchedAt > windowStart && task.DispatchedAt <= asOf));
-        taskQuery = cardIds.Count == 0
-            ? taskQuery.Where(task => task.CardId == null && task.ProjectId == board.ProjectId)
-            : taskQuery.Where(task =>
-                (task.CardId != null && cardIds.Contains(task.CardId.Value))
-                || (task.CardId == null && task.ProjectId == board.ProjectId));
-
-        var loaded = await taskQuery
-            .Select(task => new TaskRow(
-                task.Id,
-                task.CardId,
-                task.ProjectId,
-                task.ParentSessionId,
-                task.Status,
-                task.Role,
-                task.RunnerId,
-                task.RepoPath,
-                task.CreatedAt,
-                task.AgentSessionId,
-                task.DispatchedAt,
-                task.Result != null || task.ResultFilePath != null,
-                task.RemoteWorktreePath != null))
-            .ToListAsync(ct);
+        var loaded = await _store.ListScopedTasksAsync(cardIds, board.ProjectId, windowStart, asOf, ct);
 
         var parentIds = loaded
             .Where(task => task.CardId is null && task.ParentSessionId is not null)
@@ -133,10 +89,7 @@ public sealed class ExpectationSnapshotReader
             .ToList();
         var parents = parentIds.Count == 0
             ? new Dictionary<Guid, Guid?>()
-            : await _db.AgentSessions.AsNoTracking()
-                .Where(session => parentIds.Contains(session.Id))
-                .Select(session => new { session.Id, session.StandingAgentId })
-                .ToDictionaryAsync(session => session.Id, session => session.StandingAgentId, ct);
+            : await _store.MapStandingAgentsAsync(parentIds, ct);
 
         var included = new List<ScopedTask>();
         var ambiguous = 0;
@@ -172,18 +125,7 @@ public sealed class ExpectationSnapshotReader
         var watchIds = throughput.Select(task => task.Row.Id).ToList();
         var events = watchIds.Count == 0
             ? []
-            : await _db.AgentTaskEvents.AsNoTracking()
-                .Where(row => watchIds.Contains(row.AgentTaskId)
-                    && row.At <= asOf
-                    && (row.Type == AgentTaskEventType.Dispatched
-                        || row.Type == AgentTaskEventType.Created
-                        || row.Type == AgentTaskEventType.Retried
-                        || row.Type == AgentTaskEventType.Escalated
-                        || row.Type == AgentTaskEventType.Rerouted
-                        || row.Type == AgentTaskEventType.Held
-                        || row.Type == AgentTaskEventType.HeldAged))
-                .Select(row => new EventRow(row.Id, row.AgentTaskId, row.Type, row.At, row.Detail))
-                .ToListAsync(ct);
+            : await _store.ListStintEventsAsync(watchIds, asOf, ct);
 
         DateTime? lastDispatch = null;
         foreach (var row in events)
@@ -246,11 +188,9 @@ public sealed class ExpectationSnapshotReader
             });
         }
 
-        var state = await _db.ExpectationWatchStates.AsNoTracking()
-            .SingleOrDefaultAsync(row => row.DirectiveId == directive.Id, ct);
+        var state = await _store.FindWatchStateAsync(directive.Id, ct);
         var configChanged = state is not null && !string.Equals(state.ConfigDigest, configDigest, StringComparison.Ordinal);
-        var episodes = await _db.ExpectationEpisodes.AsNoTracking()
-            .Where(row => row.DirectiveId == directive.Id && row.ResolvedAt == null && row.ConfigDigest == configDigest)
+        var episodes = (await _store.ListOpenEpisodesAsync(directive.Id, configDigest, ct))
             .Select(row => new ExpectationOpenEpisode
             {
                 Kind = row.Kind,
@@ -258,7 +198,7 @@ public sealed class ExpectationSnapshotReader
                 FirstObservedAt = row.FirstObservedAt,
                 Evidence = row.Evidence,
             })
-            .ToListAsync(ct);
+            .ToList();
 
         var lanes = new List<ExpectationLaneSnapshot>();
         foreach (var target in directive.Targets ?? [])
@@ -339,30 +279,13 @@ public sealed class ExpectationSnapshotReader
 
     private async Task<IReadOnlyList<Guid>> ReadBacklogAsync(Guid boardId, CancellationToken ct)
     {
-        var cards = await _db.Cards.AsNoTracking()
-            .Include(card => card.ExternalIssueRef)
-            .Where(card => card.BoardId == boardId
-                && card.Status == CardStatus.Backlog
-                && card.ArchivedAt == null)
-            // A card with an open BlockedBy row is not eligible backlog (CARD-0100).
-            .Where(CardBlockers.NotBlocked)
-            .ToListAsync(ct);
+        var cards = await _store.ListBacklogCardsAsync(boardId, ct);
         if (cards.Count == 0)
             return [];
 
         var cardIds = cards.Select(card => card.Id).ToList();
-        var liveCardIds = await _db.AgentSessions.AsNoTracking()
-            .Where(session => session.CardId != null
-                && cardIds.Contains(session.CardId.Value)
-                && LiveSessions.Contains(session.Status))
-            .Select(session => session.CardId!.Value)
-            .ToListAsync(ct);
-        var openCardIds = await _db.AgentTasks.AsNoTracking()
-            .Where(task => task.CardId != null
-                && cardIds.Contains(task.CardId.Value)
-                && OpenStatuses.Contains(task.Status))
-            .Select(task => task.CardId!.Value)
-            .ToListAsync(ct);
+        var liveCardIds = await _store.ListLiveSessionCardIdsAsync(cardIds, ct);
+        var openCardIds = await _store.ListOpenTaskCardIdsAsync(cardIds, ct);
         var live = liveCardIds.ToHashSet();
         var open = openCardIds.ToHashSet();
         return cards
@@ -383,7 +306,7 @@ public sealed class ExpectationSnapshotReader
     /// Watchdog Check events never count as activity.
     /// </summary>
     private async Task<IReadOnlyList<ExpectationInFlightTask>> ReadInFlightAsync(
-        IReadOnlyList<TaskRow> scoped,
+        IReadOnlyList<ExpectationTaskRow> scoped,
         DateTime asOf,
         ExpectationProbeInput probes,
         CancellationToken ct)
@@ -403,32 +326,11 @@ public sealed class ExpectationSnapshotReader
             .ToList();
         var sessions = sessionIds.Count == 0
             ? new Dictionary<Guid, SessionStatus>()
-            : await _db.AgentSessions.AsNoTracking()
-                .Where(session => sessionIds.Contains(session.Id))
-                .ToDictionaryAsync(session => session.Id, session => session.Status, ct);
-        var taskActivity = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(row => taskIds.Contains(row.AgentTaskId)
-                && row.Type != AgentTaskEventType.Check
-                && row.At <= asOf)
-            .GroupBy(row => row.AgentTaskId)
-            .Select(group => new { TaskId = group.Key, At = group.Max(row => row.At) })
-            .ToDictionaryAsync(row => row.TaskId, row => row.At, ct);
+            : await _store.MapSessionStatusesAsync(sessionIds, ct);
+        var taskActivity = await _store.MapLastTaskActivityAsync(taskIds, asOf, ct);
         var transcriptActivity = sessionIds.Count == 0
             ? new Dictionary<Guid, DateTime>()
-            : await _db.TranscriptEntries.AsNoTracking()
-                .Where(row => sessionIds.Contains(row.AgentSessionId)
-                    && !((row.Kind == TranscriptKinds.UserPrompt
-                            || row.Kind == TranscriptKinds.QueuedUserPrompt)
-                        && row.Text != null && row.Text.StartsWith("[expectation-nudge:"))
-                    && !(row.Kind == TranscriptKinds.AssistantText
-                        && row.Text != null && row.Text.Contains("[expectation-ack:")))
-                .GroupBy(row => row.AgentSessionId)
-                .Select(group => new
-                {
-                    SessionId = group.Key,
-                    At = group.Max(row => row.Timestamp ?? row.CreatedAt),
-                })
-                .ToDictionaryAsync(row => row.SessionId, row => row.At, ct);
+            : await _store.MapLastTranscriptActivityAsync(sessionIds, ct);
 
         var results = new List<ExpectationInFlightTask>(rows.Count);
         foreach (var task in rows)
@@ -450,7 +352,7 @@ public sealed class ExpectationSnapshotReader
             {
                 WorkspaceProgressArmOrNull(probes, task.Id, out var arm);
                 var verdict = await TaskProgressPolicy.EvaluateAsync(
-                    new TaskProgressStore(_db),
+                    _store.Progress,
                     new AgentTask { Id = task.Id, AgentSessionId = task.AgentSessionId, DispatchedAt = dispatched },
                     asOf,
                     _delegation,
@@ -477,10 +379,7 @@ public sealed class ExpectationSnapshotReader
     /// <summary>Every pending land request with its own progress clock. Few rows; matched in the policy.</summary>
     private async Task<IReadOnlyList<ExpectationLandProgress>> ReadLandsAsync(CancellationToken ct)
     {
-        var rows = await _db.AgentTaskLandRequests.AsNoTracking()
-            .Where(request => request.IsPending)
-            .Select(request => new { request.Id, request.TaskId, request.State, request.LastProgressAt })
-            .ToListAsync(ct);
+        var rows = await _store.ListPendingLandsAsync(ct);
         return rows
             .Select(request => new ExpectationLandProgress
             {
@@ -499,26 +398,7 @@ public sealed class ExpectationSnapshotReader
     private async Task<(int Count, IReadOnlyList<ExpectationInFlightTask> Occupants)> ReadCapOccupantsAsync(
         DateTime asOf, ExpectationProbeInput probes, CancellationToken ct)
     {
-        var rows = await _db.AgentTasks.AsNoTracking()
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(task => (task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working)
-                && !task.CapacityWaitRetained
-                && (task.RunnerId == null || task.RunnerId == ""))
-            .Select(task => new TaskRow(
-                task.Id,
-                task.CardId,
-                task.ProjectId,
-                task.ParentSessionId,
-                task.Status,
-                task.Role,
-                task.RunnerId,
-                task.RepoPath,
-                task.CreatedAt,
-                task.AgentSessionId,
-                task.DispatchedAt,
-                task.Result != null || task.ResultFilePath != null,
-                task.RemoteWorktreePath != null))
-            .ToListAsync(ct);
+        var rows = await _store.ListCapOccupantsAsync(ct);
         return (rows.Count, await ReadInFlightAsync(rows, asOf, probes, ct));
     }
 
@@ -531,7 +411,7 @@ public sealed class ExpectationSnapshotReader
     }
 
     private static ExpectationSessionState SessionState(
-        TaskRow task, IReadOnlyDictionary<Guid, SessionStatus> sessions, ExpectationProbeInput probes)
+        ExpectationTaskRow task, IReadOnlyDictionary<Guid, SessionStatus> sessions, ExpectationProbeInput probes)
     {
         if (task.AgentSessionId is not Guid sessionId)
             return ExpectationSessionState.Missing;
@@ -563,7 +443,7 @@ public sealed class ExpectationSnapshotReader
 
     /// <summary>
     /// Non-legacy caller notes to sessions the standing agent owns, not yet Confirmed or
-    /// NotRequired. A note is excluded only by CARD-0641's own receipt (<see cref="LandNoteReceipt"/>):
+    /// NotRequired. A note is excluded only by CARD-0641's own receipt (<c>LandNoteReceipt</c>):
     /// its keyed queue row was typed into the same destination, and a prompt above that row's
     /// delivery floor carries the complete expected text. A prompt that merely quotes the body,
     /// before or without that delivery, leaves the debt open. This read never settles or resends
@@ -591,29 +471,8 @@ public sealed class ExpectationSnapshotReader
         var ids = candidates.Select(episode => episode.Id).ToList();
         // A missing page row is only unknown while it still belongs to a debt-eligible source.
         // Confirmed or canceled outbox notes, and canceled queue notes, must be allowed through the clear gap.
-        var outboxIds = await _db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(note => ids.Contains(note.Id) && !note.IsLegacy
-                && note.ConfirmedAt == null
-                && note.State != LandNotificationState.Confirmed
-                && note.State != LandNotificationState.NotRequired
-                && note.State != LandNotificationState.LegacyUnverified
-                && note.State != LandNotificationState.Canceled
-                && note.ParentSessionId != null
-                && _db.AgentSessions.Any(session =>
-                    session.Id == note.ParentSessionId && session.StandingAgentId == agentId))
-            .Select(note => note.Id).ToListAsync(ct);
-        var queueIds = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(message => ids.Contains(message.Id) && message.SourceTaskId != null
-                && (message.Origin == QueuedMessageOrigin.Delegation
-                    || message.Origin == QueuedMessageOrigin.Check)
-                && message.SourceLandNotificationId == null
-                && (message.Origin != QueuedMessageOrigin.Delegation || message.NoteHeader != null)
-                && (message.Origin != QueuedMessageOrigin.Check || message.ConversationKey != null)
-                && message.Status != QueuedMessageStatus.Canceled
-                && message.CanceledAt == null
-                && _db.AgentSessions.Any(session => session.Id == message.AgentSessionId
-                    && session.StandingAgentId == agentId))
-            .Select(message => message.Id).ToListAsync(ct);
+        var outboxIds = await _store.ListEligibleOutboxNoteIdsAsync(ids, agentId, ct);
+        var queueIds = await _store.ListEligibleQueueNoteIdsAsync(ids, agentId, ct);
         var eligibleIds = outboxIds.Concat(queueIds).ToHashSet();
         return candidates.Where(episode => eligibleIds.Contains(episode.Id))
             .Select(episode => episode.SubjectKey).ToHashSet(StringComparer.Ordinal);
@@ -621,62 +480,23 @@ public sealed class ExpectationSnapshotReader
 
     private async Task<NotePage> ReadNotesAsync(Guid agentId, ExpectationWatchState? state, DateTime asOf, CancellationToken ct)
     {
-        const int pageSize = 100;
-        var outboxQuery = _db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(note => !note.IsLegacy
-                && note.ConfirmedAt == null
-                && note.State != LandNotificationState.Confirmed
-                && note.State != LandNotificationState.NotRequired
-                && note.State != LandNotificationState.LegacyUnverified
-                && note.State != LandNotificationState.Canceled
-                && note.ParentSessionId != null
-                && _db.AgentSessions.Any(session =>
-                    session.Id == note.ParentSessionId && session.StandingAgentId == agentId));
+        const int pageSize = IExpectationSnapshotStore.NotePageSize;
         var outboxCursor = state?.NoteOutboxCursorAt;
         var outboxCursorId = state?.NoteOutboxCursorId;
-        if (outboxCursor is { } outboxAt && outboxCursorId is { } outboxId)
-            outboxQuery = outboxQuery.Where(note => note.CreatedAt > outboxAt
-                || (note.CreatedAt == outboxAt && note.Id.CompareTo(outboxId) > 0));
-        var rows = await outboxQuery
-            .OrderBy(note => note.CreatedAt)
-            .ThenBy(note => note.Id)
-            .Select(note => new NoteRow(
-                note.Id,
-                note.TaskId,
-                note.Kind,
-                note.State,
-                note.CreatedAt,
-                note.ParentSessionId,
-                note.LastErrorCode,
-                note.QueueMessageId,
-                note.Body,
-                note.IsLegacy,
-                note.CompletionSnapshotJson != null,
-                note.CompletionDeliveryJson))
-            .Take(pageSize + 1)
-            .ToListAsync(ct);
+        var rows = await _store.ListOutboxNotesAsync(agentId, outboxCursor, outboxCursorId, ct);
         var outboxMore = rows.Count > pageSize;
         if (outboxMore) rows.RemoveAt(pageSize);
         var queueIds = rows.Where(row => row.QueueMessageId is not null)
             .Select(row => row.QueueMessageId!.Value)
             .ToList();
         var queue = queueIds.Count == 0
-            ? new Dictionary<Guid, QueueRow>()
-            : await _db.SessionQueuedMessages.AsNoTracking()
-                .Where(message => queueIds.Contains(message.Id))
-                .Select(message => new QueueRow(
-                    message.Id,
-                    message.AgentSessionId,
-                    message.Status,
-                    message.DeliveryAttempts,
-                    message.LastDeliveryBaselineSequence,
-                    message.LastDeliveryStartedAt, message.LastDeliveryGeneration))
-                .ToDictionaryAsync(message => message.Id, ct);
+            ? new Dictionary<Guid, ExpectationQueueRow>()
+            : await _store.MapQueueRowsAsync(queueIds, ct);
 
         var results = new List<ExpectationNoteDebt>(rows.Count);
         foreach (var row in rows)
         {
-            QueueRow? keyed = row.QueueMessageId is Guid queueId && queue.TryGetValue(queueId, out var found)
+            ExpectationQueueRow? keyed = row.QueueMessageId is Guid queueId && queue.TryGetValue(queueId, out var found)
                 ? found
                 : null;
             if (await IsReceivedAsync(row, keyed, ct))
@@ -705,42 +525,9 @@ public sealed class ExpectationSnapshotReader
             if (delivery is not null)
                 linkedQueueIds.UnionWith(delivery.MemberQueueIds);
         }
-        var queueQuery = _db.SessionQueuedMessages.AsNoTracking()
-            .Where(message => message.SourceTaskId != null
-                && (message.Origin == QueuedMessageOrigin.Delegation
-                    || message.Origin == QueuedMessageOrigin.Check)
-                && message.SourceLandNotificationId == null
-                && (message.Origin != QueuedMessageOrigin.Delegation || message.NoteHeader != null)
-                && (message.Origin != QueuedMessageOrigin.Check || message.ConversationKey != null)
-                && message.Status != QueuedMessageStatus.Canceled
-                && message.CanceledAt == null
-                && _db.AgentSessions.Any(session => session.Id == message.AgentSessionId
-                    && session.StandingAgentId == agentId));
         var queueCursor = state?.NoteQueueCursorAt;
         var queueCursorId = state?.NoteQueueCursorId;
-        if (queueCursor is { } queueAt && queueCursorId is { } queuePageId)
-            queueQuery = queueQuery.Where(message => message.CreatedAt > queueAt
-                || (message.CreatedAt == queueAt && message.Id.CompareTo(queuePageId) > 0));
-        var queueOnly = await queueQuery.OrderBy(message => message.CreatedAt).ThenBy(message => message.Id)
-            .Select(message => new
-            {
-                message.Id,
-                message.SourceTaskId,
-                message.SourceLandNotificationId,
-                message.AgentSessionId,
-                message.Origin,
-                message.ConversationKey,
-                message.NoteHeader,
-                message.Body,
-                message.Status,
-                message.DeliveryVerdict,
-                message.CreatedAt,
-                message.DeliveryAttempts,
-                message.LastDeliveryBaselineSequence,
-                message.LastDeliveryStartedAt,
-            })
-            .Take(pageSize + 1)
-            .ToListAsync(ct);
+        var queueOnly = await _store.ListQueueNotesAsync(agentId, queueCursor, queueCursorId, ct);
         var queueMore = queueOnly.Count > pageSize;
         if (queueMore) queueOnly.RemoveAt(pageSize);
         var checkedIds = rows.Select(row => row.Id).Concat(queueOnly.Select(row => row.Id)).ToHashSet();
@@ -750,22 +537,14 @@ public sealed class ExpectationSnapshotReader
                 && message.LastDeliveryStartedAt < pruneCutoff)
             .Select(message => message.AgentSessionId).Distinct().ToList();
         var prunedSessions = oldSentSessions.Count == 0 ? new HashSet<Guid>()
-            : (await _db.AgentSessions.AsNoTracking()
-                .Where(session => oldSentSessions.Contains(session.Id)
-                    && (session.Status == SessionStatus.Stopped || session.Status == SessionStatus.Failed)
-                    && session.LastSeenAt < pruneCutoff
-                    && !_db.TranscriptEntries.Any(entry => entry.AgentSessionId == session.Id))
-                .Select(session => session.Id).ToListAsync(ct)).ToHashSet();
+            : (await _store.ListPrunedSessionIdsAsync(oldSentSessions, pruneCutoff, ct)).ToHashSet();
         // Completion producers can link several queue members through their delivery snapshot.
         // Deduplicate against those links even when the outbox cursor is on a different page.
         var pageTaskIds = queueOnly.Where(message => message.SourceTaskId is not null)
             .Select(message => message.SourceTaskId!.Value).Distinct().ToList();
         if (pageTaskIds.Count > 0)
         {
-            var completionLinks = await _db.AgentTaskLandNotifications.AsNoTracking()
-                .Where(note => pageTaskIds.Contains(note.TaskId) && note.CompletionDeliveryJson != null)
-                .Select(note => note.CompletionDeliveryJson)
-                .ToListAsync(ct);
+            var completionLinks = await _store.ListCompletionDeliveryJsonAsync(pageTaskIds, ct);
             foreach (var json in completionLinks)
             {
                 var delivery = TaskCompletionNotification.TryReadDelivery(json);
@@ -797,12 +576,12 @@ public sealed class ExpectationSnapshotReader
             if (message.DeliveryAttempts > 0)
             {
                 var typed = Antiphon.Agents.Pty.PtyInputEncoding.NormalizeBody(message.Body.Trim());
-                var prompts = LandNoteReceipt.Prompts(_db.TranscriptEntries.AsNoTracking(),
+                var prompts = await _store.ListReceiptPromptTextsAsync(new ExpectationReceiptQuery(
                     message.AgentSessionId, true, LandNotificationKind.TaskCompletion,
                     message.LastDeliveryBaselineSequence, message.LastDeliveryStartedAt,
-                    _supervision.DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds);
-                if (prompts is not null && (await prompts.Select(entry => entry.Text).ToListAsync(ct))
-                    .Any(body => body is not null && LandNoteReceipt.IsReceipt(typed, body)))
+                    _supervision.DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds), ct);
+                if (prompts is not null && prompts
+                    .Any(body => body is not null && LandNoteReceiptMatch.IsReceipt(typed, body)))
                     continue;
             }
 
@@ -832,7 +611,7 @@ public sealed class ExpectationSnapshotReader
     /// CARD-0641's receipt, read-only: the reconciler's expected text (the frozen wire rendering
     /// for a profiled completion, else the immutable body), destination, kinds and floor.
     /// </summary>
-    private async Task<bool> IsReceivedAsync(NoteRow row, QueueRow? keyed, CancellationToken ct)
+    private async Task<bool> IsReceivedAsync(ExpectationNoteRow row, ExpectationQueueRow? keyed, CancellationToken ct)
     {
         if (row.ParentSessionId is not Guid session
             || keyed is null
@@ -842,7 +621,7 @@ public sealed class ExpectationSnapshotReader
 
         if (row.Kind == LandNotificationKind.ProviderInputWait)
         {
-            var generation = await _db.AgentSessions.Where(s => s.Id == session).Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
+            var generation = await _store.FindSessionStartedAtAsync(session, ct);
             if (keyed.LastDeliveryGeneration is not DateTime delivered || generation is not DateTime current
                 || !SessionGeneration.Equal(delivered, current)) return false;
         }
@@ -856,18 +635,16 @@ public sealed class ExpectationSnapshotReader
             expected = rendering.WireText;
         }
 
-        var prompts = LandNoteReceipt.Prompts(
-            _db.TranscriptEntries.AsNoTracking(),
+        var texts = await _store.ListReceiptPromptTextsInOrderAsync(new ExpectationReceiptQuery(
             session,
             row.IsLegacy,
             row.Kind,
             keyed.LastDeliveryBaselineSequence,
             keyed.LastDeliveryStartedAt,
-            _supervision.DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds);
-        if (prompts is null)
+            _supervision.DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds), ct);
+        if (texts is null)
             return false;
-        var texts = await prompts.OrderBy(p => p.Sequence).Select(p => p.Text!).ToListAsync(ct);
-        if (!texts.Any(text => LandNoteReceipt.IsReceipt(expected, text)))
+        if (!texts.Any(text => LandNoteReceiptMatch.IsReceipt(expected, text)))
             return false;
         return rendering?.SpillPath is not { } spillPath
             || await AgentTaskLandNotificationService.FileHasSha256Async(spillPath, rendering.SpillSha256, ct);
@@ -910,44 +687,5 @@ public sealed class ExpectationSnapshotReader
     private static DateTime SpecifyUtc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
-    private sealed record TaskRow(
-        Guid Id,
-        Guid? CardId,
-        Guid? ProjectId,
-        Guid? ParentSessionId,
-        AgentTaskStatus Status,
-        AgentTaskRole Role,
-        string? RunnerId,
-        string? RepoPath,
-        DateTime CreatedAt,
-        Guid? AgentSessionId = null,
-        DateTime? DispatchedAt = null,
-        bool HasReport = false,
-        bool RemotePrepared = false);
-
-    private sealed record ScopedTask(TaskRow Row, string RepositoryScope);
-
-    private sealed record EventRow(Guid Id, Guid TaskId, AgentTaskEventType Type, DateTime At, string Detail);
-
-    private sealed record NoteRow(
-        Guid Id,
-        Guid TaskId,
-        LandNotificationKind Kind,
-        LandNotificationState State,
-        DateTime CreatedAt,
-        Guid? ParentSessionId,
-        string? LastErrorCode,
-        Guid? QueueMessageId,
-        string Body,
-        bool IsLegacy,
-        bool HasCompletionSnapshot,
-        string? CompletionDeliveryJson);
-
-    private sealed record QueueRow(
-        Guid Id,
-        Guid AgentSessionId,
-        QueuedMessageStatus Status,
-        int DeliveryAttempts,
-        long? LastDeliveryBaselineSequence,
-        DateTime? LastDeliveryStartedAt, DateTime? LastDeliveryGeneration);
+    private sealed record ScopedTask(ExpectationTaskRow Row, string RepositoryScope);
 }
