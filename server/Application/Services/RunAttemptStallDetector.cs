@@ -3,16 +3,20 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// Marks open streaming turns that have been silent past the stall timeout. CARD-1729 Phase 9: the stalled attempts
+/// are read tracked (with their sessions) through <see cref="IRunAttemptStallStore"/> and saved once through
+/// <see cref="IUnitOfWork"/> when any was marked, both on the scan's own scope.
+/// </summary>
 public sealed class RunAttemptStallDetector
 {
-    private readonly AppDbContext _db;
+    private readonly IRunAttemptStallStore _store;
+    private readonly IUnitOfWork _work;
     private readonly AgentSessionRuntime _runtime;
     private readonly IEventBus _eventBus;
     private readonly AgentSessionSettings _settings;
@@ -20,14 +24,16 @@ public sealed class RunAttemptStallDetector
     private readonly ILogger<RunAttemptStallDetector> _logger;
 
     public RunAttemptStallDetector(
-        AppDbContext db,
+        IRunAttemptStallStore store,
+        IUnitOfWork work,
         AgentSessionRuntime runtime,
         IEventBus eventBus,
         IOptions<AgentSessionSettings> settings,
         TimeProvider timeProvider,
         ILogger<RunAttemptStallDetector> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _runtime = runtime;
         _eventBus = eventBus;
         _settings = settings.Value;
@@ -39,13 +45,7 @@ public sealed class RunAttemptStallDetector
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var cutoff = now - TimeSpan.FromMilliseconds(_settings.StallTimeoutMs);
-        var attempts = await _db.RunAttempts
-            .Include(a => a.AgentSession)
-            .Where(a => a.Phase == RunPhase.StreamingTurn
-                && a.CompletedAt == null
-                && a.LastEventAt < cutoff)
-            .OrderBy(a => a.LastEventAt)
-            .ToListAsync(ct);
+        var attempts = await _store.LoadStalledAsync(cutoff, ct);
 
         var stalled = 0;
         foreach (var attempt in attempts)
@@ -86,7 +86,7 @@ public sealed class RunAttemptStallDetector
         }
 
         if (stalled > 0)
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
 
         return stalled;
     }

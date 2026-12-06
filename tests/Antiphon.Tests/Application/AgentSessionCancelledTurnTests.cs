@@ -685,7 +685,7 @@ public sealed class AgentSessionCancelledTurnTests
                 await using (var scanDb = new AppDbContext(options))
                 {
                     var scan = new RunAttemptStallDetector(
-                        scanDb, runtime, events, settings, clock,
+                        new RunAttemptStallStore(scanDb), new EfUnitOfWork(scanDb), runtime, events, settings, clock,
                         NullLogger<RunAttemptStallDetector>.Instance);
                     var stalled = await scan.ScanAsync(CancellationToken.None);
                     adapter.KillCount.ShouldBe(0,
@@ -702,7 +702,7 @@ public sealed class AgentSessionCancelledTurnTests
                 await using (var scanDb = new AppDbContext(options))
                 {
                     var scan = new RunAttemptStallDetector(
-                        scanDb, runtime, events, settings, clock,
+                        new RunAttemptStallStore(scanDb), new EfUnitOfWork(scanDb), runtime, events, settings, clock,
                         NullLogger<RunAttemptStallDetector>.Instance);
                     (await scan.ScanAsync(CancellationToken.None)).ShouldBe(0);
                     adapter.KillCount.ShouldBe(0);
@@ -986,7 +986,7 @@ public sealed class AgentSessionCancelledTurnTests
         {
             await using var scanDb = new AppDbContext(DbOptions);
             var scan = new RunAttemptStallDetector(
-                scanDb, Runtime, Events, Settings, Clock, NullLogger<RunAttemptStallDetector>.Instance);
+                new RunAttemptStallStore(scanDb), new EfUnitOfWork(scanDb), Runtime, Events, Settings, Clock, NullLogger<RunAttemptStallDetector>.Instance);
             return await scan.ScanAsync(CancellationToken.None);
         }
 

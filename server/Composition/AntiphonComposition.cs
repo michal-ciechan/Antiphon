@@ -597,6 +597,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentSessionLaunchComposer>();
         // Cancel/escalate on a delegated task must actually stop the delegate, not just relabel the row.
         builder.Services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
+        builder.Services.AddScoped<IRunAttemptStallStore, RunAttemptStallStore>();
         builder.Services.AddScoped<RunAttemptStallDetector>();
         builder.Services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         builder.Services.AddScoped<OrchestratorService>();

@@ -40,7 +40,8 @@ public class RunAttemptStallDetectorTests
         var adapter = new FakeAgentProtocolAdapter();
         runtime.Register(sessionId, adapter);
         var detector = new RunAttemptStallDetector(
-            db,
+            new RunAttemptStallStore(db),
+            new EfUnitOfWork(db),
             runtime,
             eventBus,
             Options.Create(new AgentSessionSettings { StallTimeoutMs = 1_000, KillGraceMs = 100 }),
