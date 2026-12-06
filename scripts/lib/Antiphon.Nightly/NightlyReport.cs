@@ -32,7 +32,11 @@ using System.Threading;
 namespace Antiphon.Nightly
 {
     /// <summary>One HTTP answer: the status code and the body text (empty when there is none).</summary>
-    public sealed record NightlyReportHttpResponse(int Status, string Body);
+    public sealed record NightlyReportHttpResponse(int Status, string Body)
+    {
+        public string Location { get; init; }
+        public DateTimeOffset? Date { get; init; }
+    }
 
     /// <summary>
     /// The report's HTTP surface (the script's -HttpShim, param($Method, $Uri, $Headers, $Body)): one request, its answer.
@@ -208,7 +212,11 @@ namespace Antiphon.Nightly
                 }
                 using var response = client.SendAsync(request, cancellationToken).GetAwaiter().GetResult();
                 var text = response.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
-                return new NightlyReportHttpResponse((int)response.StatusCode, text ?? "");
+                return new NightlyReportHttpResponse((int)response.StatusCode, text ?? "")
+                {
+                    Location = response.Headers.Location?.OriginalString,
+                    Date = response.Headers.Date,
+                };
             };
         }
 

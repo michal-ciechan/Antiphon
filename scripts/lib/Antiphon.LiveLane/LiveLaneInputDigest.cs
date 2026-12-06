@@ -171,7 +171,7 @@ namespace Antiphon.LiveLane
         /// CodexContractTests row; selection set provider.codex.tui-live gained the class), and the catalog and policy hashes
         /// were resealed.
         /// </summary>
-        public const string Pinned = "d92b2ec82bfcf41f99c00e8c6e9a15a540ae04cc91698753237e2c32939c4176";
+        public const string Pinned = "59796fd9cfec434899ac7add4e51cf94adbc15052f6a5cca3e973984f816aafc";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

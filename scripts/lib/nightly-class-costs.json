@@ -400,7 +400,15 @@
       "nodes": 4,
       "seconds": 5,
       "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-7; 4 nodes; 5 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-435660-367fd55012ec4abb80a6369ef5aa31fd.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-7; 4 nodes; 5 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-435660-367fd55012ec4abb80a6369ef5aa31fd.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "otherSample": {
+        "nodes": 10,
+        "seconds": 10.3,
+        "basis": "trx",
+        "hostId": "server2",
+        "os": "linux",
+        "measuredRunId": "TD-2125-20261206-093045-28a5-pre-fix"
+      }
     },
     "Antiphon.Tests.ApiKeys.LaunchEnvLayersIntegrationTests": {
       "nodes": 33,
@@ -4101,7 +4109,15 @@
       "nodes": 1,
       "seconds": 1,
       "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 1 nodes; 1 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 1 nodes; 1 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "otherSample": {
+        "nodes": 2,
+        "seconds": 34.7,
+        "basis": "trx",
+        "hostId": "server2",
+        "os": "linux",
+        "measuredRunId": "TD-2125-20261206-093045-28a5-pre-fix"
+      }
     },
     "Antiphon.Tests.Migrations.AppDbContextModelTests": {
       "nodes": 3,
@@ -4161,7 +4177,15 @@
       "nodes": 2,
       "seconds": 2,
       "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-78; 2 nodes; 2 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-327940-2ac84d07012b4cec80c840462eacb7fb.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-78; 2 nodes; 2 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-327940-2ac84d07012b4cec80c840462eacb7fb.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "otherSample": {
+        "nodes": 11,
+        "seconds": 1.1,
+        "basis": "trx",
+        "hostId": "server2",
+        "os": "linux",
+        "measuredRunId": "TD-2125-20261206-093045-28a5-pre-fix"
+      }
     },
     "Antiphon.Tests.Scripts.CardCloseDeploymentPromptScriptTests": {
       "nodes": 5,

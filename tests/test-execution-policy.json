@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "40bf2af4f3c0fe2fa05169107d56b3a4c781d9fcd62e11d85db0e255c54f6fb7",
+  "policyHash": "d07eca7e738da3b344bd44f07057517db854cba8909e1cfea88f5bea44e3f06a",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -769,6 +769,16 @@
           "platform": "linux",
           "reason": "Windows DPAPI round trip: the capability command writes and the test reads a ProtectedData CurrentUser blob, which only Windows supports. The method remains required on Windows; error_paths_never_contain_the_token stays required on both platforms.",
           "owner": "CARD-1811"
+        },
+        {
+          "suite": "antiphon",
+          "class": "OperatorTokenFileTests",
+          "methods": [
+            "Windows_credential_reader_requires_a_fixed_local_volume"
+          ],
+          "platform": "linux",
+          "reason": "Windows credential custody requires native drive and file handles. The portable resolved-path test still runs on Linux.",
+          "owner": "CARD-2125"
         },
         {
           "suite": "antiphon",

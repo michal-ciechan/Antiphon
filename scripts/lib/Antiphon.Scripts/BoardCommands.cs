@@ -13,6 +13,7 @@ using System;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Net.Http;
 using Antiphon.Nightly;
 
 namespace Antiphon.Scripts
@@ -43,9 +44,13 @@ namespace Antiphon.Scripts
         private static NightlyReportHttp Http() => NightlyReport.HttpTransport(timeout: BoardCli.Deadline);
 
         // CARD-0398: exit 0 done; 1 a failed request, an unknown or ambiguous name, no token, or issue/rotate off Windows.
-        internal static int RunCapability(string[] args) =>
-            CapabilityCli.Run(CapabilityCliOptions.Parse(args.Skip(1).ToArray(), Api, CapabilityStore()), Host(), new FileSystem(), Http(),
-                OperatingSystem.IsWindows() ? new Func<byte[], byte[]>(CapabilityCli.ProtectCurrentUser) : null);
+        internal static int RunCapability(string[] args)
+        {
+            var options = CapabilityCliOptions.Parse(args.Skip(1).ToArray(), Api, CapabilityStore());
+            using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
+            return CapabilityCli.Run(options, Host(), new FileSystem(), NightlyReport.HttpTransport(handler, BoardCli.Deadline),
+                OperatorCommands.OperatorTokenFile(), OperatingSystem.IsWindows() ? new Func<byte[], byte[]>(CapabilityCli.ProtectCurrentUser) : null);
+        }
 
         // CARD-0309: exit 0 done; 1 a naive --until or a failed request.
         internal static int RunModelAvailability(string[] args) =>

@@ -210,6 +210,7 @@ try
     // GitHub #113: a request carrying X-Antiphon-Api-Key runs as the key's owner, within its scopes and rate limit, and is audited.
     app.UseMiddleware<ByoaKeyMiddleware>();
     app.UseMiddleware<ReviewSignInGateMiddleware>();
+    app.UseMiddleware<DelegationCapabilityAuthorizationMiddleware>();
     app.UseMiddleware<AuditMiddleware>();
     // SignalR includes long-lived streaming transports. Exclude the whole hub route, including
     // negotiate, rather than depending on its current content type to keep it unbuffered.
