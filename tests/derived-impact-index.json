@@ -38688,8 +38688,10 @@
         "C0824RefOnlyCleanupTests",
         "CardWorktreeMirrorCleanupTests",
         "Phase9WorktreeResidueSweepStoreTests",
+        "TaskWorktreeRetirementTests",
         "WorktreeResidueCandidateRowTests",
         "WorktreeResidueRecoveryTests",
+        "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepTests",
         "WorktreeRetirementRaceTests"
       ]

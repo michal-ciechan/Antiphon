@@ -107,6 +107,7 @@ public sealed class WorktreeResidueRegistrationTests
         services.AddSingleton(Options.Create(new WorktreeResidueSettings { Execute = false, MaxActionsPerRun = 25, MinSettledMinutes = 120 }));
         services.AddSingleton(Options.Create(new GitSettings { DefaultBranch = "master" }));
         services.AddSingleton<IWorktreeManager>(new EmptyWorktrees());
+        services.AddScoped<IWorktreeResidueSweepStore, WorktreeResidueSweepStore>();
         services.AddScoped<WorktreeResidueSweepService>();
         services.AddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();

@@ -32,6 +32,7 @@ public sealed class TaskWorktreeRetirementTests
         await using var harness = await SettledRemovalHarness.CreateAsync(namedLeaf: true, configure: services =>
         {
             services.AddSingleton(Options.Create(new WorktreeResidueSettings { Execute = true }));
+            services.AddScoped<IWorktreeResidueSweepStore, WorktreeResidueSweepStore>();
             services.AddScoped<WorktreeResidueSweepService>();
             services.AddScoped<IRetirementCommandJournal>(busy.Wrap);
         });
