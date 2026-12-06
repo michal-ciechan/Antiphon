@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -59,10 +60,12 @@ public sealed class QualificationRestartTests
         var impact = world.Impacted();
         var negative = new List<(string Variant, PlanResult Result)>();
         foreach (var variant in new[] { "matching", "foreign-sha", "wrong-run", "wrong-attempt", "wrong-suite", "wrong-chunk",
-                     "digest-mismatch", "stale-publication", "missing-projection" })
+                     "digest-mismatch", "stale-publication", "missing-projection", "changed-proof", "metadata-digest-mismatch" })
         {
             var run = world.ReaderRun(variant, world.B);
-            var trx = World.ReaderTrx(run, FirstAttempt, "Passed");
+            var trx = World.ReaderTrx(run, FirstAttempt, "Passed",
+                startText: variant == "matching" ? "2026-12-06T02:41:39.472+02:00" : null,
+                finishText: variant == "matching" ? "2026-12-05T19:42:39.472-05:00" : null);
             if (variant == "foreign-sha")
             {
                 var foreign = world.ReaderRun("separately-pinned", world.A);
@@ -72,16 +75,42 @@ public sealed class QualificationRestartTests
             // Publish at the current timing path so the foreign SHA arm isolates the journal's source field.
             var timing = World.BindTimingRoot(run, world.B);
             if (variant != "missing-projection")
-                World.Publish(run, timing, variant == "foreign-sha" ? world.A : world.B, variant == "wrong-attempt" ? "3" : "2",
+                World.Publish(run, timing, variant is "foreign-sha" or "metadata-digest-mismatch" ? world.A : world.B,
+                    variant == "wrong-attempt" ? "3" : "2",
                     [(variant == "wrong-chunk" ? "g-other" : "g-one", trx)],
                     runId: variant == "wrong-run" ? "other-run" : null,
                     suite: variant == "wrong-suite" ? "messaging" : "antiphon");
             if (variant == "digest-mismatch") File.AppendAllText(trx, " ");
-            if (variant == "stale-publication") File.AppendAllText(Path.Combine(timing, "groups-executed.json"), " ");
+            var projection = Path.Combine(timing, "groups-executed.json");
+            if (variant == "stale-publication") File.AppendAllText(projection, " ");
+            if (variant == "metadata-digest-mismatch")
+            {
+                var journal = TestPhaseJournal.JournalRoot(timing);
+                var pointer = JsonNode.Parse(File.ReadAllText(Path.Combine(journal, "current.json")));
+                var path = Path.Combine(journal, Field(pointer, "generation"), "metadata.json");
+                var metadata = JsonNode.Parse(File.ReadAllText(path))!;
+                Field(metadata, "source").ShouldBe(world.A);
+                metadata["source"] = world.B;
+                File.WriteAllText(path, metadata.ToJsonString());
+            }
+            if (variant == "changed-proof")
+            {
+                var projectionRead = false;
+                StoppedSeedFiles.ReadBarrier = path =>
+                {
+                    if (path == projection) projectionRead = true;
+                    if (path == Path.Combine(timing, "groups-executed.state.json") && projectionRead)
+                        File.AppendAllText(projection, " ");
+                };
+            }
 
-            var result = world.Plan(run, world.B, world.D, impact);
-            if (variant == "matching") AssertReaderSkipped(result, world.B, world.D);
-            else negative.Add((variant, result));
+            try
+            {
+                var result = world.Plan(run, world.B, world.D, impact);
+                if (variant == "matching") AssertReaderSkipped(result, world.B, world.D);
+                else negative.Add((variant, result));
+            }
+            finally { StoppedSeedFiles.ReadBarrier = null; }
         }
 
         AssertReaderUnrun(negative);
@@ -100,17 +129,30 @@ public sealed class QualificationRestartTests
         var carry = Path.Combine(priorPlan.Directory, QualificationRestart.CarryFile);
 
         var negative = new List<(string Variant, PlanResult Result)>();
-        foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "no-offset", "unexpected-path",
-                     "missing-expected-path", "later-launch", "open-trx", "changed-trx" })
+        foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "no-offset", "offsetless-winner", "unexpected-path",
+                     "missing-expected-path", "later-launch", "open-trx", "changed-trx", "reversed-time" })
         {
             var run = world.ReaderRun(variant, world.B);
-            var trx = World.ReaderTrx(run, FirstAttempt, "Passed");
+            var trx = World.ReaderTrx(run, FirstAttempt, "Passed",
+                startText: variant switch
+                {
+                    "offsetless-winner" => "2026-12-06T00:41:39.472",
+                    "reversed-time" => "2026-12-06T00:43:39.472Z",
+                    _ => null,
+                },
+                finishText: variant == "offsetless-winner" ? "2026-12-06T00:42:39.472" : null);
             var timing = World.BindTimingRoot(run, world.B);
             if (variant == "missing-expected-path")
             {
                 var missing = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed");
                 World.Publish(run, timing, world.B, "2", [("g-one", missing)]);
+                File.Copy(missing, trx, overwrite: true);
                 File.Delete(missing);
+            }
+            else if (variant == "overlap")
+            {
+                var nested = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddSeconds(30), "Passed");
+                World.Publish(run, timing, world.B, "2", [("g-one", nested)]);
             }
             else World.Publish(run, timing, world.B, "2", [("g-one", trx)]);
 
@@ -118,9 +160,6 @@ public sealed class QualificationRestartTests
             {
                 case "tied-times":
                     World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt, "Passed");
-                    break;
-                case "overlap":
-                    World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddSeconds(30), "Passed");
                     break;
                 case "invalid-time":
                     World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed", startText: "invalid-start");
@@ -175,6 +214,31 @@ public sealed class QualificationRestartTests
         }
 
         AssertReaderUnrun(negative);
+
+        if (OperatingSystem.IsLinux())
+        {
+            var linked = world.ReaderRun("linked-trx", world.B);
+            var trx = World.ReaderTrx(linked, FirstAttempt, "Passed");
+            var timing = World.BindTimingRoot(linked, world.B);
+            World.Publish(linked, timing, world.B, "2", [("g-one", trx)]);
+            var target = Path.Combine(world.Root, "linked-target.trx");
+            var plan = Path.Combine(timing, "groups-planned-antiphon.json");
+            StoppedSeedFiles.ReadBarrier = path =>
+            {
+                if (path != plan) return;
+                File.Move(trx, target);
+                File.CreateSymbolicLink(trx, target);
+                new FileInfo(trx).LinkTarget.ShouldBe(target);
+            };
+            try
+            {
+                var result = world.Plan(linked, world.B, world.D, impact, carry);
+                result.Code.ShouldBe(1);
+                result.Err.ShouldContain("evidence-link");
+                File.Exists(Path.Combine(result.Directory, QualificationRestart.SelectionFile)).ShouldBeFalse();
+            }
+            finally { StoppedSeedFiles.ReadBarrier = null; }
+        }
     }
 
     [Test]
@@ -193,6 +257,19 @@ public sealed class QualificationRestartTests
             var trx = World.ReaderTrx(run, FirstAttempt, outcome, id);
             World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", trx)]);
             negative.Add((variant, world.Plan(run, world.A, world.B, impact)));
+        }
+
+        foreach (var variant in new[] { "diagnostic-mapping", "diagnostic-digest-mismatch", "diagnostic-method-mismatch" })
+        {
+            var run = world.ReaderRun(variant, world.A);
+            var trx = World.ReaderTrx(run, FirstAttempt, "Passed", "mtp-id");
+            World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", trx)]);
+            World.SealDiagnosticReceipt(run, trx, world.A,
+                variant == "diagnostic-method-mismatch" ? "Foreign.ReaderTests" : ReaderClass,
+                variant == "diagnostic-digest-mismatch");
+            var result = world.Plan(run, world.A, world.B, impact);
+            if (variant == "diagnostic-mapping") AssertReaderSkipped(result, world.A, world.B);
+            else negative.Add((variant, result));
         }
 
         AssertReaderUnrun(negative);
@@ -496,20 +573,46 @@ public sealed class QualificationRestartTests
             TestPhaseJournal.PublicationQuality(run, timing, null).ShouldBeEmpty();
         }
 
-        public static string ReaderTrx(string directory, DateTime start, string outcome, string testId = "g-one", string? startText = null)
+        public static void SealDiagnosticReceipt(string run, string trx, string sha, string className, bool wrongDigest)
+        {
+            var diagnostic = Path.Combine(run, "execution.json");
+            File.WriteAllText(diagnostic, new JsonObject
+            {
+                ["format"] = NightlyDiagnosticLog.ExecutionFormat,
+                ["tunitVersion"] = NightlyDiagnosticLog.SupportedTunit,
+                ["mtpVersion"] = NightlyDiagnosticLog.SupportedMtp,
+                ["nodes"] = new JsonArray(new JsonObject
+                {
+                    ["uid"] = "g-one", ["state"] = "Passed", ["className"] = className, ["method"] = "Read",
+                }),
+            }.ToJsonString());
+            var row = new OrderedDictionary(StringComparer.Ordinal)
+            {
+                ["disposition"] = "executed", ["result"] = "pass", ["sha"] = sha,
+                ["runId"] = Path.GetFileName(run), ["attempt"] = "2", ["id"] = "antiphon", ["chunk"] = "antiphon/g-one",
+                ["trx"] = trx, ["trxDigest"] = RcChunkReceipt.FileDigest(trx),
+                ["executionDiagnostic"] = diagnostic,
+                ["executionDiagnosticDigest"] = wrongDigest ? new string('0', 64) : RcChunkReceipt.FileDigest(diagnostic),
+            };
+            RcChunkReceipt.Seal(Path.Combine(run, "rc-chunk-receipts.json"), sha, 2, [row]);
+        }
+
+        public static string ReaderTrx(string directory, DateTime start, string outcome, string testId = "g-one",
+            string? startText = null, string? finishText = null)
         {
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, "antiphon-g-one.trx");
-            WriteTrx(path, start, outcome, testId, ReaderClass, "Read", startText);
+            WriteTrx(path, start, outcome, testId, ReaderClass, "Read", startText, finishText);
             return path;
         }
 
         private static void WriteTrx(string path, DateTime start, string outcome, string testId, string testClass, string method,
-            string? startText = null)
+            string? startText = null, string? finishText = null)
         {
             XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
             var trx = new XElement(ns + "TestRun",
-                new XElement(ns + "Times", new XAttribute("start", startText ?? Stamp(start)), new XAttribute("finish", Stamp(start.AddMinutes(1)))),
+                new XElement(ns + "Times", new XAttribute("start", startText ?? Stamp(start)),
+                    new XAttribute("finish", finishText ?? Stamp(start.AddMinutes(1)))),
                 new XElement(ns + "ResultSummary", new XAttribute("outcome", outcome == "Failed" ? "Failed" : "Completed"),
                     new XElement(ns + "Counters", new XAttribute("total", 1), new XAttribute("executed", outcome == "NotExecuted" ? 0 : 1))),
                 new XElement(ns + "TestDefinitions", new XElement(ns + "UnitTest", new XAttribute("id", testId),
