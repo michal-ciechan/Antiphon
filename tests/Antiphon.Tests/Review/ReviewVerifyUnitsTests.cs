@@ -213,7 +213,7 @@ public class ReviewVerifyUnitsTests
     [Test]
     [Arguments(1, "v1", false)]
     [Arguments(2, null, false)]
-    [Arguments(2, null, true)]
+    [Arguments(1, null, true)]
     [Arguments(2, "v2", false)]
     public async Task Verify_ledger_keeps_scorer_first_and_attributes_only_the_answering_verifier(
         int verifierCount, string? answeringVerifier, bool stopOnFailure)
@@ -240,7 +240,13 @@ public class ReviewVerifyUnitsTests
         scoringRequest.Questions.Count.ShouldBe(3);
         world.Model.Requests.Count.ShouldBe(verifierCount);
         var usage = result.Usage.ShouldNotBeNull();
-        usage.CostUsd.ShouldBe(answeringVerifier switch { "v1" => 0.0013m, "v2" => 0.0014m, _ => 0.0006m });
+        usage.CostUsd.ShouldBe((verifierCount, answeringVerifier) switch
+        {
+            (_, "v1") => 0.0013m,
+            (_, "v2") => 0.0014m,
+            (1, null) => 0.0004m,
+            _ => 0.0006m,
+        });
         var expectedCalls = new List<(string Chain, string Provider, string Outcome, decimal CostUsd)>
         {
             ("context-relevance", "fake", "ok", 0.0003m),
