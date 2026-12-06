@@ -48775,6 +48775,7 @@
         "RemoteScriptContractTests",
         "RetireTempRunnerTimestampTests",
         "RetiredTempContainerScriptTests",
+        "RetirementCoordinatorDrainTests",
         "VolumeRetirementHostProofTests"
       ]
     },
