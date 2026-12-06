@@ -1032,6 +1032,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<DirectoryBrowseService>());
         // Slash-command / skill autocomplete catalog (built-ins + ~/.claude + project .claude).
         builder.Services.AddSingleton<IClaudeConfigDirProvider, ClaudeConfigDirProvider>();
+        builder.Services.AddScoped<ISlashCommandCatalogStore, SlashCommandCatalogStore>();
         builder.Services.AddSingleton<SlashCommandCatalogService>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<SlashCommandCatalogService>());
         builder.Services.AddSingleton<IWorktreeManager, WorktreeManager>();

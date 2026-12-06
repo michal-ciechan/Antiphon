@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -56,10 +54,8 @@ public sealed class SlashCommandCatalogService : IResettableCache
         string cwd;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var session = await db.AgentSessions
-                .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+            var session = await scope.ServiceProvider.GetRequiredService<ISlashCommandCatalogStore>()
+                .FindSessionAsync(sessionId, ct)
                 ?? throw new NotFoundException(nameof(AgentSession), sessionId);
             cwd = session.Cwd;
         }
