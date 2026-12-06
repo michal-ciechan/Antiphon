@@ -234,13 +234,15 @@ internal sealed class C590BridgeWorld : IC590BridgeWorld, IC1609Processes, IDisp
 
     public string? BwSession { get; private set; }
 
+    public IC1609Duplex? CoordinatorProcess { get; set; }
+
     public IC1609Duplex StartCoordinator(string remote, string workingDirectory)
     {
         var args = C590BridgeOs.SshOptions.Concat([remote]).ToArray();
         Log("ssh", args, workingDirectory.Length > 0 ? workingDirectory : CurrentDirectory.Length > 0 ? CurrentDirectory : Checkout);
         var rule = Rule("ssh", args);
         if (rule?["start"]?.GetValue<string>() == "fail") throw new System.ComponentModel.Win32Exception(2, "The system cannot find the file specified.");
-        return new ScriptedDuplex(rule, (responses, exit) => { if (responses != null) End("ssh", null, responses, exit); });
+        return CoordinatorProcess ?? new ScriptedDuplex(rule, (responses, exit) => { if (responses != null) End("ssh", null, responses, exit); });
     }
 
     // ---- IC1609Processes: the coordinator's bounded ssh and scp (and, unless Git is set, git) ----

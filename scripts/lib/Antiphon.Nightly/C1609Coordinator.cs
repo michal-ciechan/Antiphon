@@ -122,12 +122,16 @@ namespace Antiphon.Nightly
             }
 
             /// <summary>Invoke-C1609RetirementCoordinator: the ssh child's exit code (2 for any failure of the exchange); the receipt is written.</summary>
-            internal int Coordinate(string remote, string evidenceRoot, string run, string operation, string projectId, string receiptPath)
+            internal int Coordinate(string remote, string evidenceRoot, string run, string operation, string projectId, string receiptPath,
+                TimeProvider clock = null, Action waitForPoll = null)
             {
                 IC1609Duplex proc = null;
                 var started = false;
                 var code = 2;
-                var watch = Stopwatch.StartNew();
+                clock ??= TimeProvider.System;
+                waitForPoll ??= () => Thread.Sleep(10);
+                var startedAt = clock.GetTimestamp();
+                TimeSpan Elapsed() => clock.GetElapsedTime(startedAt);
                 long networkMs = 0;
                 var previousDirectory = "";
                 var previousDigest = "none";
@@ -157,11 +161,11 @@ namespace Antiphon.Nightly
                     {
                         // Content has its own 10800 s cap, network work shares 600 s, and each confirmation is bounded. This outer cap
                         // cannot shorten a valid scan.
-                        if (watch.Elapsed.TotalSeconds > 26000) throw Refuse("deadline");
+                        if (Elapsed().TotalSeconds > 26000) throw Refuse("deadline");
                         if (proc.HasExited)
                         {
-                            exitedAt ??= watch.ElapsedMilliseconds;
-                            if (watch.ElapsedMilliseconds - exitedAt.Value > 2000) throw Refuse("drain");
+                            exitedAt ??= (long)Elapsed().TotalMilliseconds;
+                            if ((long)Elapsed().TotalMilliseconds - exitedAt.Value > 2000) throw Refuse("drain");
                         }
                         foreach (var s in streams)
                         {
@@ -321,7 +325,7 @@ namespace Antiphon.Nightly
                             }
                             s.Next();
                         }
-                        Thread.Sleep(10);
+                        waitForPoll();
                     }
                     if (!proc.WaitForExit(2000)) throw Refuse("exit");
                     code = proc.ExitCode;
