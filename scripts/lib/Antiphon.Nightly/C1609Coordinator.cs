@@ -157,16 +157,12 @@ namespace Antiphon.Nightly
                         new C1609BoundedProcesses.BoundedStream(proc.Stderr, keep: false),
                     };
                     foreach (var s in streams) s.Next();
-                    while (streams.Any(s => !s.Done))
+                    while (true)
                     {
                         // Content has its own 10800 s cap, network work shares 600 s, and each confirmation is bounded. This outer cap
                         // cannot shorten a valid scan.
                         if (Elapsed().TotalSeconds > 26000) throw Refuse("deadline");
-                        if (proc.HasExited)
-                        {
-                            exitedAt ??= (long)Elapsed().TotalMilliseconds;
-                            if ((long)Elapsed().TotalMilliseconds - exitedAt.Value > 2000) throw Refuse("drain");
-                        }
+                        if (!exitedAt.HasValue && proc.HasExited) exitedAt = (long)Elapsed().TotalMilliseconds;
                         foreach (var s in streams)
                         {
                             if (s.Done || !s.Task.IsCompleted) continue;
@@ -325,6 +321,13 @@ namespace Antiphon.Nightly
                             }
                             s.Next();
                         }
+                        if (streams.All(s => s.Done)) break;
+
+                        var drainExpired = exitedAt.HasValue && (long)Elapsed().TotalMilliseconds - exitedAt.Value > 2000;
+                        // Recheck readiness after sampling the clock. A completed read, including a follow-up read
+                        // started above, gets processed before an open pipe can trigger the drain refusal.
+                        if (streams.Any(s => !s.Done && s.Task.IsCompleted)) continue;
+                        if (drainExpired) throw Refuse("drain");
                         waitForPoll();
                     }
                     if (!proc.WaitForExit(2000)) throw Refuse("exit");
