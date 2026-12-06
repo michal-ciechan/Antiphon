@@ -378,6 +378,7 @@ public class CardWorkTransitionServiceTests
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.TryAddScoped<IRowLocks, EfRowLocks>();
             services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+            services.AddScoped<ICardWorkTransitionStore, CardWorkTransitionStore>();
             services.AddScoped<CardWorkTransitionService>();
             services.AddLogging();
 

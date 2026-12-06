@@ -933,6 +933,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WatchdogService>();
         builder.Services.AddScoped<ISessionReconciliationStore, SessionReconciliationStore>();
         builder.Services.AddScoped<SessionReconciliationService>();
+        builder.Services.AddScoped<ICardWorkTransitionStore, CardWorkTransitionStore>();
         builder.Services.AddScoped<CardWorkTransitionService>();
         builder.Services.AddScoped<IParkedMessageSweepStore, ParkedMessageSweepStore>();
         builder.Services.AddScoped<ParkedMessageSweepService>();
