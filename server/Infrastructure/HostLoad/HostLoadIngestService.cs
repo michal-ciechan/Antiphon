@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
@@ -16,7 +17,7 @@ public sealed record HostLoadIngestReceipt(int Inserted, int Duplicates, string?
 
 /// <summary>One bounded transaction commits K, loss ranges and the cursor. Derived progress is separate.</summary>
 public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWork unitOfWork, IAdvisoryLocks locks, IOptions<HostLoadHistorySettings> options,
-    HostLoadCounterCache counters, TimeProvider time, HostLoadRunnerKeys? keys = null)
+    HostLoadCounterCache counters, TimeProvider time, HostLoadRunnerKeys? keys = null, HostIoWaitAttentionState? ioWaitAttention = null)
 {
     private readonly HostLoadRunnerKeys _keys = keys ?? new HostLoadRunnerKeys(
         options, Options.Create(new PhoneHomeRunnerSettings { Enabled = false }));
@@ -43,6 +44,7 @@ public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWor
         var existing = await store.FindIdentitiesAsync(unique.Keys, token);
         var byKey = existing.ToDictionary(i => (i.RunnerStoreId, i.BootId, i.Sequence));
         var inserted = 0; var duplicates = 0;
+        List<(HostLoadBinding Binding, HostLoadSample Sample)>? ioWaitCandidates = null;
         foreach (var (key, value) in unique)
         {
             if (byKey.TryGetValue(key, out var previous))
@@ -50,13 +52,18 @@ public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWor
             // A stale optimistic page cannot advance a recipient that has committed another frontier.
             if (cursor?.Cursor != batch.After) throw new ConflictException("History page is no longer at the committed frontier.", "host_load_frontier_changed");
             var binding = Binding(runnerId, value.Sample);
+            var isPrimary = binding is { Primary: true } && IsSolePrimary(binding, value.Sample.SampledAt);
             store.AddIdentity(new() { RunnerStoreId = key.Store, BootId = key.Boot, Sequence = key.Seq,
                 PayloadHash = value.Hash, IngestedAt = time.GetUtcNow() });
             store.AddSample(new() { RunnerStoreId = key.Store, BootId = key.Boot, Sequence = key.Seq,
                 RunnerId = runnerId, SampledAt = value.Sample.SampledAt, IngestedAt = time.GetUtcNow(),
                 PhysicalHostKey = binding?.PhysicalHostKey, SourceEpoch = binding?.SourceEpoch,
-                IsPrimary = binding is { Primary: true } && IsSolePrimary(binding, value.Sample.SampledAt),
+                IsPrimary = isPrimary,
                 PayloadJson = value.Payload, CountersJson = JsonSerializer.Serialize(counters.Nearest(runnerId, value.Sample.SampledAt), PhoneHomeFraming.Json) });
+            // An overlap at sample time cannot be resolved retroactively by a delayed commit.
+            if (isPrimary && ioWaitAttention?.TracksHost(binding!.PhysicalHostKey) == true
+                && IsSoleIoWaitPrimary(binding!, value.Sample.SampledAt))
+                (ioWaitCandidates ??= []).Add((binding!, value.Sample));
             inserted++;
         }
         if (cursor is null)
@@ -72,19 +79,41 @@ public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWor
         }
         await unitOfWork.SaveAsync(token);
         await transaction.CommitAsync(token);
+        if (ioWaitCandidates is not null)
+            PublishIoWait(runnerId, ioWaitCandidates);
         return new(inserted, duplicates, cursor.Cursor);
     }
+
+    private void PublishIoWait(string runnerId, List<(HostLoadBinding Binding, HostLoadSample Sample)> candidates)
+    {
+        var now = time.GetUtcNow();
+        foreach (var (binding, sample) in candidates.OrderBy(candidate => candidate.Sample.SampledAt)
+            .ThenBy(candidate => candidate.Sample.Source.RunnerStoreId)
+            .ThenBy(candidate => candidate.Sample.Source.BootId)
+            .ThenBy(candidate => candidate.Sample.Source.Sequence))
+        {
+            if (IsSoleIoWaitPrimary(binding, now))
+                ioWaitAttention!.ObserveCommitted(binding.PhysicalHostKey, runnerId, sample, now);
+        }
+    }
+
+    private bool IsSoleIoWaitPrimary(HostLoadBinding binding, DateTimeOffset at) =>
+        IsEffective(binding, at)
+        && options.Value.Bindings.Count(b => b.Primary && b.PhysicalHostKey == binding.PhysicalHostKey && IsEffective(b, at)) == 1;
 
     private HostLoadBinding? Binding(string runnerId, HostLoadSample sample)
     {
         var matches = options.Value.Bindings.Where(b => _keys.Canonical(b.RunnerId) == runnerId
-            && sample.SampledAt >= b.From && (b.To is null || sample.SampledAt < b.To)
+            && IsEffective(b, sample.SampledAt)
             && b.PhysicalHostKey == sample.PhysicalHostKey && b.Revision == sample.BindingRevision
             && b.SourceEpoch == sample.SourceEpoch).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
     private bool IsSolePrimary(HostLoadBinding binding, DateTimeOffset at) => options.Value.Bindings.Count(b => b.Primary
-        && b.PhysicalHostKey == binding.PhysicalHostKey && b.SourceEpoch == binding.SourceEpoch && at >= b.From && (b.To is null || at < b.To)) == 1;
+        && b.PhysicalHostKey == binding.PhysicalHostKey && b.SourceEpoch == binding.SourceEpoch && IsEffective(b, at)) == 1;
+
+    private static bool IsEffective(HostLoadBinding binding, DateTimeOffset at) =>
+        at >= binding.From && (binding.To is null || at < binding.To);
 
     public static void Validate(HostLoadIngestBatch batch, HostLoadRunnerKeys? keys = null)
     {

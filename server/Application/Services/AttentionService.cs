@@ -163,6 +163,7 @@ public sealed partial class AttentionService
     // CARD-1677 S3: optional so every harness that predates the disk alarm constructs this unchanged.
     private readonly HostStatsCache? _hostStats;
     private readonly WorkspaceDiskAlarmSettings _workspaceDiskAlarm;
+    private readonly HostIoWaitAttentionState? _hostIoWaitAttention;
     private readonly IConfiguration? _configuration;
     // CARD-1467: optional. Absent, a land attention row still says "no progress".
     private readonly LandVerificationWaits? _landWaits;
@@ -190,12 +191,14 @@ public sealed partial class AttentionService
         IOptions<WorkspaceDiskAlarmSettings>? workspaceDiskAlarm = null,
         IConfiguration? configuration = null,
         LandVerificationWaits? landWaits = null,
-        IHerdrLane? herdrLane = null)
+        IHerdrLane? herdrLane = null,
+        HostIoWaitAttentionState? hostIoWaitAttention = null)
     {
         _landWaits = landWaits;
         _herdr = herdrLane ?? HerdrLane.PolicyOnly;
         _hostStats = hostStats;
         _workspaceDiskAlarm = workspaceDiskAlarm?.Value ?? new WorkspaceDiskAlarmSettings();
+        _hostIoWaitAttention = hostIoWaitAttention;
         _configuration = configuration;
         _providerWait = providerWait;
         _db = db;
@@ -306,6 +309,7 @@ public sealed partial class AttentionService
         items.AddRange(BuildRunnerUnavailableItems(alarmSnapshot));
         items.AddRange(BuildJournalStaleItems(alarmSnapshot));
         items.AddRange(BuildWorkspaceDiskLowItems(_timeProvider.GetUtcNow()));
+        items.AddRange(BuildHostIoWaitItems(_hostIoWaitAttention?.Snapshot() ?? []));
         if (_attention.SeatWatchEnabled)
         {
             var occupancy = _seats?.Current;

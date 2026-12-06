@@ -14,6 +14,8 @@ public sealed class HostLoadHistorySettings
     public int AggregateRetentionDays { get; set; } = 90;
     public int TaskRetentionDays { get; set; } = 90;
     public List<HostLoadBinding> Bindings { get; set; } = [];
+    /// <summary>Physical host keys eligible for sustained iowait Attention items.</summary>
+    public List<string> IoWaitAttentionHosts { get; set; } = [];
     public void Validate()
     {
         if (PollIntervalMs != 5000 || IngestQueueCapacityPerRunner is < 1 or > 2 || RawRetentionDays is < 1 or > 7
@@ -23,6 +25,8 @@ public sealed class HostLoadHistorySettings
             || b.RunnerId.Length > 64 || b.PhysicalHostKey.Length > 128 || b.SourceEpoch == Guid.Empty || b.Revision < 1
             || (b.To is not null && b.To <= b.From)))
             throw new InvalidOperationException("HostLoadHistory binding is invalid.");
+        if (IoWaitAttentionHosts.Any(host => string.IsNullOrWhiteSpace(host) || host.Length > 128))
+            throw new InvalidOperationException("HostLoadHistory:IoWaitAttentionHosts contains an invalid physical host key.");
         ValidateDirectRunnerKey(DirectRunnerKey);
     }
 

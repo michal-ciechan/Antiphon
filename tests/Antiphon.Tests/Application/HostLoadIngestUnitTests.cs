@@ -48,7 +48,7 @@ public sealed class HostLoadIngestUnitTests
         return new HostLoadIngestBatch("local", null, new HostLoadHistoryPage(1, source, [sample], [], null, false, true));
     }
 
-    private sealed class IngestStore : IHostLoadIngestStore
+    internal sealed class IngestStore : IHostLoadIngestStore
     {
         private readonly InMemoryRows<HostLoadSampleIdentity> _identities;
         private readonly List<Action> _writes = [];
