@@ -46,6 +46,10 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
 public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, ReviewHost Host, string RepositoryId,
     string Repo, int Pr, string HeadSha, ReviewTriggerEvent Event, ReviewTriggerOutcome Outcome);
 
+public sealed record ReviewTriggerDecisionSummary(Guid Id, DateTimeOffset CreatedAt, string RepositoryId, string Repo,
+    int Pr, string HeadSha, string Event, string Result, string Reason, string? DecidingScope, string? DecidingKey,
+    string? DecidingSource, int? DecidingRevision);
+
 public sealed record ReviewTrackedPr(string RepositoryId, int Pr, ReviewTrackedState State, Guid RunId, string Repo, string BaseRef, string HeadSha, string AuthorLogin);
 
 public sealed record ReviewSeenRepository(string RepositoryId, string FullName, string Owner,

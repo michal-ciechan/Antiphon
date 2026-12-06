@@ -1,12 +1,19 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -38,6 +45,12 @@ public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Fact
             enrolled.EnumerateArray().ShouldContain(r => r.GetProperty("fullName").GetString() == repo);
             (await client.PutAsJsonAsync(rule, new { start = "label" })).StatusCode.ShouldBe(HttpStatusCode.OK);
             (await client.GetAsync(rule)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            var inherited = await client.GetFromJsonAsync<JsonElement>($"{rule}/inherited");
+            inherited.GetProperty("effective").GetProperty("start").GetString().ShouldBe("Auto");
+            inherited.GetProperty("provenance").GetProperty("start").GetProperty("source").GetString().ShouldBe("default");
+            var refreshed = await client.GetFromJsonAsync<JsonElement>("/api/review-triggers/repos?state=enrolled");
+            var enrolledRepo = refreshed.EnumerateArray().Single(r => r.GetProperty("fullName").GetString() == repo);
+            enrolledRepo.GetProperty("start").GetString().ShouldBe("Label");
             var history = await client.GetFromJsonAsync<JsonElement>($"{rule}/revisions");
             history.GetArrayLength().ShouldBe(1);
 
@@ -73,6 +86,56 @@ public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Fact
                 .ShouldHaveSingleItem().Result.ShouldBe("Ignore");
             (await db.ReviewRuns.AnyAsync(r => r.GitHubRepositoryKey == identity.Key)).ShouldBeFalse();
 
+            var query = $"/api/review-triggers/decisions?repositoryId={key}&pr={pr}";
+            var initial = (await client.GetFromJsonAsync<JsonElement>(query)).EnumerateArray().ShouldHaveSingleItem();
+            initial.GetProperty("result").GetString().ShouldBe("Ignore");
+            initial.GetProperty("decidingScope").GetString().ShouldBe("Repo");
+            var now = DateTimeOffset.UtcNow;
+            db.AddRange(Enumerable.Range(0, 102).Select(i => new ReviewTriggerStore.DecisionRow
+            {
+                Id = Guid.NewGuid(), Host = "GitHub", RepositoryId = identity.Key, Repo = repo, Pr = pr,
+                CreatedAt = now.AddSeconds(i + 1), HeadSha = $"head-{i}", Event = "Synchronize",
+                Result = "UpdateRun", Reason = "PR is tracked",
+            }));
+            await db.SaveChangesAsync();
+            var decisions = await client.GetFromJsonAsync<JsonElement>(query + "&limit=1000");
+            decisions.GetArrayLength().ShouldBe(100);
+            decisions[0].GetProperty("headSha").GetString().ShouldBe("head-101");
+            decisions[99].GetProperty("headSha").GetString().ShouldBe("head-2");
+            (await client.GetFromJsonAsync<JsonElement>(query + "&limit=1")).GetArrayLength().ShouldBe(1);
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-triggers/decisions?repositoryId={key}&pr={pr + 1}"))
+                .GetArrayLength().ShouldBe(0);
+            (await client.GetAsync(query + "&limit=0")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await client.GetAsync(query + $"&runId={Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+            var run = new ReviewRun
+            {
+                Id = Guid.NewGuid(), GitHubRepositoryKey = identity.Key, GitHubPrNumber = pr,
+                StartedAt = now.UtcDateTime, UpdatedAt = now.UtcDateTime, Status = ReviewRunStatus.Merged,
+                Subject = new ReviewSubject
+                {
+                    Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = repo, PrNumber = pr,
+                    ProviderRepositoryKey = identity.Key, HeadSha = "current", CreatedAt = now.UtcDateTime,
+                },
+                Iterations = [new ReviewIteration
+                {
+                    Id = Guid.NewGuid(), Iteration = 1, Round = 1, HeadSha = "initial", Trigger = "opened",
+                    StartedAt = now.UtcDateTime,
+                }],
+            };
+            db.Add(run);
+            db.Add(new ReviewTriggerStore.DecisionRow
+            {
+                Id = Guid.NewGuid(), Host = "GitHub", RepositoryId = identity.Key, Repo = repo, Pr = pr,
+                CreatedAt = now.AddMilliseconds(1), HeadSha = "initial", Event = "Opened",
+                Result = "StartRun", Reason = "Review started", DecidingRevision = 3,
+            });
+            await db.SaveChangesAsync();
+            var runQuery = query + $"&runId={run.Id}";
+            var start = (await client.GetFromJsonAsync<JsonElement>(runQuery)).EnumerateArray().ShouldHaveSingleItem();
+            start.GetProperty("headSha").GetString().ShouldBe("initial");
+            start.GetProperty("decidingRevision").GetInt32().ShouldBe(3);
+
             (await client.PutAsJsonAsync("/api/review-triggers/rules/user/alice", new { start = "off" }))
                 .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             (await client.PutAsJsonAsync("/api/review-triggers/rules/user/ops", new { updates = "command" }))
@@ -81,6 +144,7 @@ public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Fact
 
             using var contributor = factory.CreateClient();
             contributor.DefaultRequestHeaders.Add(ReviewViewer.HeaderName, "contributor");
+            (await contributor.GetAsync(query)).StatusCode.ShouldBe(HttpStatusCode.OK);
             (await contributor.PutAsJsonAsync(rule, new { start = "off" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             (await contributor.PutAsJsonAsync(enrollment, new { enrolled = false })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             (await contributor.PutAsJsonAsync("/api/review-triggers/rules/org/acme", new { start = "off" }))
@@ -93,6 +157,32 @@ public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Fact
             (await client.PutAsJsonAsync(enrollment, new { enrolled = false })).StatusCode.ShouldBe(HttpStatusCode.OK);
             var seen = await client.GetFromJsonAsync<JsonElement>("/api/review-triggers/repos?state=seen");
             seen.EnumerateArray().ShouldContain(r => r.GetProperty("fullName").GetString() == repo);
+
+            var settings = scope.ServiceProvider.GetRequiredService<IOptions<ReviewSettings>>().Value;
+            var monitored = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<ReviewSettings>>().CurrentValue;
+            var previousMode = settings.Auth.Mode;
+            var previousMonitoredMode = monitored.Auth.Mode;
+            try
+            {
+                settings.Auth.Mode = monitored.Auth.Mode = ReviewAuthModes.GitHub;
+                (await client.GetAsync(query)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                using var restricted = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+                var cookie = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                    .Get(ReviewViewer.AuthScheme);
+                var principal = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTypes.Name, "contributor"), new Claim(ReviewViewer.RepoClaim, "another-repo"),
+                        new Claim(ReviewViewer.IssuerClaim, settings.Auth.Issuer().AbsoluteUri)],
+                    ReviewViewer.AuthScheme));
+                var ticket = new AuthenticationTicket(principal, ReviewViewer.AuthScheme);
+                restricted.DefaultRequestHeaders.Add("Cookie", $"{cookie.Cookie.Name}={cookie.TicketDataFormat.Protect(ticket)}");
+                (await restricted.GetFromJsonAsync<JsonElement>(query)).GetArrayLength().ShouldBe(0);
+                (await restricted.GetAsync(runQuery)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            }
+            finally
+            {
+                settings.Auth.Mode = previousMode;
+                monitored.Auth.Mode = previousMonitoredMode;
+            }
         }
         finally
         {

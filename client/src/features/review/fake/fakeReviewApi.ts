@@ -957,6 +957,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       respond(() => ({
         enabled: false, healthy: false, state: 'off' as const, lastMessageAt: null, lastConsumeAt: null, lag: 0, lastError: null,
         decodeFailures: 0, partitionLag: {}, lastCatchUpAt: null, lastCatchUpReason: null, handled: {}, ignored: {}, failed: {},
+        unrecognised: 0, fallbackPolls: 0, missed: 0, late: 0,
         pollingIntervalSeconds: polling.intervalSeconds,
       })),
     getPolling: () => respond((): ReviewPollingDto => polling),

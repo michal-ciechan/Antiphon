@@ -2,7 +2,7 @@ import { Badge, Box, Button, Chip, Group, Loader, Paper, SegmentedControl, Selec
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
 import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbSend, TbX } from 'react-icons/tb'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, ReviewRunSummaryDto } from '../../api/reviewEngine'
 import { useByoaPageContext } from '../byoa/byoaContext'
@@ -10,6 +10,7 @@ import { reviewRunsContribution } from '../byoa/pageContexts'
 import { CostText } from './components/CostText'
 import { FakeApiBanner, FakeDataSwitch } from './components/FakeApiBanner'
 import { QueryErrorAlert } from './components/ReviewProblem'
+import { isLiveReview } from './triggers/useTriggerPolicy'
 import { useReviewLiveUpdates } from './reviewApi'
 import { displayedRunStatus, GATE_KIND_META, RUN_STATUS_META, modelShort } from './reviewMeta'
 import { FINISHED_STATUSES, IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
@@ -220,6 +221,10 @@ export function ReviewRunsPage() {
         </Box>
         <Group gap="xs" wrap="wrap">
           <FakeDataSwitch />
+          {isLiveReview() && <>
+            <Button component={Link} to="/reviews/repos" size="xs" variant="default">Repos</Button>
+            <Button component={Link} to="/reviews/settings" size="xs" variant="default">My review settings</Button>
+          </>}
           <Button size="xs" variant="default" onClick={() => setExtensionsOpen(true)}>Extensions</Button>
           <Button size="xs" variant="default" leftSection={<TbSend size={14} />} onClick={() => setBulkPublishOpen(true)} data-testid="review-runs-publish-dry-runs">
             Publish dry runs

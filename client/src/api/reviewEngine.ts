@@ -1,5 +1,5 @@
 import type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
-import { apiGet, apiPost } from './client'
+import { apiDelete, apiGet, apiPost, apiPut } from './client'
 
 /**
  * Review engine API (docs/features/012-review-engine/api.md, contract v0.5). Types mirror the
@@ -145,6 +145,8 @@ export interface ReviewRunSummaryDto {
   openGate?: ReviewOpenGateDto | null
   /** GitHub #88: a dry run sends nothing to the code host */
   dryRun?: boolean
+  behindHeadSha?: string | null
+  behindSince?: string | null
   /** GitHub #118: the run's model-call cache directive ('use', 'refresh', 'bypass'); absent or null is 'use' */
   modelCache?: ModelCacheDirective | null
 }
@@ -1215,4 +1217,112 @@ export function reviewRunChangedKeys(runId: string | undefined): ReadonlyArray<r
     reviewEngineKeys.queue,
     reviewEngineKeys.kpis,
   ]
+}
+
+
+export type TriggerRuleScope = 'instance' | 'org' | 'repo' | 'user'
+export interface TriggerRuleSettings {
+  start?: 'Auto' | 'Label' | 'Command' | 'Off' | null
+  updates?: 'Auto' | 'Command' | 'Off' | null
+  updateDebounceSeconds?: number | null
+  includeDrafts?: boolean | null
+  baseBranches?: string[] | null
+  skipLabels?: string[] | null
+  optInLabel?: string | null
+  includePaths?: string[] | null
+  excludePaths?: string[] | null
+  pathMatch?: 'any' | 'all' | null
+  baseMoved?: 'Auto' | 'Off' | null
+  commandsOnUnenrolledRepos?: boolean | null
+  requireLabel?: string | null
+  allowSkipLabel?: boolean | null
+}
+
+export interface TriggerRuleOrigin {
+  scope: string
+  key: string
+  source: string
+  revision?: number | null
+  displayName?: string | null
+}
+
+export interface TriggerRule {
+  origin: TriggerRuleOrigin
+  settings: TriggerRuleSettings
+  updatedBy?: string | null
+  updatedAt?: string | null
+  deleted: boolean
+}
+
+interface TriggerResolution {
+  effective: TriggerRuleSettings
+  provenance: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>>
+}
+
+export interface TriggerExplanation extends TriggerResolution {
+  result: string
+  reason: string
+  needsChangedPaths: boolean
+}
+
+export interface TriggerRepository {
+  repositoryId: string
+  fullName: string
+  owner: string
+  source: string
+  enrolledBy?: string | null
+  enrolledAt?: string | null
+  lastEventAt?: string | null
+  prEvents7d: number
+  start: TriggerRuleSettings['start']
+  updates: TriggerRuleSettings['updates']
+}
+
+export interface TriggerDecision {
+  id: string
+  createdAt: string
+  repositoryId: string
+  repo: string
+  pr: number
+  headSha: string
+  event: string
+  result: string
+  reason: string
+  decidingScope?: string | null
+  decidingKey?: string | null
+  decidingSource?: string | null
+  decidingRevision?: number | null
+}
+
+export interface TriggerCoverageGroup {
+  kind: string
+  eventType: string | null
+  action: string | null
+  reason: string
+  count: number
+  firstSeen: string
+  lastSeen: string
+  fallbackChangedShare: number | null
+}
+
+const triggersPath = '/review-triggers'
+const triggerRulePath = (scope: TriggerRuleScope, key: string) =>
+  `${triggersPath}/rules/${scope}/${encodeURIComponent(key)}`
+
+export const reviewTriggerApi = {
+  repos: (state: 'enrolled' | 'seen') => apiGet<TriggerRepository[]>(`${triggersPath}/repos?state=${state}`),
+  enroll: (id: string, enrolled: boolean) =>
+    apiPut<TriggerRepository>(`${triggersPath}/repos/${encodeURIComponent(id)}/enrollment`, { enrolled }),
+  rule: (scope: TriggerRuleScope, key: string) => apiGet<TriggerRule>(triggerRulePath(scope, key)),
+  inherited: (scope: TriggerRuleScope, key: string) => apiGet<TriggerResolution>(`${triggerRulePath(scope, key)}/inherited`),
+  revisions: (scope: TriggerRuleScope, key: string) => apiGet<TriggerRule[]>(`${triggerRulePath(scope, key)}/revisions`),
+  save: (scope: TriggerRuleScope, key: string, settings: TriggerRuleSettings) =>
+    apiPut<TriggerRule>(triggerRulePath(scope, key), settings),
+  delete: (scope: TriggerRuleScope, key: string) => apiDelete(triggerRulePath(scope, key)),
+  explain: (repo: string, pr: number) => apiPost<TriggerExplanation>(`${triggersPath}/explain`, { repo, pr }),
+  decisions: (filters: { repositoryId?: string; pr?: number; runId?: string; limit?: number }) =>
+    apiGet<TriggerDecision[]>(triggersPath + '/decisions' + query(Object.fromEntries(
+      Object.entries(filters).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]),
+    ))),
+  coverage: () => apiGet<TriggerCoverageGroup[]>(triggersPath + '/coverage'),
 }

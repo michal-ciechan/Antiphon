@@ -8,6 +8,17 @@ to switch them, how to change the workflow, and where checks, prompts and models
 contract. This guide describes what the code does today. Anything that exists only in the design is
 marked **not built yet**, and section 12 lists those items together.
 
+## Choosing which repos and PRs are reviewed
+
+From **Review runs**, open **Repos**. The **Seen** tab lists repositories that have sent events.
+Enroll a repository you can write to, then open its **Repo rule** on the **Enrolled** tab to choose
+when reviews start and when new commits get another round. Repositories enrolled through server
+configuration are read-only in the UI.
+
+Open **My review settings** to set a rule for your own PRs. Clearing a field restores inheritance.
+To check a specific PR, open **Decisions and explain** on its repository, enter the PR number and
+select **Explain PR**. The result shows which rule supplied each effective setting.
+
 ## 1. What you get, and what is not built yet
 
 Antiphon polls your GitHub repos. For each open PR it does the following:

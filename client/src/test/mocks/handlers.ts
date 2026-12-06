@@ -55,6 +55,7 @@ export const ROLE_POLICY_FIXTURE: RolePolicyDto = {
  * Individual tests can override or extend these via server.use().
  */
 export const handlers: HttpHandler[] = [
+  http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // GitHub #113: the review run Timeline asks which BYOA requests touched the run (none by default).
   http.get('/api/byoa/activity', () => HttpResponse.json([])),
   // CARD-0212: useRemoteControlSupport always GETs runner-types, including on screens

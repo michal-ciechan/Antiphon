@@ -177,10 +177,28 @@ public sealed class ReviewTriggerSnapshot(
         return rules;
     }
 
+    public ReviewTriggerRuleSettings EffectiveSettings(Snapshot snapshot, ReviewPollingRepo repo, string repositoryId) =>
+        ResolveSettings(Rules(snapshot, repo, repositoryId, "")).Effective;
+
+    public ReviewTriggerOutcome InheritedSettings(Snapshot snapshot, ReviewTriggerScope scope, string key)
+    {
+        var repository = scope == ReviewTriggerScope.Repo ? Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == key) : null;
+        var repo = repository is null
+            ? new ReviewPollingRepo { Repo = scope == ReviewTriggerScope.Org ? key + "/" : "" }
+            : new ReviewPollingRepo { Host = repository.Host, Repo = repository.FullName };
+        return ResolveSettings(Rules(snapshot, repo, repository?.RepositoryId ?? "", "")
+            .Where(r => r.Origin.Scope < scope || (r.Origin.Scope == scope && r.Origin.Source == "configuration"
+                && snapshot.Rules.Any(current => current.Origin.Scope == scope && current.Origin.Key == key))));
+    }
+
+    private static ReviewTriggerOutcome ResolveSettings(IEnumerable<ReviewTriggerRule> rules) =>
+        ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""), ReviewTriggerEvent.Other, rules);
+
     public ReviewTriggerRule? ConfiguredRule(ReviewTriggerScope scope, string key)
     {
         if (scope == ReviewTriggerScope.Instance)
-            return new(Guid.Empty, new(scope, "default", "configuration"), defaults.Value);
+            return defaults.Value == new ReviewTriggerRuleSettings()
+                ? null : new(Guid.Empty, new(scope, "default", "configuration"), defaults.Value);
         var repo = ReviewPollingState.ConfiguredRepositories(polling.Value).FirstOrDefault(r =>
             _configuredIds.TryGetValue((r.Host, r.Repo.Trim().ToLowerInvariant()), out var id) && id == key);
         return scope == ReviewTriggerScope.Repo && repo is not null ? ConfigRule(repo, key) : null;

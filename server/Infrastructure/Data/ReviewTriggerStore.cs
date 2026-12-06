@@ -102,6 +102,37 @@ public sealed class ReviewTriggerStore(AppDbContext db,
         await transaction.CommitAsync(ct);
     }
 
+    public async Task<IReadOnlyList<ReviewTriggerDecisionSummary>> DecisionsAsync(ReviewRunScope scope, string? repositoryId,
+        int? pr, Guid? runId, int limit, CancellationToken ct)
+    {
+        var decisions = db.Set<DecisionRow>().AsNoTracking();
+        if (scope.RepositoryKeys is { } grants)
+            decisions = decisions.Where(d => grants.Contains(d.RepositoryId));
+        if (repositoryId is not null)
+            decisions = decisions.Where(d => d.RepositoryId == repositoryId);
+        if (pr is not null)
+            decisions = decisions.Where(d => d.Pr == pr);
+        if (runId is { } id)
+        {
+            var run = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id && !r.DryRun)
+                .Select(r => new
+                {
+                    r.GitHubRepositoryKey, r.GitHubPrNumber, r.StartedAt,
+                    Trigger = r.Iterations.OrderBy(i => i.Iteration).Select(i => i.Trigger).FirstOrDefault(),
+                    Head = r.Iterations.OrderBy(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() ?? r.Subject.HeadSha,
+                }).SingleOrDefaultAsync(ct);
+            if (run?.GitHubRepositoryKey is not { } key || run.GitHubPrNumber is not { } number || run.Trigger is "manual")
+                return [];
+            var started = new DateTimeOffset(run.StartedAt, TimeSpan.Zero);
+            decisions = decisions.Where(d => d.CreatedAt >= started && d.RepositoryId == key && d.Pr == number && d.HeadSha == run.Head
+                && d.Result == nameof(ReviewTriggerResult.StartRun));
+        }
+        return await decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit)
+            .Select(d => new ReviewTriggerDecisionSummary(d.Id, d.CreatedAt, d.RepositoryId, d.Repo, d.Pr, d.HeadSha,
+                d.Event, d.Result, d.Reason, d.DecidingScope, d.DecidingKey, d.DecidingSource, d.DecidingRevision))
+            .ToListAsync(ct);
+    }
+
     public async Task RecordAsync(ReviewTriggerDecision decision, CancellationToken ct)
     {
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;

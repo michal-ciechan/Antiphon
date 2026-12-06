@@ -10613,9 +10613,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "ReviewSummaryDetailsTests",
         "NodeDecisionCallsTests",
@@ -10659,6 +10659,7 @@
         "ReviewSourcePinStoreTests",
         "ReviewSummaryDetailsTests",
         "ReviewTraceDiffMapperTests",
+        "ReviewTriggerPolicyApiTests",
         "ReviewTriggerStoreTests",
         "WholeMigrationHistoryTests"
       ]
@@ -18111,9 +18112,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 657,
+      "classes": 658,
       "reason": "cap",
-      "owed": 632,
+      "owed": 633,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -32903,6 +32904,7 @@
         "ReviewSignInApiTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests",
+        "ReviewTriggerPolicyApiTests",
         "ReviewTrustedProxyViewerTests"
       ]
     },

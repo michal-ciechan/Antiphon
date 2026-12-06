@@ -22,7 +22,13 @@ public static class ReviewTriggerEndpoints
                 throw new BadRequestException("State must be enrolled or seen.");
             var snapshot = await policy.GetAsync(ct);
             await policy.DiscoverConfiguredAsync(ct);
-            return Results.Ok(policy.Repositories(snapshot).Where(r => r.Enrolled == (state != "seen")));
+            return Results.Ok(policy.Repositories(snapshot).Where(r => r.Enrolled == (state != "seen")).Select(r =>
+            {
+                var effective = r.Enrolled
+                    ? policy.EffectiveSettings(snapshot, new() { Host = r.Host, Repo = r.FullName }, r.RepositoryId) : null;
+                return new { r.Host, r.RepositoryId, r.FullName, r.Owner, r.Enrolled, r.LayerTeam, r.Source, r.EnrolledBy, r.EnrolledAt,
+                    r.LastEventAt, r.PrEvents7d, Start = effective?.Start, Updates = effective?.Updates };
+            }));
         });
 
         group.MapPut("/repos/{repositoryId}/enrollment", async (string repositoryId, EnrollmentRequest request,
@@ -50,6 +56,28 @@ public static class ReviewTriggerEndpoints
             await store.SetEnrollmentAsync(change, ct);
             await policy.ReloadAsync(ct);
             return Results.Ok(change);
+        });
+
+        group.MapGet("/decisions", async (string? repositoryId, int? pr, Guid? runId, int? limit,
+            IReviewTriggerStore store, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            if (pr <= 0 || limit <= 0)
+                throw new BadRequestException("PR and limit must be positive.");
+            if (runId is { } id)
+                await reads.RequireRunAsync(id, viewer, ct);
+            return Results.Ok(await store.DecisionsAsync(reads.ScopeFor(viewer), repositoryId, pr, runId,
+                Math.Min(limit ?? 25, 100), ct));
+        });
+
+        group.MapGet("/rules/{scope}/{key}/inherited", async (string scope, string key,
+            ReviewTriggerSnapshot policy, CancellationToken ct) =>
+        {
+            var ruleScope = ParseScope(scope, ref key);
+            var snapshot = await policy.GetAsync(ct);
+            if (ruleScope == ReviewTriggerScope.Repo)
+                await policy.DiscoverConfiguredAsync(ct);
+            var inherited = policy.InheritedSettings(snapshot, ruleScope, key);
+            return Results.Ok(new { inherited.Effective, inherited.Provenance });
         });
 
         group.MapGet("/rules/{scope}/{key}", async (string scope, string key, ReviewTriggerSnapshot policy, CancellationToken ct) =>
