@@ -60,7 +60,9 @@ public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWor
                 PhysicalHostKey = binding?.PhysicalHostKey, SourceEpoch = binding?.SourceEpoch,
                 IsPrimary = isPrimary,
                 PayloadJson = value.Payload, CountersJson = JsonSerializer.Serialize(counters.Nearest(runnerId, value.Sample.SampledAt), PhoneHomeFraming.Json) });
-            if (isPrimary && ioWaitAttention?.TracksHost(binding!.PhysicalHostKey) == true && value.Sample.MetricScope == "host")
+            // An overlap at sample time cannot be resolved retroactively by a delayed commit.
+            if (isPrimary && ioWaitAttention?.TracksHost(binding!.PhysicalHostKey) == true
+                && IsSoleIoWaitPrimary(binding!, value.Sample.SampledAt) && value.Sample.MetricScope == "host")
                 (ioWaitCandidates ??= []).Add((binding!, value.Sample));
             inserted++;
         }
@@ -90,14 +92,14 @@ public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWor
             .ThenBy(candidate => candidate.Sample.Source.BootId)
             .ThenBy(candidate => candidate.Sample.Source.Sequence))
         {
-            if (IsCurrentIoWaitPrimary(binding, now))
+            if (IsSoleIoWaitPrimary(binding, now))
                 ioWaitAttention!.ObserveCommitted(binding.PhysicalHostKey, runnerId, sample, now);
         }
     }
 
-    private bool IsCurrentIoWaitPrimary(HostLoadBinding binding, DateTimeOffset now) =>
-        IsEffective(binding, now)
-        && options.Value.Bindings.Count(b => b.Primary && b.PhysicalHostKey == binding.PhysicalHostKey && IsEffective(b, now)) == 1;
+    private bool IsSoleIoWaitPrimary(HostLoadBinding binding, DateTimeOffset at) =>
+        IsEffective(binding, at)
+        && options.Value.Bindings.Count(b => b.Primary && b.PhysicalHostKey == binding.PhysicalHostKey && IsEffective(b, at)) == 1;
 
     private HostLoadBinding? Binding(string runnerId, HostLoadSample sample)
     {
