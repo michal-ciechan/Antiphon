@@ -77,7 +77,7 @@ Final Code uses the portable direct Review classes and the two impacted invarian
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | R2 | `tests/Antiphon.Tests -> bin-c2298-r2-green/` | verifier | `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/*` | V-1–V-4, V-8–V-9, R-1–R-4, R-8–R-9 | 70 passed, zero failed or skipped | 70 | 12 |
+| CP-1 | R2 | `tests/Antiphon.Tests -> bin-c2298-r2-verified/` | verifier | `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/*` | V-1–V-4, V-8–V-9, R-1–R-4, R-8–R-9 | 70 passed, zero failed or skipped | 70 | 12 |
 | CP-2 | R2 | CP-1 | verifier | `/*/Antiphon.Tests.Review/ReviewVerifierRecoveryTests/*` | V-5–V-7, V-10, R-5–R-7, R-10 | 5 passed, zero failed or skipped | 5 | 3 |
 | CP-3 | R2 | CP-1 | verifier | `/*/Antiphon.Tests.Review/CompletionModelTests/*` | V-7, R-7 | 21 passed, zero failed or skipped | 21 | 1 |
 | CP-4 | R2 | CP-1 | verifier | `/*/Antiphon.Tests.Review/AbfConformanceTests/*` | V-9, R-9 | 45 passed, zero failed or skipped | 45 | 1 |

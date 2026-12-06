@@ -568,7 +568,7 @@ public static class ReviewReviewSteps
                     foreach (var candidate in candidates)
                     {
                         related[candidate.Cid] = await walk.RelatedPathsAsync((candidate.AlsoChecks ?? []).Prepend(candidate.Check),
-                            ct, scope: scope, anchorPath: candidate.File);
+                            verifyToken, scope: scope, anchorPath: candidate.File);
                     }
                 }
                 (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
