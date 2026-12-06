@@ -384,6 +384,7 @@ public sealed class WatchQualTests
             var host = new NightlyHost
             {
                 Git = world.Git.Run, Clock = world.Clock, Probe = world.Probe, Error = world.Fixture.Error,
+                Launcher = world.Launcher, Processes = world.Processes, Trace = world.Fixture.Trace,
                 Out = new FailingExitWriter(), Variables = name => start.Environment!.GetValueOrDefault(name)!,
             };
             Should.Throw<IOException>(() => QualificationLaunch.Run(launch, host, world.Files, (slot, _) =>
