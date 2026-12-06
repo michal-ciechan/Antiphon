@@ -12,9 +12,8 @@
 // the roots, never the token. The delegate command (--capability <name>) reads it back (UnprotectCurrentUser, what ProtectedData CurrentUser reads). The store is
 // ANTIPHON_CAPABILITY_STORE, else %LOCALAPPDATA%\Antiphon\capabilities (the CLI passes it in). DPAPI is Windows only: off
 // Windows the CLI passes no protector and issue and rotate refuse before any request, so no token is issued that cannot be
-// stored. No task token is sent (the script sent none). Exit 0 done; 1 a failed request, an unknown or ambiguous name, an
-// answer without a token or no protector (one stderr line); usage errors are NightlyUsageException (the CLI's exit 2). Plain
-// C#: no PowerShell types. ASCII only.
+// stored. Mutations authenticate with the operator file. Metadata requests carry no credentials. Exit 0 means success.
+// Exit 1 reports a refusal on stderr. Usage errors are NightlyUsageException (the CLI's exit 2). ASCII only.
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -23,7 +22,9 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Antiphon.Nightly
@@ -105,20 +106,43 @@ namespace Antiphon.Nightly
     public static class CapabilityCli
     {
         private const string Collection = "/api/delegation-capabilities";
+        private const string MissingCredential = "Operator credential file is missing or unreadable. Set ANTIPHON_OPERATOR_TOKEN_FILE to the owner-only file for this server.";
+        private const string RefusedCredential = "Operator credential was refused. Verify ANTIPHON_API and refresh the operator credential file from the server.";
+        private const string CheckGrant = "Check the grant with capability list before retrying.";
+        private const string RecoverBearer = "Check the grant with capability list, then rotate or revoke it to recover.";
 
         /// <summary>
         /// Runs the verb: the lines on host.Out; exit 0, or 1 after one line on host.Error. protect seals a token for the store
         /// (ProtectCurrentUser in production; null off Windows, where issue and rotate refuse before any request).
         /// </summary>
-        public static int Run(CapabilityCliOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http, Func<byte[], byte[]> protect)
+        public static int Run(CapabilityCliOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http,
+            string operatorTokenPath, Func<byte[], byte[]> protect)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (host == null) throw new ArgumentNullException(nameof(host));
             if (files == null) throw new ArgumentNullException(nameof(files));
             if (http == null) throw new ArgumentNullException(nameof(http));
-            var headers = new Dictionary<string, string>(StringComparer.Ordinal);
             if ((options.Verb == "issue" || options.Verb == "rotate") && protect == null)
                 return BoardCli.Refuse(host, "capability " + options.Verb + " writes a DPAPI-protected token and runs on Windows only.");
+
+            var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (options.Verb != "list")
+            {
+                string token;
+                try
+                {
+                    token = OperatorApi.ReadToken(files, operatorTokenPath, out _);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+                    or System.Security.SecurityException)
+                {
+                    return BoardCli.Refuse(host, MissingCredential);
+                }
+
+                if (token == null || token.Any(ch => ch < '!' || ch > '~'))
+                    return BoardCli.Refuse(host, MissingCredential);
+                headers[OperatorApi.OperatorTokenHeader] = token;
+            }
 
             JsonNode answer;
             string failure;
@@ -126,7 +150,7 @@ namespace Antiphon.Nightly
             {
                 case "list":
                 {
-                    if (!BoardCli.Send(http, options.Api, "GET", Collection, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
+                    if (!Send(http, options.Api, "list", "GET", Collection, null, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
                     var rows = BoardCli.Items(answer);
                     if (rows.Count == 0)
                     {
@@ -146,9 +170,9 @@ namespace Antiphon.Nightly
                     var body = new JsonObject { ["name"] = options.Name, ["roots"] = new JsonArray(options.Roots.Select(root => (JsonNode)JsonValue.Create(root)).ToArray()) };
                     if (!string.IsNullOrWhiteSpace(options.BoardId)) body["boardId"] = options.BoardId;
                     if (!string.IsNullOrWhiteSpace(options.ProjectId)) body["projectId"] = options.ProjectId;
-                    if (!BoardCli.Send(http, options.Api, "POST", Collection, headers, OperatorApi.Json(body), out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var name = BoardCli.Text(BoardCli.Get(answer, "name"));
-                    var path = Store(host, files, options.Store, name, BoardCli.Text(BoardCli.Get(answer, "token")), protect);
+                    if (!Send(http, options.Api, options.Verb, "POST", Collection, headers, OperatorApi.Json(body), out answer, out failure)) return BoardCli.Refuse(host, failure);
+                    var name = StringProperty(answer, "name");
+                    var path = Store(host, files, options.Store, name, StringProperty(answer, "token"), protect);
                     if (path == null) return 1;
                     host.Out.WriteLine("Issued capability '" + name + "' stored at " + path);
                     host.Out.WriteLine("Roots: " + BoardCli.Join(BoardCli.Get(answer, "roots")));
@@ -156,17 +180,19 @@ namespace Antiphon.Nightly
                 }
                 default:
                 {
-                    var id = ResolveId(options, host, http, headers);
+                    var id = ResolveId(options, host, http);
                     if (id == null) return 1;
                     var route = Collection + "/" + Uri.EscapeDataString(id) + "/" + options.Verb;
-                    if (!BoardCli.Send(http, options.Api, "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var name = BoardCli.Text(BoardCli.Get(answer, "name"));
+                    if (!Send(http, options.Api, options.Verb, "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
+                    var name = StringProperty(answer, "name");
                     if (options.Verb == "revoke")
                     {
+                        if (string.IsNullOrWhiteSpace(name))
+                            return BoardCli.Refuse(host, "Capability revoke returned invalid data. " + CheckGrant);
                         host.Out.WriteLine("Revoked capability '" + name + "'");
                         return 0;
                     }
-                    var path = Store(host, files, options.Store, name, BoardCli.Text(BoardCli.Get(answer, "token")), protect);
+                    var path = Store(host, files, options.Store, name, StringProperty(answer, "token"), protect);
                     if (path == null) return 1;
                     host.Out.WriteLine("Rotated capability '" + name + "' stored at " + path);
                     return 0;
@@ -174,12 +200,63 @@ namespace Antiphon.Nightly
             }
         }
 
+        private static bool Send(NightlyReportHttp http, string api, string action, string method, string route,
+            IReadOnlyDictionary<string, string> headers, string body, out JsonNode answer, out string failure)
+        {
+            answer = null;
+            failure = null;
+            var subject = "Capability " + action;
+            var recovery = method == "POST" ? " " + CheckGrant : "";
+            NightlyReportHttpResponse response;
+            try
+            {
+                response = http(method, api + route, headers, body);
+            }
+            catch (Exception)
+            {
+                failure = subject + " request failed." + recovery;
+                return false;
+            }
+
+            if (response == null)
+            {
+                failure = subject + " request failed." + recovery;
+                return false;
+            }
+
+            var success = OperatorApi.Succeeded(response);
+            try
+            {
+                if (success || response.Status == 403)
+                    answer = string.IsNullOrWhiteSpace(response.Body) ? null : JsonNode.Parse(response.Body);
+            }
+            catch (JsonException)
+            {
+                if (success)
+                {
+                    failure = subject + " returned invalid data." + recovery;
+                    return false;
+                }
+            }
+
+            if (success)
+                return true;
+
+            failure = response.Status == 403 && StringProperty(answer, "code") == "operator_token_required"
+                ? RefusedCredential
+                : subject + " failed (HTTP " + response.Status + ")." + (response.Status >= 500 ? recovery : "");
+            return false;
+        }
+
+        private static string StringProperty(JsonNode node, string name) =>
+            BoardCli.Get(node, name) is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+
         // --id as given; else the one capability of that name (ignoring case, as -eq compared): the unrevoked one, or the only
         // one when every match is revoked. null after one stderr line when none or several match.
-        private static string ResolveId(CapabilityCliOptions options, NightlyHost host, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers)
+        private static string ResolveId(CapabilityCliOptions options, NightlyHost host, NightlyReportHttp http)
         {
             if (!string.IsNullOrWhiteSpace(options.Id)) return options.Id;
-            if (!BoardCli.Send(http, options.Api, "GET", Collection, headers, null, out var answer, out var failure))
+            if (!Send(http, options.Api, "lookup", "GET", Collection, null, null, out var answer, out var failure))
             {
                 host.Error.WriteLine(failure);
                 return null;
@@ -197,7 +274,10 @@ namespace Antiphon.Nightly
                 host.Error.WriteLine("Capability name '" + options.Name + "' is ambiguous; pass --id.");
                 return null;
             }
-            return BoardCli.Text(BoardCli.Get(hits[0], "id"));
+            var id = StringProperty(hits[0], "id");
+            if (!string.IsNullOrWhiteSpace(id)) return id;
+            host.Error.WriteLine("Capability lookup returned invalid data.");
+            return null;
         }
 
         // Writes <store>\<name>.dpapi (the store created first) and answers its path; null after one stderr line when the answer
@@ -206,18 +286,28 @@ namespace Antiphon.Nightly
         {
             if (string.IsNullOrWhiteSpace(token))
             {
-                host.Error.WriteLine("issue/rotate response did not include a token for '" + name + "'.");
+                host.Error.WriteLine("Capability response did not include a bearer. " + RecoverBearer);
                 return null;
             }
-            if (name.Length == 0 || name == "." || name == ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.IndexOfAny(new[] { '/', '\\' }) >= 0)
+            if (string.IsNullOrWhiteSpace(name) || name == "." || name == ".."
+                || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.IndexOfAny(new[] { '/', '\\' }) >= 0)
             {
-                host.Error.WriteLine("The capability name '" + name + "' is not a file name; the token was not stored.");
+                host.Error.WriteLine("Capability response did not include a valid store name. " + RecoverBearer);
                 return null;
             }
-            files.Directory.CreateDirectory(store);
-            var path = Path.Combine(store, name + ".dpapi");
-            files.File.WriteAllBytes(path, protect(Encoding.UTF8.GetBytes(token)));
-            return path;
+            try
+            {
+                files.Directory.CreateDirectory(store);
+                var path = Path.Combine(store, name + ".dpapi");
+                files.File.WriteAllBytes(path, protect(Encoding.UTF8.GetBytes(token)));
+                return path;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException or Win32Exception or CryptographicException)
+            {
+                host.Error.WriteLine("Could not store the DPAPI-protected bearer. " + RecoverBearer);
+                return null;
+            }
         }
 
         /// <summary>

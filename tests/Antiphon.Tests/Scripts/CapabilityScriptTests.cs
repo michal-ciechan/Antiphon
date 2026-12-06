@@ -172,24 +172,35 @@ public sealed class CapabilityScriptTests
     [Test]
     public void error_paths_never_contain_the_token()
     {
-        var canary = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var canary = NewCanary();
+        using var fixture = new AdminCliFixture();
         using var store = new CapabilityTempDir("cap-store");
         using var root = new CapabilityTempDir("cap-root");
-        var http = new RecordingOperatorHttp(_ => new(422, """{"detail":"roots invalid"}"""));
-        var run = Run(http, store.Path, _ => throw new InvalidOperationException("nothing is sealed on a refusal"),
-            "issue", "--name", "err-cap", "--roots", root.Path);
+        string[] args = ["issue", "--name", "err-cap", "--roots", root.Path];
+        var http = new RecordingOperatorHttp(_ => new(422, $$"""{"detail":"{{canary}} AllowedRoots"}"""));
+        var run = Run(http, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing is sealed on a refusal"), args);
 
         run.Exit.ShouldBe(1);
-        (run.All.Contains(canary, StringComparison.Ordinal)).ShouldBeFalse("CLI output must omit the bearer");
+        fixture.AssertSafeOutput(run, canary);
         run.All.ShouldNotContain("AllowedRoots");
-        run.Error.Trim().ShouldBe("Antiphon POST /api/delegation-capabilities failed: roots invalid");
+        run.Error.Trim().ShouldBe("Capability issue failed (HTTP 422).");
         Directory.EnumerateFileSystemEntries(store.Path).ShouldBeEmpty();
 
-        // An answer without a token writes nothing and says so; the token field is never echoed.
-        var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", "err-cap", root.Path)));
-        var missing = Run(tokenless, store.Path, _ => throw new InvalidOperationException("nothing to seal"), "issue", "--name", "err-cap", "--roots", root.Path);
+        var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", canary, root.Path)));
+        var missing = Run(tokenless, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing to seal"), args);
         missing.Exit.ShouldBe(1);
-        missing.Error.Trim().ShouldBe("issue/rotate response did not include a token for 'err-cap'.");
+        fixture.AssertSafeOutput(missing, canary);
+        missing.Error.Trim().ShouldBe("Capability response did not include a bearer. Check the grant with capability list, then rotate or revoke it to recover.");
+
+        var transportFailure = new RecordingOperatorHttp(_ => throw new HttpRequestException($"{canary} {fixture.OperatorToken} {fixture.OperatorPath}"));
+        var disconnected = Run(transportFailure, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing to seal"), args);
+        disconnected.Exit.ShouldBe(1);
+        fixture.AssertSafeOutput(disconnected, canary);
+        disconnected.Error.Trim().ShouldBe("Capability issue request failed. Check the grant with capability list before retrying.");
+        var attempt = transportFailure.Calls.Single();
+        (attempt.Method == "POST" && attempt.Headers.Count == 1
+            && attempt.Headers.TryGetValue(OperatorApi.OperatorTokenHeader, out var value) && value == fixture.OperatorToken)
+            .ShouldBeTrue("the failing transport must receive the operator credential once");
         Directory.EnumerateFileSystemEntries(store.Path).ShouldBeEmpty();
     }
 
@@ -415,8 +426,17 @@ public sealed class CapabilityScriptTests
         public void Dispose() => _workspace.Dispose();
     }
 
-    private static BoardCommandRun.Result Run(RecordingOperatorHttp http, string store, Func<byte[], byte[]>? protect, params string[] args) =>
-        BoardCommandRun.Run(host => CapabilityCli.Run(CapabilityCliOptions.Parse(args, BoardCommandRun.Api, store), host, new System.IO.Abstractions.FileSystem(), http.Transport, protect));
+    private static BoardCommandRun.Result Run(RecordingOperatorHttp http, string store, Func<byte[], byte[]>? protect, params string[] args)
+    {
+        if (args[0] == "list" || (protect is null && args[0] is ("issue" or "rotate")))
+            return Run(http, store, "", protect, args);
+        using var fixture = new AdminCliFixture();
+        return Run(http, store, fixture.OperatorPath, protect, args);
+    }
+
+    private static BoardCommandRun.Result Run(RecordingOperatorHttp http, string store, string operatorPath, Func<byte[], byte[]>? protect, params string[] args) =>
+        BoardCommandRun.Run(host => CapabilityCli.Run(CapabilityCliOptions.Parse(args, BoardCommandRun.Api, store), host,
+            new System.IO.Abstractions.FileSystem(), http.Transport, operatorPath, protect));
 
     private static string Issued(string token, string name, string root) => $$"""
         {"id":"{{Id}}","name":"{{name}}",
