@@ -66,6 +66,7 @@
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeGit.cs" Link="Scripts/Nightly/FakeGit.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs" Link="Scripts/Nightly/FakeProcessTable.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeTestHost.cs" Link="Scripts/Nightly/FakeTestHost.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyChunkWorld.cs" Link="Scripts/Nightly/NightlyChunkWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs" Link="Scripts/Nightly/NightlyFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyLockFixture.cs" Link="Scripts/Nightly/NightlyLockFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyPlanCases.cs" Link="Scripts/Nightly/NightlyPlanCases.cs" />

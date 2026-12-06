@@ -1,9 +1,13 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Antiphon.Nightly;
+using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -21,6 +25,7 @@ namespace Antiphon.Tests.Scripts;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("nightly-history-statics")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class QualificationRestartTests
 {
     [Test]
@@ -142,6 +147,146 @@ public sealed class QualificationRestartTests
         RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string> { "g-cold" }, "antiphon").Length.ShouldBe(1);
     }
 
+    [Test]
+    [Arguments("timeout", "failed")]
+    [Arguments("timing-only", "failed")]
+    [Arguments("summary-only", "failed")]
+    [Arguments("conflicting-timing-key", "unrun")]
+    [Arguments("different-chunk-timeout", "skip")]
+    [Arguments("later-pass", "skip")]
+    [Arguments("fail-then-unrelated-pass", "skip")]
+    [Arguments("normal-pass", "skip")]
+    public void C2301_Restart_uses_terminal_chunk_evidence(string scenario, string expected)
+    {
+        using var world = new World();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var row = NightlyChunkWorld.Rows.Single();
+        var node = NightlyChunkWorld.Nodes.Single();
+        var otherRow = new NightlyTrxRow("uid-2", "Ns.OtherClass", "OtherMethod", "Failed");
+        var otherNode = new NightlyTestNode("uid-2", "OtherClass", "OtherMethod", "Ns");
+        var timedOut = false;
+        var failedTest = false;
+        var otherTest = false;
+        using var writer = new NightlyChunkWorld(launch =>
+        {
+            var host = otherTest
+                ? FakeTestHost.NativePass([otherRow with { Outcome = failedTest ? "Failed" : "Passed" }], [otherNode])
+                : FakeTestHost.NativePass([row], [node]);
+            var result = host(launch);
+            var args = launch.Arguments.ToList();
+            var trx = Path.Combine(args[args.IndexOf("--results-directory") + 1], args[args.IndexOf("--report-trx-filename") + 1]);
+            var xml = XDocument.Load(trx);
+            var began = clock.GetUtcNow();
+            clock.Advance(TimeSpan.FromSeconds(2));
+            xml.Root!.AddFirst(new XElement("Times", new XAttribute("start", began.ToString("o")), new XAttribute("finish", clock.GetUtcNow().ToString("o"))),
+                new XElement("ResultSummary", new XAttribute("outcome", failedTest ? "Failed" : "Completed"),
+                    new XElement("Counters", new XAttribute("total", 1), new XAttribute("executed", 1),
+                        new XAttribute("failed", failedTest ? 1 : 0), new XAttribute("passed", failedTest ? 0 : 1), new XAttribute("notExecuted", 0))));
+            xml.Save(trx);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            if (timedOut)
+            {
+                result = new NightlyLaunchResult
+                {
+                    ExitCode = 1, TimedOut = true, Pid = 7, ChildrenExited = true, LogText = result.LogText,
+                    Owner = new NativeProcessResult { ExitCode = 1, TimedOut = true, Pid = 7, CompletedButHung = true, ChildrenExited = true },
+                };
+            }
+            return result;
+        });
+        var context = writer.Context();
+        var started = clock.GetUtcNow();
+        var timingRoot = writer.Fixture.PathOf("timing-" + context.InvocationId);
+        var scope = new TestPhasePublicationScope { QualificationTimingRoot = timingRoot };
+        context.Host = writer.Fixture.Host(launcher: writer.Launcher, clock: clock);
+        context.Sha = world.A;
+        context.TimingRoot = timingRoot;
+        context.PhaseTimingDirectory = timingRoot;
+        var manifestStates = new List<bool>();
+        context.PublishObservation = o =>
+        {
+            TestPhaseManifests.WriteExecuted(o.Verdict, o.LogRoot, o.TrxPath, o.Suite, o.Chunk, o.RunId, o.Attempt, o.HostWallSeconds, null, scope).ShouldBeTrue();
+            manifestStates.Add(PsValue.IsTrue(PsValue.Prop(o.Verdict, "testsPassed")));
+        };
+        const string target = "g-target";
+        const string other = "g-other";
+        var targetChunk = NightlyChunkWorld.Chunk(target, row.ClassName);
+        var otherChunk = NightlyChunkWorld.Chunk(other, otherRow.ClassName);
+        var groups = new List<object> { targetChunk };
+        var nodes = new List<NightlyTestNode> { node };
+        if (scenario is "different-chunk-timeout" or "fail-then-unrelated-pass")
+        {
+            groups.Add(otherChunk);
+            nodes.Add(otherNode);
+        }
+        TestPhaseManifests.WritePlanned(new TestPhasePlannedRequest
+        {
+            LogRoot = writer.LogRoot, Suite = "antiphon", RunId = context.InvocationId, Attempt = context.Attempt,
+            SourceDigest = context.Sha, DiscoveryNodes = nodes.ToArray(), Groups = groups.ToArray(),
+        }, scope);
+        File.WriteAllText(writer.LogPath("owner.json"), new JsonObject
+        {
+            ["runId"] = context.InvocationId, ["candidateId"] = "rc-fixture", ["sha"] = world.A, ["startedAt"] = started.ToString("o"),
+        }.ToJsonString());
+
+        var results = new List<object>();
+        void Run(PlainObject chunk, bool timeout = false, bool failed = false)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            timedOut = timeout;
+            failedTest = failed;
+            otherTest = PsValue.Str(PsValue.Prop(chunk, "id")) == other;
+            var outcome = NightlyChunkRunner.Run(context, writer.Suite(), chunk);
+            outcome.Error.ShouldBeNull();
+            PsValue.Str(outcome.Row["result"]).ShouldBe(timeout || failed ? "FAIL" : "pass");
+            results.Add(outcome.Row);
+            context.TestsPassed = outcome.TestsPassed;
+        }
+        void CloseSummary()
+        {
+            var completed = clock.GetUtcNow().UtcDateTime;
+            var summary = new OrderedDictionary
+            {
+                ["startedAt"] = started.ToString("o"), ["completedAt"] = completed.ToString("o"),
+                ["runId"] = context.InvocationId, ["sha"] = world.A, ["timingRoot"] = timingRoot, ["suites"] = results.ToArray(),
+            };
+            NightlyRunSummary.Write(summary, results.ToArray(), null, world.A, completed, writer.LogPath("summary.json"), writer.LogRoot, timingRoot, null);
+        }
+
+        if (scenario == "fail-then-unrelated-pass") Run(otherChunk, failed: true);
+        Run(targetChunk, timeout: scenario is "timeout" or "timing-only" or "summary-only" or "later-pass" or "conflicting-timing-key");
+        if (scenario == "different-chunk-timeout") Run(otherChunk, timeout: true);
+        if (scenario == "fail-then-unrelated-pass") manifestStates.ShouldBe([true, false]);
+        if (timedOut)
+        {
+            var timing = writer.Timing("antiphon", scenario == "different-chunk-timeout" ? other : target);
+            NightlyChunkWorld.Field(timing, "lastPhase").ShouldBe("timeout");
+            NightlyChunkWorld.Field(timing, "why").ShouldBe("completed-but-hung");
+            timing.TryGetProperty("attempt", out _).ShouldBeFalse();
+        }
+        if (scenario is not ("timing-only" or "conflicting-timing-key")) CloseSummary();
+        if (scenario == "summary-only")
+        {
+            File.Delete(writer.LogPath("antiphon-g-target.timing.json"));
+            File.Delete(Path.Combine(timingRoot, "antiphon-g-target.timing.json"));
+        }
+        if (scenario == "conflicting-timing-key")
+        {
+            Run(otherChunk, timeout: true);
+            File.Move(writer.LogPath("antiphon-g-other.timing.json"), writer.LogPath("antiphon-g-target.timing.json"), overwrite: true);
+            File.Delete(writer.LogPath("antiphon-g-other.trx"));
+        }
+        if (scenario == "later-pass") Run(targetChunk);
+
+        var plan = world.Plan(writer.LogRoot, world.A, world.B, world.Impacted(), compiled: true);
+        plan.Code.ShouldBe(0, plan.Err);
+        var selection = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
+        var executions = RcImpactSelection.SelectChunks(selection, "tests/Antiphon.Tests", [targetChunk], new HashSet<string>(), "antiphon").Length;
+        var decision = plan.Restart("run").SingleOrDefault(r => Id(r) == target)?["why"]?.GetValue<string>() ?? "skip";
+        (decision, executions).ShouldBe((expected, expected == "skip" ? 0 : 1), plan.Out + $"Impact selected {executions} executions for antiphon/{target}");
+        if (scenario == "conflicting-timing-key") plan.Out.ShouldContain("UNRUN antiphon/g-target reason=terminal-timing-identity");
+    }
+
     // g-fail failed, g-hit and g-cold passed, g-never never started.
     private static readonly (string Chunk, string Class, string? Outcome)[] Standard =
     [
@@ -226,11 +371,23 @@ public sealed class QualificationRestartTests
             return path;
         }
 
-        public PlanResult Plan(string run, string oldSha, string newSha, string impacted, string? carry = null)
+        public PlanResult Plan(string run, string oldSha, string newSha, string impacted, string? carry = null, bool compiled = false)
         {
             var directory = Path.Combine(Root, "out-" + Guid.NewGuid().ToString("N"));
             List<string> args = ["--stopped-run-directory", run, "--old-sha", oldSha, "--new-sha", newSha, "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
             if (carry != null) args.AddRange(["--carry", carry]);
+            if (compiled)
+            {
+                var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"));
+                start.ArgumentList.Add(QualificationRestart.Command);
+                foreach (var arg in args) start.ArgumentList.Add(arg);
+                using var cli = Process.Start(start)!;
+                var outText = cli.StandardOutput.ReadToEndAsync();
+                var errText = cli.StandardError.ReadToEndAsync();
+                cli.WaitForExit();
+                return new PlanResult(cli.ExitCode, outText.GetAwaiter().GetResult(), errText.GetAwaiter().GetResult(), directory);
+            }
             var output = new StringWriter();
             var error = new StringWriter();
             var code = QualificationRestart.Run(args, output, error);
