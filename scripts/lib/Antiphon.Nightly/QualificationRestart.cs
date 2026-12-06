@@ -55,7 +55,7 @@ namespace Antiphon.Nightly
 
         private sealed class Row
         {
-            public string Suite = "", Chunk = "", Why = "", PassedSha = "";
+            public string Suite = "", Chunk = "", Why = "", PassedSha = "", UnrunReason = "";
             public string[] Classes = Array.Empty<string>();
             public double? Seconds;
         }
@@ -87,12 +87,13 @@ namespace Antiphon.Nightly
 
                 Directory.CreateDirectory(outDir);
                 object seed;
+                var terminal = new Dictionary<string, (bool Failed, string Reason)>(StringComparer.Ordinal);
                 try
                 {
                     if (seedPath.Length == 0)
                     {
                         seedPath = Path.Combine(outDir, SeedFile);
-                        StoppedSeedFiles.Export(runDirectory, seedPath, "", flags.Value("--source-candidate-id", ""), "", "");
+                        StoppedSeedFiles.Export(runDirectory, seedPath, "", flags.Value("--source-candidate-id", ""), "", "", terminal);
                     }
                     seed = StoppedSeedFiles.Read(seedPath, "");
                 }
@@ -101,7 +102,7 @@ namespace Antiphon.Nightly
                 if (!string.Equals(pin, oldSha, StringComparison.OrdinalIgnoreCase))
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
-                var rows = Classify(seed, impact, carry, oldSha);
+                var rows = Classify(seed, impact, carry, oldSha, terminal);
                 if (runDirectory.Length > 0) foreach (var row in rows) row.Seconds = Duration(runDirectory, row.Suite, row.Chunk);
                 Write(output, outDir, seed, seedPath, impact, rows, oldSha, newSha);
                 return 0;
@@ -114,7 +115,8 @@ namespace Antiphon.Nightly
         }
 
         // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
-        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
+        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha,
+            Dictionary<string, (bool Failed, string Reason)> terminal)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
@@ -128,7 +130,13 @@ namespace Antiphon.Nightly
                     Suite = PsValue.Str(PsValue.Prop(chunk, "suite")), Chunk = PsValue.Str(PsValue.Prop(chunk, "chunk")),
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
-                if (failed.Contains(row.Suite + "/" + row.Chunk)) row.Why = "failed";
+                var key = row.Suite + "/" + row.Chunk;
+                if (failed.Contains(key)) row.Why = "failed";
+                else if (terminal.TryGetValue(key, out var disposition))
+                {
+                    row.Why = disposition.Failed ? "failed" : "unrun";
+                    if (!disposition.Failed) row.UnrunReason = disposition.Reason;
+                }
                 else if (PsValue.IsTrue(PsValue.Prop(chunk, "completed")))
                 {
                     if (Hit(row)) row.Why = "impacted";
@@ -224,6 +232,8 @@ namespace Antiphon.Nightly
                 "LAUNCH -SelectionMode Impact -ImpactSelectionPath " + selectionPath + " -PriorFailuresPath " + seedPath + " -PriorFailuresDigest " + digest
                     + " -AcceptCrossCandidateSeed -SeedSourceCandidateId " + candidate,
             };
+            lines.InsertRange(2, run.Where(r => r.UnrunReason.Length > 0)
+                .Select(r => "UNRUN " + r.Suite + "/" + r.Chunk + " reason=" + r.UnrunReason));
             File.WriteAllText(Path.Combine(outDir, SummaryFile), string.Join("\n", lines) + "\n", Utf8);
             foreach (var line in lines) output.WriteLine(line);
         }
