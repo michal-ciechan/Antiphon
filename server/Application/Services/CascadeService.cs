@@ -2,8 +2,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -11,21 +9,26 @@ namespace Antiphon.Server.Application.Services;
 /// Detects downstream stages affected by a go-back course correction,
 /// computes reasons for each affected stage, and executes cascade decisions
 /// (UpdateFromDiff / Regenerate / KeepAsIs) per FR25, FR26, FR34, FR38, FR40, FR41, FR42.
+/// CARD-1729 Phase 9: the reads and adds go through <see cref="ICascadeStore"/>, saved through the scoped
+/// <see cref="IUnitOfWork"/>.
 /// </summary>
 public class CascadeService
 {
-    private readonly AppDbContext _db;
+    private readonly ICascadeStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IEventBus _eventBus;
     private readonly IGitService _gitService;
     private readonly IStageExecutor _stageExecutor;
 
     public CascadeService(
-        AppDbContext db,
+        ICascadeStore store,
+        IUnitOfWork work,
         IEventBus eventBus,
         IGitService gitService,
         IStageExecutor stageExecutor)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _eventBus = eventBus;
         _gitService = gitService;
         _stageExecutor = stageExecutor;
@@ -39,9 +42,7 @@ public class CascadeService
     public async Task<IReadOnlyList<AffectedStageDto>> DetectAffectedStagesAsync(
         Guid workflowId, Guid targetStageId, CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
         var targetStage = workflow.Stages.FirstOrDefault(s => s.Id == targetStageId)
@@ -84,13 +85,10 @@ public class CascadeService
         IReadOnlyList<CascadeDecisionDto> decisions,
         CancellationToken ct)
     {
-        var workflow = await _db.Workflows
-            .Include(w => w.Stages.OrderBy(s => s.StageOrder))
-            .FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+        var workflow = await _store.FindWorkflowWithStagesAsync(workflowId, ct)
             ?? throw new NotFoundException(nameof(Workflow), workflowId);
 
-        var project = await _db.Projects
-            .FirstOrDefaultAsync(p => p.Id == workflow.ProjectId, ct)
+        var project = await _store.FindProjectAsync(workflow.ProjectId, ct)
             ?? throw new NotFoundException(nameof(Project), workflow.ProjectId);
 
         // Find the target stage (the one the user went back to) — it's the most recently
@@ -143,7 +141,7 @@ public class CascadeService
                     stage.CurrentVersion++;
                     stage.Status = StageStatus.Pending;
                     stage.CompletedAt = null;
-                    await _db.SaveChangesAsync(ct);
+                    await _work.SaveAsync(ct);
 
                     await ExecuteStageAsync(workflow, stage, project, systemPromptOverride: null, ct);
                     await RecordCascadeAuditAsync(workflowId, stage, decision.Action, ct);
@@ -154,7 +152,7 @@ public class CascadeService
                     stage.CurrentVersion++;
                     stage.Status = StageStatus.Pending;
                     stage.CompletedAt = null;
-                    await _db.SaveChangesAsync(ct);
+                    await _work.SaveAsync(ct);
 
                     if (string.IsNullOrWhiteSpace(diffOutput))
                     {
@@ -187,7 +185,7 @@ public class CascadeService
         string? systemPromptOverride, CancellationToken ct)
     {
         stage.Status = StageStatus.Running;
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
 
         var execution = new StageExecution
         {
@@ -198,8 +196,8 @@ public class CascadeService
             Status = StageStatus.Running,
             StartedAt = DateTime.UtcNow
         };
-        _db.StageExecutions.Add(execution);
-        await _db.SaveChangesAsync(ct);
+        _store.AddStageExecution(execution);
+        await _work.SaveAsync(ct);
 
         // Create stage branch for re-execution - only when a local repo path is configured
         if (!string.IsNullOrEmpty(project.LocalRepositoryPath))
@@ -208,14 +206,7 @@ public class CascadeService
         }
 
         // Gather upstream artifacts
-        var upstreamArtifacts = await _db.StageExecutions
-            .Where(se => se.WorkflowId == workflow.Id
-                && se.Status == StageStatus.Completed
-                && se.StageId != stage.Id)
-            .OrderBy(se => se.StartedAt)
-            .Select(se => se.GitTagName ?? string.Empty)
-            .Where(tag => !string.IsNullOrEmpty(tag))
-            .ToListAsync(ct);
+        var upstreamArtifacts = await _store.ListUpstreamArtifactTagsAsync(workflow.Id, stage.Id, ct);
 
         var context = new StageExecutionContext(
             WorkflowId: workflow.Id,
@@ -242,7 +233,7 @@ public class CascadeService
             execution.Status = StageStatus.Failed;
             execution.CompletedAt = DateTime.UtcNow;
             execution.ErrorDetails = ex.Message;
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             throw;
         }
 
@@ -269,7 +260,7 @@ public class CascadeService
         stage.Status = StageStatus.Completed;
         stage.CompletedAt = DateTime.UtcNow;
 
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
 
         await _eventBus.PublishToGroupAsync(
             $"workflow-{workflow.Id}",
@@ -292,8 +283,8 @@ public class CascadeService
             DecidedBy = new Guid("a0000000-0000-0000-0000-000000000001"), // System user
             CreatedAt = DateTime.UtcNow
         };
-        _db.GateDecisions.Add(auditDecision);
-        await _db.SaveChangesAsync(ct);
+        _store.AddGateDecision(auditDecision);
+        await _work.SaveAsync(ct);
     }
 
     private static string BuildDiffPatchPrompt(string upstreamStageName, string diffOutput)

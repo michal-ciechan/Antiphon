@@ -1040,6 +1040,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WorkflowDefinitionLoader>();
         builder.Services.AddScoped<IWorkflowEngineStore, WorkflowEngineStore>();
         builder.Services.AddScoped<WorkflowEngine>();
+        builder.Services.AddScoped<ICascadeStore, CascadeStore>();
         builder.Services.AddScoped<CascadeService>();
     }
 
