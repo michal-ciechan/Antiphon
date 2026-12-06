@@ -36,6 +36,17 @@ public class AbfConformanceTests
     }
 
     [Test]
+    public void A_later_indented_declaration_with_bom_and_crlf_binds_version_one()
+    {
+        var document = AbfParser.Parse("Reply follows.\r\n \uFEFF\t@abf 1 decision-response/01\r\n=== end\r\n",
+            AbfParseOptions.Expecting("decision-response/1.0"));
+
+        document.HeaderLine.ShouldBe(2);
+        document.Version.ShouldBe("1.0");
+        document.Diagnostics.ShouldBeEmpty();
+    }
+
+    [Test]
     [MethodDataSource(nameof(Cases))]
     public async Task Corpus_case_parses_as_expected(string name)
     {

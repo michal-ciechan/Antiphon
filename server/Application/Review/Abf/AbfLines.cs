@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -39,7 +40,7 @@ internal static class AbfLines
         "^(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>[0-9]+)(?:\\.(?<minor>[0-9]+))?$", Options);
 
     private static readonly Regex HeaderPattern = new(
-        "^@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
+        "^[\\s\uFEFF]*@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>-?[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
         Options | RegexOptions.IgnoreCase);
 
     private static readonly Regex RecordPattern = new(
@@ -93,20 +94,23 @@ internal static class AbfLines
 
     public static bool IsBlank(string line) => string.IsNullOrWhiteSpace(line);
 
-    public readonly record struct Header(string Syntax, string Type, int Major, int Minor);
+    public readonly record struct Header(string Syntax, string Type, int? Major, int? Minor);
 
     public static bool TryHeader(string line, out Header header)
     {
         header = default;
         var match = HeaderPattern.Match(line);
-        if (!match.Success || !int.TryParse(match.Groups["major"].Value, out var major))
+        if (!match.Success)
             return false;
-        var minor = 0;
-        if (match.Groups["minor"].Success && !int.TryParse(match.Groups["minor"].Value, out minor))
-            return false;
-        header = new Header(match.Groups["syntax"].Value, match.Groups["type"].Value.ToLowerInvariant(), major, minor);
+
+        var minor = match.Groups["minor"];
+        header = new Header(match.Groups["syntax"].Value, match.Groups["type"].Value.ToLowerInvariant(),
+            ParseVersionPart(match.Groups["major"].Value), minor.Success ? ParseVersionPart(minor.Value) : 0);
         return true;
     }
+
+    private static int? ParseVersionPart(string value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     public readonly record struct RecordLine(string Type, string? Id, string? Stray, bool IsEnd);
 

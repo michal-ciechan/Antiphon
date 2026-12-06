@@ -7,11 +7,15 @@ namespace Antiphon.Server.Application.Review.Abf;
 /// </summary>
 public static class AbfParser
 {
-    public static AbfDocument Parse(string? text, AbfParseOptions options)
+    public static AbfDocument Parse(string? text, AbfParseOptions options) =>
+        Parse(text, options, rejectUnsupportedContinuation: false);
+
+    private static AbfDocument Parse(string? text, AbfParseOptions options, bool rejectUnsupportedContinuation)
     {
         var lines = AbfLines.Prepare(text, options.ReportEnvelope);
-        var found = AbfScanner.FindHeaderDocuments(lines, options.AllowAnswerContinuation);
-        var document = Select(lines, found, options);
+        var found = AbfScanner.FindHeaderDocuments(lines, out var headerless,
+            allowHeaderless: options.Expect is not null, allowAnswerContinuation: options.AllowAnswerContinuation);
+        var document = Select(found, headerless, options, rejectUnsupportedContinuation);
         if (options.Mode == AbfMode.Strict)
             ApplyStrict(document);
         Sort(document.Diagnostics);
@@ -49,11 +53,12 @@ public static class AbfParser
             Expect = new AbfTypeRef("decision-response", 1, 0),
             Request = request,
             AllowAnswerContinuation = mode == AbfMode.Tolerant && allowAnswerContinuation,
-        });
+        }, rejectUnsupportedContinuation: true);
         return new(document, DecisionResponseDocument.From(document, request));
     }
 
-    private static AbfDocument Select(string[] lines, List<AbfRawDocument> found, AbfParseOptions options)
+    private static AbfDocument Select(List<AbfRawDocument> found, AbfRawDocument? headerless, AbfParseOptions options,
+        bool rejectUnsupportedContinuation)
     {
         if (options.Expect is not { } expect)
         {
@@ -64,6 +69,11 @@ public static class AbfParser
             AbfTypeRef? consumer = schema is null ? null : new AbfTypeRef(schema.Type, schema.Major, schema.Minor);
             return Build(any, consumer, options);
         }
+
+        // An unsupported declaration interrupting an open response invalidates the whole reply.
+        if (rejectUnsupportedContinuation && found.FirstOrDefault(d => d.InterruptsDocument
+            && UnsupportedDeclaration(d.Header!.Value, expect) is not null) is { } interrupted)
+            return Build(interrupted, expect, options);
 
         var matching = found.Where(d => d.Header!.Value.Type == expect.Type).ToList();
         if (matching.Count > 0)
@@ -81,7 +91,6 @@ public static class AbfParser
             return document;
         }
 
-        var headerless = AbfScanner.FindHeaderless(lines, options.AllowAnswerContinuation);
         return headerless is null ? Missing(expect, AbfCodes.MissingDocument) : Build(headerless, expect, options);
     }
 
@@ -101,18 +110,12 @@ public static class AbfParser
         if (raw.Header is { } header)
         {
             type = header.Type;
-            version = $"{header.Major}.{header.Minor}";
+            version = header.Major is { } major && header.Minor is { } minor ? $"{major}.{minor}" : null;
             syntax = int.TryParse(header.Syntax, out var s) ? s : null;
             var document = new AbfDocument(syntax, type, version, raw.HeaderLine);
-            if (header.Syntax != "1")
+            if (UnsupportedDeclaration(header, consumer) is { } code)
             {
-                document.Diagnostics.Add(new(raw.HeaderLine, AbfCodes.UnsupportedSyntax, AbfSeverity.Error));
-                return document;
-            }
-
-            if (consumer is { } c && header.Major != c.Major)
-            {
-                document.Diagnostics.Add(new(raw.HeaderLine, AbfCodes.UnsupportedVersion, AbfSeverity.Error));
+                document.Diagnostics.Add(new(raw.HeaderLine, code, AbfSeverity.Error));
                 return document;
             }
 
@@ -126,6 +129,15 @@ public static class AbfParser
         var headerless = new AbfDocument(consumer is null ? null : syntax, type, version, raw.HeaderLine);
         Fill(headerless, raw, AbfSchemas.Find(type), newerMinor: false, options);
         return headerless;
+    }
+
+    private static string? UnsupportedDeclaration(AbfLines.Header header, AbfTypeRef? consumer)
+    {
+        if (header.Syntax != "1")
+            return AbfCodes.UnsupportedSyntax;
+        if (header.Major is null || header.Minor is null || (consumer is { } c && header.Major != c.Major))
+            return AbfCodes.UnsupportedVersion;
+        return null;
     }
 
     private static void Fill(AbfDocument document, AbfRawDocument raw, AbfDocumentSchema? schema, bool newerMinor, AbfParseOptions options)

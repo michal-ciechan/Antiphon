@@ -121,7 +121,7 @@ public static class AbfLegacy
     {
         var lines = AbfLines.Prepare(report, reportEnvelope: true);
         var inSpan = new bool[lines.Length];
-        foreach (var document in AbfScanner.FindHeaderDocuments(lines))
+        foreach (var document in AbfScanner.FindHeaderDocuments(lines, out _))
         {
             for (var k = document.SpanStart; k <= document.SpanEnd && k < lines.Length; k++)
                 inSpan[k] = true;

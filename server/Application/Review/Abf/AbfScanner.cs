@@ -22,9 +22,9 @@ internal sealed class AbfRawRecord(string writtenType, string? id, int line)
 internal sealed class AbfRawDocument
 {
     public required int HeaderLine { get; init; }
-    public required bool Headerless { get; init; }
     public required bool Wrapped { get; init; }
     public AbfLines.Header? Header { get; init; }
+    public bool InterruptsDocument { get; init; }
 
     /// <summary>0-based inclusive span (spec 6.2): header line to the line that ends it.</summary>
     public int SpanStart { get; set; }
@@ -40,11 +40,15 @@ internal sealed class AbfRawDocument
 /// </summary>
 internal static class AbfScanner
 {
-    /// <summary>Every document that has a header line, wrapped or not, in source order.</summary>
-    public static List<AbfRawDocument> FindHeaderDocuments(string[] lines, bool allowAnswerContinuation = false)
+    /// <summary>Finds explicit documents and, when requested, the first headerless candidate.</summary>
+    public static List<AbfRawDocument> FindHeaderDocuments(string[] lines, out AbfRawDocument? headerless,
+        bool allowHeaderless = false, bool allowAnswerContinuation = false)
     {
         var documents = new List<AbfRawDocument>();
+        headerless = null;
+        var headerlessWrapped = false;
         AbfFence? outsideFence = null;
+        var interruptsDocument = false;
         var i = 0;
         while (i < lines.Length)
         {
@@ -54,15 +58,24 @@ internal static class AbfScanner
                 var document = new AbfRawDocument
                 {
                     HeaderLine = i + 1,
-                    Headerless = false,
                     Wrapped = outsideFence is not null,
                     Header = header,
+                    InterruptsDocument = interruptsDocument,
                 };
                 if (document.Wrapped)
                     document.Diagnostics.Add(new(i + 1, AbfCodes.WrappedDocument, AbfSeverity.Warning));
                 i = ParseBody(lines, i + 1, document, outsideFence,
-                    allowAnswerContinuation && header.Type == "decision-response");
+                    allowAnswerContinuation && header.Type == "decision-response", out interruptsDocument);
                 documents.Add(document);
+                continue;
+            }
+
+            if (allowHeaderless && headerless is null && documents.Count == 0
+                && AbfLines.TryRecord(line, out var record) && !record.IsEnd)
+            {
+                // Scan the candidate's body before looking for more declarations so its field fences protect quoted headers.
+                headerlessWrapped = outsideFence is not null;
+                headerless = ScanHeaderless(i, outsideFence, out i);
                 continue;
             }
 
@@ -79,32 +92,25 @@ internal static class AbfScanner
             i++;
         }
 
+        // Headerless repair has always read the body without an outer wrapper boundary.
+        if (documents.Count == 0 && headerlessWrapped && headerless is not null)
+            headerless = ScanHeaderless(headerless.HeaderLine - 1, wrapper: null, out _);
         return documents;
-    }
 
-    /// <summary>
-    /// A headerless document at the first record line (spec 2). Only called when the text has no
-    /// header line and the consumer expects a type.
-    /// </summary>
-    public static AbfRawDocument? FindHeaderless(string[] lines, bool allowAnswerContinuation)
-    {
-        for (var i = 0; i < lines.Length; i++)
+        AbfRawDocument ScanHeaderless(int start, AbfFence? wrapper, out int next)
         {
-            if (!AbfLines.TryRecord(lines[i], out var record) || record.IsEnd)
-                continue;
-            var document = new AbfRawDocument { HeaderLine = i + 1, Headerless = true, Wrapped = false };
-            document.Diagnostics.Add(new(i + 1, AbfCodes.MissingHeader, AbfSeverity.Warning));
-            ParseBody(lines, i, document, wrapper: null, allowAnswerContinuation);
-            return document;
+            var candidate = new AbfRawDocument { HeaderLine = start + 1, Wrapped = false };
+            candidate.Diagnostics.Add(new(start + 1, AbfCodes.MissingHeader, AbfSeverity.Warning));
+            next = ParseBody(lines, start, candidate, wrapper, allowAnswerContinuation, out interruptsDocument);
+            return candidate;
         }
-
-        return null;
     }
 
     /// <summary>Lexes a document body from <paramref name="start"/>. Returns the index where scanning resumes.</summary>
     private static int ParseBody(string[] lines, int start, AbfRawDocument document, AbfFence? wrapper,
-        bool allowAnswerContinuation)
+        bool allowAnswerContinuation, out bool endsAtDeclaration)
     {
+        endsAtDeclaration = false;
         document.SpanStart = document.HeaderLine - 1;
         AbfRawRecord? record = null;
         string? fieldName = null;
@@ -180,7 +186,10 @@ internal static class AbfScanner
             }
 
             if (AbfLines.TryHeader(line, out _))
+            {
+                endsAtDeclaration = true;
                 return EndOutside(i);
+            }
 
             if (AbfLines.TryRecord(line, out var recordLine))
             {
