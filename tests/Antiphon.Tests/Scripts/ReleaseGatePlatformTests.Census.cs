@@ -42,6 +42,7 @@ public sealed partial class ReleaseGatePlatformTests
         var all = shipped.Object.Profiles["rc"].Exclusions;
         var inventory = all.Where(r => (r.Reason ?? "").StartsWith(LinuxOnlyCensus.Prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
         var census = LinuxOnlyCensus.Run(Repo, shipped.Object, catalog);
+        Console.WriteLine($"C1323 Linux-only census rows={inventory.Length} markers={census.MarkerKeys.Length} problems={census.Problems.Length}");
         var rowProblems = census.Problems.Where(p => p.StartsWith("row-platform:", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("row-owner:", StringComparison.OrdinalIgnoreCase) || p.StartsWith("row-suite:", StringComparison.OrdinalIgnoreCase)).ToArray();
         rows.Check(inventory.Length > 0 && rowProblems.Length == 0, "C1323 every-new-row-has-linux-gate", string.Join("; ", rowProblems.Append("rows=" + inventory.Length)));
