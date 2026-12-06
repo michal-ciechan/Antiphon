@@ -22,6 +22,8 @@ public class ClaudeDialogInputGuardTests
     [Arguments("enter-receipt")]
     [Arguments("enter-floor-unready")]
     [Arguments("later-page-receipt")]
+    [Arguments("oversized-row-before-receipt")]
+    [Arguments("enter-uses-sequence-metadata")]
     [Arguments("replacement")]
     [Arguments("readoption")]
     public async Task C2292_ConditionalInputFenceRefusesEarlierWrite(string transition)
@@ -37,6 +39,8 @@ public class ClaudeDialogInputGuardTests
             case "enter-receipt": await AssertArmEnterAsync(transition, ct); break;
             case "enter-floor-unready": await AssertArmEnterAsync(transition, ct); break;
             case "later-page-receipt": await AssertArmEnterAsync(transition, ct); break;
+            case "oversized-row-before-receipt": await AssertOversizedRowBeforeReceiptAsync(ct); break;
+            case "enter-uses-sequence-metadata": await AssertArmEnterAsync(transition, ct); break;
             case "replacement": await AssertReplacementRefusesOldCustodyAsync(adopted: false, ct); break;
             case "readoption": await AssertReplacementRefusesOldCustodyAsync(adopted: true, ct); break;
             default: throw new ArgumentOutOfRangeException(nameof(transition), transition, null);
@@ -145,6 +149,10 @@ public class ClaudeDialogInputGuardTests
         var held = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
         held.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
         held.Reason.ShouldBe("arm-consumption-unproven");
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        var staleFrame = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        staleFrame.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        staleFrame.Reason.ShouldBe("arm-consumption-unproven", "the original empty frame predates body consumption");
         f.Session.RenderDialogScreenForTest(ArmDraft);
         var observed = await f.Runtime.GetSnapshotAsync(f.Id, ct);
         await f.Runtime.SendInputAsync(f.Id, input, ct);
@@ -186,7 +194,10 @@ public class ClaudeDialogInputGuardTests
             (await f.Runtime.GetSnapshotAsync(f.Id, ct)).Dialog!.InputRevision.ShouldBe(enter.ExpectedInputRevision!.Value);
             tailer.SetReadiness("Ready");
         }
+        var snapshotsBeforeEnter = tailer.SnapshotCount;
         (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        if (transition == "enter-uses-sequence-metadata")
+            tailer.SnapshotCount.ShouldBe(snapshotsBeforeEnter, "Enter must reach the backend without a full transcript read");
         f.Session.RenderDialogScreenForTest(Clear);
         tailer.AppendPrompt(RemoteControl, transition == "later-page-receipt" ? TranscriptPage.MaxRows : 1);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
@@ -197,6 +208,56 @@ public class ClaudeDialogInputGuardTests
         f.Clock.Now += TimeSpan.FromMilliseconds(500);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
         f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
+    }
+
+    private static async Task AssertOversizedRowBeforeReceiptAsync(CancellationToken ct)
+    {
+        const string wrapper = "<command-name>/remote-control</command-name>";
+        await using var f = new Fixture();
+        var path = f.WriteTranscript(TranscriptLine("before-enter", wrapper));
+        var tailer = new TranscriptTailer(f.Id, Path.GetDirectoryName(path)!, new SessionRunnerEventHub(),
+            NullLogger.Instance, knownTranscriptPath: path);
+        f.Session.AttachTailerForTest(tailer);
+        tailer.Start();
+        await AwaitReadyAsync(1);
+        var (fence, body) = await CreateArmAsync(f, ct);
+        (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        f.Session.RenderDialogScreenForTest(ArmDraft);
+        var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
+        (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        f.Session.RenderDialogScreenForTest(Clear);
+
+        // The old wrapper below the Enter floor has no authority.
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
+        await File.AppendAllTextAsync(path,
+            TranscriptLine("oversized-unrelated", new string('x', TranscriptPage.MaxBytes + 1))
+            + TranscriptLine("after-enter", wrapper), ct);
+        await AwaitReadyAsync(3);
+
+        var wirePage = tailer.SnapshotPage(1, default);
+        wirePage.PageRefusal.ShouldBe(TranscriptPage.TooLarge);
+        wirePage.Entries.ShouldBeEmpty();
+        tailer.SnapshotAfter(2).Entries.Single().Uuid.ShouldBe("after-enter");
+
+        var first = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        var second = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        first.Reason.ShouldBe("composer-settling", $"the native receipt must be found despite wire refusal on both polls ({first.Reason}, {second.Reason})");
+        second.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
+        f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
+
+        async Task AwaitReadyAsync(long sequence)
+        {
+            while (true)
+            {
+                var metadata = tailer.SnapshotPage(long.MaxValue, default);
+                if (metadata.LastSequence == sequence && metadata.Readiness?.Status == "Ready") return;
+                await Task.Delay(20, ct);
+            }
+        }
+
+        static string TranscriptLine(string uuid, string text) =>
+            "{\"type\":\"user\",\"uuid\":\"" + uuid + "\",\"message\":{\"role\":\"user\",\"content\":\"" + text + "\"}}\n";
     }
 
     private static async Task AssertReplacementRefusesOldCustodyAsync(bool adopted, CancellationToken ct)
@@ -579,6 +640,13 @@ public class ClaudeDialogInputGuardTests
         }
         public async Task<RunnerConditionalInputResult> SendAsync(string input) =>
             await Runtime.SendConditionalInputAsync(Id, await RequestAsync(input), CancellationToken.None);
+        public string WriteTranscript(string content)
+        {
+            Directory.CreateDirectory(_root);
+            var path = Path.Combine(_root, "transcript.jsonl");
+            File.WriteAllText(path, content);
+            return path;
+        }
         public async ValueTask DisposeAsync()
         {
             await Runtime.DisposeAsync();
@@ -622,7 +690,12 @@ public class ClaudeDialogInputGuardTests
         private RunnerTranscriptEvent CreatePrompt(long sequence, string text) =>
             new(id, sequence, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("N"), null, DateTimeOffset.UtcNow,
                 "user", text, null, null, null, null, null);
-        public RunnerTranscriptDto Snapshot() => _snapshot;
+        public int SnapshotCount { get; private set; }
+        public RunnerTranscriptDto Snapshot()
+        {
+            SnapshotCount++;
+            return _snapshot;
+        }
         public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
             TranscriptEntries.Page(_snapshot, _snapshot.Entries, since, format);
         public void Start() { }
