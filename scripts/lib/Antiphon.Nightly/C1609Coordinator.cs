@@ -143,6 +143,7 @@ namespace Antiphon.Nightly
                 var failureLine = 0;
                 var failureScript = "";
                 var failureReason = "";
+                var drainOverdue = false;
                 _proof.LiveProofReason = "";
                 ControlRecord control = null;
                 try
@@ -156,16 +157,29 @@ namespace Antiphon.Nightly
                         new C1609BoundedProcesses.BoundedStream(proc.Stdout, keep: true),
                         new C1609BoundedProcesses.BoundedStream(proc.Stderr, keep: false),
                     };
+                    var readReady = new bool[streams.Length];
                     foreach (var s in streams) s.Next();
                     while (true)
                     {
                         // Content has its own 10800 s cap, network work shares 600 s, and each confirmation is bounded. This outer cap
                         // cannot shorten a valid scan.
                         if (Elapsed().TotalSeconds > 26000) throw Refuse("deadline");
-                        if (!exitedAt.HasValue && proc.HasExited) exitedAt = (long)Elapsed().TotalMilliseconds;
-                        foreach (var s in streams)
+                        if (!exitedAt.HasValue && proc.HasExited) exitedAt = clock.GetTimestamp();
+                        var drainExpired = exitedAt.HasValue && clock.GetElapsedTime(exitedAt.Value) >= TimeSpan.FromSeconds(2);
+                        if (drainExpired)
                         {
-                            if (s.Done || !s.Task.IsCompleted) continue;
+                            // A read pending at the drain deadline evaluation causes a drain refusal even if a follow-up read or later EOF becomes ready.
+                            for (var i = 0; i < streams.Length; i++)
+                            {
+                                var s = streams[i];
+                                readReady[i] = s.Done || s.Task.IsCompleted;
+                                drainOverdue |= !readReady[i];
+                            }
+                        }
+                        for (var i = 0; i < streams.Length; i++)
+                        {
+                            var s = streams[i];
+                            if (s.Done || (drainExpired ? !readReady[i] : !s.Task.IsCompleted)) continue;
                             var n = s.Task.GetAwaiter().GetResult();
                             if (n == 0) { s.Done = true; continue; }
                             s.Count += n;
@@ -196,6 +210,7 @@ namespace Antiphon.Nightly
                                             throw Refuse("exchange-binding");
                                         var remaining = 600000 - (int)networkMs;
                                         if (remaining <= 0) throw Refuse("network-deadline");
+                                        if (proc.HasExited) throw Refuse("controller-eof");
                                         var destination = Join(evidenceRoot, "exchange-" + exchange);
                                         _files.Directory.CreateDirectory(destination);
                                         var network = Stopwatch.StartNew();
@@ -237,6 +252,7 @@ namespace Antiphon.Nightly
                                         var objects = controlMatch.Groups[5].Value;
                                         if (!nonces.Add(exchange) || !string.Equals(proof, previousDigest, StringComparison.Ordinal) || !string.Equals(objects, objectDigest, StringComparison.Ordinal))
                                             throw Refuse("control-binding");
+                                        if (proc.HasExited) throw Refuse("controller-eof");
                                         // Staging a large graph can outlive its last network read. Complete this very control request with
                                         // fresh live refs, bound to the same approved inventory and proof set.
                                         var controlWatch = Stopwatch.StartNew();
@@ -321,13 +337,10 @@ namespace Antiphon.Nightly
                             }
                             s.Next();
                         }
+                        if (drainOverdue) throw Refuse("drain");
                         if (streams.All(s => s.Done)) break;
 
-                        var drainExpired = exitedAt.HasValue && (long)Elapsed().TotalMilliseconds - exitedAt.Value > 2000;
-                        // Recheck readiness after sampling the clock. A completed read, including a follow-up read
-                        // started above, gets processed before an open pipe can trigger the drain refusal.
-                        if (streams.Any(s => !s.Done && s.Task.IsCompleted)) continue;
-                        if (drainExpired) throw Refuse("drain");
+                        if (drainExpired || streams.Any(s => !s.Done && s.Task.IsCompleted)) continue;
                         waitForPoll();
                     }
                     if (!proc.WaitForExit(2000)) throw Refuse("exit");
@@ -336,10 +349,11 @@ namespace Antiphon.Nightly
                 catch (Exception e) when (!(e is C590Exit))
                 {
                     code = 2;
+                    var failure = drainOverdue ? Refuse("drain") : e;
                     // The script recorded the PowerShell line of the throw; the port names the source that refused and no line.
                     failureLine = 0;
-                    failureScript = e is C1609Refusal refusal ? refusal.Site : C1609Coordinator.Site;
-                    var reason = e.Message;
+                    failureScript = failure is C1609Refusal refusal ? refusal.Site : C1609Coordinator.Site;
+                    var reason = failure.Message;
                     if (failureScript == C1609HostProof.Site && Token.IsMatch(_proof.LiveProofReason ?? "")) reason = _proof.LiveProofReason;
                     failureReason = reason.StartsWith("RecycleGitAuditUnknown", StringComparison.Ordinal) ? "git" : Token.IsMatch(reason) ? reason : "other";
                 }
