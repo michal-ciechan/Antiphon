@@ -14,7 +14,10 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-/// <summary>CARD-0726 V-8..V-13, V-27, V-28. The runner and journal alarm state machine.</summary>
+/// <summary>
+/// CARD-0726 V-8..V-13, V-27, V-28. The runner and journal alarm state machine. The flap, down-since and later-runner
+/// failure cases run over an in-memory store in RunnerAlarmCoordinatorUnitTests (CARD-1729 Phase 9).
+/// </summary>
 [Category("Integration")]
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class RunnerAlarmCoordinatorTests
@@ -62,27 +65,6 @@ public sealed class RunnerAlarmCoordinatorTests
         await coordinator.EvaluateRunnersAsync(T0.AddSeconds(240), CancellationToken.None);
         state.Current.Episodes.ShouldHaveSingleItem().PinnedOpenTasks.ShouldBe(5);
         notifier.Notes.Count.ShouldBe(2);
-    }
-
-    [Test]
-    public async Task a_flap_inside_the_grace_leaves_no_trace()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Context(schema);
-        var source = Down("server2", "transport_abort");
-        var state = new RunnerAlarmState();
-        var notifier = new RecordingNotifier();
-        var logger = new ListLogger<RunnerAlarmCoordinator>();
-        var coordinator = Build(db, source, state, notifier, logger: logger);
-
-        await coordinator.EvaluateRunnersAsync(T0, CancellationToken.None);
-        source.Rows[0] = source.Rows[0] with { Eligible = true, DisconnectReason = null };
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(60), CancellationToken.None);
-
-        state.Current.Episodes.ShouldBeEmpty();
-        notifier.Notes.ShouldBeEmpty();
-        logger.Entries.ShouldNotContain(entry => entry.Level > LogLevel.Debug
-            && entry.Message.Contains("server2", StringComparison.Ordinal));
     }
 
     [Test]
@@ -298,34 +280,6 @@ public sealed class RunnerAlarmCoordinatorTests
     }
 
     [Test]
-    public async Task down_since_uses_the_last_disconnect_after_the_last_resolution()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Context(schema);
-        var source = new FakeEligibilitySource();
-        source.Rows.Add(Row("server2", true, true, null));
-        var state = new RunnerAlarmState();
-        var coordinator = Build(db, source, state, new RecordingNotifier());
-
-        await coordinator.EvaluateRunnersAsync(T0, CancellationToken.None);
-        state.Current.Episodes.ShouldBeEmpty();
-
-        source.Rows[0] = Row("server2", true, false, "transport_abort", T0.AddSeconds(10));
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(100), CancellationToken.None);
-        state.Current.Episodes.ShouldHaveSingleItem().DownSince.ShouldBe(T0.AddSeconds(10));
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(189), CancellationToken.None);
-        state.Current.Episodes.ShouldHaveSingleItem().RaisedAt.ShouldBeNull();
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(190), CancellationToken.None);
-        state.Current.Episodes.ShouldHaveSingleItem().RaisedAt.ShouldBe(T0.AddSeconds(190));
-
-        source.Rows[0] = source.Rows[0] with { Eligible = true, DisconnectReason = null };
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(300), CancellationToken.None);
-        source.Rows[0] = Row("server2", true, false, "transport_abort", T0.AddSeconds(10));
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(400), CancellationToken.None);
-        state.Current.Episodes.ShouldHaveSingleItem().DownSince.ShouldBe(T0.AddSeconds(400));
-    }
-
-    [Test]
     public async Task a_failed_note_is_retried_on_the_next_wake_and_never_sent_twice()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -381,41 +335,6 @@ public sealed class RunnerAlarmCoordinatorTests
         notifier.Notes.Count(note => note.SessionId == seed.P3 && note.Header == "[runner server2 unavailable]").ShouldBe(1);
         notifier.Notes.Count(note => note.SessionId == seed.P1 && note.Header == "[runner server2 unavailable]").ShouldBe(1);
         state.Current.Episodes.ShouldHaveSingleItem().NotifiedSessionIds.ShouldBe([seed.P1, seed.P2, seed.P3], ignoreOrder: true);
-    }
-
-    [Test]
-    public async Task a_later_runner_failure_does_not_resend_notes_already_sent()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Context(schema);
-        var pa = Guid.NewGuid();
-        var pb = Guid.NewGuid();
-        await AddSessionAsync(db, pa, "a", SessionStatus.Running);
-        await AddSessionAsync(db, pb, "b", SessionStatus.Running);
-        await AddTaskAsync(db, "a", AgentTaskStatus.Working, pa, AgentTaskReplyTo.Session, AgentTaskRole.Code);
-        await AddTaskAsync(db, "b", AgentTaskStatus.Working, pb, AgentTaskReplyTo.Session, AgentTaskRole.Code);
-        await db.SaveChangesAsync();
-        var source = new FakeEligibilitySource();
-        source.Rows.Add(Row("a", true, false, "transport_abort"));
-        source.Rows.Add(Row("b", true, false, "socket_closed"));
-        var state = new RunnerAlarmState();
-        var notifier = new RecordingNotifier();
-        var exclusion = new FakeExclusion();
-        var coordinator = Build(db, source, state, notifier, exclusion);
-
-        await coordinator.EvaluateRunnersAsync(T0, CancellationToken.None);
-        exclusion.ThrowFor = "b";
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            coordinator.EvaluateRunnersAsync(T0.AddSeconds(180), CancellationToken.None));
-
-        var raised = state.Current.Episodes.Single(episode => episode.RunnerId == "a");
-        raised.RaisedAt.ShouldBe(T0.AddSeconds(180));
-        raised.NotifiedSessionIds.ShouldBe([pa]);
-        notifier.Notes.Count(note => note.SessionId == pa).ShouldBe(1);
-
-        exclusion.ThrowFor = null;
-        await coordinator.EvaluateRunnersAsync(T0.AddSeconds(181), CancellationToken.None);
-        notifier.Notes.Count(note => note.SessionId == pa).ShouldBe(1);
     }
 
     [Test]
@@ -534,7 +453,7 @@ public sealed class RunnerAlarmCoordinatorTests
         FakeExclusion? exclusion = null, AlarmSettings? settings = null,
         RepositoryChildJournalInspector? journals = null, ListLogger<RunnerAlarmCoordinator>? logger = null) =>
         new(source, exclusion ?? new FakeExclusion(), state,
-            journals ?? new RepositoryChildJournalInspector(new LandingGit()), db, notifier,
+            journals ?? new RepositoryChildJournalInspector(new LandingGit()), new RunnerAlarmStore(db), notifier,
             new CompletionNoteFlushQueue(), Options.Create(settings ?? new AlarmSettings()),
             logger ?? new ListLogger<RunnerAlarmCoordinator>());
 

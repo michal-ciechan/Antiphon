@@ -449,6 +449,7 @@ public sealed class RunnerAlarmHostedServiceTests
         services.AddSingleton(Options.Create(settings));
         services.AddSingleton(clock);
         services.AddLogging();
+        services.AddScoped<IRunnerAlarmStore, RunnerAlarmStore>();
         services.AddScoped<RunnerAlarmCoordinator>();
         return services.BuildServiceProvider();
     }

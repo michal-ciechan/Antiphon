@@ -4,29 +4,26 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// CARD-0726 runner and journal alarms. CARD-1729 Phase 9: its reads go through the scoped <see cref="IRunnerAlarmStore"/>
+/// resolved on the same scope as the coordinator (the alarm pass's scope).
+/// </summary>
 public sealed class RunnerAlarmCoordinator(
     IRunnerEligibilitySnapshotSource runners,
     IRunnerAlarmExclusion exclusion,
     RunnerAlarmState state,
     RepositoryChildJournalInspector journals,
-    AppDbContext db,
+    IRunnerAlarmStore store,
     IRunnerAlarmNotifier notifier,
     CompletionNoteFlushQueue flushes,
     IOptions<AlarmSettings> settings,
     ILogger<RunnerAlarmCoordinator> logger)
 {
-    private static readonly AgentTaskStatus[] OpenStatuses =
-    [
-        AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked,
-    ];
-
     public async Task EvaluateRunnersAsync(DateTimeOffset now, CancellationToken ct)
     {
         var options = settings.Value;
@@ -226,22 +223,8 @@ public sealed class RunnerAlarmCoordinator(
 
     public async Task<IReadOnlyList<string>> RegisteredRepositoriesAsync(CancellationToken ct)
     {
-        var projects = await db.Projects.AsNoTracking()
-            .Where(project => project.ArchivedAt == null && project.LocalRepositoryPath != null && project.LocalRepositoryPath != "")
-            .Select(project => project.LocalRepositoryPath!)
-            .ToListAsync(ct);
-        var open = await db.AgentTasks.AsNoTracking()
-            .Where(task => task.RepoPath != null && task.RepoPath != "")
-            .Where(task => OpenStatuses.Contains(task.Status))
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Select(task => task.RepoPath!)
-            .ToListAsync(ct);
-        var pending = await db.AgentTaskLandRequests.AsNoTracking()
-            .Where(request => request.IsPending)
-            .Join(db.AgentTasks.Where(task => task.RepoPath != null && task.RepoPath != ""),
-                request => request.TaskId, task => task.Id, (_, task) => task.RepoPath!)
-            .ToListAsync(ct);
-        return projects.Concat(open).Concat(pending).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var paths = await store.ListRepositoryPathsAsync(ct);
+        return paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private async Task ResolveAsync(RunnerOutageEpisode episode, DateTimeOffset now,
@@ -318,10 +301,7 @@ public sealed class RunnerAlarmCoordinator(
 
             try
             {
-                var row = await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(message => message.Id == rowId)
-                    .Select(message => new { message.Status, message.DeliveryAttempts })
-                    .SingleOrDefaultAsync(ct);
+                var row = await store.FindQueuedMessageAsync(rowId, ct);
                 if (row is null || row.Status != QueuedMessageStatus.Pending)
                     continue;
                 kept.Add(note);
@@ -342,7 +322,7 @@ public sealed class RunnerAlarmCoordinator(
     }
 
     private async Task NotifyCallersAsync(RunnerEligibilitySnapshot snapshot, DateTimeOffset downSince, DateTimeOffset now,
-        List<PinnedTask> tasks, List<Guid> notified, List<NotedAlarmRow> noted, string? overran, CancellationToken ct)
+        List<RunnerAlarmPinnedTask> tasks, List<Guid> notified, List<NotedAlarmRow> noted, string? overran, CancellationToken ct)
     {
         var minutes = (now - downSince).TotalMinutes.ToString("0.0", CultureInfo.InvariantCulture);
         var header = $"[runner {snapshot.RunnerId} unavailable]";
@@ -372,26 +352,13 @@ public sealed class RunnerAlarmCoordinator(
     {
         if (rowIds.Count == 0)
             return;
-        var pending = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(message => rowIds.Contains(message.Id) && message.Status == QueuedMessageStatus.Pending && message.DeliveryAttempts == 0)
-            .Select(message => message.AgentSessionId)
-            .Distinct()
-            .ToListAsync(ct);
+        var pending = await store.ListUnattemptedPendingSessionsAsync(rowIds, ct);
         foreach (var session in pending)
             flushes.TryEnqueue(session);
     }
 
-    private async Task<List<PinnedTask>> LoadPinnedAsync(string runnerId, CancellationToken ct) =>
-        await db.AgentTasks.AsNoTracking()
-            .Where(task => task.RunnerId == runnerId && OpenStatuses.Contains(task.Status))
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Select(task => new PinnedTask(task.Id, task.ParentSessionId, task.ReplyTo))
-            .ToListAsync(ct);
+    private Task<List<RunnerAlarmPinnedTask>> LoadPinnedAsync(string runnerId, CancellationToken ct) =>
+        store.ListPinnedTasksAsync(runnerId, ct);
 
-    private async Task<int> LiveSessionsAsync(string runnerId, CancellationToken ct) =>
-        await db.AgentSessions.AsNoTracking().CountAsync(session => session.RunnerId == runnerId
-            && (session.Status == SessionStatus.Created || session.Status == SessionStatus.Starting
-                || session.Status == SessionStatus.Running || session.Status == SessionStatus.Stopping), ct);
-
-    private sealed record PinnedTask(Guid Id, Guid? ParentSessionId, AgentTaskReplyTo ReplyTo);
+    private Task<int> LiveSessionsAsync(string runnerId, CancellationToken ct) => store.CountLiveSessionsAsync(runnerId, ct);
 }

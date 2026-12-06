@@ -693,6 +693,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ILandingGit, LandingGit>();
         builder.Services.AddSingleton<RepositoryChildJournalInspector>();
         builder.Services.AddScoped<IRunnerAlarmNotifier, QueueRunnerAlarmNotifier>();
+        builder.Services.AddScoped<IRunnerAlarmStore, RunnerAlarmStore>();
         builder.Services.AddScoped<RunnerAlarmCoordinator>();
         builder.Services.AddSingleton<ILandWorkspace, LandWorkspace>();
         // CARD-0666: a caller start SHA only origin has is fetched at create, never in the dispatch claim.

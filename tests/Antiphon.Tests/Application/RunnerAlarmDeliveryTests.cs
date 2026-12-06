@@ -360,7 +360,7 @@ public sealed class RunnerAlarmDeliveryTests
 
     private static RunnerAlarmCoordinator NewCoordinator(AppDbContext db, FakeEligibilitySource source, RunnerAlarmState state,
         CompletionNoteFlushQueue flush, BridgeQueueHarness harness, IRunnerAlarmExclusion? exclusion = null) =>
-        new(source, exclusion ?? new NeverExcluded(), state, new RepositoryChildJournalInspector(new LandingGit()), db,
+        new(source, exclusion ?? new NeverExcluded(), state, new RepositoryChildJournalInspector(new LandingGit()), new RunnerAlarmStore(db),
             new QueueRunnerAlarmNotifier(harness.Queue, flush, NullLogger<QueueRunnerAlarmNotifier>.Instance), flush,
             Options.Create(new AlarmSettings()),
             NullLogger<RunnerAlarmCoordinator>.Instance);

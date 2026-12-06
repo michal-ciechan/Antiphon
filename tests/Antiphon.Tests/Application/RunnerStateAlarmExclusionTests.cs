@@ -187,7 +187,7 @@ public sealed class RunnerStateAlarmExclusionTests
 
     private static RunnerAlarmCoordinator Build(PhoneHomeTestHost host, AppDbContext db, RunnerAlarmState state,
         RunnerStateAlarmExclusion exclusion, RecordingNotifier? notifier = null) =>
-        new(host.Directory, exclusion, state, new RepositoryChildJournalInspector(new LandingGit()), db,
+        new(host.Directory, exclusion, state, new RepositoryChildJournalInspector(new LandingGit()), new RunnerAlarmStore(db),
             notifier ?? new RecordingNotifier(), new CompletionNoteFlushQueue(), Options.Create(new AlarmSettings()),
             new ListLogger<RunnerAlarmCoordinator>());
 
