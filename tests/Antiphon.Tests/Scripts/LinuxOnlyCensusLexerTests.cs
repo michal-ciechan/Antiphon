@@ -85,6 +85,39 @@ public sealed class LinuxOnlyCensusLexerTests
     }
 
     [Test]
+    public void Commented_out_windows_attribute_cannot_satisfy_a_row()
+    {
+        var census = ReadSource("""
+            #if WINDOWS
+            /*
+            [NLO("fixture")] public sealed class MarkedTests { }
+            */
+            #endif
+            public sealed class MarkedTests { }
+            """);
+
+        census.Ok.ShouldBeFalse();
+        census.Problems.ShouldContain("row-without-marker:" + MarkerKey);
+        census.MarkerKeys.ShouldBeEmpty();
+        census.MarkerFiles.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Net9_guard_does_not_hide_the_marker()
+    {
+        var census = ReadSource("""
+            #if !NET9_0_OR_GREATER
+            #error Requires .NET 9 or later
+            #endif
+            [NLO("fixture")] public sealed class MarkedTests { }
+            """);
+
+        census.Problems.ShouldBeEmpty();
+        census.MarkerKeys.ShouldBe([MarkerKey]);
+        census.MarkerFiles.ShouldBe([Source]);
+    }
+
+    [Test]
     public void Finds_markers_in_disabled_and_active_branches()
     {
         var census = ReadSource("""
