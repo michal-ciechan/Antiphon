@@ -141,36 +141,36 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/DelegateBindRefusalRecovery.cs` | open |
 | `server/Application/Services/DelegateCheckProbe.cs` | open |
 | `server/Application/Services/DelegationCapabilityService.cs` | open |
-| `server/Application/Services/DelegationWorktreeService.cs` | claimed: bottom z09 |
-| `server/Application/Services/DeliverableBundleService.cs` | claimed: bottom z09 |
-| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | claimed: bottom z09 |
-| `server/Application/Services/DiagnosticsBundleService.cs` | claimed: bottom z09 |
-| `server/Application/Services/DispatchModelAlias.cs` | claimed: bottom z09 |
-| `server/Application/Services/EntityArchive.cs` | claimed: bottom z09 |
-| `server/Application/Services/ExpectationSnapshotReader.cs` | claimed: bottom z09 |
-| `server/Application/Services/ExpectationWatchdogStatusService.cs` | claimed: bottom z09 |
-| `server/Application/Services/ExternalTrackerSyncService.cs` | claimed: bottom z09 |
-| `server/Application/Services/FailedTaskSessionOwnership.cs` | claimed: bottom z09 |
-| `server/Application/Services/FeatureStatusService.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/GitHubMonitorService.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/HerdrLane.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/HerdrLaunchContextResolver.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/HerdrStatusCorroborationService.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/HomeTaskService.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/HostCleanupAttentionService.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/HostStatsAntiphonCounters.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/IncidentPageNotifier.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/LandApproval.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/LandCompletionFacts.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/LandFailureDiagnostic.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/LandNoteExpirySweepService.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/LandRecoveryWitness.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/LateFailedReportForwarder.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/LlmProviderService.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/MergeHelperOutcome.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/OperatorShutdownCoordinator.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/OrchestratorInstructionsService.cs` | done: ec1f2f5be7 (bottom z07) |
-| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/DelegationWorktreeService.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/DeliverableBundleService.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/DiagnosticsBundleService.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/DispatchModelAlias.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/EntityArchive.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/ExpectationSnapshotReader.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/ExpectationWatchdogStatusService.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/ExternalTrackerSyncService.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/FailedTaskSessionOwnership.cs` | done: 8defea67f1 (bottom z09) |
+| `server/Application/Services/FeatureStatusService.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/GitHubMonitorService.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/HerdrLane.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/HerdrLaunchContextResolver.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/HerdrStatusCorroborationService.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/HomeTaskService.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/HostCleanupAttentionService.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/HostStatsAntiphonCounters.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/IncidentPageNotifier.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/LandApproval.cs` | done: 4ee30289bc (bottom z08) |
+| `server/Application/Services/LandCompletionFacts.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/LandFailureDiagnostic.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/LandNoteExpirySweepService.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/LandRecoveryWitness.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/LateFailedReportForwarder.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/LlmProviderService.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/MergeHelperOutcome.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/OperatorShutdownCoordinator.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/OrchestratorInstructionsService.cs` | done: 0d028fdcc6 (bottom z07) |
+| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | done: 0d028fdcc6 (bottom z07) |
 | `server/Application/Services/OrchestratorInvestigationSweepService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/ParkedMessageSweepService.cs` | done: e56b85003b (bottom z06) |
