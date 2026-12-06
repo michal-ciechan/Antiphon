@@ -1531,6 +1531,7 @@ internal static class AntiphonComposition
         this WebApplicationBuilder builder, string? rawConnectionString, PostgresConnectionSettings postgresConnectionSettings)
     {
         // Background services for GitHub PR monitoring and external change detection
+        builder.Services.AddScoped<IGitHubMonitorStore, GitHubMonitorStore>();
         builder.Services.AddHostedService<GitHubMonitorService>();
         builder.Services.AddHostedService<ChangeDetectionService>();
         builder.Services.AddHostedService<WorktreeHealthHostedService>();
