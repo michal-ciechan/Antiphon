@@ -33,6 +33,7 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
         using var response = await factory.Client.SendAsync(request, cancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (response.Headers.CacheControl?.NoStore == true).ShouldBeTrue();
         (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         body.RootElement.GetProperty("status").GetInt32().ShouldBe(404);
@@ -49,6 +50,7 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
         using var response = await factory.Client.GetAsync(path, cancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (response.Headers.CacheControl?.NoStore == true).ShouldBeFalse();
         (response.Content.Headers.ContentType?.MediaType).ShouldBe("text/html");
         (await response.Content.ReadAsStringAsync(cancellationToken)).ShouldBe(IndexHtml);
     }
@@ -61,8 +63,10 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
         using var missing = await client.GetAsync("/missing-asset.js", cancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (response.Headers.CacheControl?.NoStore == true).ShouldBeFalse();
         (await response.Content.ReadAsStringAsync(cancellationToken)).ShouldBe(Asset);
         missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (missing.Headers.CacheControl?.NoStore == true).ShouldBeFalse();
     }
 
     [Test]
