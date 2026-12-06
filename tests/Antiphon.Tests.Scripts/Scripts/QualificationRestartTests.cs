@@ -130,10 +130,11 @@ public sealed class QualificationRestartTests
 
         var negative = new List<(string Variant, PlanResult Result)>();
         foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "no-offset", "offsetless-winner", "unexpected-path",
-                     "missing-expected-path", "later-launch", "open-trx", "changed-trx", "reversed-time" })
+                     "missing-expected-path", "later-launch", "missing-launch-time", "open-trx", "open-result-summary",
+                     "changed-trx", "changed-alternate-trx", "reversed-time" })
         {
             var run = world.ReaderRun(variant, world.B);
-            var trx = World.ReaderTrx(run, FirstAttempt, "Passed",
+            var trx = World.ReaderTrx(run, FirstAttempt, variant == "open-result-summary" ? "Failed" : "Passed",
                 startText: variant switch
                 {
                     "offsetless-winner" => "2026-12-06T00:41:39.472",
@@ -141,6 +142,12 @@ public sealed class QualificationRestartTests
                     _ => null,
                 },
                 finishText: variant == "offsetless-winner" ? "2026-12-06T00:42:39.472" : null);
+            if (variant == "open-result-summary")
+            {
+                var report = XDocument.Load(trx);
+                report.Root!.Elements().Single(element => element.Name.LocalName == "ResultSummary").Remove();
+                report.Save(trx);
+            }
             var timing = World.BindTimingRoot(run, world.B);
             if (variant == "missing-expected-path")
             {
@@ -171,20 +178,27 @@ public sealed class QualificationRestartTests
                     World.ReaderTrx(Path.Combine(run, "unexpected"), FirstAttempt.AddMinutes(5), "Passed");
                     break;
                 case "later-launch":
-                    File.WriteAllText(Path.Combine(run, "antiphon-g-one.timing.json"), new JsonObject
+                case "missing-launch-time":
+                    var launch = new JsonObject
                     {
                         ["suite"] = "antiphon", ["chunk"] = "g-one", ["runId"] = variant, ["attempt"] = "2",
-                        ["startedAt"] = FirstAttempt.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture), ["lastPhase"] = "run",
-                    }.ToJsonString());
+                        ["lastPhase"] = "run",
+                    };
+                    if (variant == "later-launch")
+                        launch["startedAt"] = FirstAttempt.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture);
+                    File.WriteAllText(Path.Combine(run, "antiphon-g-one.timing.json"), launch.ToJsonString());
                     break;
                 case "open-trx":
                     var open = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed");
                     File.WriteAllText(open, File.ReadAllText(open).Replace("</TestRun>", "", StringComparison.Ordinal));
                     break;
                 case "changed-trx":
+                case "changed-alternate-trx":
+                    var changed = variant == "changed-trx" ? trx
+                        : World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(-5), "Passed");
                     StoppedSeedFiles.ReadBarrier = path =>
                     {
-                        if (path == trx) File.AppendAllText(trx, " ");
+                        if (path == changed) File.AppendAllText(changed, " ");
                     };
                     break;
             }
@@ -251,6 +265,7 @@ public sealed class QualificationRestartTests
         {
             ("wrong-case-same-method", "other-case", "Passed"),
             ("skipped-case", "g-one", "NotExecuted"),
+            ("named-skip", "g-one", "Skipped"),
         })
         {
             var run = world.ReaderRun(variant, world.A);
