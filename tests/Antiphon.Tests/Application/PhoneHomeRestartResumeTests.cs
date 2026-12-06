@@ -67,7 +67,7 @@ public class PhoneHomeRestartResumeTests
         var clock = new FakeTimeProvider(new DateTimeOffset(started.AddSeconds(120)));
         await using var db = world.OpenDb();
         var coordinator = world.Host.App.Services.GetRequiredService<OperatorShutdownCoordinator>();
-        await coordinator.RecordInterruptedLaunchesAsync(db, "restart-apphost", CancellationToken.None);
+        await coordinator.RecordInterruptedLaunchesAsync(new OperatorShutdownStore(db), new EfUnitOfWork(db), "restart-apphost", CancellationToken.None);
 
         var service = SessionReconciliationServiceTests.BuildService(
             db, world.Host.Local, new MockEventBus(),
