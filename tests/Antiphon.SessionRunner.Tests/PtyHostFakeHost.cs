@@ -32,11 +32,19 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
     private readonly Cut _cut;
     private readonly Task _drive;
     private Process? _directLauncher;
-    private int _launcherStarts;
+    private string? _launcherEntries;
     private bool _expectDisconnect;
 
     public string Marker { get; }
-    public int LauncherStarts => Volatile.Read(ref _launcherStarts);
+    public int LauncherStarts
+    {
+        get
+        {
+            var entries = _launcherEntries ?? throw new InvalidOperationException("The launcher source was not written.");
+            try { return File.ReadLines(entries).Count(); }
+            catch (FileNotFoundException) { return 0; }
+        }
+    }
     public bool Admitted => _admitted.Task.IsCompletedSuccessfully;
     public LeafObservation? Child { get; private set; }
     public bool? ExitedOnUnexpectedDisconnect { get; private set; }
@@ -65,8 +73,10 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         var host = Path.Combine(source, NativeHost);
         File.Copy(Path.Combine(staged, "Antiphon.PtyHost"), host);
         var script = Path.Combine(source, PtyHostLauncher.HostExeName);
+        _launcherEntries = Path.Combine(Path.GetFullPath(sourceRoot), _controlName + ".entries");
         var args = new[] { Command, Marker, _controlName, _holder.PipeName, _holder.Nonce }.Select(ShellQuote);
         File.WriteAllText(script, "#!/bin/sh\n"
+            + $"printf 'entered\\n' >> {ShellQuote(_launcherEntries)} || exit 18\n"
             + (exitBeforeConnecting ? "exit 17\n" : $"exec \"$(dirname \"$0\")/{NativeHost}\" {string.Join(' ', args)}\n"));
         // The shadow-copy closure retains the real host's runtimeconfig basename and the
         // package's DLL assets. Include the renamed native entry point in its asset scan.
@@ -94,7 +104,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
 
     public void AssertUnspawned()
     {
-        LauncherStarts.ShouldBe(0);
+        LauncherStarts.ShouldBe(0, "the rejected launch never entered the launcher script");
         Admitted.ShouldBeFalse("a rejected socket directory never admits a fake host");
         File.Exists(Marker).ShouldBeFalse("a rejected socket directory never publishes a host");
     }
@@ -109,13 +119,12 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         holder.HasExited.ShouldBeTrue($"a refused fresh launch tears down the host it spawned ({holder.Identity}, {holder.Backend})");
     }
 
-    public async Task AssertRepeatedCleanupAsync()
+    public async Task AssertRepeatedCleanupAsync(FixtureProcessIdentity replacement)
     {
         using var deadline = new CancellationTokenSource(LaunchBudget);
         var original = await _admitted.Task.WaitAsync(deadline.Token);
-        // A controlled replacement marker, with the S1 PID guard active for both cleanup calls.
-        var replacement = original.Identity.Pid == int.MaxValue ? int.MaxValue - 1 : int.MaxValue;
-        await File.WriteAllTextAsync(Marker, replacement.ToString(CultureInfo.InvariantCulture) + "\n", deadline.Token);
+        // The caller keeps the replacement generation alive through reader teardown.
+        await File.WriteAllTextAsync(Marker, replacement.Pid.ToString(CultureInfo.InvariantCulture) + "\n", deadline.Token);
         await FixtureProcessIdentity.ForbidPidLookupsAsync(async () =>
         {
             (await _holder.StopAsync()).ShouldBe(original.Identity);
@@ -123,7 +132,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         });
     }
 
-    public static async Task AssertReaderTeardownAsync(string root, Func<PtyHostFakeHost, Task> runReader)
+    public static async Task AssertReaderTeardownAsync(string root, Func<PtyHostFakeHost, FixtureProcessIdentity, Task> runReader)
     {
         var decoyRoot = Directory.CreateDirectory(Path.Combine(root, "replacement")).FullName;
         await using var decoy = new PtyHostFakeHost(decoyRoot);
@@ -132,23 +141,26 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         await decoy.FinishAsync(deadline.Token);
         await launcher.WaitForExitAsync(deadline.Token);
         launcher.ExitCode.ShouldBe(0, await launcher.StandardError.ReadToEndAsync(deadline.Token));
+        var heldDecoy = await decoy._admitted.Task.WaitAsync(deadline.Token);
         var child = decoy.Child!;
-        decoy.Admitted.ShouldBeTrue();
         child.HasExited.ShouldBeFalse("the fixture-owned decoy must be live before reader teardown");
 
         var fixture = new PtyHostFakeHost(root);
         await using (fixture)
-            await runReader(fixture);
+            await runReader(fixture, heldDecoy.Identity);
 
-        var replacement = child.Launch.Child.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
+        var replacement = heldDecoy.Identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
         (await File.ReadAllTextAsync(fixture.Marker)).ShouldBe(replacement, "reader teardown must see a marker naming the live decoy");
+        // A signal sent in a reader's finally can take time to reach the child after Kill returns.
+        using var observation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        try { await heldDecoy.WaitForExitAsync(observation.Token); }
+        catch (OperationCanceledException) when (observation.IsCancellationRequested) { }
         child.HasExited.ShouldBeFalse("reader teardown must leave the fixture-owned decoy alive");
     }
 
     private async Task DriveAsync()
     {
         await _control.WaitForConnectionAsync(_dispose.Token);
-        Interlocked.Increment(ref _launcherStarts);
         using var reader = new StreamReader(_control, Encoding.UTF8, leaveOpen: true);
         using var launch = CancellationTokenSource.CreateLinkedTokenSource(_dispose.Token);
         launch.CancelAfter(LaunchBudget);

@@ -16,8 +16,8 @@ namespace Antiphon.SessionRunner.Tests;
 /// <summary>
 /// CARD-1653 S1 (G2): a fresh launch sends <see cref="LaunchMessage"/>, whose environment carries
 /// the session's secrets, only to a peer whose hello names this session, carries a host instance
-/// and is still waiting for launch. A fake host source (a <c>/bin/sh</c> intermediary that starts a
-/// copied <c>sleep</c> named like a host) satisfies the launcher; a test pipe server bound first at
+/// and is still waiting for launch. The shell executes a native publisher that starts the owned
+/// fake host; a test pipe server bound first at
 /// the session's pipe name answers the hello as each case says and records every later frame.
 /// </summary>
 [Category("Integration")]
@@ -35,8 +35,7 @@ public class Card1653FreshLaunchIdentityTests
             var markerRoot = Path.Combine(root, "publication");
             Directory.CreateDirectory(markerRoot);
             await using var fixture = new PtyHostFakeHost(markerRoot);
-            var runnableSource = Path.Combine(root, "source");
-            Directory.Move(fixture.WriteFakeHostSource(markerRoot), runnableSource);
+            var runnableSource = fixture.WriteFakeHostSource(root);
             Directory.Delete(markerRoot);
             using var deadline = new CancellationTokenSource(LaunchBudget);
             var launcher = fixture.StartLauncher(runnableSource);
@@ -67,6 +66,7 @@ public class Card1653FreshLaunchIdentityTests
 
                 result.ExitCode.ShouldNotBe(0);
                 result.Stdout.ShouldBeEmpty();
+                result.Stderr.ShouldContain(nameof(UnauthorizedAccessException));
                 result.Joined.ShouldNotBeNull("the direct launcher must join the original child after a denied write");
                 AssertFailedAndJoined(result);
                 Directory.EnumerateFileSystemEntries(markerRoot).ShouldBeEmpty();
@@ -303,7 +303,7 @@ public class Card1653FreshLaunchIdentityTests
     public async Task Fresh_launch_refuses_an_unproven_hello_before_Launch(string shape)
     {
         var root = TestSessionLogRoot.Create("c1653-launch");
-        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async fixture =>
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacement) =>
         {
             var sessionId = Guid.NewGuid();
             var stranger = Guid.NewGuid();
@@ -348,7 +348,7 @@ public class Card1653FreshLaunchIdentityTests
                 }
 
                 await fixture.ObserveRefusalExitAsync();
-                await fixture.AssertRepeatedCleanupAsync();
+                await fixture.AssertRepeatedCleanupAsync(replacement);
             }
             finally
             {

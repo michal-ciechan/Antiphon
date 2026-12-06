@@ -243,30 +243,34 @@ public class Card1653SocketDirTests
         Directory.CreateDirectory(target, OwnerOnly);
         var link = Path.Combine(root, "sock-link");
         Directory.CreateSymbolicLink(link, target);
-        await using var fixture = new PtyHostFakeHost(root);
-        var settings = FakeHostSettings(root, fixture);
-        settings.PtyHostSocketDir = link;
-        var sessionId = Guid.NewGuid();
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), new PtyHostStrangerWorld.RecordingLogger());
-        try
+        var fixture = new PtyHostFakeHost(root);
+        await using (fixture)
         {
-            Exception error;
-            using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-unsafe-dir-launch"))
-                error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(Launch(sessionId, root), CancellationToken.None));
+            var settings = FakeHostSettings(root, fixture);
+            settings.PtyHostSocketDir = link;
+            var sessionId = Guid.NewGuid();
+            var runtime = new SessionRunnerRuntime(Options.Create(settings), new PtyHostStrangerWorld.RecordingLogger());
+            using var deadline = new CancellationTokenSource(FixturePublicationProtocol.LaunchBudget);
+            try
+            {
+                Exception error;
+                using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-unsafe-dir-launch"))
+                    error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(Launch(sessionId, root), deadline.Token));
 
-            var innermost = Innermost(error);
-            innermost.ShouldBeOfType<PtyHostSocketDirUnsafeException>(error.ToString());
-            innermost.Message.ShouldBe(UnsafeCode);
-            fixture.AssertUnspawned();
-            (Directory.Exists(settings.PtyHostLogDir) ? Directory.GetFiles(settings.PtyHostLogDir) : []).ShouldBeEmpty();
-            File.Exists(PtyHostManifest.PathFor(settings.PtyHostManifestDir, sessionId)).ShouldBeFalse();
-            File.Exists(PtyHostProtocol.PipeNameFor(sessionId)).ShouldBeFalse("there is no /tmp fallback");
-            runtime.List().ShouldNotContain(s => s.SessionId == sessionId, "the failed launch is removed");
+                var innermost = Innermost(error);
+                innermost.ShouldBeOfType<PtyHostSocketDirUnsafeException>(error.ToString());
+                innermost.Message.ShouldBe(UnsafeCode);
+                (Directory.Exists(settings.PtyHostLogDir) ? Directory.GetFiles(settings.PtyHostLogDir) : []).ShouldBeEmpty();
+                File.Exists(PtyHostManifest.PathFor(settings.PtyHostManifestDir, sessionId)).ShouldBeFalse();
+                File.Exists(PtyHostProtocol.PipeNameFor(sessionId)).ShouldBeFalse("there is no /tmp fallback");
+                runtime.List().ShouldNotContain(s => s.SessionId == sessionId, "the failed launch is removed");
+            }
+            finally
+            {
+                await runtime.DisposeAsync();
+            }
         }
-        finally
-        {
-            await runtime.DisposeAsync();
-        }
+        fixture.AssertUnspawned();
     }
 
     [Test]
@@ -349,7 +353,7 @@ public class Card1653SocketDirTests
     public async Task Fresh_launch_refuses_a_foreign_peer_before_hello()
     {
         var root = NewRoot();
-        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async fixture =>
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacement) =>
         {
             var settings = FakeHostSettings(root, fixture);
             var sessionId = Guid.NewGuid();
@@ -378,7 +382,7 @@ public class Card1653SocketDirTests
                     .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
 
                 await fixture.ObserveRefusalExitAsync();
-                await fixture.AssertRepeatedCleanupAsync();
+                await fixture.AssertRepeatedCleanupAsync(replacement);
             }
             finally
             {
@@ -491,30 +495,34 @@ public class Card1653SocketDirTests
     public async Task Unresolvable_socket_dir_setting_fails_the_launch_closed()
     {
         var root = NewRoot();
-        await using var fixture = new PtyHostFakeHost(root);
-        var settings = FakeHostSettings(root, fixture);
-        settings.PtyHostSocketDir = UnusableSetting("nul");
-        var sessionId = Guid.NewGuid();
-        var logger = new PtyHostStrangerWorld.RecordingLogger();
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
-        try
+        var fixture = new PtyHostFakeHost(root);
+        await using (fixture)
         {
-            var error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(Launch(sessionId, root), CancellationToken.None));
+            var settings = FakeHostSettings(root, fixture);
+            settings.PtyHostSocketDir = UnusableSetting("nul");
+            var sessionId = Guid.NewGuid();
+            var logger = new PtyHostStrangerWorld.RecordingLogger();
+            var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+            using var deadline = new CancellationTokenSource(FixturePublicationProtocol.LaunchBudget);
+            try
+            {
+                var error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(Launch(sessionId, root), deadline.Token));
 
-            var innermost = Innermost(error);
-            innermost.ShouldBeOfType<PtyHostSocketDirUnsafeException>(error.ToString());
-            innermost.Message.ShouldBe(UnsafeCode);
-            logger.Text.Split('\n').Where(line => line.Contains(UnsafeCode, StringComparison.Ordinal))
-                .ShouldBe([$"{UnsafeCode}: launch refused for session {sessionId}"]);
-            fixture.AssertUnspawned();
-            File.Exists(PtyHostManifest.PathFor(settings.PtyHostManifestDir, sessionId)).ShouldBeFalse();
-            File.Exists(PtyHostProtocol.PipeNameFor(sessionId)).ShouldBeFalse("there is no /tmp fallback");
-            runtime.List().ShouldNotContain(s => s.SessionId == sessionId, "the failed launch is removed");
+                var innermost = Innermost(error);
+                innermost.ShouldBeOfType<PtyHostSocketDirUnsafeException>(error.ToString());
+                innermost.Message.ShouldBe(UnsafeCode);
+                logger.Text.Split('\n').Where(line => line.Contains(UnsafeCode, StringComparison.Ordinal))
+                    .ShouldBe([$"{UnsafeCode}: launch refused for session {sessionId}"]);
+                File.Exists(PtyHostManifest.PathFor(settings.PtyHostManifestDir, sessionId)).ShouldBeFalse();
+                File.Exists(PtyHostProtocol.PipeNameFor(sessionId)).ShouldBeFalse("there is no /tmp fallback");
+                runtime.List().ShouldNotContain(s => s.SessionId == sessionId, "the failed launch is removed");
+            }
+            finally
+            {
+                await runtime.DisposeAsync();
+            }
         }
-        finally
-        {
-            await runtime.DisposeAsync();
-        }
+        fixture.AssertUnspawned();
     }
 
     /// <summary>A-3: a trailing separator names the same directory, and the bound counts the socket path a launch uses.</summary>

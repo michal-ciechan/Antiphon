@@ -31,10 +31,12 @@ internal static class FakePtyHostPublisher
         start.ArgumentList.Add(holderPipe);
         start.ArgumentList.Add(nonce);
         using var child = Process.Start(start) ?? throw new IOException("Could not start the fake PTY host.");
-        child.StandardInput.Close();
         Started? started = null;
+        var reported = false;
+        string? report;
         try
         {
+            child.StandardInput.Close();
             var identity = FixtureProcessIdentity.Read(child.Id)
                 ?? throw new IOException("Could not read the direct child's birth identity.");
             started = new Started(Environment.ProcessId, identity);
@@ -42,37 +44,51 @@ internal static class FakePtyHostPublisher
             await RequireAsync(reader, FixtureHolderProtocol.Admit, launch.Token);
 
             var pidLine = identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
-            using var publication = await ChildWrittenPath.WriteSiblingAsync(destination, pidLine, launch.Token);
-            await FixtureHolderProtocol.SendAsync(control, Prepared, launch.Token);
-            var commit = await reader.ReadLineAsync(launch.Token);
-            if (commit == Disconnect)
-                control.Dispose();
-            Require(commit, Commit);
+            using (var publication = await ChildWrittenPath.WriteSiblingAsync(destination, pidLine, launch.Token))
+            {
+                await FixtureHolderProtocol.SendAsync(control, Prepared, launch.Token);
+                var commit = await reader.ReadLineAsync(launch.Token);
+                if (commit == Disconnect)
+                    control.Dispose();
+                Require(commit, Commit);
 
-            publication.Commit();
+                publication.Commit();
+            }
             await FixtureHolderProtocol.SendAsync(control, Committed, launch.Token);
-            var report = await reader.ReadLineAsync(launch.Token);
+            report = await reader.ReadLineAsync(launch.Token);
             if (report == CloseStdout)
                 Close(1);
             else if (report != ReportThenDisconnect)
                 Require(report, Report);
             WritePid(pidLine);
+            reported = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or OperationCanceledException)
+        {
+            Console.Error.WriteLine($"{ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+        finally
+        {
+            if (!reported)
+                await StopAndJoinAsync(control, reader, child, started);
+        }
+
+        // The PID line commits launcher success. The independently owned child stays live
+        // even if the publication observer drops its connection or the deadline expires.
+        try
+        {
             if (report == ReportThenDisconnect)
                 await reader.ReadLineAsync(launch.Token); // The test closes the pipe once it has read stdout.
             await FixtureHolderProtocol.SendAsync(control, Published, launch.Token);
-            return 0;
         }
-        catch (Exception ex) when (ex is IOException or Win32Exception or OperationCanceledException)
-        {
-            Console.Error.WriteLine(ex.Message);
-            await StopAndJoinAsync(control, reader, child, started);
-            return 1;
-        }
+        catch (Exception) { /* The publication notification is best effort. */ }
+        return 0;
     }
 
     private static async Task StopAndJoinAsync(NamedPipeClientStream control, StreamReader reader, Process child, Started? started)
     {
-        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var cleanup = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
         try
         {
             if (control.IsConnected)
@@ -81,7 +97,7 @@ internal static class FakePtyHostPublisher
                 await RequireAsync(reader, Stopped, cleanup.Token);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException)
         {
             // EOF on this connection asks the owner to recover through the independent holder pipe.
             control.Dispose();

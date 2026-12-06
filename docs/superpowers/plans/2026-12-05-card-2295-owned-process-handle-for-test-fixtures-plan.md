@@ -347,6 +347,23 @@ runtime entry point for fresh-launch and socket-reader cases.
 | R-12 | `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch`, `Fresh_launch_refuses_a_foreign_peer_before_hello`, and both no-spawn socket cases (P4). Preserve peer checks. After original-generation refusal exit, remove or replace the PID marker before repeated cleanup. Require zero cleanup opens/signals from the replacement marker and no admission for rejected settings. Use the S1 PID-lookup guard around the fixture cleanup or the existing generation backend double for reuse, and bind it to both readers. |
 | R-13 | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child` (P5), cancellation and disconnect variants. At controlled live-child cuts, cancel or close the launcher's separate control connection independently. Keep the leaf's challenged connection open in the launcher-disconnect case. Require release of the original generation, no success, and direct join within the cleanup bound. Drive one cut while admission is pending and the other after admission before commit. An outer timeout is setup failure. |
 
+Round 2 extends R-7 with `Pid_publication_denied_write_joins_the_child`.
+Run the actual publisher as an unprivileged Linux user against a non-writable
+marker directory. Require empty stdout, nonzero exit and a direct join receipt
+identifying the original generation. The missing-parent case remains separate.
+`Losing_publication_control_after_stdout_keeps_the_child_owned` extends R-11:
+the reader closes the control connection after consuming the PID line and
+before the publisher sends `Published`. Require exit zero, exact marker and
+stdout PID, and a still-live admitted child.
+
+Round 2 replaces the R-12 placeholder PID with a live fixture-owned decoy.
+Both reader cases observe the original generation exit, install the decoy's
+PID in the marker, and check that the decoy survives after the reader's
+`finally` and fixture disposal. Both no-spawn cases check the launcher script's
+entry record after the rejected launch and disposal settle.
+`Launcher_entry_is_counted_even_when_it_exits_before_connecting` proves that
+the record captures entry even when the shell exits before control admission.
+
 For R-7/R-8/R-9/R-10/R-11/R-13, capture any extra exit observer while
 the challenged generation is still held. A zombie shows exit but does
 not prove a direct join. Bind the actual parent wait result to the same
@@ -379,9 +396,9 @@ method-scoped break/red/restore/green cycle.
 | PC-16 | G-16, D-3 no stdout success before the rename | `Card1653FreshLaunchIdentityTests.Pid_publication_fails_for_an_empty_directory`. Emit the PID before checking publication, preserve the normal nonzero exit and cleanup. The raw stdout outcome fails. |
 | PC-17 | G-17, Atomic design requires the direct parent to join | `Card1653FreshLaunchIdentityTests.Pid_publication_fails_for_an_empty_directory`. Keep stop/exit observation and skip the direct child wait. The original generation has exited, but its parent-join evidence fails. |
 | PC-18 | G-18, D-3 failure removes only its private sibling | `Card1653FreshLaunchIdentityTests.Pid_publication_preserves_an_existing_destination`, regular variant. Omit removal of the caller-created sibling after the collision. The fixture directory enumeration finds it. |
-| PC-19 | G-19, D-1 both consumers retain birth identity | Separate variants on `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch` and `Card1653SocketDirTests.Fresh_launch_refuses_a_foreign_peer_before_hello`. Route fixture cleanup through a fresh marker-to-PID adapter after the marker is replaced. The instrumented lookup ledger sees the replacement. Use only a fixture-owned decoy or a controlled PID table. |
+| PC-19 | G-19, D-1 both consumers retain birth identity | Separate variants on `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch` and `Card1653SocketDirTests.Fresh_launch_refuses_a_foreign_peer_before_hello`. Restore the prior marker-to-PID cleanup in the selected reader's `finally`. Its marker contains the fixture-owned decoy's PID. The decoy-survival assertion fails after reader teardown. |
 | PC-20 | G-20, D-2 runtime refusal must cause exit before fixture fallback | `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch`. Stage a leaf whose executable name fails the runtime's refusal cleanup name check but completes admission and publication. The native held-generation exit oracle expires while the leaf is still live. |
-| PC-21 | G-21, D-2 pre-spawn refusal remains authoritative | Separate variants on `Card1653SocketDirTests.Unsafe_directory_fails_the_launch_before_spawn` and `Card1653SocketDirTests.Unresolvable_socket_dir_setting_fails_the_launch_closed`. Launch the valid cooperating fixture before each directory refusal; the zero-admission assertion fails. |
+| PC-21 | G-21, D-2 pre-spawn refusal remains authoritative | Separate variants on `Card1653SocketDirTests.Unsafe_directory_fails_the_launch_before_spawn` and `Card1653SocketDirTests.Unresolvable_socket_dir_setting_fails_the_launch_closed`. Launch the cooperating fixture before each directory refusal. The settled launcher-entry record has one entry. |
 | PC-22 | G-22, Atomic design recovers after cancellation or disconnect | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child`. Separately suppress the cancel release before admission or disconnect recovery after admission, holding other release triggers. The original-generation bounded exit assertion fails. |
 | PC-23 | G-23, D-3 recovery after committed publish and failed stdout | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child`, stdout-failure variant. Return on the injected post-commit output fault before stopping the holder. The committed marker is present but the original child-exit/join assertion fails. |
 
@@ -419,7 +436,7 @@ the real refusal exit before fixture cleanup. Remove the fake-host
 `KillPidFile` path. The marker remains diagnostic and both consumers retain
 the original owner. Keep exit evidence available after the owner releases
 its termination handle. Report exact CP-8 TRX
-membership (12 fresh-launch, 28 socket), build/source provenance, native
+membership (14 fresh-launch, 29 socket after Round 2), build/source provenance, native
 backend, and direct join and recovery evidence. CP-7 is predecessor evidence.
 Use the single-row launcher with the committed Code SHA while the
 current-assignment route still returns HTTP 422. Review gets the bound PC
@@ -430,7 +447,7 @@ committing the repair and expanded witnesses.
 scripts/antiphon checkpoints row --name CP-8 --project tests/Antiphon.SessionRunner.Tests \
   --output-path bin-c2295-pty/ \
   --filter '/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)|(Card1653SocketDirTests*)/*' \
-  --min-executed 40 --expect Card1653FreshLaunchIdentityTests,Card1653SocketDirTests \
+  --min-executed 43 --expect Card1653FreshLaunchIdentityTests,Card1653SocketDirTests \
   --results-root .antiphon/c2295-fake-host-code \
   --expected-source-sha "$(git rev-parse HEAD)" --slot-wait-minutes 5
 ```
@@ -633,7 +650,7 @@ Select the applicable row IDs with `--rows`.
 | CP-3 | S1 repair | CP-2 | hook-linux | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 | 1 passed, 0 failed or skipped | 1 | 1 | true | ANTIPHON_C2295_EXPECT_HOLDER_BACKEND=linux-pidfd |
 | CP-4 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-win/` | hook-windows | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-3 | 1 passed, 0 failed or skipped | 1 | 10 | true | |
 | CP-7 | Fake-host witness | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty-red/` | fake-host-witness | `/*/Antiphon.SessionRunner.Tests/Card1653FreshLaunchIdentityTests/*` | V-4 predecessor, R-7, R-8 | 6 executed, 4 passed, 2 failed on child survival, 0 skipped | 6 | 4 | true | |
-| CP-8 | Fake-host repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty/` | fake-host | `/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)\|(Card1653SocketDirTests*)/*` | V-4–V-6, R-7–R-13 | 12 fresh-launch and 28 socket cases passed, 0 failed or skipped | 40 | 5 | true | |
+| CP-8 | Fake-host repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty/` | fake-host | `/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)\|(Card1653SocketDirTests*)/*` | V-4–V-6, R-7–R-13 | 14 fresh-launch and 29 socket cases passed, 0 failed or skipped | 43 | 5 | true | |
 | CP-14 | S1 repair | CP-2 | hook-linux-fallback | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 fallback | 1 passed on Linux without pidfd, 0 failed or skipped | 1 | 1 | true | ANTIPHON_C2295_EXPECT_HOLDER_BACKEND=linux-procfs/control |
 
 CP-4 needs its own Windows build. The table importer reports an advisory
