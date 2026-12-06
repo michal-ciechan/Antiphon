@@ -231,6 +231,12 @@ public sealed record NodeExecutionDto(
     /// stop (turns, input tokens, cost, minutes); null otherwise.
     /// </summary>
     public Interfaces.ReviewCallCap? Cap { get; init; }
+
+    /// <summary>
+    /// GitHub #172: a context-plan execution's plan: its mode, shared budget and use, and the plan ledger (every file with its
+    /// decision, reason, tokens and the rule or model that chose it); null for any other execution.
+    /// </summary>
+    public ReviewContextPlanOutput? ContextPlan { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>

@@ -196,6 +196,9 @@ public sealed class ReviewEvalService(
             throw new ValidationException("checksFolder", $"Checks folder '{folder}' is not an existing absolute folder on this server.");
         if (overrides.CheckIds is { } ids && (ids.Count > 500 || ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 200)))
             throw new ValidationException("checkIds", "checkIds lists at most 500 non-blank check ids.");
+        // GitHub #172: the context plan's mode for the case runs.
+        if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
+            throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
         if (overrides.DecisionChain is { } decision && decisionSettings?.Value.Chains is { } decisions
             && !(decisions.TryGetValue(decision, out var entries) && entries.Count > 0))
             throw new ValidationException("decisionChain", $"Decision chain '{decision}' is not configured (Review:Decisions:Chains).");
@@ -717,6 +720,9 @@ public sealed class ReviewEvalService(
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
                 .Select(n => $"{n.ItemKey ?? n.NodeId}: {ReviewService.CapOf(n)?.Describe() ?? "capped"}").ToList());
 
+        // GitHub #172: each run's reviewer reads, plan quality and pack and cache tokens.
+        var context = await ContextUseAsync(runIds, ct);
+
         var pinned = new Dictionary<Guid, WorkflowDefinition>();
         var scores = new Dictionary<Guid, ReviewEvalCaseScore>();
         foreach (var (runId, c) in pairs)
@@ -748,10 +754,37 @@ public sealed class ReviewEvalService(
             {
                 Groups = fanOuts.GetValueOrDefault(runId),
                 Capped = capped.GetValueOrDefault(runId),
+                Context = state is null ? null : context.GetValueOrDefault(runId),
             };
         }
 
         return scores;
+    }
+
+    /// <summary>
+    /// GitHub #172: per run, the reviewers' Read / Grep calls (recorded from their transcripts at collate), split by whether the pack
+    /// held the file, the files opened that the context plan had marked skip, the packs' tokens (each reviewer's first request), and
+    /// the prompt cache's reads and writes and every node's tokens.
+    /// </summary>
+    private async Task<Dictionary<Guid, ReviewEvalContextUse>> ContextUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    {
+        var reads = (await new ReviewContextReadStore(db).ForRunsAsync(runIds, ct)).ToLookup(r => r.RunId);
+        var packs = await db.ReviewContextPacks.AsNoTracking().Where(p => runIds.Contains(p.RunId))
+            .GroupBy(p => p.RunId).Select(g => new { RunId = g.Key, Tokens = g.Sum(p => (long)p.TokenEstimate) })
+            .ToDictionaryAsync(g => g.RunId, g => g.Tokens, ct);
+        var nodes = await db.ReviewNodeExecutions.AsNoTracking().Where(n => runIds.Contains(n.RunId))
+            .GroupBy(n => n.RunId)
+            .Select(g => new
+            {
+                RunId = g.Key,
+                CacheRead = g.Sum(n => n.PromptCacheReadTokens ?? 0),
+                CacheWrite = g.Sum(n => n.PromptCacheWriteTokens ?? 0),
+                Total = g.Sum(n => n.InputTokens + n.OutputTokens),
+            })
+            .ToDictionaryAsync(g => g.RunId, ct);
+        return runIds.Distinct().ToDictionary(id => id, id => nodes.TryGetValue(id, out var n)
+            ? ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), n.CacheRead, n.CacheWrite, n.Total)
+            : ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), 0, 0, 0));
     }
 
     private IReadOnlyList<ReviewEvalCase> LoadSuite(string suite)

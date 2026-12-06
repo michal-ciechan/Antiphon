@@ -41,6 +41,9 @@ public record ReviewEvalVariantDefinition
     /// <summary>GitHub #118: <c>use</c>, <c>refresh</c> or <c>bypass</c>.</summary>
     public string? ModelCache { get; init; }
 
+    /// <summary>GitHub #172: the context plan's mode for the case runs: <c>off</c>, <c>rules</c> or <c>model</c>.</summary>
+    public string? ContextPlanMode { get; init; }
+
     /// <summary>The definition's own fields (no name or bookkeeping), for storage.</summary>
     public ReviewEvalVariantDefinition ToDefinition() => new()
     {
@@ -50,6 +53,7 @@ public record ReviewEvalVariantDefinition
         Reviewers = Reviewers is { IsEmpty: false } ? Reviewers : null,
         WorkflowRevisionId = WorkflowRevisionId is { } revision && revision != Guid.Empty ? revision : null,
         CliProfile = Blank(CliProfile), CredentialProfile = Blank(CredentialProfile), ModelCache = Blank(ModelCache),
+        ContextPlanMode = Blank(ContextPlanMode),
     };
 
     /// <summary>The run overrides (check set, chains, reviewer routing) this variant gives each case run; null when it gives none.</summary>
@@ -57,6 +61,7 @@ public record ReviewEvalVariantDefinition
     {
         ChecksFolder = Blank(ChecksFolder), CheckIds = CheckIds is { Count: > 0 } ids ? ids : null,
         DecisionChain = Blank(DecisionChain), CompletionChain = Blank(CompletionChain), Reviewers = Reviewers,
+        ContextPlanMode = Blank(ContextPlanMode),
     } is { IsEmpty: false } overrides ? overrides : null;
 
     public static ReviewEvalVariantDefinition Read(string json) =>
@@ -104,7 +109,7 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             CreatedAt = variant.CreatedAt, UpdatedAt = variant.UpdatedAt,
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
-            CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache,
+            CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
         };
     }
 }

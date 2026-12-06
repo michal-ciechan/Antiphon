@@ -326,6 +326,41 @@ export interface NodeExecutionDto {
    * appended warning block. Paging stops here so the warnings, shown separately, are not shown twice.
    */
   summaryLength?: number | null
+  /**
+   * GitHub #172: a context-plan execution's plan: its mode, the shared budget and what was used, and the plan ledger (every file
+   * with its decision, reason, tokens and the rule or model that chose it). Absent or null for other executions.
+   */
+  contextPlan?: ContextPlanDto | null
+}
+
+/** GitHub #172: what the shared reviewer pack holds of one file besides the diff. */
+export type ContextPlanDecision = 'Full' | 'Snippet' | 'Summary' | 'Skip'
+
+/** GitHub #172: one plan ledger row. `by` is the rule (`rule:changed-production`, ...) or `model` that chose the decision. */
+export interface ContextPlanEntryDto {
+  path: string
+  class: string
+  role: string
+  decision: ContextPlanDecision
+  reason: string
+  tokens: number
+  by: string
+  changed?: boolean
+  units?: { id: string; name: string; startLine: number; endLine: number; tokens: number }[] | null
+  checks?: string[] | null
+}
+
+/** GitHub #172: the context-plan node's output. */
+export interface ContextPlanDto {
+  mode: string
+  budgetTokens: number
+  sharedTokens: number
+  planLedger: ContextPlanEntryDto[]
+  chain?: string | null
+  modelNote?: string | null
+  modelAdjusted?: number
+  historyCandidates?: number
+  overBudget?: number
 }
 
 /** One page of a stored execution text: `nextOffset` (Unicode scalars) is null at the end. No total is sent. */

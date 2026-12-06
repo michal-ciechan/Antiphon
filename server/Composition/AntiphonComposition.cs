@@ -260,6 +260,11 @@ internal static class AntiphonComposition
                                 (scorer.LevelDescriptions.Length == 5 && scorer.LevelDescriptions.All(level => !string.IsNullOrWhiteSpace(level))))))),
                 "Review context selection requires known modes, valid scorers and positive token budgets.")
             .ValidateOnStart();
+        // GitHub #172: the context-plan node (off by default); a bad mode or budget stops startup with its key.
+        builder.Services.AddOptions<ReviewContextPlanSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewContextPlanSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewContextPlanSettings>, ReviewContextPlanSettingsValidator>();
         // GitHub #138: file classes for the decision diff window (and #137's size exclusions); a bad class name or glob stops startup.
         builder.Services.AddOptions<ReviewFileSettings>()
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))

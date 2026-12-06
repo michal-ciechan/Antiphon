@@ -2797,6 +2797,7 @@ public sealed class ReviewService(
             CredentialProfile = n.CredentialProfile,
             CredentialFingerprint = n.CredentialFingerprint,
             Cap = CapOf(n),
+            ContextPlan = ReviewTraceMapper.ContextPlan(n),
         };
     }
 

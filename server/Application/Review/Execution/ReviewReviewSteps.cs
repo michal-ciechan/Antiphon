@@ -419,6 +419,8 @@ public static class ReviewReviewSteps
     {
         var from = CollatedFanOutId(node);
         var childNodeId = walk.Workflow.Node(from)?.StringParam("node") ?? "reviewer";
+        // GitHub #172: the files each reviewer opened, from its retained transcripts, for the context plan's history and the eval.
+        await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
         var outputs = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))

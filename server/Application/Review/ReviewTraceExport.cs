@@ -492,6 +492,21 @@ public static partial class ReviewTraceMapper
             if (scoring.Unscored > 0)
                 attributes.Add(new("antiphon.context.unscored_units", (long)scoring.Unscored));
         }
+        // GitHub #172: the context plan's ledger: each file's decision, reason, tokens and the rule (or the model) that chose it.
+        if (ContextPlan(node) is { } plan)
+        {
+            attributes.Add(new("antiphon.context_plan.mode", plan.Mode));
+            attributes.Add(new("antiphon.context_plan.budget_tokens", (long)plan.BudgetTokens));
+            attributes.Add(new("antiphon.context_plan.shared_tokens", (long)plan.SharedTokens));
+            foreach (var planned in Enum.GetValues<ReviewContextPlanDecision>())
+                attributes.Add(new($"antiphon.context_plan.{planned.ToString().ToLowerInvariant()}", (long)plan.Count(planned)));
+            attributes.Add(new("antiphon.context_plan.ledger", plan.PlanLedger.Take(MaxPlanLedgerRows)
+                .Select(e => Bounded($"{e.DecisionName} {e.Path}: {e.Reason} ({e.Tokens} tokens, {e.By})", MaxPlanLedgerChars)).ToArray()));
+            if (plan.PlanLedger.Count > MaxPlanLedgerRows)
+                attributes.Add(new("antiphon.context_plan.ledger_omitted", (long)(plan.PlanLedger.Count - MaxPlanLedgerRows)));
+            if (plan.ModelNote is { } note)
+                attributes.Add(new("antiphon.context_plan.model_note", Bounded(note)));
+        }
 
         var events = new List<ReviewTraceEvent>();
         foreach (var warning in node.Warnings ?? [])
@@ -705,10 +720,32 @@ public static partial class ReviewTraceMapper
     }
 
     /// <summary>Engine-written text for an attribute: redacted and cut to <see cref="SummaryLimit"/>.</summary>
-    private static string Bounded(string text)
+    private static string Bounded(string text) => Bounded(text, SummaryLimit);
+
+    private static string Bounded(string text, int limit)
     {
         var redacted = Redactor.Redact(text);
-        return redacted.Length > SummaryLimit ? redacted[..SummaryLimit] : redacted;
+        return redacted.Length > limit ? redacted[..limit] : redacted;
+    }
+
+    /// <summary>GitHub #172: the most plan ledger rows a context-plan span carries, and the longest row.</summary>
+    internal const int MaxPlanLedgerRows = 400;
+
+    internal const int MaxPlanLedgerChars = 400;
+
+    /// <summary>GitHub #172: a context-plan node's output; null for any other node.</summary>
+    internal static ReviewContextPlanOutput? ContextPlan(ReviewNodeExecution node)
+    {
+        if (node.OutputJson is not { Length: > 0 } json || !json.Contains("\"planLedger\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewContextPlanOutput>(json, ReviewWalk.Json) is { PlanLedger: not null } plan ? plan : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static bool IsModelCall(ReviewNodeExecution node) =>

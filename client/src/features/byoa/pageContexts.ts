@@ -204,7 +204,20 @@ export function workflowNodeSelection(runId: string, stepId: string, item: strin
     },
   ]
   if (latest) items.push(executionItem(latest))
+  // GitHub #172: a context-plan execution's ledger: what the shared reviewer pack holds of each file, why, and which rule chose it.
+  if (latest?.contextPlan) items.push(...contextPlanItems(latest.contextPlan))
   return { items, apiRoutes: latest ? executionRoutes(runId, latest) : [] }
+}
+
+/** GitHub #172: one item per plan ledger row (capped), each with its decision, reason, tokens and the rule or model that chose it. */
+export function contextPlanItems(plan: NonNullable<NodeExecutionDto['contextPlan']>): ByoaItem[] {
+  return plan.planLedger.slice(0, BYOA_LIST_CAP).map((e) => ({
+    kind: 'context-plan-file',
+    id: e.path,
+    label: `${e.decision.toLowerCase()} ${e.path}`,
+    fields: { decision: e.decision.toLowerCase(), class: e.class, role: e.role, tokens: e.tokens, by: e.by, planMode: plan.mode },
+    body: e.reason,
+  }))
 }
 
 /**
@@ -273,6 +286,14 @@ function executionItem(e: NodeExecutionDto): ByoaItem {
       completedAt: e.completedAt,
       warnings: e.warnings ?? [],
       ...cacheFields(e),
+      ...(e.contextPlan
+        ? {
+            contextPlanMode: e.contextPlan.mode,
+            contextPlanFiles: e.contextPlan.planLedger.length,
+            contextPlanSharedTokens: e.contextPlan.sharedTokens,
+            contextPlanBudgetTokens: e.contextPlan.budgetTokens,
+          }
+        : {}),
     },
     body: e.summary,
   }
@@ -302,6 +323,16 @@ export function reviewEvalContribution(evalId: string, baseline: string | null, 
           noise: score.noise,
           costUsd: Number(score.costUsd.toFixed(4)),
           placementAccuracy: score.placementAccuracy ?? null,
+          // GitHub #172: reviewer reads (on files the pack held, and on files it did not), plan quality and pack tokens.
+          ...(score.context
+            ? {
+                reads: score.context.reads,
+                heldReads: score.context.heldReads,
+                missedReads: score.context.missedReads,
+                planSkipShare: score.context.planSkipShare,
+                firstRequestTokens: score.context.firstRequestTokens,
+              }
+            : {}),
         }
       : {},
     errors,

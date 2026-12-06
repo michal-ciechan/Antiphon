@@ -744,7 +744,7 @@ public sealed class ReviewWorkflowExecutor(
     {
         (_, "Intake" or "Delta" or "FixVerify" or "FileConventions" or "SimpleChange") => ReviewStage.Intake,
         (_, "Categorise") => ReviewStage.Categorise,
-        (_, "SelectChecks" or "GroupChecks" or "BuildPacks") => ReviewStage.Select,
+        (_, "SelectChecks" or "ContextPlan" or "GroupChecks" or "BuildPacks") => ReviewStage.Select,
         (ReviewNodeKind.FanOut or ReviewNodeKind.Agent, _) => ReviewStage.Review,
         (_, "CollateFindings") => ReviewStage.Collate,
         (_, "VerifyFindings") => ReviewStage.Verify,

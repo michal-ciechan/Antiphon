@@ -39,8 +39,11 @@ public sealed record ReviewRunOverrides
 
     public ReviewRunReviewerOverrides? Reviewers { get; init; }
 
+    /// <summary>GitHub #172: the context plan's mode for this run (<c>off</c>, <c>rules</c>, <c>model</c>) over <c>Review:ContextPlan:Mode</c>.</summary>
+    public string? ContextPlanMode { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
-        && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false };
+        && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode);
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 

@@ -2900,6 +2900,49 @@ For node-level changes, use the report's IDs with
 on the instance retaining both runs. The comparison itself replays the exported
 evidence without code-host or model calls.
 
+### Context plan: what each reviewer pack holds besides the diff (GitHub #172)
+
+The `context-plan` node (between `select` and `group`) decides per file what the shared reviewer pack holds besides the
+diff: the whole file (`full`), the units that name the changed code (`snippet`), one line (`summary`) or nothing (`skip`),
+and records why. It is off by default, so packs (and their prompt cache) stay as they were.
+
+```yaml
+Review:
+  ContextPlan:
+    Mode: off                  # off (default) | rules | model
+    SharedTokenBudget: 40000   # the full files and snippets in the shared section, filled in priority order
+    FullFileMaxChars: 60000    # a changed file larger than this holds its changed units instead
+    SnippetMaxUnits: 4
+    MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
+    HistoryMaxFiles: 20        # files reviewers opened in earlier runs while their pack did not hold them
+    Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
+```
+
+- **Candidates.** The changed files with their class (#161) and size; the tests, callers and consumers of the changed
+  production files (the `ChangedAndRelated` discovery: imports, test pairs, symbol references); the selected checks'
+  `relatedFiles`; and the files reviewers of the repo opened (`Read` / `Grep` in their retained transcripts) in earlier runs
+  or rounds while their pack did not hold them.
+- **Rules.** A deleted file is skipped (its diff is in the pack). Snapshots, fixtures and generated files are summarised.
+  A changed production or test file under `FullFileMaxChars` is `full`, a larger one holds its changed units. Tests of the
+  changed files are `full`; callers and consumers hold the units naming a changed symbol; a declared file is `full`; a file
+  opened in earlier runs holds its units naming a changed symbol, else it is `full` when small; a file related only by folder
+  or import is skipped. `model` mode then asks one decision call (file list, signatures and the rule's reason, never whole
+  files) to choose `full`, `snippet`, `summary` or `skip` for every file no hard rule settled.
+- **Budget.** The full files and snippets fill `SharedTokenBudget` in priority order: changed production files, tests,
+  callers and consumers, declared files, earlier reads, the rest. What does not fit is summarised and its reason says so.
+- **Output.** One `## Context plan` section in the shared pack prefix (class, then path), the same bytes for every group;
+  a file only one group's checks declared goes in that group's tail. The plan ledger (file, decision, reason, tokens, rule or
+  model) is on the node (side panel table, `contextPlan` on the execution), in the run trace
+  (`antiphon.context_plan.ledger`) and in the BYOA page context of the node; the pack ledger has one `context-plan` row per file.
+- **Reads.** After the reviewers finish, collate reads each group's retained transcripts and stores every file it opened or
+  searched (`ReviewContextReads`: run, iteration, group, path, reads, greps, whether the pack held it, the plan's decision).
+  Without retained transcripts (`Review:Artifacts`) nothing is recorded.
+- **Eval.** An eval variant turns it on per run with `"contextPlanMode": "rules"` (or `model`). Each case and the score carry
+  `context`: reviewer reads, reads of files the pack held and of files it did not, files opened that the plan marked `skip`
+  (`planSkipShare`), the packs' tokens (each reviewer's first request), prompt-cache reads and writes and total tokens. The
+  N-way comparison adds them per column with `readsAvoided` (the first column's mean reads minus the column's), beside
+  recall, noise and cost.
+
 ### Model-call cache for replays and A/B evals (GitHub #118)
 
 Most calls in an A/B replay are identical to the baseline's: the same diff, the same categorise state, the same select

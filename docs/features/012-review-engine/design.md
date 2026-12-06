@@ -663,6 +663,23 @@ are named on one line. Each group's suffix, already per group, lists the left-ou
 ledger reason names each file's class and what happened to it, and the packs node summary says it per class: "Diff: 3 of
 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)".
 
+#### 4.6.2 The context plan (GitHub #172)
+
+A `context-plan` node (decision kind, between `select` and `group`, `Review:ContextPlan:Mode`: `off` by default, `rules`,
+`model`) decides per file what the shared pack holds besides the diff: `full`, `snippet` (unit ids), `summary` or `skip`,
+each with a reason and the rule (or `model`) that chose it. Candidates: the changed files (class and size), the tests,
+callers and consumers of the changed production files (`ReviewRelatedFiles`, the `ChangedAndRelated` discovery), the
+selected checks' `relatedFiles`, and the files reviewers of the repo opened in earlier runs and rounds while their pack did
+not hold them (`ReviewContextReads`, recorded at collate from the retained transcripts' Read / Grep calls). Rules come
+first (snapshots, fixtures and generated files `summary`; changed production and test files under `FullFileMaxChars`
+`full`; tests `full`; callers and consumers `snippet`); the model mode then asks one decision call (file list, signatures
+and the rule's reason) about the files no hard rule settled. Full files and snippets fill `SharedTokenBudget` (40k) in
+priority order (changed production, tests, callers and consumers, declared, history, the rest); what does not fit is
+summarised with that reason. `BuildPacks` renders one `## Context plan` section into the shared prefix in class-then-path
+order (byte-identical across groups, #162) and puts a file only one group's checks declared into that group's tail. The
+plan ledger is the node's output: the side panel table, `contextPlan` on the execution DTO, `antiphon.context_plan.*` on
+the run trace and the BYOA node context; the pack ledger has a `context-plan` row per file.
+
 ### 4.7 Reviewers
 
 - Read-only agent sessions on runner seats, with a checkout at the head SHA from the repo mirror.

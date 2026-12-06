@@ -14,7 +14,11 @@ public sealed record ReviewEvalStat(double? Mean, double? Min, double? Max, int 
 
 /// <summary>GitHub #165: one case run of one eval in a comparison cell.</summary>
 public sealed record ReviewEvalComparisonRun(Guid? RunId, int Repeat, string State, bool Passed, double? Recall, int MustNotPostFailures, int Noise,
-    decimal CostUsd);
+    decimal CostUsd)
+{
+    /// <summary>GitHub #172: the run's reads, plan quality and pack and cache tokens; null when not computed.</summary>
+    public ReviewEvalContextUse? Context { get; init; }
+}
 
 /// <summary>GitHub #165: one expectation's outcome in one run: whether it held, the scorer's detail, and the finding it matched.</summary>
 public sealed record ReviewEvalComparisonHit(Guid? RunId, int Repeat, bool Passed, string Detail, string? FindingKey);
@@ -36,7 +40,34 @@ public sealed record ReviewEvalComparisonCase(string Case, IReadOnlyList<ReviewE
 /// must-not-post failures, noise and cost summed over its cases), then the repeats as mean and range.
 /// </summary>
 public sealed record ReviewEvalComparisonColumn(string EvalId, string Label, string? Variant, bool Imported, string? Source, int Runs, int Repeats,
-    int Passed, int Scored, ReviewEvalStat Recall, ReviewEvalStat MustNotPostFailures, ReviewEvalStat Noise, ReviewEvalStat CostUsd);
+    int Passed, int Scored, ReviewEvalStat Recall, ReviewEvalStat MustNotPostFailures, ReviewEvalStat Noise, ReviewEvalStat CostUsd)
+{
+    /// <summary>GitHub #172: reviewer Read / Grep calls per repeat (summed over the cases), from the retained transcripts.</summary>
+    public ReviewEvalStat Reads { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #172: reads of files the pack already held.</summary>
+    public ReviewEvalStat HeldReads { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #172: reads of files the pack did not hold (it should have).</summary>
+    public ReviewEvalStat MissedReads { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #172: the baseline column's mean reads minus this column's (the reads this variant avoided); null without reads in either.</summary>
+    public double? ReadsAvoided { get; init; }
+
+    /// <summary>GitHub #172: the share of files reviewers opened that the context plan had marked skip.</summary>
+    public ReviewEvalStat PlanSkipShare { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #172: the packs' tokens (each reviewer's first request), per repeat.</summary>
+    public ReviewEvalStat FirstRequestTokens { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #172: prompt-cache reads and writes, per repeat.</summary>
+    public ReviewEvalStat CacheReadTokens { get; init; } = ReviewEvalStat.Of([]);
+
+    public ReviewEvalStat CacheWriteTokens { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #172: every node's input and output tokens, per repeat.</summary>
+    public ReviewEvalStat TotalTokens { get; init; } = ReviewEvalStat.Of([]);
+}
 
 /// <summary>GitHub #165: N evals of one suite, variants by case.</summary>
 public sealed record ReviewEvalComparison(string Suite, IReadOnlyList<ReviewEvalComparisonColumn> Columns, IReadOnlyList<ReviewEvalComparisonCase> Cases);
@@ -74,12 +105,19 @@ public static class ReviewEvalComparisons
                 }).ToList())).ToList()));
         }
 
-        return new ReviewEvalComparison(suite, evals.Select(Column).ToList(), rows);
+        // GitHub #172: reads avoided against the first column (the baseline) that measured reads.
+        var columns = evals.Select(Column).ToList();
+        if (columns.FirstOrDefault(c => c.Reads.Mean is not null) is { Reads.Mean: { } baseline })
+            columns = columns.Select(c => c.Reads.Mean is { } reads ? c with { ReadsAvoided = Math.Round(baseline - reads, 4) } : c).ToList();
+        return new ReviewEvalComparison(suite, columns, rows);
     }
 
     private static ReviewEvalComparisonRun RunOf(ReviewEvalScoredRun run) =>
         new(run.Score.RunId, run.Repeat, run.Score.State, run.Score.Passed, run.Score.Recall, MustNotPostFailures(run.Score), run.Score.Noise,
-            run.Score.CostUsd);
+            run.Score.CostUsd)
+        {
+            Context = run.Score.Context,
+        };
 
     private static ReviewEvalComparisonCell Cell(string evalId, IReadOnlyList<ReviewEvalScoredRun> runs)
     {
@@ -98,15 +136,28 @@ public static class ReviewEvalComparisons
         {
             var scored = g.Where(r => r.Score.State == "scored").ToList();
             var recalls = scored.Select(r => r.Score.Recall).Where(r => r is not null).Select(r => r!.Value).ToList();
+            // GitHub #172: the repeat's context columns, summed over its cases; reads only where transcripts were read.
+            var context = ReviewEvalContextUse.Sum(g.Select(r => r.Score.Context));
             return (Recall: recalls.Count == 0 ? (double?)null : recalls.Average(),
                 MustNotPost: scored.Count == 0 ? (double?)null : scored.Sum(r => MustNotPostFailures(r.Score)),
                 Noise: scored.Count == 0 ? (double?)null : scored.Sum(r => r.Score.Noise),
-                Cost: (double?)g.Sum(r => r.Score.CostUsd));
+                Cost: (double?)g.Sum(r => r.Score.CostUsd),
+                Context: context, Reads: context is { ReadsRecorded: true });
         }).ToList();
         var label = eval.Variant ?? (eval.Imported ? $"import {eval.Source ?? eval.EvalId}" : eval.EvalId);
         return new ReviewEvalComparisonColumn(eval.EvalId, label, eval.Variant, eval.Imported, eval.Source, eval.Runs.Count, repeats.Count,
             eval.Runs.Count(r => r.Score.Passed), eval.Runs.Count(r => r.Score.State == "scored"),
             ReviewEvalStat.Of(repeats.Select(r => r.Recall)), ReviewEvalStat.Of(repeats.Select(r => r.MustNotPost)),
-            ReviewEvalStat.Of(repeats.Select(r => r.Noise)), ReviewEvalStat.Of(repeats.Select(r => r.Cost)));
+            ReviewEvalStat.Of(repeats.Select(r => r.Noise)), ReviewEvalStat.Of(repeats.Select(r => r.Cost)))
+        {
+            Reads = ReviewEvalStat.Of(repeats.Where(r => r.Reads).Select(r => (double?)r.Context!.Reads)),
+            HeldReads = ReviewEvalStat.Of(repeats.Where(r => r.Reads).Select(r => (double?)r.Context!.HeldReads)),
+            MissedReads = ReviewEvalStat.Of(repeats.Where(r => r.Reads).Select(r => (double?)r.Context!.MissedReads)),
+            PlanSkipShare = ReviewEvalStat.Of(repeats.Where(r => r.Reads).Select(r => r.Context!.PlanSkipShare)),
+            FirstRequestTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.FirstRequestTokens)),
+            CacheReadTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.CacheReadTokens)),
+            CacheWriteTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.CacheWriteTokens)),
+            TotalTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.TotalTokens)),
+        };
     }
 }

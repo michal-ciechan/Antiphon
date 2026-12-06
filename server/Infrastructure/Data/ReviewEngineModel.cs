@@ -20,6 +20,9 @@ public partial class AppDbContext
     public DbSet<ReviewWorkflowRevision> ReviewWorkflowRevisions => Set<ReviewWorkflowRevision>();
     public DbSet<ReviewContextPack> ReviewContextPacks => Set<ReviewContextPack>();
     public DbSet<ReviewPackLedgerEntry> ReviewPackLedgerEntries => Set<ReviewPackLedgerEntry>();
+
+    /// <summary>GitHub #172: files reviewers opened or searched, per run iteration and group, from their transcripts.</summary>
+    public DbSet<ReviewContextRead> ReviewContextReads => Set<ReviewContextRead>();
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
 
@@ -323,6 +326,19 @@ public partial class AppDbContext
             e.Property(l => l.Reason).HasMaxLength(1000);
             e.HasOne<ReviewRun>().WithMany().HasForeignKey(l => l.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(l => new { l.RunId, l.Iteration });
+        });
+
+        model.Entity<ReviewContextRead>(e =>
+        {
+            e.ToTable("ReviewContextReads");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Repo).HasMaxLength(256);
+            e.Property(r => r.GroupKey).HasMaxLength(200);
+            e.Property(r => r.Path).HasMaxLength(1000);
+            e.Property(r => r.PlanDecision).HasMaxLength(16);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.RunId, r.Iteration });
+            e.HasIndex(r => new { r.Repo, r.CreatedAt });
         });
 
         model.Entity<ReviewFinding>(e =>

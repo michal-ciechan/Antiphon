@@ -232,6 +232,16 @@ public static class ReviewSelectionSteps
             prefix = prefix.TrimEnd() + "\n\n";
             spans.Add(new("template-context", 0, prefix.Length));
         }
+        // GitHub #172: the context plan's shared section (full files and snippets in class-then-path order, then the summaries) is
+        // part of the shared prefix, so it is the same bytes for every group; files only one group's checks declared go in its tail.
+        ReviewContextPlanPack? planPack = null;
+        if (!perCheck && ReviewContextPlanSteps.PlanOf(walk) is { } plan)
+        {
+            planPack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, ct);
+            spans.Add(new("context-plan", prefix.Length, planPack.Shared.Length));
+            prefix += planPack.Shared;
+            ledger.AddRange(PlanLedger(walk, plan, planPack));
+        }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         var shippedSection = ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
@@ -267,7 +277,7 @@ public static class ReviewSelectionSteps
         foreach (var group in groups)
         {
             var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
-                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff);
+                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff, planPack);
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -294,6 +304,11 @@ public static class ReviewSelectionSteps
         // GitHub #161: which file classes the shared diff holds, for example "3 of 3 production files, 0 of 218 snapshot/fixture files (summarised)".
         if (packDiff is { Classes.Count: > 0 })
             summary += $"\nDiff: {packDiff.DescribeByClass()}";
+        // GitHub #172: what the context plan added to the shared prefix.
+        if (planPack is { } held)
+            summary += $"\nContext plan: {held.Plan.Count(ReviewContextPlanDecision.Full)} full, {held.Plan.Count(ReviewContextPlanDecision.Snippet)} snippet, "
+                + $"{held.Plan.Count(ReviewContextPlanDecision.Summary)} summary, {held.Plan.Count(ReviewContextPlanDecision.Skip)} skip "
+                + $"({planPack.Shared.Length / 4} tokens shared)";
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
@@ -309,9 +324,10 @@ public static class ReviewSelectionSteps
 
     internal static async Task<(string Content, PackRef Ref)> ComposePackAsync(ReviewWalk walk, ReviewGroup group,
         IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
-        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null)
+        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null,
+        ReviewContextPlanPack? plan = null)
     {
-        var suffix = Suffix(group, checks, packDiff);
+        var suffix = Suffix(group, checks, packDiff, plan);
         var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
         var checkPrefix = prefix + evidence?.Text;
         var content = checkPrefix + suffix + instructions;
@@ -614,6 +630,28 @@ public static class ReviewSelectionSteps
         }
     }
 
+    /// <summary>
+    /// GitHub #172: one pack ledger row per context-plan entry (source <c>context-plan</c>): the decision, the rule or model that
+    /// chose it and its reason; included when the pack holds the file in full or as a snippet.
+    /// </summary>
+    private static IEnumerable<ReviewPackLedgerEntry> PlanLedger(ReviewWalk walk, ReviewContextPlanOutput plan, ReviewContextPlanPack pack) =>
+        plan.PlanLedger.Select(entry =>
+        {
+            var reason = $"{entry.DecisionName} ({entry.By}): {entry.Reason}";
+            return new ReviewPackLedgerEntry
+            {
+                Id = Guid.NewGuid(),
+                RunId = walk.Run.Id,
+                Iteration = walk.Iteration.Iteration,
+                Path = entry.Path.Length <= 1000 ? entry.Path : entry.Path[..1000],
+                Source = "context-plan",
+                Reason = reason.Length <= 1000 ? reason : reason[..1000],
+                Score = ReviewContextPlanner.Priority(entry),
+                Tokens = entry.Tokens,
+                Included = pack.Held.Contains(entry.Path),
+            };
+        });
+
     private static ReviewPackLedgerEntry Ledger(ReviewWalk walk, string path, string source, string reason, int chars, bool included) => new()
     {
         Id = Guid.NewGuid(),
@@ -656,7 +694,8 @@ public static class ReviewSelectionSteps
         return files;
     }
 
-    private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null)
+    private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null,
+        ReviewContextPlanPack? plan = null)
     {
         var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(Header(group))
             .AppendLine(")");
@@ -670,9 +709,14 @@ public static class ReviewSelectionSteps
                 text.Append("### ").AppendLine(section.Name).AppendLine(section.Body);
         }
 
+        // GitHub #172: the files only this group's checks declared, held by the context plan in this group's tail.
+        if (plan?.GroupTails.GetValueOrDefault(group.Key) is { Length: > 0 } tail)
+            text.Append(tail);
+
         // GitHub #161: the shared diff is ranked for every group at once; the suffix, already per group, names the files left out
-        // of it that this group's checks point at, most relevant first, so the reviewer knows what to open.
-        var relevant = LeftOutFor(group, checks, packDiff);
+        // of it that this group's checks point at, most relevant first, so the reviewer knows what to open. GitHub #172: a file the
+        // context plan holds is not left out.
+        var relevant = LeftOutFor(group, checks, packDiff).Where(f => plan is null || !plan.Held.Contains(f.Path)).ToList();
         if (relevant.Count > 0)
         {
             text.AppendLine().AppendLine("## Left out of the diff, relevant to these checks (open them to review)");

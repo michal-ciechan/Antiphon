@@ -49,6 +49,27 @@ export interface ReviewEvalCaseScoreDto {
   flips?: string[] | null
   /** GitHub #164: reviewer calls stopped at a per-call cap ("security: MaxTurns 100 reached (101 turns, ...)"); absent when none */
   capped?: string[] | null
+  /** GitHub #172: what the run's reviewers read and what its packs cost; absent for imported runs */
+  context?: ReviewEvalContextUseDto | null
+}
+
+/**
+ * GitHub #172: reviewer Read / Grep calls on files (from the retained transcripts): on files the pack held, and on files it did
+ * not (it should have); files opened that the context plan marked skip; the packs' tokens (each reviewer's first request), the
+ * prompt cache's reads and writes and every node's tokens.
+ */
+export interface ReviewEvalContextUseDto {
+  reads: number
+  heldReads: number
+  missedReads: number
+  openedFiles: number
+  openedSkipped: number
+  firstRequestTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  totalTokens: number
+  readsRecorded: boolean
+  planSkipShare: number | null
 }
 
 /** GitHub #155: stated placements, how many the run got right, and how many of the matched findings the facts score placed. */
@@ -102,6 +123,8 @@ export interface ReviewEvalScoreDto {
   flips?: number
   /** GitHub #164: reviewer calls stopped at a per-call cap, across the cases */
   cappedCalls?: number
+  /** GitHub #172: the cases' reads, plan quality and pack and cache tokens, summed */
+  context?: ReviewEvalContextUseDto | null
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */
@@ -307,6 +330,8 @@ export interface ReviewEvalComparisonRunDto {
   mustNotPostFailures: number
   noise: number
   costUsd: number
+  /** GitHub #172 */
+  context?: ReviewEvalContextUseDto | null
 }
 
 export interface ReviewEvalComparisonHitDto {
@@ -355,6 +380,18 @@ export interface ReviewEvalComparisonColumnDto {
   mustNotPostFailures: ReviewEvalStatDto
   noise: ReviewEvalStatDto
   costUsd: ReviewEvalStatDto
+  /** GitHub #172: reviewer Read / Grep calls per repeat, on files the pack held, and on files it did not */
+  reads?: ReviewEvalStatDto
+  heldReads?: ReviewEvalStatDto
+  missedReads?: ReviewEvalStatDto
+  /** GitHub #172: the first column's mean reads minus this column's; null without reads in either */
+  readsAvoided?: number | null
+  /** GitHub #172: the share of opened files the context plan had marked skip */
+  planSkipShare?: ReviewEvalStatDto
+  firstRequestTokens?: ReviewEvalStatDto
+  cacheReadTokens?: ReviewEvalStatDto
+  cacheWriteTokens?: ReviewEvalStatDto
+  totalTokens?: ReviewEvalStatDto
 }
 
 /** N evals of one suite, variants by case. */

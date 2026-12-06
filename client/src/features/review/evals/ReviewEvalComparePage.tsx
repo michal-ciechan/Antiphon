@@ -36,6 +36,38 @@ function Measures({ s }: { s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'must
   )
 }
 
+/**
+ * GitHub #172: the context columns of one eval: reviewer Read / Grep calls (on files the pack held, and on files it did not),
+ * the reads avoided against the first column, the share of opened files the context plan marked skip, and the packs' and prompt
+ * cache's tokens. Nothing when the eval measured none.
+ */
+function ContextMeasures({ c }: { c: ReviewEvalComparisonColumnDto }) {
+  const tokens = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`)
+  const hasReads = (c.reads?.n ?? 0) > 0
+  const hasTokens = (c.firstRequestTokens?.n ?? 0) > 0
+  if (!hasReads && !hasTokens) return null
+  return (
+    <Stack gap={0} mt={4} data-testid="comparison-context">
+      {hasReads && c.reads && c.heldReads && c.missedReads && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          reads {fmtStat(c.reads, num)} (held {fmtStat(c.heldReads, num)}, missed {fmtStat(c.missedReads, num)})
+          {c.readsAvoided != null ? ` · avoided ${num(c.readsAvoided)}` : ''}
+        </Text>
+      )}
+      {hasReads && c.planSkipShare && (c.planSkipShare.n ?? 0) > 0 && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          opened but planned skip {fmtStat(c.planSkipShare, pct)}
+        </Text>
+      )}
+      {hasTokens && c.firstRequestTokens && c.cacheReadTokens && c.cacheWriteTokens && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          packs {fmtStat(c.firstRequestTokens, tokens)} · cache {fmtStat(c.cacheReadTokens, tokens)} read, {fmtStat(c.cacheWriteTokens, tokens)} written
+        </Text>
+      )}
+    </Stack>
+  )
+}
+
 /** One expectation's outcome in one run: a link to the finding it matched and to the run's trace (its transcripts). */
 function Hit({ hit, column }: { hit: ReviewEvalComparisonHitDto; column: ReviewEvalComparisonColumnDto }) {
   const linkable = !column.imported && !!hit.runId
@@ -115,6 +147,7 @@ export function EvalComparisonTable({ comparison }: { comparison: ReviewEvalComp
               {columns.map((c) => (
                 <Table.Td key={c.evalId}>
                   <Measures s={c} />
+                  <ContextMeasures c={c} />
                 </Table.Td>
               ))}
             </Table.Tr>
