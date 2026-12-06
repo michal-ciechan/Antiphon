@@ -229,7 +229,11 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
     private static async Task RecordPlanAsync(string label, CapturedQuery query, JsonElement plan, CancellationToken ct)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "dump");
-        var root = Path.Combine(AppContext.BaseDirectory, "TestResults", "effective-timestamp");
+        var args = Environment.GetCommandLineArgs();
+        var resultsArg = Array.IndexOf(args, "--results-directory");
+        var root = resultsArg >= 0 && resultsArg + 1 < args.Length
+            ? Path.GetFullPath(args[resultsArg + 1])
+            : Path.Combine(Path.GetTempPath(), $"antiphon-effective-timestamp-{Environment.ProcessId}");
         Directory.CreateDirectory(root);
         var evidence = new
         {
@@ -237,8 +241,11 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
             Parameters = query.Parameters.Select(p => new { p.ParameterName, Type = p.NpgsqlDbType.ToString(), p.Value }),
             Plan = plan,
         };
-        await using var file = File.Create(Path.Combine(root, label.Replace(", ", "-").Replace(' ', '-') + ".json"));
-        await JsonSerializer.SerializeAsync(file, evidence, cancellationToken: ct);
+        var name = label.Replace(", ", "-").Replace(' ', '-') + ".json";
+        var path = Path.Combine(root, name);
+        await using (var file = File.Create(path))
+            await JsonSerializer.SerializeAsync(file, evidence, cancellationToken: ct);
+        TestContext.Current?.Output.AttachArtifact(path, name, "Captured PostgreSQL command and actual plan");
     }
 
     private static IEnumerable<JsonElement> Nodes(JsonElement node) =>
