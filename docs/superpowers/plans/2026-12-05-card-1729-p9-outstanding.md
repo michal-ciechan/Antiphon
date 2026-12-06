@@ -131,16 +131,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/ChannelBridgeService.cs` | open |
 | `server/Application/Services/ChannelBridgeService.WithheldIncident.cs` | open |
 | `server/Application/Services/ChannelOutboundDiscoveryService.cs` | open |
-| `server/Application/Services/ChannelOutboundTerminalTranscript.cs` | open |
-| `server/Application/Services/ChannelReplyDispatcher.cs` | open |
-| `server/Application/Services/CheckCompactionContinuationService.cs` | open |
-| `server/Application/Services/CommitRecoveryObligations.cs` | open |
-| `server/Application/Services/ContextCompactionService.cs` | open |
-| `server/Application/Services/CostTrackingService.cs` | open |
-| `server/Application/Services/DecisionCardNotifier.cs` | open |
-| `server/Application/Services/DelegateBindRefusalRecovery.cs` | open |
-| `server/Application/Services/DelegateCheckProbe.cs` | open |
-| `server/Application/Services/DelegationCapabilityService.cs` | open |
+| `server/Application/Services/ChannelOutboundTerminalTranscript.cs` | claimed: bottom z10 |
+| `server/Application/Services/ChannelReplyDispatcher.cs` | claimed: bottom z10 |
+| `server/Application/Services/CheckCompactionContinuationService.cs` | claimed: bottom z10 |
+| `server/Application/Services/CommitRecoveryObligations.cs` | claimed: bottom z10 |
+| `server/Application/Services/ContextCompactionService.cs` | claimed: bottom z10 |
+| `server/Application/Services/CostTrackingService.cs` | claimed: bottom z10 |
+| `server/Application/Services/DecisionCardNotifier.cs` | claimed: bottom z10 |
+| `server/Application/Services/DelegateBindRefusalRecovery.cs` | claimed: bottom z10 |
+| `server/Application/Services/DelegateCheckProbe.cs` | claimed: bottom z10 |
+| `server/Application/Services/DelegationCapabilityService.cs` | claimed: bottom z10 |
 | `server/Application/Services/DelegationWorktreeService.cs` | done: 8defea67f1 (bottom z09) |
 | `server/Application/Services/DeliverableBundleService.cs` | done: 8defea67f1 (bottom z09) |
 | `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | done: 8defea67f1 (bottom z09) |
