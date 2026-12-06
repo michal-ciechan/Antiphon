@@ -42,7 +42,6 @@ public partial class ReviewPollingApiTests
         {
             const int number = 344;
             var claimedHead = new string('d', 40);
-            factory.Decisions.Yes("still_present_f1", 0.9);
             pr.Push(claimedHead, FixFiles, FixDiff);
             await DispatchHeadAsync(dispatcher, number, claimedHead, "claimed", ct);
             (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(11));
@@ -69,18 +68,20 @@ public partial class ReviewPollingApiTests
             // The shared worker can arm B only once A's callback returns.
             (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(11));
             clock.Advance(TimeSpan.FromSeconds(10));
-            AssertPersistedHead(await ReadRunAsync(client, id, ct), HeadSha, 1,
+            var beforeDeadline = await ReadRunAsync(client, id, ct);
+            AssertPersistedHead(beforeDeadline, HeadSha, 1,
                 "the claimed webhook must not create a round for the replacement before its own deadline");
+            beforeDeadline.GetProperty("status").GetString().ShouldBe("AtGate");
             clock.Advance(TimeSpan.FromSeconds(1));
             await WaitForDebounceAsync(() => !poller.HasRefreshWorker(Guid.Parse(id)), ct);
             AssertPersistedHead(await ReadRunAsync(client, id, ct), FixedHeadSha, 2, "the replacement owns one round at its own deadline");
-            await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
+            await WaitForAsync(client, id, "AtGate", iterations: 2);
         }, rule: new()
         {
             Updates = ReviewUpdateMode.Auto,
             UpdateDebounceSeconds = 11,
             Paths = [new() { Match = ["src/**"], Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 11 }],
-        });
+        }, atGate: true);
 
     [Test]
     [Arguments(345, false, true)]
@@ -89,7 +90,6 @@ public partial class ReviewPollingApiTests
     public Task Fire_time_failed_reads_back_off_and_never_refresh_blind(int number, bool webhook, bool recovers) =>
         WithDebouncedRunAsync(number, async (client, id, poller, actions, dispatcher, clock, pr, ct) =>
         {
-            factory.Decisions.Yes("still_present_f1", 0.9);
             var validationScope = new AsyncLocal<bool>();
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
             pr.UpdatedAt = clock.GetUtcNow().UtcDateTime;
@@ -125,7 +125,9 @@ public partial class ReviewPollingApiTests
                 clock.Advance(TimeSpan.FromSeconds(10));
                 var settled = WaitForDebounceAsync(() => !poller.HasRefreshWorker(Guid.Parse(id)), ct);
                 await Task.WhenAny(retry.Task, settled);
-                AssertPersistedHead(await ReadRunAsync(client, id, ct), HeadSha, 1, "a failed validation read cannot create a round");
+                var beforeRetry = await ReadRunAsync(client, id, ct);
+                AssertPersistedHead(beforeRetry, HeadSha, 1, "a failed validation read cannot create a round");
+                beforeRetry.GetProperty("status").GetString().ShouldBe("AtGate");
                 Volatile.Read(ref reads).ShouldBe(2, "the worker must retain the request for one validation retry");
                 (await retry.Task.WaitAsync(ct)).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1));
                 release.TrySetResult();
@@ -134,14 +136,14 @@ public partial class ReviewPollingApiTests
                 AssertPersistedHead(await ReadRunAsync(client, id, ct), recovers ? FixedHeadSha : HeadSha, recovers ? 2 : 1,
                     "only a successful live read may create a round");
                 if (recovers)
-                    await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
+                    await WaitForAsync(client, id, "AtGate", iterations: 2);
             }
             finally
             {
                 release.TrySetResult();
                 factory.Host.BeforeGetPullRequest = null;
             }
-        });
+        }, atGate: true);
 
     [Test]
     [Arguments(348, false)]
