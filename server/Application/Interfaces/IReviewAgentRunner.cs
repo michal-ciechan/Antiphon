@@ -26,6 +26,7 @@ public interface IReviewAgentRunner
 /// GitHub #143: <see cref="Chain"/> is a completion chain the group's checks chose (the reviewer then answers from its pack through
 /// that chain, with no checkout); <see cref="ModelProfile"/> a CLI profile they chose, which the <c>cli</c> transport puts after the
 /// run's own profile and the <c>delegation</c> transport maps to an agent kind. <see cref="Tier"/> may also be a named tier such as <c>cheap</c>.
+/// GitHub #153: <see cref="ChainFallbackTier"/> is the tier whose reviewer agent answers when <see cref="Chain"/> gives no usable answer.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -49,7 +50,8 @@ public sealed record ReviewAgentRequest(
     ReviewArtifactLocation? ArtifactLocation = null,
     IReadOnlyList<ReviewPromptSpan>? PackSpans = null,
     string? Chain = null,
-    string? ModelProfile = null);
+    string? ModelProfile = null,
+    string? ChainFallbackTier = null);
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 

@@ -79,6 +79,16 @@ public sealed class ReviewPolicySettings
     public int GroupTokenBudget { get; set; } = 6000;
 
     /// <summary>
+    /// GitHub #153: how checks routed to a chosen reviewer model (GitHub #143, <c>Review:Reviewers</c>) are grouped.
+    /// <c>split</c> (the default, as before): one partition per model, so each routed category combination gets reviewers of its
+    /// own next to the severity groups. <c>absorb</c>: a check routed to a tier stays in the group it would join without the
+    /// route, and the group runs on the most capable tier any of its checks needs (a route only raises a group, never lowers
+    /// it); chain and profile routes still split. <c>merge</c>: all checks routed to the same model share one reviewer per PR
+    /// (split only by <see cref="GroupTokenBudget"/>) instead of one per category combination. Any other value stops startup.
+    /// </summary>
+    public string RoutedGrouping { get; set; } = "split";
+
+    /// <summary>
     /// The diff a decision or the verifier is shown, in characters (GitHub #77): categorise, select and the still-present
     /// check get a window of it by file priority; the verifier gets each finding's own files within it.
     /// </summary>
@@ -296,6 +306,7 @@ public sealed class ReviewPolicySettings
         policy.ShowCost = entry.ShowCost ?? ShowCost;
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
+        policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -406,6 +417,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #114: <c>compact</c> or <c>table</c> for this repo.</summary>
     public string? CostLayout { get; set; }
+
+    /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
+    public string? RoutedGrouping { get; set; }
 }
 
 /// <summary>

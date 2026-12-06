@@ -85,6 +85,15 @@ public sealed record ReviewModelChoice(string Kind, string Name)
 
     public static readonly IReadOnlyList<string> Kinds = [TierKind, ChainKind, ProfileKind];
 
+    /// <summary>GitHub #153: the front-matter key of a chain's fallback tier (<c>model: { chain: completions-cheap, fallback: deep }</c>).</summary>
+    public const string FallbackKey = "fallback";
+
+    /// <summary>
+    /// GitHub #153: for a chain only, the tier whose reviewer agent answers when the chain gives no usable answer; null when none
+    /// was named (<c>Review:Reviewers:ChainFallback</c> may still give one).
+    /// </summary>
+    public string? Fallback { get; init; }
+
     public static ReviewModelChoice Tier(string name) => new(TierKind, name);
     public static ReviewModelChoice Chain(string name) => new(ChainKind, name);
     public static ReviewModelChoice Profile(string name) => new(ProfileKind, name);

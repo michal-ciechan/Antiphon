@@ -28,7 +28,27 @@ public sealed record ReviewerOutput(
 
     /// <summary>GitHub #143: the model this reviewer was given and why; null in outputs stored before it existed.</summary>
     public ReviewerModel? Model { get; init; }
+
+    /// <summary>
+    /// GitHub #153 with #104: a chain-routed reviewer's answer trace when its chain handed off (to a later entry or to the fallback
+    /// tier), with why each earlier answer was not used; null otherwise. Stored as <c>decisionAnswers</c>, so the run view shows it.
+    /// </summary>
+    public IReadOnlyList<DecisionAnswerTrace>? DecisionAnswers { get; init; }
 }
+
+/// <summary>
+/// GitHub #153: what one reviewer group was and cost, recorded on the fan-out: its checks, the categories a route moved into
+/// it, its route, the model the fan-out resolved and the one its usage recorded, its cost, and the chain fallback it took.
+/// </summary>
+public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<string>? RoutedFrom, string Route, string? ResolvedModel,
+    string? UsedModel, decimal CostUsd, string Status)
+{
+    /// <summary>GitHub #153: <c>tier deep</c> when the group's chain gave no usable answer and that tier's reviewer answered; else null.</summary>
+    public string? ChainFallback { get; init; }
+}
+
+/// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
+public sealed record FanOutOutput(IReadOnlyList<ReviewGroupRecord> Groups);
 
 /// <summary>
 /// GitHub #143: a reviewer group's model as the fan-out resolved it. <see cref="Kind"/>, <see cref="Name"/> and
@@ -39,11 +59,25 @@ public sealed record ReviewerOutput(
 /// </summary>
 public sealed record ReviewerModel(string Kind, string Name, string Source, string Tier, string? Model, string? Fallback)
 {
+    /// <summary>GitHub #153: the categories a route moved into this group (<see cref="ReviewGroup.RoutedFrom"/>); null when none.</summary>
+    public IReadOnlyList<string>? RoutedFrom { get; init; }
+
+    /// <summary>
+    /// GitHub #153: <c>tier deep</c> when the group's completion chain gave no usable answer and that tier's reviewer agent answered
+    /// instead, with why in <see cref="ChainFallbackReason"/>; null otherwise.
+    /// </summary>
+    public string? ChainFallback { get; init; }
+
+    public string? ChainFallbackReason { get; init; }
+
     /// <summary>
     /// The fan-out's resolution for <paramref name="group"/>: the chain, else the CLI profile and its model on the <c>cli</c>
     /// transport, else the delegation kind and level.
     /// </summary>
-    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo)
+    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo) =>
+        Resolve(group, settings, runProfile, repo) with { RoutedFrom = group.RoutedFrom };
+
+    private static ReviewerModel Resolve(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo)
     {
         var route = group.EffectiveRoute;
         if (group.Chain is not null)
@@ -61,13 +95,19 @@ public sealed record ReviewerModel(string Kind, string Name, string Source, stri
         return new(route.Kind, route.Name, route.Source, group.Tier, $"{settings.KindFor(group.Profile)} {level.Value}", level.FallbackNote);
     }
 
-    /// <summary><c>tier cheap from check (claude-code haiku)</c>, with <c>; tier cheap -> standard</c> when it fell back.</summary>
+    /// <summary>
+    /// <c>tier cheap from check (claude-code haiku)</c>, with <c>; tier cheap -> standard</c> when it fell back; GitHub #153:
+    /// <c>; routed from style+tests</c> and <c>; chain fell back to tier deep (reason)</c>.
+    /// </summary>
     public string Describe() => $"{Kind} {Name} from {Source}" + (Model is null ? "" : $" ({Model})")
-        + (Fallback is null ? "" : $"; tier {Fallback}");
+        + (Fallback is null ? "" : $"; tier {Fallback}")
+        + (RoutedFrom is { Count: > 0 } moved ? $"; routed from {string.Join('+', moved)}" : "")
+        + (ChainFallback is null ? "" : $"; chain fell back to {ChainFallback}" + (ChainFallbackReason is null ? "" : $" ({ChainFallbackReason})"));
 
-    /// <summary>True when the summary should say which model ran: a chosen model, or a tier that fell back.</summary>
+    /// <summary>True when the summary should say which model ran: a chosen model, a tier that fell back, or a chain fallback.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsNotable => Source != ReviewModelRoute.SeveritySource || Fallback is not null;
+    public bool IsNotable => Source != ReviewModelRoute.SeveritySource || Fallback is not null || ChainFallback is not null
+        || RoutedFrom is { Count: > 0 };
 }
 
 /// <summary>
@@ -160,7 +200,7 @@ public static class ReviewReviewSteps
         // GitHub #118: the reviewer session behind the model-call cache (a pass-through when the cache is off).
         var agentSettings = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         // GitHub #143: a group whose checks chose a completion chain is answered by that chain (which has its own cache).
-        IReviewAgentRunner runner = new ChainReviewAgentRunner(
+        var runner = new ChainReviewAgentRunner(
             Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(), walk.Services.GetService<Cache.ReviewModelCache>()),
             walk.Services.GetService<CompletionChain>(), agentSettings);
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
@@ -185,18 +225,36 @@ public static class ReviewReviewSteps
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
             ReviewModelCacheLookup? cacheLookup = null;
-            // GitHub #143: the model this group runs on and why, kept on every output the child stores.
-            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo);
+            // GitHub #143: the model this group runs on and why, kept on every output the child stores. GitHub #153: a chain
+            // fallback taken on an earlier pass, and its answer trace, stay on the outputs of later passes.
+            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo) with
+            {
+                ChainFallback = previous?.Model?.ChainFallback,
+                ChainFallbackReason = previous?.Model?.ChainFallbackReason,
+            };
+            var answers = previous?.DecisionAnswers;
             try
             {
                 while (true)
                 {
-                    var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
+                    var outcome = await runner.RunTracedAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile), ct);
+                        group.Chain, group.Profile, group.ChainFallback), ct);
+                    var result = outcome.Result;
+                    if (outcome.Trace is { } trace)
+                    {
+                        if (trace.FallbackTier is { } fallbackTier)
+                        {
+                            model = model with { ChainFallback = $"tier {fallbackTier}", ChainFallbackReason = trace.FallbackReason };
+                            logger.LogInformation("Review run {RunId} reviewer {Group}: {Reason}; tier {Tier} reviews instead",
+                                walk.Run.Id, group.Key, trace.FallbackReason, fallbackTier);
+                        }
+                        if (trace.Answers.Count > 0)
+                            answers = trace.Answers;
+                    }
                     Usage(child, result.Usage);
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
@@ -206,7 +264,7 @@ public static class ReviewReviewSteps
                         unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = retrySummary;
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt) { Model = model });
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt) { Model = model, DecisionAnswers = answers });
                         break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
@@ -215,7 +273,11 @@ public static class ReviewReviewSteps
                         unchanged = previous?.Handle is { } polled && polled == result.Handle;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = $"reviewer running ({result.Handle})";
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt) { Model = model });
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt)
+                        {
+                            Model = model,
+                            DecisionAnswers = answers,
+                        });
                         break;
                     }
 
@@ -251,6 +313,7 @@ public static class ReviewReviewSteps
                         {
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
                             Model = model,
+                            DecisionAnswers = answers,
                         });
                     break;
                 }
@@ -273,12 +336,34 @@ public static class ReviewReviewSteps
         }
 
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
+        // GitHub #153: one record per group (routed-from categories, resolved and used model, cost), kept on the fan-out.
+        var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo)).ToList());
         if (children.FirstOrDefault(c => c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
-            return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}");
+            return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}", output: record);
         if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
         return NodeResult.Ok(null, $"{children.Count} reviewers done: "
-            + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")));
+            + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")), record);
+    }
+
+    /// <summary>GitHub #153: what <paramref name="group"/>'s latest reviewer execution recorded: its model, its cost and any chain fallback.</summary>
+    internal static ReviewGroupRecord GroupRecord(ReviewGroup group, ReviewNodeExecution child, ReviewAgentSettings settings, string? runProfile, string repo)
+    {
+        ReviewerOutput? output = null;
+        try
+        {
+            output = ReviewWalk.Output<ReviewerOutput>(child);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        var model = output?.Model ?? ReviewerModel.For(group, settings, runProfile, repo);
+        return new ReviewGroupRecord(group.Key, group.CheckIds.Count, group.RoutedFrom, group.EffectiveRoute.Describe(), model.Model, child.Model,
+            child.CostUsd, child.Status.ToString())
+        {
+            ChainFallback = model.ChainFallback,
+        };
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-import { apiGet } from './client'
+import { apiGet, apiPost } from './client'
 import type { NodeKind, NodeStatus } from './reviewEngine'
 
 /**
@@ -12,6 +12,22 @@ export interface ReviewEvalCheckDto {
   detail: string
 }
 
+/**
+ * GitHub #153: one reviewer group as the run's fan-out recorded it: the categories a route moved into it, its route, the
+ * model the fan-out resolved and the one its usage recorded, its cost, and the chain fallback it took.
+ */
+export interface ReviewGroupRecordDto {
+  key: string
+  checks: number
+  routedFrom?: string[] | null
+  route: string
+  resolvedModel?: string | null
+  usedModel?: string | null
+  costUsd: number
+  status: string
+  chainFallback?: string | null
+}
+
 export interface ReviewEvalCaseScoreDto {
   case: string
   runId: string | null
@@ -23,6 +39,8 @@ export interface ReviewEvalCaseScoreDto {
   costUsd: number
   savedUsd: number
   passed: boolean
+  /** GitHub #153: the run's reviewer groups; absent for runs that recorded none */
+  groups?: ReviewGroupRecordDto[] | null
 }
 
 export interface ReviewEvalCaseDiffDto {
@@ -59,6 +77,64 @@ export interface ReviewEvalScoreDto {
   diff: ReviewEvalCaseDiffDto[] | null
   /** GitHub #136: the eval's model-cache misses by reason ("38 misses: 30 pack.suffix, 8 cli.version") */
   cacheMisses?: ReviewEvalCacheMissesDto | null
+  /** GitHub #153: reviewer groups per case that recorded its groups */
+  reviewersPerCase?: number | null
+}
+
+/** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */
+export type ReviewRoutedGrouping = 'split' | 'absorb' | 'merge'
+
+export interface ReviewGroupPlanRequest {
+  checkIds?: string[]
+  categories?: string[]
+  repo?: string
+  grouping?: ReviewRoutedGrouping
+  prefixTokens?: number
+  outputTokens?: number
+}
+
+export interface ReviewGroupPlanGroupDto {
+  key: string
+  checkIds: string[]
+  categories: string[]
+  routedFrom?: string[] | null
+  bypass: boolean
+  tier: string
+  route: string
+  chainFallback?: string | null
+  provider?: string | null
+  model?: string | null
+  suffixTokens: number
+  inputTokens: number
+  outputTokens: number
+  /** null when no price row prices the model: unknown, never guessed */
+  estimatedCostUsd?: number | null
+  priceSource: string
+}
+
+export interface ReviewGroupPlanDto {
+  grouping: ReviewRoutedGrouping
+  /** the effective policy's grouping */
+  effective: boolean
+  groups: ReviewGroupPlanGroupDto[]
+  /** null when any group is unpriced */
+  estimatedCostUsd?: number | null
+  pricedCostUsd: number
+  unpricedGroups: number
+  reviewers: number
+}
+
+export interface ReviewGroupPlanResponseDto {
+  repo?: string | null
+  policySource: string
+  effectiveGrouping: ReviewRoutedGrouping
+  checks: number
+  routedChecks: number
+  prefixTokens: number
+  outputTokens: number
+  transport: string
+  plans: ReviewGroupPlanDto[]
+  problems: string[]
 }
 
 export type ReviewTraceDiffChange = 'Same' | 'Changed' | 'RunOnly' | 'BaselineOnly'
@@ -152,4 +228,9 @@ export function getReviewEvalScore(evalId: string, baseline: string | null): Pro
 
 export function getReviewEvalTraceDiff(evalId: string, baseline: string): Promise<ReviewEvalTraceDiffDto> {
   return apiGet(`/review-evals/runs/${enc(evalId)}/trace-diff?baseline=${enc(baseline)}`)
+}
+
+/** GitHub #153: the projected reviewer group plan for a check set, under every routed grouping. Never calls a model. */
+export function planReviewRouting(request: ReviewGroupPlanRequest): Promise<ReviewGroupPlanResponseDto> {
+  return apiPost('/review-routing/plan', request)
 }

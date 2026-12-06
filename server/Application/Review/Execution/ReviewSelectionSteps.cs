@@ -165,24 +165,28 @@ public static class ReviewSelectionSteps
         var selected = await SelectedChecksAsync(walk, ct);
         // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
         var routes = ReviewModelRouting.ResolveAll(selected, walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value);
+        var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         if (routes.Count > 0)
         {
-            var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
             var chains = walk.Services.GetService<CompletionChain>();
             var problems = ReviewModelRouting.Problems(routes, selected, agents, chains is null ? null : new Func<string, bool>(chains.IsConfigured));
             if (problems.Count > 0)
                 return NodeResult.Fail("Reviewer model configuration error: " + string.Join("; ", problems));
         }
 
+        // GitHub #153: how routed checks are grouped (split, the default; absorb; merge) is a per-repo policy option.
+        var routedGrouping = ReviewRoutedGrouping.Parse(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.RoutedGrouping) ?? ReviewRoutedGrouping.Split;
         var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks,
-            routes);
+            routes, routedGrouping, agents.EffectiveTiers);
         var packSettings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs ?? new();
         if (packSettings.Mode == ReviewPackContextMode.UnitsPerCheck)
-            groups = ReviewGrouping.PerCheck(groups, selected);
+            groups = ReviewGrouping.PerCheck(groups, selected, routes);
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")}"
-                + (g.Route is { IsSeverity: false } route ? $", {route.Describe()}" : "") + ")"));
+                + (g.Route is { IsSeverity: false } route ? $", {route.Describe()}" : "")
+                + (g.RoutedFrom is { Count: > 0 } moved ? $", routed from {string.Join('+', moved)}" : "") + ")"))
+            + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "");
         return NodeResult.Ok(null, summary, new GroupOutput(groups)
         {
             PackMode = packSettings.Mode,

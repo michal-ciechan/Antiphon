@@ -22,16 +22,25 @@ public sealed record ReviewModelRoute(string Kind, string Name, string Source)
     [JsonIgnore]
     public bool IsSeverity => Source == SeveritySource;
 
-    /// <summary>The model part alone: two routes with the same choice share a reviewer, whatever their sources.</summary>
+    /// <summary>
+    /// GitHub #153: for a chain route, the tier whose reviewer agent answers when the chain gives no usable answer; null when
+    /// there is none (the reviewer then fails, as before).
+    /// </summary>
+    public string? Fallback { get; init; }
+
+    /// <summary>
+    /// The model part alone: two routes with the same choice share a reviewer, whatever their sources. GitHub #153: a chain's
+    /// fallback tier is part of the choice.
+    /// </summary>
     [JsonIgnore]
-    public string ChoiceKey => $"{Kind}:{Name}".ToLowerInvariant();
+    public string ChoiceKey => ($"{Kind}:{Name}" + (Fallback is null ? "" : $">{Fallback}")).ToLowerInvariant();
 
     /// <summary>What a group key carries after <c>@</c>: the tier name, else <c>chain-&lt;name&gt;</c> or <c>profile-&lt;name&gt;</c>.</summary>
     [JsonIgnore]
     public string KeySuffix => Kind == ReviewModelChoice.TierKind ? Name.ToLowerInvariant() : $"{Kind}-{Name}".ToLowerInvariant();
 
-    /// <summary><c>tier cheap from check</c>.</summary>
-    public string Describe() => $"{Kind} {Name} from {Source}";
+    /// <summary><c>tier cheap from check</c>; GitHub #153: <c>chain completions-cheap from folder, fallback tier deep</c>.</summary>
+    public string Describe() => $"{Kind} {Name} from {Source}" + (Fallback is null ? "" : $", fallback tier {Fallback}");
 
     public static ReviewModelRoute Severity(string tier) => new(ReviewModelChoice.TierKind, tier, SeveritySource);
 }
@@ -48,7 +57,7 @@ public static class ReviewModelRouting
     public static ReviewModelRoute? Resolve(ReviewCheck check, ReviewReviewerSettings? settings)
     {
         if (check.Model is { } own)
-            return new ReviewModelRoute(own.Kind, own.Name, ReviewModelRoute.CheckSource);
+            return Route(own, ReviewModelRoute.CheckSource, settings);
         if (settings is null)
             return null;
 
@@ -60,12 +69,21 @@ public static class ReviewModelRouting
             .Select(p => Choice(p.Value))
             .FirstOrDefault(c => c is not null);
         if (path is not null)
-            return new ReviewModelRoute(path.Kind, path.Name, ReviewModelRoute.FolderSource);
+            return Route(path, ReviewModelRoute.FolderSource, settings);
 
         if (settings.Categories.TryGetValue(check.Category, out var row) && Choice(row) is { } category)
-            return new ReviewModelRoute(category.Kind, category.Name, ReviewModelRoute.CategorySource);
+            return Route(category, ReviewModelRoute.CategorySource, settings);
         return null;
     }
+
+    /// <summary>GitHub #153: a chain route takes its own fallback tier, else <c>Review:Reviewers:ChainFallback</c>.</summary>
+    private static ReviewModelRoute Route(ReviewModelChoice choice, string source, ReviewReviewerSettings? settings) =>
+        new(choice.Kind, choice.Name, source)
+        {
+            Fallback = choice.Kind != ReviewModelChoice.ChainKind ? null
+                : (choice.Fallback ?? settings?.ChainFallback) is { } tier && !string.IsNullOrWhiteSpace(tier) ? tier.Trim().ToLowerInvariant()
+                : null,
+        };
 
     /// <summary>The routes of every check that has one, by check id; checks on the severity rule are left out.</summary>
     public static IReadOnlyDictionary<string, ReviewModelRoute> ResolveAll(IEnumerable<ReviewCheck> checks, ReviewReviewerSettings? settings)
@@ -104,6 +122,10 @@ public static class ReviewModelRouting
                     $"{string.Join(", ", agents.EffectiveTiers)} or add it to {ReviewAgentSettings.SectionName}:Tiers.");
             else if (route.Kind == ReviewModelChoice.ChainKind && chainConfigured is not null && !chainConfigured(route.Name))
                 problems.Add($"{where}: model chain '{route.Name}' (from {origin}) is not configured in Review:Completions:Chains.");
+            // GitHub #153: a chain's fallback tier must be a configured tier.
+            if (route.Fallback is { } fallback && !agents.IsKnownTier(fallback))
+                problems.Add($"{where}: fallback tier '{fallback}' of chain '{route.Name}' is not a configured tier; use one of " +
+                    $"{string.Join(", ", agents.EffectiveTiers)} or add it to {ReviewAgentSettings.SectionName}:Tiers.");
         }
 
         return problems;
@@ -154,7 +176,7 @@ public static class ReviewModelRouting
         if (!string.IsNullOrWhiteSpace(row.Tier))
             return ReviewModelChoice.Tier(row.Tier.Trim().ToLowerInvariant());
         if (!string.IsNullOrWhiteSpace(row.Chain))
-            return ReviewModelChoice.Chain(row.Chain.Trim());
+            return ReviewModelChoice.Chain(row.Chain.Trim()) with { Fallback = string.IsNullOrWhiteSpace(row.Fallback) ? null : row.Fallback.Trim() };
         if (!string.IsNullOrWhiteSpace(row.Profile))
             return ReviewModelChoice.Profile(Interfaces.ReviewCliProfiles.Find(row.Profile)?.Name ?? row.Profile.Trim());
         return null;

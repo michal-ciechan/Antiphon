@@ -157,11 +157,30 @@ public static partial class ReviewCheckParser
         }
 
         var keys = mapping.Children.Keys.Select(k => (k as YamlScalarNode)?.Value ?? "").ToList();
-        var unknown = keys.Where(k => !ReviewModelChoice.Kinds.Contains(k)).ToList();
+        var unknown = keys.Where(k => !ReviewModelChoice.Kinds.Contains(k) && k != ReviewModelChoice.FallbackKey).ToList();
         if (unknown.Count > 0)
         {
             errors.Add($"{source}: 'model' has unknown key(s) {string.Join(", ", unknown.Select(k => $"'{k}'"))}; {shape}.");
             return null;
+        }
+
+        // GitHub #153: a chain may name the tier whose reviewer agent answers when the chain gives no usable answer.
+        string? fallback = null;
+        if (keys.Remove(ReviewModelChoice.FallbackKey))
+        {
+            fallback = (Scalar(mapping, ReviewModelChoice.FallbackKey) ?? "").Trim().ToLowerInvariant();
+            if (!keys.SequenceEqual([ReviewModelChoice.ChainKind]))
+            {
+                errors.Add($"{source}: 'model: {{ fallback: ... }}' needs a chain; only a chain route can fall back to a tier, " +
+                    "for example model: { chain: completions-cheap, fallback: deep }.");
+                return null;
+            }
+
+            if (!ModelName().IsMatch(fallback))
+            {
+                errors.Add($"{source}: 'model: {{ fallback: ... }}' must name a tier (letters, digits, '-', '_' or '.'), not '{fallback}'.");
+                return null;
+            }
         }
 
         if (keys.Count != 1)
@@ -193,7 +212,7 @@ public static partial class ReviewCheckParser
             name = name.ToLowerInvariant();
         }
 
-        return new ReviewModelChoice(kind, name);
+        return new ReviewModelChoice(kind, name) { Fallback = fallback };
     }
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]

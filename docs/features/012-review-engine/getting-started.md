@@ -268,6 +268,10 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 |---|---|
 | `Paths:<check-folder-glob>:Tier`, `:Chain`, `:Profile` | The model for checks whose folder matches the glob. Exactly one per row. |
 | `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
+| `Paths:...:Fallback`, `Categories:...:Fallback` | GitHub #153: with `Chain` only, the tier whose reviewer answers when the chain gives no usable answer. |
+| `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
+
+`Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
@@ -788,6 +792,48 @@ usual keys, header and pack. `Cli:GroupProfiles` rows apply to a split group thr
   `reviewers: style@cheap claude-haiku (tier cheap from check), correctness claude-sonnet (tier standard from severity)`
   once any group's model was chosen or fell back. A run that uses only the severity rule keeps the
   cost line it always had.
+
+#### Routing without extra reviewers (GitHub #153)
+
+Splitting every routed category combination into reviewers of its own can raise cost instead of
+cutting it (in one A/B, routing tests, security and a few style checks to `cheap` took a PR from 2.0
+to 3.0 reviewer calls). `Review:Policy:RoutedGrouping` (also per repo under `Review:Policy:Repos`)
+chooses how routed checks are grouped:
+
+| Value | Grouping |
+|---|---|
+| `split` (default) | As above: one partition per chosen model, keys carry `@<model>`. |
+| `absorb` | A check routed to a **tier** stays in the group it would join without its route. The group runs on the most capable tier any of its checks needs, so a route can raise a group (a `deep` check lifts its group to `deep`) but never lower it below what its other checks need; a group whose checks were all routed `cheap` runs `cheap`. Keys stay the severity keys. Chain and profile routes still split. |
+| `merge` | All checks routed to the same model share one reviewer per PR (`routed@cheap`, split only by `GroupTokenBudget` into `routed-2@cheap`), instead of one per category combination. |
+
+Any other value stops startup. Each group records `routedFrom`, the categories a route moved into it;
+the group-checks summary shows `routed from tests` and names a non-default grouping.
+
+**Chain fallback.** A chain route can name a reviewer tier to fall back to when the chain gives no
+usable answer (every entry failed, or answered with something that is not a `review-findings/1`
+document for the group's checks): `model: { chain: completions-cheap, fallback: deep }` in front
+matter, `Review:Reviewers:Categories:<category>:Fallback = deep` (or a `Paths` row) beside its
+`Chain`, or `Review:Reviewers:ChainFallback = deep` for every chain route that names none. Without
+one the reviewer fails as before. The fallback reviewer is the agent of that tier on the configured
+transport; the chain's paid calls stay in the reviewer's cost. Each rejected chain answer records why
+(GitHub #151's reason), and the reviewer output stores a GitHub #104 answer trace
+(`decisionAnswers`) with each hand-off and its reason, so the run view and the cost line's escalation
+count show it. A fallback is also on the reviewer's `model` (`chainFallback`, `chainFallbackReason`)
+and summary (`chain fell back to tier deep (...)`). A `Fallback` without a `Chain`, or a fallback that
+is not a configured tier, stops startup or fails group-checks, naming the key or check.
+
+**Per-group record.** The fan-out stores one record per group: key, check count, `routedFrom`,
+route, the resolved model, the model its usage recorded, its cost, its status and any chain fallback.
+Eval scores (`GET /api/review-evals/runs/{evalId}`) carry these per case as `groups`, and
+`reviewersPerCase` over the eval.
+
+**Group plan before deploying.** `POST /api/review-routing/plan` (the **Reviewer routing** page,
+`/reviews/routing`, linked from the runs list) projects the reviewer groups of the instance catalogue,
+or of the `checkIds` or `categories` given, under each grouping, with each group's provider, model and
+estimated cost from the GitHub #152 price table. The estimate is the shared prefix (default
+`Review:Policy:PackDiffTokenBudget`) plus the group's check suffix in, and 2,000 tokens out, at the
+price row's rates; a model with no price row (and any delegation reviewer) shows as unknown. It
+never calls a model.
 
 ### 5.2 Decisions and completions
 

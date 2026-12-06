@@ -302,6 +302,13 @@ public sealed class ReviewEvalService(
             .Select(g => new { RunId = g.Key, Saved = g.Sum(n => n.CacheSavedUsd) })
             .ToDictionaryAsync(g => g.RunId, g => g.Saved, ct);
 
+        // GitHub #153: each run's reviewer groups as its latest fan-out recorded them.
+        var fanOuts = (await db.ReviewNodeExecutions.AsNoTracking()
+                .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.FanOut && n.ItemKey == null && n.OutputJson != null)
+                .ToListAsync(ct))
+            .GroupBy(n => n.RunId)
+            .ToDictionary(g => g.Key, g => ReviewWalk.Output<FanOutOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Groups);
+
         var cases = LoadSuite(suite);
         var scores = new List<ReviewEvalCaseScore>();
         foreach (var c in cases)
@@ -327,11 +334,16 @@ public sealed class ReviewEvalService(
                 };
             }
 
-            scores.Add(ReviewEvals.Score(c, state));
+            scores.Add(ReviewEvals.Score(c, state) with { Groups = runId != Guid.Empty ? fanOuts.GetValueOrDefault(runId) : null });
         }
 
         // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).
-        return ReviewEvals.Summarise(evalId, suite, scores) with { CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, runIds, ct) };
+        var grouped = scores.Where(s => s.Groups is not null).ToList();
+        return ReviewEvals.Summarise(evalId, suite, scores) with
+        {
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, runIds, ct),
+            ReviewersPerCase = grouped.Count == 0 ? null : grouped.Average(s => s.Groups!.Count),
+        };
     }
 
     private IReadOnlyList<ReviewEvalCase> LoadSuite(string suite)

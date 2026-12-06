@@ -27,6 +27,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
+        RoutedGrouping(problems, root, options.RoutedGrouping);
         Size(problems, root, options.LargeSizes, options.SizeExclude);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
@@ -35,6 +36,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+            RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
@@ -59,6 +61,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{prefix}:FactsDropBelow must be between 0 and 1.");
         if (worth is { } w && (double.IsNaN(w) || w is < 0 or > 1))
             problems.Add($"{prefix}:WorthSummaryBelow must be between 0 and 1.");
+    }
+
+    /// <summary>GitHub #153: RoutedGrouping is split, absorb or merge; null (a repo that leaves it unset) passes.</summary>
+    private static void RoutedGrouping(List<string> problems, string prefix, string? value)
+    {
+        if (value is not null && ReviewRoutedGrouping.Parse(value) is null)
+            problems.Add($"{prefix}:RoutedGrouping '{value}' is not {string.Join(", ", ReviewRoutedGrouping.All)}.");
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>

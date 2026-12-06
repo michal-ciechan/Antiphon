@@ -223,6 +223,7 @@ export function ReviewRunsPage() {
           <FakeDataSwitch />
           {isLiveReview() && <>
             <Button component={Link} to="/reviews/repos" size="xs" variant="default">Repos</Button>
+            <Button component={Link} to="/reviews/routing" size="xs" variant="default">Reviewer routing</Button>
             <Button component={Link} to="/reviews/settings" size="xs" variant="default">My review settings</Button>
           </>}
           <Button size="xs" variant="default" onClick={() => setExtensionsOpen(true)}>Extensions</Button>

@@ -430,6 +430,11 @@ internal sealed record ReviewRunUsage(
             .Append(" from ").Append(ReviewSummaryRenderer.Literal(model.Source));
         if (model.Fallback is not null)
             text.Append(", fell back ").Append(ReviewSummaryRenderer.Literal(model.Fallback));
+        // GitHub #153: the categories a route moved into the group, and a chain that fell back to a reviewer tier.
+        if (model.RoutedFrom is { Count: > 0 } moved)
+            text.Append(", routed from ").Append(ReviewSummaryRenderer.Literal(string.Join('+', moved)));
+        if (model.ChainFallback is not null)
+            text.Append(", chain fell back to ").Append(ReviewSummaryRenderer.Literal(model.ChainFallback));
         return text.Append(')').ToString();
     }
 

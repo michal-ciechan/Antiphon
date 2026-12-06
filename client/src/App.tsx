@@ -81,6 +81,9 @@ const ReviewQueuePage = lazy(() =>
 const ReviewEvalPage = lazy(() =>
   import('./features/review/evals/ReviewEvalPage').then((m) => ({ default: m.ReviewEvalPage })),
 )
+const ReviewRoutingPage = lazy(() =>
+  import('./features/review/evals/ReviewRoutingPage').then((m) => ({ default: m.ReviewRoutingPage })),
+)
 
 const ByoaKeysPage = lazy(() =>
   import('./features/byoa/ByoaKeysPage').then((m) => ({ default: m.ByoaKeysPage })),
@@ -236,6 +239,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review eval error">
                       <SuspenseBoundary variant="page">
                         <ReviewEvalPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/routing"
+                  element={
+                    <ErrorBoundary fallbackTitle="Reviewer routing error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewRoutingPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

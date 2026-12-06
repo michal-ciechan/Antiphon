@@ -141,6 +141,21 @@ public static class ReviewRunEndpoints
             return Results.Ok(service.ComparePacks(request));
         }).AllowRepositoryReview();
 
+        // GitHub #153: the projected reviewer group plan (groups, models, estimated cost) for a check set and policy, under each
+        // routed grouping, so the cost of a routing change is visible before it is deployed. Never calls a model.
+        review.MapPost("/api/review-routing/plan", (ReviewGroupPlanRequest? request, HttpContext http,
+            Antiphon.Server.Application.Review.Checks.ReviewCheckCatalogue catalogue, IOptions<ReviewPolicySettings> policy,
+            IOptions<ReviewReviewerSettings> reviewers, IOptions<ReviewAgentSettings> agents, IOptions<ReviewSettings> settings,
+            IOptions<ReviewCompletionSettings> completions, IOptions<ReviewContextSelectionSettings> context, ReviewReadScope reads, ReviewViewer viewer) =>
+        {
+            RequireInstance(reads, viewer, "Reviewer routing plans");
+            http.Response.Headers.CacheControl = "no-store";
+            var set = catalogue.LoadLocal();
+            var plan = ReviewGroupPlanner.Plan(set.Checks, request ?? new ReviewGroupPlanRequest(), policy.Value, reviewers.Value, agents.Value,
+                settings.Value.Providers, completions.Value, context.Value.Packs.Mode == ReviewPackContextMode.UnitsPerCheck);
+            return Results.Ok(plan with { Problems = [.. set.Problems, .. plan.Problems] });
+        }).AllowRepositoryReview();
+
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,
                 CancellationToken ct) =>

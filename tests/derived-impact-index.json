@@ -3303,6 +3303,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewWalk.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "ReviewTranscriptTraceApiTests"
+      ],
+      "owedClasses": [
+        "ReviewTranscriptTraceApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/AgentControlService.cs",
       "classes": 33,
       "reason": "cap",
@@ -8675,18 +8687,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "ReviewModelRoutingTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSourceWatcherTests",
         "ReviewTraceSessionSpansTests",
         "ReviewWorkflowOverlayTests",
         "ByoaBearerAndHistoryTests",
         "ClaudeCliLiveTests",
-        "ReviewArtifactPrunerTests",
-        "ReviewModelCacheApiTests"
+        "ReviewArtifactPrunerTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -8707,6 +8719,7 @@
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
         "ReviewReviewerInstructionsTests",
+        "ReviewRoutedGroupingTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewSourceWatcherTests",
@@ -10893,9 +10906,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "ByoaKeyApiTests",
         "ReviewSummaryDetailsTests",
@@ -10933,6 +10946,7 @@
         "ReviewPromptExecutionApiTests",
         "ReviewPromptInputTests",
         "ReviewRoundsPolicyTests",
+        "ReviewRoutedGroupingTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
@@ -18796,9 +18810,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 679,
+      "classes": 680,
       "reason": "cap",
-      "owed": 654,
+      "owed": 655,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -19303,6 +19317,7 @@
         "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewReadScopeTests",
+        "ReviewRoutedGroupingTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSourceConversionTests",
@@ -25518,6 +25533,7 @@
         "ReviewModelRoutingTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSourceConversionTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -25547,6 +25563,7 @@
         "ReviewModelCacheTests",
         "ReviewModelRoutingTests",
         "ReviewPromptNodeTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSourceConversionTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -25788,6 +25805,7 @@
         "ReviewModelRoutingTests",
         "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
@@ -26203,7 +26221,8 @@
     {
       "path": "server/Application/Review/ChainReviewAgentRunner.cs",
       "classes": [
-        "ReviewModelRoutingTests"
+        "ReviewModelRoutingTests",
+        "ReviewRoutedGroupingTests"
       ]
     },
     {
@@ -26212,6 +26231,7 @@
         "ReviewCheckLayersTests",
         "ReviewModelRoutingTests",
         "ReviewRoundsPolicyTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSourceConversionTests"
       ]
     },
@@ -26230,7 +26250,8 @@
       "classes": [
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
-        "ReviewModelRoutingTests"
+        "ReviewModelRoutingTests",
+        "ReviewRoutedGroupingTests"
       ]
     },
     {
@@ -26301,6 +26322,7 @@
         "ReviewModelCacheTests",
         "ReviewModelRoutingTests",
         "ReviewPromptNodeTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSourceConversionTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -26415,6 +26437,7 @@
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
+        "ReviewRoutedGroupingTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
@@ -26429,7 +26452,8 @@
       "classes": [
         "ReviewCostSummaryTests",
         "ReviewModelPricingTests",
-        "ReviewModelRoutingTests"
+        "ReviewModelRoutingTests",
+        "ReviewRoutedGroupingTests"
       ]
     },
     {
@@ -26481,6 +26505,7 @@
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTraceExportApiTests",
@@ -26488,7 +26513,6 @@
         "ReviewTraceOtlpExporterTests",
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
-        "ReviewTranscriptTraceApiTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests"
       ]
@@ -26718,11 +26742,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewGroupPlan.cs",
+      "classes": [
+        "ReviewRoutedGroupingTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewGrouping.cs",
       "classes": [
         "ReviewCheckLayersTests",
         "ReviewModelRoutingTests",
         "ReviewRoundsPolicyTests",
+        "ReviewRoutedGroupingTests",
         "ReviewWorkflowApiTests"
       ]
     },
@@ -26771,7 +26802,8 @@
     {
       "path": "server/Application/Review/ReviewModelRouting.cs",
       "classes": [
-        "ReviewModelRoutingTests"
+        "ReviewModelRoutingTests",
+        "ReviewRoutedGroupingTests"
       ]
     },
     {
@@ -26797,6 +26829,7 @@
         "ReviewApprovalRationaleTests",
         "ReviewCostSummaryTests",
         "ReviewFileConventionsTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSizeTests",
         "ReviewVerificationTests"
       ]
@@ -34019,6 +34052,7 @@
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
         "ReviewPackDispatchApiTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
@@ -34189,6 +34223,7 @@
         "ReviewPromptNodeTests",
         "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
+        "ReviewRoutedGroupingTests",
         "ReviewSarifTests",
         "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
@@ -34222,13 +34257,15 @@
     {
       "path": "server/Application/Settings/ReviewProviderPriceSettings.cs",
       "classes": [
-        "ReviewModelPricingTests"
+        "ReviewModelPricingTests",
+        "ReviewRoutedGroupingTests"
       ]
     },
     {
       "path": "server/Application/Settings/ReviewReviewerSettings.cs",
       "classes": [
-        "ReviewModelRoutingTests"
+        "ReviewModelRoutingTests",
+        "ReviewRoutedGroupingTests"
       ]
     },
     {

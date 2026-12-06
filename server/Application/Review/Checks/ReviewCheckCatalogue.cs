@@ -70,6 +70,19 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     }
 
     /// <summary>
+    /// GitHub #153: the catalogue without a repo: the seeds (as <see cref="LoadAsync"/> includes them) and the instance checks,
+    /// layered. External sources and repo checks need a code host and are left out. Used to plan reviewer groups.
+    /// </summary>
+    public ReviewCheckSet LoadLocal()
+    {
+        var problems = new List<string>();
+        var instance = LoadInstance(problems);
+        var seeds = settings.Value.IncludeSeeds || instance.Count == 0 ? LoadSeeds(problems) : [];
+        var (checks, sources) = Layer(seeds, instance, []);
+        return new ReviewCheckSet(checks, sources, problems);
+    }
+
+    /// <summary>
     /// GitHub #119: marks each check a source declares in <c>Outputs:Checks</c> with the source and its pin, and with the
     /// upstream commit while the watcher reports the source as moved.
     /// </summary>

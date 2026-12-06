@@ -112,6 +112,12 @@ public sealed record ReviewEvalCaseScore(
 
     /// <summary>GitHub #118: what the run's model-cache hits saved; <see cref="CostUsd"/> is what it spent.</summary>
     public decimal SavedUsd { get; init; }
+
+    /// <summary>
+    /// GitHub #153: the run's reviewer groups as its fan-out recorded them (routed-from categories, route, resolved and used model,
+    /// cost, chain fallback); null when the run recorded none (older runs, or no reviewers yet).
+    /// </summary>
+    public IReadOnlyList<Execution.ReviewGroupRecord>? Groups { get; init; }
 }
 
 public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
@@ -134,6 +140,12 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #136: the eval's model-cache misses by reason (<c>38 misses: 30 pack.suffix, 8 cli.version</c>).</summary>
     public Cache.ReviewEvalCacheMisses? CacheMisses { get; init; }
+
+    /// <summary>
+    /// GitHub #153: reviewer groups per case with a recorded fan-out (the A/B figure for a routing change: 2.0 vs 3.0 per PR);
+    /// null when no case recorded its groups.
+    /// </summary>
+    public double? ReviewersPerCase { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>

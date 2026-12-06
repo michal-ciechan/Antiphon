@@ -48,6 +48,21 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           improved: {r}
         </Text>
       ))}
+      {/* GitHub #153: each reviewer group, its routed-from categories, model and cost */}
+      {score.groups && score.groups.length > 0 && (
+        <Stack gap={0} data-testid="eval-case-groups">
+          <Text size="xs" c="dimmed">
+            {score.groups.length} {score.groups.length === 1 ? 'reviewer' : 'reviewers'}
+          </Text>
+          {score.groups.map((g) => (
+            <Text key={g.key} size="xs" c="dimmed" ff="monospace" title={g.route}>
+              {g.key} · {g.usedModel ?? g.resolvedModel ?? '—'} · {fmtCost(g.costUsd)}
+              {g.routedFrom && g.routedFrom.length > 0 ? ` · routed from ${g.routedFrom.join('+')}` : ''}
+              {g.chainFallback ? ` · fell back to ${g.chainFallback}` : ''}
+            </Text>
+          ))}
+        </Stack>
+      )}
     </Stack>
   )
 }
@@ -113,6 +128,7 @@ export function ReviewEvalPage() {
             <Text size="xs" c="dimmed">
               {data.suite}: {data.passed} passed · {data.failed} failed · {data.pending} pending · recall {pct(data.recall)} · noise{' '}
               {data.noise} · {fmtCost(data.costUsd)}
+              {data.reviewersPerCase != null ? ` · ${data.reviewersPerCase.toFixed(1)} reviewers per case` : ''}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (
