@@ -685,6 +685,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ITranscriptPromptSpanStore, TranscriptPromptSpanStore>();
         builder.Services.AddScoped<IHostCleanupStore, HostCleanupStore>();
         builder.Services.AddScoped<HostCleanupService>();
+        builder.Services.AddScoped<IHostCleanupAttentionStore, HostCleanupAttentionStore>();
         builder.Services.AddScoped<IRowLocks, EfRowLocks>();
         builder.Services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
