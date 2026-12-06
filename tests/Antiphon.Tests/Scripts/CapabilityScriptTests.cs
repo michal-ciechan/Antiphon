@@ -482,6 +482,52 @@ public sealed class CapabilityScriptTests
     }
 
     [Test]
+    [Arguments(-10, false)]
+    [Arguments(10, true)]
+    public void Revoke_confirmation_uses_persisted_state_with_clock_skew(int clientMinutesAhead, bool persistedRevocation)
+    {
+        using var fixture = new AdminCliFixture();
+        const string name = "script-cap";
+        var clientNow = DateTimeOffset.UtcNow;
+        var serverNow = clientNow.AddMinutes(-clientMinutesAhead);
+        var active = JsonNode.Parse(Metadata(name, fixture.Root))!.AsObject();
+        active["createdAt"] = serverNow.AddDays(-2);
+        var receipt = active.DeepClone().AsObject();
+        receipt["revokedAt"] = persistedRevocation ? serverNow : serverNow.AddMinutes(-10);
+        var posted = false;
+        var http = new RecordingOperatorHttp(call =>
+        {
+            if (call.Method == "POST")
+            {
+                posted = true;
+                return new(200, receipt.ToJsonString());
+            }
+            return new(200, (posted && persistedRevocation ? receipt : active).ToJsonString());
+        });
+
+        var result = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
+
+        fixture.AssertSafeOutput(result);
+        result.Exit.ShouldBe(persistedRevocation ? 0 : 1, "the persisted grant state decides confirmation despite clock skew");
+        if (persistedRevocation)
+        {
+            result.Output.Trim().ShouldBe("Revoked capability 'script-cap'");
+            result.Error.ShouldBeEmpty();
+        }
+        else
+        {
+            result.Output.ShouldBeEmpty();
+            result.Error.ShouldContain("could not confirm", Case.Insensitive);
+            result.Error.ShouldContain("may still be active", Case.Insensitive);
+            result.Error.ShouldContain("capability list");
+        }
+        http.Calls.Select(call => (call.Method, call.Path)).ShouldBe([
+            ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"), ("GET", Collection + "/" + Id),
+        ]);
+        http.Calls[2].Headers.ShouldBeEmpty();
+    }
+
+    [Test]
     public void Issue_refuses_a_returned_root_containing_the_bearer()
     {
         using var fixture = new AdminCliFixture();
@@ -592,19 +638,72 @@ public sealed class CapabilityScriptTests
     }
 
     [Test]
-    public async Task Rotate_waits_for_issue_to_publish_and_installs_the_newer_bearer()
+    public async Task Pending_issue_does_not_hold_the_lock_for_a_different_destination()
+    {
+        using var fixture = new AdminCliFixture();
+        var firstBearer = NewCanary();
+        var secondBearer = NewCanary();
+        var firstRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondContended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseIssue = new ManualResetEventSlim();
+        var firstHttp = new RecordingOperatorHttp(_ =>
+        {
+            firstRequest.TrySetResult();
+            if (!releaseIssue.Wait(TimeSpan.FromSeconds(5)))
+                throw new System.TimeoutException("test must release the first issue response");
+            return new(201, Issued(firstBearer, "first-cap", fixture.Root)) { Location = Collection + "/" + Id };
+        });
+        var secondHttp = new RecordingOperatorHttp(_ => new(201, Issued(secondBearer, "second-cap", fixture.Root, OtherId))
+            { Location = Collection + "/" + OtherId });
+        var first = Task.Run(() => Run(firstHttp, fixture.Store, fixture.OperatorPath, _ => [1],
+            "issue", "--name", "first-cap", "--roots", fixture.Root));
+        Task<BoardCommandRun.Result>? second = null;
+        try
+        {
+            await firstRequest.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var files = new ContentionObservingFileSystem(() => secondContended.TrySetResult());
+            second = Task.Run(() => BoardCommandRun.Run(host => CapabilityCli.Run(
+                CapabilityCliOptions.Parse(["issue", "--name", "second-cap", "--roots", fixture.Root], BoardCommandRun.Api, fixture.Store),
+                host, files, secondHttp.Transport, fixture.OperatorPath, _ => [2])));
+            var finished = await Task.WhenAny(second, secondContended.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            finished.ShouldBeSameAs(second, "a pending issue must not hold the destination lock for a different grant");
+            second.Result.Exit.ShouldBe(0);
+            File.ReadAllBytes(Path.Combine(fixture.Store, "second-cap.dpapi")).ShouldBe(new byte[] { 2 });
+            first.IsCompleted.ShouldBeFalse("the second grant must publish while the first response is held");
+        }
+        finally
+        {
+            releaseIssue.Set();
+            await first;
+            if (second is not null) await second;
+        }
+
+        fixture.AssertSafeOutput(first.Result, firstBearer, secondBearer);
+        fixture.AssertSafeOutput(second!.Result, firstBearer, secondBearer);
+        first.Result.Exit.ShouldBe(0);
+        File.ReadAllBytes(Path.Combine(fixture.Store, "first-cap.dpapi")).ShouldBe(new byte[] { 1 });
+        secondHttp.Calls.Single().Method.ShouldBe("POST");
+    }
+
+    [Test]
+    public Task Rotate_waits_for_issue_to_publish_and_installs_the_newer_bearer() => AssertRotationWaitsForIssueAsync(byName: false);
+
+    [Test]
+    public Task Rotate_by_name_waits_for_pending_issue_before_lookup() => AssertRotationWaitsForIssueAsync(byName: true);
+
+    private static async Task AssertRotationWaitsForIssueAsync(bool byName)
     {
         using var fixture = new AdminCliFixture();
         const string name = "script-cap";
         var issued = NewCanary();
         var rotated = NewCanary();
         var blob = Path.Combine(fixture.Store, name + ".dpapi");
-        var issueCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var issuePending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var rotateContended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseIssue = new ManualResetEventSlim();
         var issueHttp = new RecordingOperatorHttp(_ =>
         {
-            issueCommitted.TrySetResult();
+            issuePending.TrySetResult();
             if (!releaseIssue.Wait(TimeSpan.FromSeconds(5)))
                 throw new System.TimeoutException("test must release the issue response");
             return new(201, Issued(issued, name, fixture.Root)) { Location = Collection + "/" + Id };
@@ -612,7 +711,8 @@ public sealed class CapabilityScriptTests
         var issuePublishedBeforeRotate = false;
         var rotateHttp = new RecordingOperatorHttp(call =>
         {
-            if (call.Method == "GET") return new(200, Metadata(name, fixture.Root));
+            if (call.Method == "GET")
+                return new(200, byName ? (File.Exists(blob) ? ActiveGrant(name, fixture.Root) : "[]") : Metadata(name, fixture.Root));
             issuePublishedBeforeRotate = File.Exists(blob) && File.ReadAllBytes(blob).SequenceEqual(new byte[] { 1 });
             return new(200, Issued(rotated, name, fixture.Root));
         });
@@ -624,10 +724,11 @@ public sealed class CapabilityScriptTests
         Task<BoardCommandRun.Result>? rotate = null;
         try
         {
-            await issueCommitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await issuePending.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var files = new ContentionObservingFileSystem(() => rotateContended.TrySetResult());
+            string[] args = byName ? ["rotate", "--name", "SCRIPT-CAP"] : ["rotate", "--id", Id];
             rotate = Task.Run(() => BoardCommandRun.Run(host => CapabilityCli.Run(
-                CapabilityCliOptions.Parse(["rotate", "--id", Id], BoardCommandRun.Api, Path.Combine(fixture.Store, ".")),
+                CapabilityCliOptions.Parse(args, BoardCommandRun.Api, Path.Combine(fixture.Store, ".")),
                 host, files, rotateHttp.Transport, fixture.OperatorPath, bytes =>
                 {
                     (Encoding.ASCII.GetString(bytes) == rotated).ShouldBeTrue("rotate must protect the replacement bearer");
@@ -646,7 +747,7 @@ public sealed class CapabilityScriptTests
         fixture.AssertSafeOutput(issue.Result, issued, rotated);
         fixture.AssertSafeOutput(rotate!.Result, issued, rotated);
         issue.Result.Exit.ShouldBe(0);
-        rotate.Result.Exit.ShouldBe(0);
+        rotate.Result.Exit.ShouldBe(0, rotate.Result.Error);
         File.ReadAllBytes(blob).ShouldBe(new byte[] { 2 }, "the replacement bearer must remain installed after issue returns");
         rotateContended.Task.IsCompletedSuccessfully.ShouldBeTrue("rotation must wait while the issue response is held");
         issuePublishedBeforeRotate.ShouldBeTrue("rotation must post only after issuance publishes its bearer");
@@ -834,8 +935,8 @@ public sealed class CapabilityScriptTests
         BoardCommandRun.Run(host => CapabilityCli.Run(CapabilityCliOptions.Parse(args, BoardCommandRun.Api, store), host,
             new System.IO.Abstractions.FileSystem(), http.Transport, operatorPath, protect));
 
-    private static string Issued(string token, string name, string root) => $$"""
-        {"id":"{{Id}}","name":"{{name}}",
+    private static string Issued(string token, string name, string root, string id = Id) => $$"""
+        {"id":"{{id}}","name":"{{name}}",
          "roots":["{{root.Replace("\\", "\\\\")}}"],"boardId":null,"projectId":null,
          "token":"{{token}}","storePath":"C:\\\\hint\\\\{{name}}.dpapi",
          "createdAt":"2026-09-05T00:00:00Z","lastUsedAt":null,"rotatedAt":null,"revokedAt":null}
