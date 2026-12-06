@@ -44,7 +44,7 @@ Inspected base `acc6d847bc9fb795b4782db5bb3e72252ea043e4`.
 
 ## Tests to write first
 
-Use the real Verify step and `CompletionChain` with the in-process `ScriptedCodeHost` and `ScriptedCompletions` already used by `VerifyWorld`. Use the default workflow and collated major-severity `C1` at `Lease.cs:2`. For the one-finding fixtures pin run ID `11111111-1111-1111-1111-111111111111`, iteration `1`, the default facts threshold `0.5`, and chain `completions-cheap`. Use provider aliases `cheap` (entry 0, Http, `cheap-resolved`) and `strong` (entry 1, Seat, `strong-resolved`). They return respectively `(1200, 80, 0.0042m, actual)` and `(900, 60, 0.003m, api-equivalent)` for (input tokens, output tokens, cost, basis). Assert actual invocation order at the model seam, independent of persisted trace observations. Keep each method one TUnit result.
+Use the real Verify step and `CompletionChain` with the in-process `ScriptedCodeHost` and `ScriptedCompletions` already used by `VerifyWorld`. Use the default workflow and collated major-severity `C1` at `Lease.cs:2`. For the one-finding fixtures pin run ID `11111111-1111-1111-1111-111111111111`, iteration `1`, the default facts threshold `0.5`, and chain `completions-cheap`. Use provider aliases `cheap` (entry 0, Http, `cheap-resolved`) and `strong` (entry 1, Seat, `strong-resolved`). They return respectively `(1200, 80, 0.0042m, actual)` and `(900, 60, 0.003m, api-equivalent)` for (input tokens, output tokens, cost, basis). Assert actual invocation order at the model seam, independent of persisted trace observations. TestDesign expanded these four methods with independently reported TUnit variants.
 
 The accepted fallback fixture, with LF line breaks, is:
 
@@ -64,8 +64,8 @@ reason: material if true
 
 | Case and method | Fixture and assertions | Expected at base |
 |---|---|---|
-| V-1 `Malformed_verifier_response_falls_back_with_both_calls_accounted` | First pass bare prose, then separately the rejected forms from the response-admission table using a fresh world for each. `strong` returns the fixture above. Expect `C1` dropped, `Verified=true`, matching assessments/reasons, no degradation, exactly two invocations and two persisted `decisionCalls` in order (`SchemaFailure`, `ok`). Assert winning provider/transport/model, each cost basis and timing metadata, totals `2100/140/0.0072m`, and no third call. Round-trip the result via `NodeDecisionFields.StoredOutput` and `ReadCalls`. | The first scenario's fallback call is absent and the verdict remains unverified. This is the single required red execution. |
-| V-2 `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend` | First return the same prose. Second return matching ABF header and response ID with `=== answer facts_c1\nvalue:` and EOF. Exercise continuing and stop policy. Require the specific exhaustion reason, retained `C1`, no assessments or drops, `Verified=false`, and `unverified` decision. Assert two `SchemaFailure` traces including on stop without context, combined usage once and no winning verifier. For continue assert the degraded result consumed as `FailedContinued`; for stop assert `NodeResultKind.Failed`. Verify executor mapping by inspection of its existing result handling. | Only the first provider ran. The specific terminal reason, two failed trace entries, and complete spend assertions fail. Run V-2 in green with V-1 under the single-witness policy. |
+| V-1 `Malformed_verifier_response_falls_back_with_both_calls_accounted` | First pass bare prose, then separately the rejected forms from the response-admission table using a fresh world for each. `strong` returns the fixture above. Expect `C1` dropped, `Verified=true`, matching assessments/reasons, no degradation, exactly two invocations and two persisted `decisionCalls` in order (`SchemaFailure`, `ok`). Assert winning provider/transport/model, each cost basis and timing metadata, totals `2100/140/0.0072m`, and no third call. Round-trip the result via `NodeDecisionFields.StoredOutput` and `ReadCalls`. | The first scenario's fallback call is absent and the verdict remains unverified. Every rejected payload has its own expected-red verdict assertion. |
+| V-2 `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend` | First return the same prose. Second return matching ABF header and response ID with `=== answer facts_c1\nvalue:` and EOF. Exercise continuing and stop policy. Require the specific exhaustion reason, retained `C1`, no assessments or drops, `Verified=false`, and `unverified` decision. Assert two `SchemaFailure` traces including on stop without context, combined usage once and no winning verifier. For continue assert the degraded result consumed as `FailedContinued`; for stop assert `NodeResultKind.Failed`. Verify executor mapping by inspection of its existing result handling. | Only the first provider ran. The specific terminal reason, two failed trace entries, and complete spend assertions fail. Both authored policy variants first run at the predecessor and then in CP-1 with V-1. |
 | V-3 `Readable_verifier_response_preserves_verdict_and_single_call` | Return the accepted fixture from `cheap` and make `strong` fail the test if invoked. Pin serialized `VerifyOutput`, summary, degradation, winner and usage against the base with fixed inputs. Include separate fresh fixture cases for a truncated tail after a complete facts score, explicit `refused: true` with a reason, and a valid C1 pair with C2 omitted. Confirm the existing kept, dropped, summary-only and unverified outcomes through this test and the existing class roster. | Green compatibility witness. |
 | V-4 `Verifier_completion_request_and_cache_key_match_baseline` | Capture the actual request on the base using the fixed identity, context/diff and fake provider options. Freeze the base UTF-8 request material and SHA-256 key from `ReviewModelCacheKey.Completion` and `Hash` before editing production. Assert the same bytes/key for the first provider after the change, the same request bytes supplied to the fallback, and its independently keyed provider material. Pin the baseline key in test data, rather than recomputing the expected hash from the post-edit request. | First-provider parity is green at base. Fallback request parity is exercised after V-1 makes that call reachable. |
 
@@ -73,33 +73,28 @@ Require the intended product assertion on red in a fresh TRX. Inspect the run tr
 
 ### Checkpoints
 
-Portable server Review Unit lane. Both placement GETs returned 200. The effective global default resolves to an eligible Linux runner, with no kind overrides. Re-read placement at dispatch and omit `--runner` and `--platform`. The single direct class has 26 source methods expanding to 42 results at base, plus four planned methods. Exact namespace/class segments need no OR. The intended class and method names have no suffix collisions in the source roster.
+Portable server Review Unit lane. Re-read effective placement at dispatch and omit `--runner` and `--platform` when the eligible Linux default remains in effect. The existing 26 methods expand to 42 results. Four added methods expand to 24 more results. Each parameterized payload or policy has its own TRX result, so an early failure cannot mask another payload.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2298-verifier-green/` | portable-review-verifier | `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/*` | V-1, V-2, V-3, V-4 | 46 passed, 0 failed or skipped | 46 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2298-verifier-green/` | portable-review-verifier | `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/*` | V-1, V-2, V-3, V-4, R-1, R-2, R-3, R-4 | 66 passed, 0 failed or skipped | 66 | 25 |
 
-Commit and push tests before red and the fix before green. Bind each run to its committed HEAD. Use an isolated single-row invocation for the exact V-1 red method and inspect its fresh TRX before editing production. For green use the checkpoint plan launcher with CP-1 and wait through exit 75 until terminal. If the plan launcher receives HTTP 422 before execution, record the refusal and run the same selection through the supported single-row command. The row takes the same host build slot, and a slot timeout is a row not run. Keep the unedited CHECKPOINT lines, exact SHAs and method identities.
+totalTimeoutMinutes: 60
+
+The predecessor red is already recorded below. Commit and push the production fix before CP-1. Bind CP-1 to its committed HEAD, wait through exit 75 until terminal, and retain the unedited checkpoint line, fresh TRX, and exact method identities. The importer derives a 75-minute row default from the 25-minute estimate and emits an advisory. The commands below set the actual row deadline to 25 minutes. If the plan launcher receives the known current-assignment HTTP 422 before execution, record it and use the equivalent single row. A slot timeout means the row was not run.
 
 ```sh
-scripts/antiphon checkpoints row --name CP-1-red --project tests/Antiphon.Tests \
-  --output-path bin-c2298-verifier-red/ \
-  --filter '/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/Malformed_verifier_response_falls_back_with_both_calls_accounted' \
-  --min-executed 1 --expect Malformed_verifier_response_falls_back_with_both_calls_accounted \
-  --results-root .antiphon/checkpoints/c2298-red --row-timeout 20m --slot-wait-minutes 10 \
-  --expected-source-sha "$(git rev-parse HEAD)"
-
 scripts/antiphon checkpoints run \
   --plan docs/superpowers/plans/2026-12-06-card-2298-verifier-malformed-fallback-plan.md \
-  --rows CP-1 --row-timeout 20m --results-root .antiphon/checkpoints/c2298-plan \
+  --rows CP-1 --row-timeout 25m --results-root .antiphon/checkpoints/c2298-plan \
   --expected-source-sha "$(git rev-parse HEAD)"
 
-# Green after a plan launcher HTTP 422
+# After a plan launcher HTTP 422
 scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests \
   --output-path bin-c2298-verifier-green/ \
   --filter '/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/*' \
-  --min-executed 46 --expect ReviewVerifyUnitsTests \
-  --results-root .antiphon/checkpoints/c2298-green --row-timeout 20m --slot-wait-minutes 10 \
+  --min-executed 66 --expect 'Malformed_verifier_response_falls_back_with_both_calls_accounted,Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend,Readable_verifier_response_preserves_verdict_and_single_call,Verifier_completion_request_and_cache_key_match_baseline' \
+  --results-root .antiphon/checkpoints/c2298-green --row-timeout 25m --slot-wait-minutes 10 \
   --expected-source-sha "$(git rev-parse HEAD)"
 ```
 
@@ -117,7 +112,7 @@ These requested guard rows belong to the repository invariant qualification lane
 
 ## Performance budget
 
-One server Review Unit selection and one exact-method red within it. `Antiphon.Tests` builds against the existing `Antiphon.Server` reference and the repository's existing runner, test support and tool dependencies. The change adds no project edges. Other server consumers and the repository invariants remain on the ordinary rc qualification path. [Performance standards](../../testing-and-build.md#performance-standards)
+One server Review Unit selection for Code. The original phase estimates below predate TestDesign. Use its measured predecessor and parity receipts for the finalized CP-1 budget. `Antiphon.Tests` builds against the existing `Antiphon.Server` reference and the repository's existing runner, test support and tool dependencies. The change adds no project edges. Other server consumers and the repository invariants remain on the ordinary rc qualification path. [Performance standards](../../testing-and-build.md#performance-standards)
 
 | Phase | Provisional budget and ownership |
 |---|---|
@@ -126,7 +121,7 @@ One server Review Unit selection and one exact-method red within it. `Antiphon.T
 | External calls and limits | Zero real model, HTTP, DB, Git CLI, shell or review-session starts in the new methods. Record the in-process provider/context fake spans when collecting phase timing. Retain filesystem and test runner costs in their proper phases. No new per-test sleep or timeout. Model result, cache-key material and timestamps are deterministic test inputs. |
 | Batch and elapsed run | About 10 min per red and green checkpoint, 20 min combined active machine work across separate committed source tips, plus slot waits. Provisional `20m` per-row override is about 2x the 10 min estimate and currently covers the checkpoint's build/test deadline. Report actual separately from estimates. |
 
-The Nov. 24-30 Linux mixed-load census has 105 `Antiphon.Tests` builds (median 507 s, p90 784 s) and small-row startup and execution medians of 12 s and 9 s. Its historical build sources vary. Its separately pinned desktop scratch build used `14f6931eb`. CARD-2082 offers older Linux checkout-guard timings for lane, fixture cleanup and selection. These are proxies. No comparable CP-1 or per-method p95 was measured during Plan. Retain the two authorized receipts and use up to five comparable observations as they become available through scheduled runs under CARD-2298. Avoid extra ordinary reruns for measurement. Record pinned source SHA, platform, host/load, exact class/method group, build/slot/runner timing and UTC run identity in ignored checkpoint receipts and phase records under `.antiphon/checkpoints/`. Use fresh TRX durations plus the existing phase recorder where available, with unknown phases and unattributed remainder identified separately. Derive future timeouts near 2x comparable measured p95. Any selection, batch or run expected or observed over 30 min goes to Debug with phase evidence. [Developer-loop timing census](../../investigations/2026-11-30-dev-loop-speed.md) [CARD-2082 class timing](2026-11-26-card-2082-class-timing.md) [Phase timing instructions](../../testing-and-build.md#opt-in-per-test-phase-timing-card-1514)
+The Nov. 24-30 Linux mixed-load census has 105 `Antiphon.Tests` builds (median 507 s, p90 784 s) and small-row startup and execution medians of 12 s and 9 s. Its historical build sources vary. Its separately pinned desktop scratch build used `14f6931eb`. CARD-2082 offers older Linux checkout-guard timings for lane, fixture cleanup and selection. These are proxies. Plan measured no comparable CP-1 or per-method p95. TestDesign records the first comparable checkpoint observations below. Retain the two authorized receipts and use up to five comparable observations as they become available through scheduled runs under CARD-2298. Avoid extra ordinary reruns for measurement. Record pinned source SHA, platform, host/load, exact class/method group, build/slot/runner timing and UTC run identity in ignored checkpoint receipts and phase records under `.antiphon/checkpoints/`. Use fresh TRX durations plus the existing phase recorder where available, with unknown phases and unattributed remainder identified separately. Derive future timeouts near 2x comparable measured p95. Any selection, batch or run expected or observed over 30 min goes to Debug with phase evidence. [Developer-loop timing census](../../investigations/2026-11-30-dev-loop-speed.md) [CARD-2082 class timing](2026-11-26-card-2082-class-timing.md) [Phase timing instructions](../../testing-and-build.md#opt-in-per-test-phase-timing-card-1514)
 
 ## Risk and activation
 
@@ -139,3 +134,125 @@ The Nov. 24-30 Linux mixed-load census has 105 `Antiphon.Tests` builds (median 5
 
 - No decision blocks TestDesign. D-3 keeps the configured continue/stop contract. A global stop, mandatory human gate, or PR-summary change after all entries reject an answer would be a separate product decision.
 - Use the existing configured provider ladder. Selecting a default stronger provider, setting a distinct dollar/latency cap, or revising cost presentation for mixed-basis attempts is separate from response admission.
+
+## Verification design
+
+### Inspection
+
+- `ReviewVerifyUnitsTests` and its `VerifyWorld`, `ScriptedCodeHost` and `ScriptedCompletions` exercise the actual Verify node and completion chain, from the collated finding through applied verdict and node output. The in-process adapter records calls at the invocation seam. V-1 through V-4 cover the boundaries changed by D-1 through D-5.
+- `AbfParser.ParseDecisionResponse`, `AbfTypeRules.DecisionResponse` and `ToAnswer` define tolerant parsing, request identity, folded last-answer precedence, and synthesized refusals. V-1 and V-3 observe admission through provider order and the applied result.
+- `CompletionChain.CompleteAsync`, `DecisionChainException.SummarizeCalls`, `NodeUsage.From` and `Add`, `NodeDecisionFields.StoredOutput` and `ReadCalls`, `ReviewWorkflowExecutor` result handling, and `ReviewTraceExport.StoredCalls` connect the accepted completion and paid attempts to their consumer. V-1 and V-2 use the executor's real serializer and reader. Inspection covers the unchanged executor mapping to `FailedContinued` or `Failed`, the single run cost addition, and how trace export consumes the serialized calls.
+- `ReviewModelCacheKey.Completion` and `Hash` define the provider-specific canonical keys. V-4 pins the exact serialized request and canonical keys. The cache transaction and the existing rejection/cancellation seams remain covered by the existing `ReviewModelCacheTests` and `CompletionModelTests` in qualification.
+
+### Delivery inventory
+
+Verify hands one request to the existing sequential `CompletionChain`. Validation newly makes a configured successor reachable. Its destination, adapter request bytes, task creation, persistence, retry and recovery stay on the existing adapter paths. For HTTP, the received response is the adapter's awaited completion. For a seat, `DelegationCompletionModel` creates an existing review-completion task, uses the returned task ID to read its terminal report, and cancels the task on timeout. The adapter binds a terminal report to the durable task ID at that boundary. The matching complete `UserPrompt` in the recipient transcript remains the evidence for session-input delivery. The scripted adapter stands in for both transports here. Provider invocation establishes reachability, and the applied `C1` verdict and corresponding audit row establish answer consumption by Verify. These tests make no claim about live task dispatch, session-input delivery, queue persistence or crash recovery. This change adds no queue producer, input delivery, or queue recovery guard to test through the real queue.
+
+### Proves it works now
+
+Each case creates a fresh in-process `VerifyWorld` and executes the actual node. The replay report supplied the cheap-first and strong-fallback shape. The test response text is synthetic because the issue supplies no replay payload bytes. [GitHub #151](https://github.com/michal-ciechan/Antiphon/issues/151)
+
+| ID | Recipe and variant | Case and test | Oracle and reachability | Classification |
+|---|---|---|---|---|
+| V-1 | Default workflow, diff context, real completion chain with a scripted HTTP entry then a scripted Seat entry | `Malformed_verifier_response_falls_back_with_both_calls_accounted`. Empty, whitespace, bare prose, legacy JSON, truncated JSON, wrong ABF schema, unsupported ABF syntax, foreign response ID, truncated ABF, unknown `noul` literal, unknown question, empty answer set, and overwritten refusal. | Every payload reaches the first successful adapter return. The second entry drops C1 at facts 0.1, retains the assessment and reason, and has no degradation. Require cheap then strong at the adapter and in `ReadCalls`, `SchemaFailure` then `ok`, the strong provider attribution, UTC starts, and exactly 2100 input tokens, 140 output tokens, and $0.0072 with the two cost bases. | Unit, baseline red, 13 independent results |
+| V-2 | Same two-entry fixture with both replies unreadable, default continue and configured stop | `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend` | Two invoked entries, ordered `SchemaFailure` entries, no winning verifier, total billed once. Require `Verifier failed: no readable decision-response/1.0`, both aliases and failure classes, C1 retained as unverified, no assessments or drops, and typed stop output even without context. | Unit, baseline red, 2 independent results |
+| V-3 | Cheap response only, with strong available and its invocation treated as an error | `Readable_verifier_response_preserves_verdict_and_single_call`. Complete, wrapped with missing end, a readable facts record with a truncated tail, worth-only, explicit refusal, effective refusal after a folded duplicate, and one finding omitted. | Every readable shape reaches the original verdict loop, uses one call, and matches the captured UTF-8 result and audit bytes. The snapshot omits stopwatch latency, checked independently, and keeps the pinned UTC start. Existing severity and two-finding tests cover kept and summary-only outcomes as well. | Unit, baseline green, 7 independent results |
+| V-4 | Fixed run ID, pinned diff and ordered synthetic evidence, each provider independently reachable as a sole entry at base | `Verifier_completion_request_and_cache_key_match_baseline` | Compare exact serialized request bytes and the canonical cache key to independently pinned fingerprints per provider. V-1 repeats the same fingerprints for actual fallback and compares both requests byte-for-byte. | Unit, baseline green, 2 independent results |
+
+### Guards the regression
+
+- R-1. A successful transport carrying unusable text must reach the fallback and apply its readable answer. V-1 requires verified C1, its drop record, and independent invocation order.
+- R-2. Wholly unreadable exhaustion cannot masquerade as a verdict or lose paid attempts. V-2 asserts both policy variants, retained unverified C1, and the two-call typed audit and usage.
+- R-3. Repairable, partial, and explicitly refused answers keep their existing results. V-3 compares the stable serialized result and one-call audit to the captured baseline.
+- R-4. Validation must preserve cache identity. V-4 checks both provider keys and V-1 checks those same keys and request bytes on the real fallback path.
+
+### Guard inventory
+
+| Guard | Plan reference and invariant | Positive control |
+|---|---|---|
+| G-1 | D-1 invokes admission inside the completion chain, so unusable transport successes advance. | PC-1 |
+| G-2 | D-2 binds the ABF response to the requested identity and answers. | PC-2 |
+| G-3 | D-2 rejects synthesized refusals and superseded explicit refusals. | PC-3 |
+| G-4 | D-2 admits a surviving requested probability despite a repair or missing question. | PC-4 |
+| G-5 | D-2 admits the last effective explicit refusal on a requested answer. | PC-5 |
+| G-6 | D-3 loud exhaustion carries its ordered failure diagnostic. | PC-6 |
+| G-7 | D-3 honors the authored continue/stop policy and leaves findings explicitly unverified. | PC-7 |
+| G-8 | D-3 returns typed terminal output without context so the execution records the ledger. | PC-8 |
+| G-9 | D-4 attributes successful fallback spend and winner to the ordered chain ledger. | PC-9 |
+| G-10 | D-4 spends the exhaustion ledger once even with no winning verifier. | PC-10 |
+| G-11 | D-5 leaves the original provider-specific cache identity and request bytes intact. | PC-11 |
+
+### Positive controls
+
+Bind each recipe to the exact landed statement after Code. All methods are in `Antiphon.Tests.Review.ReviewVerifyUnitsTests`. Mutation uses each named method's exact filter and verifies the named variant's decisive assertion before restoring and rerunning that same method green. Other variants may also fail under a control. Code binds the unbound statement locations to its pushed SHA and runs V/R. Review judges the evidence before landing. The TestDesign brief excludes mutation execution in this stage.
+
+| PC | Compiling defect | Exact method, variant and expected red assertion |
+|---|---|---|
+| PC-1 | Break G-1 by calling the chain overload without validation, then evaluating the existing validator on the returned text and returning the unverified result on false. | `Malformed_verifier_response_falls_back_with_both_calls_accounted`, bare prose. `output.Verified` is false. |
+| PC-2 | Break G-2 by removing the ABF parser’s request-ID mismatch rejection while preserving the requested question schema. | `Malformed_verifier_response_falls_back_with_both_calls_accounted`, wrong response identity. The model seam sees only `cheap` and fails the exact invocation-order assertion. |
+| PC-3 | Break G-3 by admitting a refusal from any raw answer record with the requested folded name, regardless of the last effective record. | `Malformed_verifier_response_falls_back_with_both_calls_accounted`, overwritten refusal. `output.Verified` is false. |
+| PC-4 | Break G-4 by requiring every requested answer to have a probability or written refusal. | `Readable_verifier_response_preserves_verdict_and_single_call`, facts survive truncated tail. The fallback adapter is invoked and the one-call reachability oracle fails. |
+| PC-5 | Break G-5 by keeping only the usable-probability admission arm. | `Readable_verifier_response_preserves_verdict_and_single_call`, effective refusal. The fallback adapter is invoked and the one-call reachability oracle fails. |
+| PC-6 | Break G-6 by replacing the malformed-exhaustion prefix with the old generic `No verifier answered`. | `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend`, continue. The diagnostic prefix assertion fails. |
+| PC-7 | Break G-7 by routing the configured stop through the same degraded success as continue. | `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend`, stop. The `NodeResultKind.Failed` assertion fails. |
+| PC-8 | Break G-8 by restoring null stop output when there are no context selections. | `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend`, stop. The `VerifyOutput` assertion fails before `ReadCalls` could lose the ledger. |
+| PC-9 | Break G-9 by passing only the winning call and cost to the successful `NodeUsage.From`. | `Malformed_verifier_response_falls_back_with_both_calls_accounted`, bare prose. The `2100/140/0.0072` totals assertion fails. |
+| PC-10 | Break G-10 by using selection usage alone on exhaustion. | `Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend`, continue. The non-null usage assertion fails. |
+| PC-11 | Break G-11 by adding one trailing LF to the submitted request instructions. | `Verifier_completion_request_and_cache_key_match_baseline`, cheap. The exact request fingerprint assertion fails. |
+
+### Out of scope
+
+- CARD-2299/#150 replay-stable IDs, unanswered-only retry, FixVerify, new transport behavior, live replays and deployment.
+- Database persistence and exported spans use existing consumers. Tests assert the exact serialization boundary and inspect the unchanged executor and export wiring. Provider rejection stopping, provider unavailability, cache discard/charging, and cancellation maintain their existing qualification fixtures. Mixed failure diagnostic precedence and context-selection spend in the terminal branch are inspected at Code review. The direct exhaustion cases deliberately omit context to reach the output-retention branch.
+
+### Existing tests affected
+
+`ReviewVerifyUnitsTests` is the only product test class changed. The repository guard selections are `TestLaneCategoryGuardTests`, `TestFixtureCleanupGuardTests`, and `PlanCheckpointClassSelectionGuardTests`, including its `C2082_Repository_readers_belong_to_the_invariant_namespace` method. No migration, public DTO/route, operation label, remote script function, or statement budget changes.
+
+### Predecessor and parity evidence
+
+Server2 ran the exact class once with the unchanged verifier at `5e75db73b8f4c97634c639a595487658a0df1cd8`. The 66-result TRX has 49 passes, 17 failures and zero skips. All 13 V-1 cases failed at `output.Verified` with expected `True` and actual `False`. Both V-2 cases failed at the exhaustion prefix. The actual message was `The verifier's answer is not a decision-response/1.0 for verify-11111111111111111111111111111111-1: missing-document`. Seven V-3 cases and all 42 existing cases passed. The two initial V-4 cases hit a fixture assumption about input names. The recorded request JSON contains `findings`, `pr-description` and `diff`, in that order. The pinned tests retain those bytes, including the run-scoped request ID.
+
+```text
+CHECKPOINT CP-1-base commit=5e75db73b8f4c97634c639a595487658a0df1cd8 build=ok filter=/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/* executed=66 passed=49 failed=17 skipped=0 trx=/work/worktrees/ws-09-d2/.antiphon/checkpoints/c2298-base/CP-1-base-20261206-070245-dd51/run.trx slot=granted waited=0s dirty=0 source=5e75db73b8f4c97634c639a595487658a0df1cd8 sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT CP-1-base EXIT CODE: 1
+```
+
+The row recorded red and exit 1. The standalone top-level summary labels non-green rows `source_ineligible` even with a clean, verified row source. Use the raw TRX and the row's source and build identities for predecessor evidence. The readable snapshots came from that TRX. A local capture probe loaded the same provenance-bound test assembly and ran its Verify fixture to record the exact request bytes and keys before pinning the digests. The CRLF key alternative is derived from the unchanged multiline instructions for CRLF checkouts and is unmeasured on Windows.
+
+The correction run selected only the two parity methods at `990c39b68a80dc6c72cc3e8caafca5ad56616a56`. All seven readable snapshots and both provider request/cache fingerprints passed against the unchanged verifier. Its separate isolated build was required to correct the input-name assumption and execute the pinned assertions. The full class was not repeated.
+
+```text
+CHECKPOINT TD-parity commit=990c39b68a80dc6c72cc3e8caafca5ad56616a56 build=ok filter=/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/(Readable_verifier_response_preserves_verdict_and_single_call*)|(Verifier_completion_request_and_cache_key_match_baseline*) executed=9 passed=9 failed=0 skipped=0 trx=/work/worktrees/ws-09-d2/.antiphon/checkpoints/c2298-parity/TD-parity-20261206-071911-9281/run.trx slot=granted waited=0s dirty=0 source=990c39b68a80dc6c72cc3e8caafca5ad56616a56 sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT TD-parity EXIT CODE: 0
+```
+
+### Qualification guard evidence
+
+All nine requested guard cases passed from the assembly built at `990c39b68a80dc6c72cc3e8caafca5ad56616a56`. The guard assembly hashes matched the parity build ledger before and after execution.
+
+| Guard | Exact selected scope | Passed | Evidence |
+|---|---|---:|---|
+| Test lane | `TestLaneCategoryGuardTests` | 2 | `c2298-guard-recheck/main.trx` |
+| Plan class selection | `PlanCheckpointClassSelectionGuardTests`, including `C2082_Repository_readers_belong_to_the_invariant_namespace` | 6 | `c2298-guard-recheck/main.trx` |
+| Git fixture cleanup | `TestFixtureCleanupGuardTests.Git_fixtures_use_read_only_safe_directory_cleanup` | 1 | `c2298-fixture-cleanup/run.trx` |
+
+The no-build main guard invocation first passed its eight TUnit cases. Its checkpoint receipt refused output custody because nested discovery created an empty `TestResults` directory in the sealed root. The build-slot-gated direct recheck ran the same two classes from the stamped assembly in 127.02 s of TUnit time. The fixture test ran from a byte-identical private copy because TUnit excludes discovery in the staged `ref-invariant-census` directory. It took 8.21 s. These are explicit TestDesign guard runs outside CP-1.
+
+```text
+CHECKPOINT TD-guards commit=990c39b68a80dc6c72cc3e8caafca5ad56616a56 build=reused filter=/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)|(PlanCheckpointClassSelectionGuardTests*)/* executed=0 passed=0 failed=0 skipped=0 trx=/work/worktrees/ws-09-d2/.antiphon/checkpoints/c2298-guards/TD-guards-20261206-072945-f6f3/run.trx slot=granted waited=45s dirty=0 source=990c39b68a80dc6c72cc3e8caafca5ad56616a56 sourceState=clean buildSource=mismatch sourceMode=head
+CHECKPOINT TD-guards EXIT CODE: 2
+```
+
+### Cost
+
+- **Ordinary Code floor** is 25 estimated minutes for CP-1, including one isolated build of `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/*`. The 60-minute total deadline is `max(30, 2 × 25 + 10)`. Slot admission is separately bounded. The 25-minute row deadline is approximately twice the slower observed Linux wall time. This two-observation budget is provisional. Take up to five comparable observations from scheduled CARD-2298 runs before replacing it with a measured p95.
+- **Measured TestDesign floor.** The two checkpoints took 22.53 minutes of measured wall time. The predecessor checkpoint wall was 725.18 s, with 0 s slot wait and 493.17 s MSBuild elapsed. The recorded host spans were 8.57 s startup, 1.50 s test wall and 0.82 s teardown, or 10.89 s total. TRX per-result p95 was 1.27 s for the class. The reason and accounting fixtures use in-process fake model and host calls. Per-call preparation and teardown are uninstrumented. The remainder includes checkpoint source checks and host work outside the recorded test process. Host was Linux x86-64 with 24 reported cores, load 18.92/27.98/28.75 and SDK 10.0.404. The parity-only correction took 626.52 s checkpoint wall, with 0 s slot wait, 365.98 s MSBuild elapsed, and 9.86 s test-host wall. Startup, test wall, and teardown were 8.67, 0.55, and 0.64 s. The guard evidence above records separate timings.
+- **Class cost and roster.** `refresh-nightly-class-costs` and `export-expected-duration-roster` wrote the Linux sample from the exact 66-result predecessor TRX to ignored `.antiphon/checkpoints/c2298-testdesign-class-costs.json` and `.antiphon/checkpoints/c2298-testdesign-expected-duration-roster.json`. The 33.4 s sum is per-result duration including concurrent overlap. It measures the predecessor and includes the two initial fixture failures. The canonical Windows ledger has no row for this class and the owner tool only adds new rows from the ledger's primary platform. Canonical timing awaits a Windows qualification sample.
+- **Positive-control floor**, when commissioned after landing, is an estimated 22 minutes for the eleven exact method filters in the positive-control table, at one minute per incremental red or restored green leg. A separate cold build/setup is provisionally 12 minutes. Estimated total for ordinary V/R, cold mutation setup, and the red/restore/green cycles is `25 + 12 + 22 = 59` minutes. Reuse one native incremental output for sequential controls and remeasure the first leg. The one Code build saves three cold builds versus one per V-method, or 24.7 minutes at the measured 8.22-minute predecessor MSBuild time. No mutation ran during TestDesign.
+
+Guard inventory before handoff has 11 guards, 11 distinct mappings, no missing rows and no duplicate PC mappings. PC recipes are specified and await binding to the actual Code SHA before their post-land use.
+
+### Code handoff
+
+Implement D-1 through D-5 in `ReviewReviewSteps.VerifyAsync`. Route tolerant ABF admission through the existing completion chain, leave readable and cache fingerprints green, and retain loud malformed exhaustion and ordered paid attempts under continue and stop. The red witness is already committed. Commit and push the fix, run only CP-1 on that SHA, bind the positive controls to the actual guard locations, and hand the resulting checkpoint receipt to Review. Restart designation is **SERVER** on activation.
