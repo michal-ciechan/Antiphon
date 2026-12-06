@@ -46,7 +46,7 @@ public static class RunnerHttpCredentials
 
                 // Check bytes before decoding or trimming, including growth after the length check.
                 var bytes = new byte[MaxFileBytes + 1];
-                var count = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+                var count = stream.ReadAtLeast(bytes, bytes.Length, false);
                 if (count > MaxFileBytes)
                     return null;
                 using var reader = new StreamReader(new MemoryStream(bytes, 0, count));
