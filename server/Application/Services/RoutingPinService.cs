@@ -1,9 +1,8 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -18,6 +17,9 @@ namespace Antiphon.Server.Application.Services;
 /// naming a held alias consumes the hold's 409 <c>model_disabled</c> (with a coda saying the
 /// available list does not satisfy the pin) and never writes a hold. <c>ignoreRoutingPin</c> and
 /// <c>ignoreModelDisabled</c> are different flags.</para>
+///
+/// <para>CARD-1729 Phase 9: pins, agents and card identifiers are read through <see cref="IRoutingPinStore"/> (the same
+/// tracked and untracked reads) and saved through <see cref="IUnitOfWork"/>.</para>
 /// </summary>
 public sealed class RoutingPinService
 {
@@ -25,20 +27,23 @@ public sealed class RoutingPinService
 
     internal const int ReasonCap = 400;
 
-    private readonly AppDbContext _db;
+    private readonly IRoutingPinStore _store;
+    private readonly IUnitOfWork _work;
     private readonly TimeProvider _time;
     private readonly ILogger<RoutingPinService> _logger;
     private readonly ComplexityRoutingService? _complexityRouting;
     private readonly IServiceProvider? _services;
 
     public RoutingPinService(
-        AppDbContext db,
+        IRoutingPinStore store,
+        IUnitOfWork work,
         TimeProvider time,
         ILogger<RoutingPinService> logger,
         ComplexityRoutingService? complexityRouting = null,
         IServiceProvider? services = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _time = time;
         _logger = logger;
         _complexityRouting = complexityRouting;
@@ -98,12 +103,7 @@ public sealed class RoutingPinService
         if (AgentTaskRoles.IsSpecialist(role))
             return null;
 
-        var query = _db.RoutingPins.Where(p => p.ClearedAt == null && p.Role == role);
-        query = cardId is Guid id
-            ? query.Where(p => p.CardId == id)
-            : query.Where(p => p.CardId == null);
-
-        var rows = await query.ToListAsync(ct);
+        var rows = await _store.ListActiveForGrainAsync(cardId, role, ct);
         if (rows.Count == 0)
             return null;
 
@@ -123,7 +123,7 @@ public sealed class RoutingPinService
         }
 
         if (dirty)
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         return live;
     }
 
@@ -137,19 +137,7 @@ public sealed class RoutingPinService
 
         await ExpireAsync(ct);
 
-        var query = _db.RoutingPins.AsNoTracking().Where(p => p.ClearedAt == null);
-        if (cardFilter)
-        {
-            // A card query includes the stage-wide rows: those are what applies when the card has
-            // no pin of its own, so hiding them would answer the wrong question.
-            var id = cardId!.Value;
-            query = query.Where(p => p.CardId == id || p.CardId == null);
-        }
-
-        if (role is { } wanted)
-            query = query.Where(p => p.Role == wanted);
-
-        var pins = await query.OrderBy(p => p.Role).ThenBy(p => p.CardId).ToListAsync(ct);
+        var pins = await _store.ListActiveAsync(cardFilter ? cardId : null, role, ct);
         return await ToDtosAsync(pins, ct);
     }
 
@@ -212,10 +200,7 @@ public sealed class RoutingPinService
 
         if (request.AgentId is { } agentId)
         {
-            var agent = await _db.Agents.AsNoTracking()
-                .Where(a => a.Id == agentId)
-                .Select(a => new { a.Id, a.Name, a.IsPoolDelegate })
-                .FirstOrDefaultAsync(ct)
+            var agent = await _store.ReadAgentAsync(agentId, ct)
                 ?? throw new ValidationException(nameof(request.AgentId), $"No agent {agentId} exists.");
             if (agent.IsPoolDelegate)
             {
@@ -252,7 +237,7 @@ public sealed class RoutingPinService
                 Role = role,
                 CreatedAt = now,
             };
-            _db.RoutingPins.Add(existing);
+            _store.Add(existing);
         }
 
         existing.Provenance = request.Provenance;
@@ -266,7 +251,7 @@ public sealed class RoutingPinService
         existing.SourceTaskId = sourceTaskId;
         existing.UpdatedAt = now;
 
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         SignalPin(role);
         var identifier = await IdentifierAsync(cardId, ct);
         _logger.LogInformation("Routing pin set: {Pin}", Describe(existing, identifier));
@@ -276,14 +261,14 @@ public sealed class RoutingPinService
     /// <summary>Clear one pin by id. Already-clear is a no-op so a script can be run twice.</summary>
     public async Task<bool> ClearAsync(Guid id, CancellationToken ct)
     {
-        var pin = await _db.RoutingPins.FirstOrDefaultAsync(p => p.Id == id, ct);
+        var pin = await _store.FindAsync(id, ct);
         if (pin is null)
             return false;
         if (pin.ClearedAt is not null)
             return true;
 
         pin.ClearedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         SignalPin(pin.Role);
         _logger.LogInformation(
             "Routing pin cleared: {Pin}", Describe(pin, await IdentifierAsync(pin.CardId, ct)));
@@ -555,7 +540,7 @@ public sealed class RoutingPinService
         var raw = card.Trim();
         if (Guid.TryParse(raw, out var cardGuid))
         {
-            return await _db.Cards.AsNoTracking().AnyAsync(c => c.Id == cardGuid, ct)
+            return await _store.CardExistsAsync(cardGuid, ct)
                 ? cardGuid
                 : throw new ValidationException(
                     nameof(PutRoutingPinRequest.Card), $"No card with id {cardGuid} exists.");
@@ -566,7 +551,7 @@ public sealed class RoutingPinService
                 nameof(PutRoutingPinRequest.Card),
                 $"'{raw}' is not a card identifier. Use CARD-0305, card-305, #305, 305, or the card's guid.");
 
-        var result = await CardIdentifierScope.ResolveAsync(_db, canonical, CardScopeContext.None, ct);
+        var result = await _store.ResolveCardIdentifierAsync(canonical, ct);
         if (result.Match is { } match)
             return match.Id;
         throw new ValidationException(
@@ -602,15 +587,13 @@ public sealed class RoutingPinService
     private async Task ExpireAsync(CancellationToken ct)
     {
         var now = UtcNow();
-        var expired = await _db.RoutingPins
-            .Where(p => p.ClearedAt == null && p.NotAfter != null && p.NotAfter <= now)
-            .ToListAsync(ct);
+        var expired = await _store.ListExpiredAsync(now, ct);
         if (expired.Count == 0)
             return;
 
         foreach (var pin in expired)
             pin.ClearedAt = now;
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         foreach (var pin in expired)
             SignalPin(pin.Role);
     }
@@ -621,9 +604,7 @@ public sealed class RoutingPinService
         var cardIds = pins.Where(p => p.CardId is not null).Select(p => p.CardId!.Value).Distinct().ToList();
         var identifiers = cardIds.Count == 0
             ? []
-            : await _db.Cards.AsNoTracking()
-                .Where(c => cardIds.Contains(c.Id))
-                .ToDictionaryAsync(c => c.Id, c => c.Identifier, ct);
+            : await _store.ReadIdentifiersAsync(cardIds, ct);
 
         var result = new List<RoutingPinDto>(pins.Count);
         foreach (var p in pins)
@@ -640,8 +621,7 @@ public sealed class RoutingPinService
 
     private async Task<string?> IdentifierAsync(Guid? cardId, CancellationToken ct) =>
         cardId is Guid id
-            ? await _db.Cards.AsNoTracking().Where(c => c.Id == id).Select(c => c.Identifier)
-                .FirstOrDefaultAsync(ct)
+            ? await _store.ReadIdentifierAsync(id, ct)
             : null;
 
     private static string Cap(string value)

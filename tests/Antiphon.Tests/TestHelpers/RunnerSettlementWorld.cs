@@ -216,6 +216,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTaskSnapshotReader, Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader>();
         services.AddScoped<ReviewEvidenceBindingService>();
         services.AddScoped<AgentTaskService>();
+        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<ISettlementSyncRecoveryStore, SettlementSyncRecoveryStore>();
         services.AddScoped(sp => new SettlementSyncRecoveryService(

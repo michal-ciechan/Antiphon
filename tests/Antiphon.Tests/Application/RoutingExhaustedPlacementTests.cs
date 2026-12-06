@@ -651,6 +651,7 @@ public sealed class RoutingExhaustedPlacementTests
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);
             services.AddScoped<AgentTaskService>();
+            services.AddScoped<IRoutingPinStore, RoutingPinStore>();
             services.AddScoped<RoutingPinService>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddScoped<IComplexityChainStore, ComplexityChainStore>();

@@ -835,7 +835,7 @@ public sealed class DefaultRunnerRerouteTests
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance,
             modelAvailability: availability,
-            routingPins: new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance),
+            routingPins: new RoutingPinService(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance),
             complexityRouting: new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), settings, TimeProvider.System, availability));
     }
 
@@ -889,6 +889,7 @@ public sealed class DefaultRunnerRerouteTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c659-reroute"),
         });
         services.AddScoped<AgentTaskService>();
+        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();

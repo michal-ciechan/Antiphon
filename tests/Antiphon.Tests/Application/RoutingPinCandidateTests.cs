@@ -275,7 +275,7 @@ public sealed class RoutingPinCandidateTests
         }
 
         return new RoutingPinService(
-            db, TimeProvider.System, NullLogger<RoutingPinService>.Instance, routing);
+            new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance, routing);
     }
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>

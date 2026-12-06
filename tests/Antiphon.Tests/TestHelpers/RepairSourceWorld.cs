@@ -236,6 +236,7 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         services.AddScoped<AgentTaskService>();
         // CARD-0644 S2. Absent, a configured standing-agent pin is invisible and the cwd
         // assertion cannot see the real create path. No pin rows leaves every other caller unchanged.
+        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<AgentTaskDispatcher>();
         services.AddScoped<AgentReviewCheckpointService>();

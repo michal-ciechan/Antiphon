@@ -502,7 +502,7 @@ public sealed class RoutingPinCandidateDispatchTests
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db2), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(new ComplexityChainStore(db2, new EfUnitOfWork(db2)), settings, TimeProvider.System, availability);
-        var pins = new RoutingPinService(db2, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        var pins = new RoutingPinService(new RoutingPinStore(db2), new EfUnitOfWork(db2), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
             db2,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
@@ -578,7 +578,7 @@ public sealed class RoutingPinCandidateDispatchTests
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db2), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(new ComplexityChainStore(db2, new EfUnitOfWork(db2)), settings, TimeProvider.System, availability);
-        var pins = new RoutingPinService(db2, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        var pins = new RoutingPinService(new RoutingPinStore(db2), new EfUnitOfWork(db2), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
             db2,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
@@ -764,6 +764,7 @@ public sealed class RoutingPinCandidateDispatchTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-pin-tick"),
         });
         services.AddScoped<AgentTaskService>();
+        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();

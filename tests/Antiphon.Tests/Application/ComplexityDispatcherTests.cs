@@ -536,6 +536,7 @@ public class ComplexityDispatcherTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-complexity-tick"),
         });
         services.AddScoped<AgentTaskService>();
+        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();

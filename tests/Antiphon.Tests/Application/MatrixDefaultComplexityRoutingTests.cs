@@ -60,7 +60,7 @@ public sealed class MatrixDefaultComplexityRoutingTests
                 options, new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance,
                 modelAvailability: availability,
-                routingPins: new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance),
+                routingPins: new RoutingPinService(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance),
                 complexityRouting: routing);
 
             var created = await service.CreateAsync(

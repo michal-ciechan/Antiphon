@@ -124,6 +124,7 @@ public class RoutingPinDispatcherTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-routing-pin-wt"),
         });
         services.AddScoped<AgentTaskService>();
+        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<AgentTaskDispatcher>();
 

@@ -602,7 +602,7 @@ public sealed class RoutingPinCandidateCreateTests
     private static AgentTaskService.Caller Manual(string directory) => new(null, null, directory);
 
     private static RoutingPinService Pins(AppDbContext db) =>
-        new(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        new(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
 
     private static AgentTaskService Service(AppDbContext db, TempWorkspace workspace)
     {

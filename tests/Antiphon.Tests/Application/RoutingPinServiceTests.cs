@@ -281,7 +281,7 @@ public class RoutingPinServiceTests
         new(role, Reason: "test pin");
 
     private static RoutingPinService Service(AppDbContext db) =>
-        new(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        new(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));

@@ -668,7 +668,7 @@ public sealed class DefaultRunnerPinTests
             Reason: "c659 pin");
 
     private static RoutingPinService Pins(AppDbContext db) =>
-        new(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        new(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
 
     private static async Task SeedHoldAsync(AppDbContext db, AgentKind kind, string alias)
     {

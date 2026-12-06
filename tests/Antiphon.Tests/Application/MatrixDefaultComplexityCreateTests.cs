@@ -457,7 +457,7 @@ public sealed class MatrixDefaultComplexityCreateTests
         public AppDbContext Db { get; } = db;
         public string Path { get; } = Directory.CreateTempSubdirectory("c097m-create").FullName;
         public DelegationSettings Settings { get; } = new();
-        public RoutingPinService Pins => new(Db, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        public RoutingPinService Pins => new(new RoutingPinStore(Db), new EfUnitOfWork(Db), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         public static async Task<Fixture> CreateAsync(params IInterceptor[] interceptors)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

@@ -318,7 +318,7 @@ public class AgentTaskWorktreeBaseCreateTests
             await db.SaveChangesAsync();
             if (scenario == "routing_pin")
             {
-                await new RoutingPinService(db, TimeProvider.System,
+                await new RoutingPinService(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System,
                     NullLogger<RoutingPinService>.Instance).UpsertAsync(
                         new PutRoutingPinRequest(AgentTaskRole.Code, Card: card.Identifier,
                             Provenance: RoutingPinProvenance.Human,
@@ -409,7 +409,7 @@ public class AgentTaskWorktreeBaseCreateTests
                 NullLogger<SubscriptionQuotaGate>.Instance)
             : null;
         var pins = scenario == "routing_pin"
-            ? new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance)
+            ? new RoutingPinService(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance)
             : null;
         var openGate = scenario == "concurrency" ? new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), settings) : null;
         return new AgentTaskService(db,

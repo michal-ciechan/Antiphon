@@ -1120,6 +1120,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ModelAvailability>();
         builder.Services.AddScoped<IModelAvailability>(sp => sp.GetRequiredService<ModelAvailability>());
         // CARD-0305: per-card/stage routing pins. Scoped like the availability reader it hands off to.
+        builder.Services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         builder.Services.AddScoped<RoutingPinService>();
         // CARD-0097: GET /api/role-policy reads RolePolicy beside the stage pins.
         builder.Services.AddScoped<RolePolicyReadService>();

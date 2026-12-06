@@ -152,7 +152,7 @@ public sealed class RequiredSingleCandidateRefusalTests
         public AppDbContext Db { get; } = db;
         public string Path { get; } = Directory.CreateTempSubdirectory("c1271-single").FullName;
 
-        private RoutingPinService Pins => new(Db, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
+        private RoutingPinService Pins => new(new RoutingPinStore(Db), new EfUnitOfWork(Db), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
 
         public static async Task<Fixture> CreateAsync()
         {

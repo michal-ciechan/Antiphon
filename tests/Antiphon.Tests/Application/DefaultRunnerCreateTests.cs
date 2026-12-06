@@ -390,7 +390,7 @@ internal sealed class DefaultRunnerKit
         modelAvailability: withRouting
             ? new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance) : null,
         routingPins: withRouting
-            ? new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance) : null,
+            ? new RoutingPinService(new RoutingPinStore(db), new EfUnitOfWork(db), TimeProvider.System, NullLogger<RoutingPinService>.Instance) : null,
         complexityRouting: withRouting
             ? new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), Options.Create(Settings), TimeProvider.System,
                 new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance)) : null,
