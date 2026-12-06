@@ -4,15 +4,17 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>Durable idle and operator retirement of a drained phone-home runner.</summary>
+/// <summary>
+/// Durable idle and operator retirement of a drained phone-home runner. CARD-1729 Phase 9: rows are read through
+/// <see cref="IRunnerRetireStore"/> and saved through <see cref="IUnitOfWork"/>, both on the caller's scope.
+/// </summary>
 public sealed class RunnerRetireService(
-    AppDbContext db,
+    IRunnerRetireStore store,
+    IUnitOfWork unitOfWork,
     ISessionRunnerDirectory directory,
     PhoneHomeRunnerSettings settings,
     TimeProvider clock,
@@ -21,9 +23,7 @@ public sealed class RunnerRetireService(
 {
     public async Task<int> RunAsync(CancellationToken ct)
     {
-        var rows = await db.SessionRunnerStates
-            .Where(row => row.Draining && row.RetireWhenIdle && row.RetiredAt == null)
-            .ToListAsync(ct);
+        var rows = await store.ListRetiringAsync(ct);
         var retired = 0;
         foreach (var row in rows)
             if (await TryRetireIdleAsync(row, ct))
@@ -37,12 +37,8 @@ public sealed class RunnerRetireService(
         if (row.DrainedAt is null || now < row.DrainedAt.Value.AddSeconds(settings.RetireMinDrainSeconds))
             return false;
 
-        var bound = await db.AgentSessions.AnyAsync(s => s.RunnerId == row.RunnerId
-            && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed, ct);
-        var queuedIds = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.RunnerId == row.RunnerId && t.Status == AgentTaskStatus.Queued
-                && t.AgentSessionId == null)
-            .Select(t => t.Id).ToListAsync(ct);
+        var bound = await store.HasBoundSessionAsync(row.RunnerId, ct);
+        var queuedIds = await store.ListQueuedUnboundTaskIdsAsync(row.RunnerId, ct);
         if (queuedIds.Count > 0)
             logger.LogWarning("Runner {RunnerId} remains draining with queued tasks {TaskIds}",
                 row.RunnerId, string.Join(',', queuedIds));
@@ -98,7 +94,7 @@ public sealed class RunnerRetireService(
 
     public async Task ForceAsync(string runnerId, string reason, CancellationToken ct)
     {
-        var row = await db.SessionRunnerStates.SingleOrDefaultAsync(s => s.RunnerId == runnerId, ct);
+        var row = await store.FindStateAsync(runnerId, ct);
         if (row is not { Draining: true })
             throw new ConflictException($"Runner '{runnerId}' is not draining.",
                 PhoneHomeProblemTypes.RunnerNotDraining);
@@ -106,10 +102,7 @@ public sealed class RunnerRetireService(
             return;
 
         var now = clock.GetUtcNow();
-        var sessions = await db.AgentSessions
-            .Where(s => s.RunnerId == runnerId
-                && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed)
-            .ToListAsync(ct);
+        var sessions = await store.ListBoundSessionsAsync(runnerId, ct);
         foreach (var session in sessions)
         {
             session.Status = SessionStatus.Failed;
@@ -117,7 +110,7 @@ public sealed class RunnerRetireService(
             session.TerminationSource = SessionTerminationSource.SystemRequest;
             session.EndedAt = now.UtcDateTime;
         }
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             SessionId = sessions.FirstOrDefault()?.Id,
@@ -126,7 +119,7 @@ public sealed class RunnerRetireService(
             Message = $"Runner {runnerId} retired by operator: {reason}",
             CreatedAt = now.UtcDateTime,
         });
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
 
         if (directory is IPhoneHomeRunnerDirectory phoneHome
             && phoneHome.Status(runnerId).Available
@@ -165,7 +158,7 @@ public sealed class RunnerRetireService(
 
     private async Task SaveAndMirrorAsync(SessionRunnerState row, CancellationToken ct)
     {
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         if (directory is IPhoneHomeRunnerDirectory phoneHome)
             phoneHome.ApplyState(row.RunnerId, RunnerStateService.ToState(row));
     }

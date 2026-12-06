@@ -292,7 +292,7 @@ public static class SessionRunnerEndpoints
                 throw new BadRequestException("Confirm the runner id and provide a reason of 1 to 200 characters.");
             var db = http.RequestServices.GetRequiredService<AppDbContext>();
             var logger = http.RequestServices.GetRequiredService<ILogger<RunnerRetireService>>();
-            await new RunnerRetireService(db, directory, settings.Value, clock, logger)
+            await new RunnerRetireService(new RunnerRetireStore(db), new EfUnitOfWork(db), directory, settings.Value, clock, logger)
                 .ForceAsync(runnerId, reason, ct);
             return Results.Ok();
         }).WithTags("SessionRunners");

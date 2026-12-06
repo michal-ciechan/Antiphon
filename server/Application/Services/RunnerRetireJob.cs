@@ -21,6 +21,7 @@ public sealed class RunnerRetireJob(
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await new RunnerRetireService(db, directory, settings.Value, time, logger).RunAsync(ct);
+        return await new RunnerRetireService(new RunnerRetireStore(db), new EfUnitOfWork(db), directory, settings.Value, time, logger)
+            .RunAsync(ct);
     }
 }

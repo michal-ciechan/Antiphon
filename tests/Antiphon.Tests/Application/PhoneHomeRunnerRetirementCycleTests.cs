@@ -35,7 +35,7 @@ public sealed class PhoneHomeRunnerRetirementCycleTests
         await db.SaveChangesAsync();
         host.Directory.ApplyState(id, RunnerStateService.ToState(placeholder));
         var state = new RunnerStateService(new DbRunnerStateStore(db), host.Directory, Options.Create(settings), clock);
-        var retire = new RunnerRetireService(db, host.Directory, settings, clock, NullLogger.Instance);
+        var retire = new RunnerRetireService(new RunnerRetireStore(db), new EfUnitOfWork(db), host.Directory, settings, clock, NullLogger.Instance);
         await state.ClearAsync(id, "reactivate placeholder", null, CancellationToken.None);
         await state.DrainAsync(id, "verify container A", RollingRunnerSettings.Server2, false, CancellationToken.None);
         var storeA = Guid.NewGuid();
