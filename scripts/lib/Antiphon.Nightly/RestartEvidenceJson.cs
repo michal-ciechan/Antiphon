@@ -98,6 +98,8 @@ namespace Antiphon.Nightly
                             {
                                 var value = ReadString(ref reader, ref ambiguous);
                                 if (value == null) break;
+                                if (IsTimestamp(name) && !string.IsNullOrWhiteSpace(value) && RestartObservation.Time(value) == null)
+                                    ambiguous = true;
                                 evidence._header.TryAdd(name, value);
                                 if (prefix) evidence._prefix.TryAdd(name, value);
                                 if (IsIdentity(name) && value.Length > 0) evidence._claims.Add((name, value));
@@ -106,6 +108,8 @@ namespace Antiphon.Nightly
                             {
                                 var value = ReadString(ref reader, ref ambiguous);
                                 if (value == null) break;
+                                if (IsTimestamp(name) && !string.IsNullOrWhiteSpace(value) && RestartObservation.Time(value) == null)
+                                    ambiguous = true;
                                 row.TryAdd(name, value);
                                 if (Same(name, "runId") && value.Length > 0) evidence._claims.Add((name, value));
                             }
@@ -141,6 +145,7 @@ namespace Antiphon.Nightly
 
         private static bool IsBulk(string name) => Same(name, "suites") || Same(name, "timingChunks") || Same(name, "suiteTimeline");
         private static bool IsIdentity(string name) => Same(name, "runId") || Same(name, "sha") || Same(name, "candidateId");
+        private static bool IsTimestamp(string name) => Same(name, "startedAt") || Same(name, "completedAt") || Same(name, "lastPhaseUtc");
         private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 }

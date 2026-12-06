@@ -509,6 +509,11 @@ public sealed class QualificationRestartTests
         (recovered with { Summary = default }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
         (recovered with { Summary = closedPass with { EndedAt = pivot } }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
         (recovered with { Trx = trxPass with { StartedAt = pivot } }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
+
+        var badStamp = RestartEvidenceJson.Read("""{"suites":[],"completedAt":"garbled"}"""u8, summary: true);
+        badStamp.Status.ShouldBe(RestartEvidenceStatus.Ambiguous);
+        (recovered with { Summary = new RestartObservation(badStamp.Status), SiblingTiming = default, Seed = default })
+            .Reduce().Kind.ShouldBe(RestartDecisionKind.Unrun);
     }
 
     // g-fail failed, g-hit and g-cold passed, g-never never started.
