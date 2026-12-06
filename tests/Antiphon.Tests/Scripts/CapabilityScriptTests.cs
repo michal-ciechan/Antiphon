@@ -141,7 +141,8 @@ public sealed class CapabilityScriptTests
         result.Exit.ShouldBe(1);
         result.Output.ShouldBeEmpty();
         Directory.EnumerateFileSystemEntries(fixture.Store).Select(Path.GetFileName).Order()
-            .ShouldBe([StoreLockFile, "unused-fixture.dpapi"], "invalid responses must not publish a bearer or leave temporary files");
+            .ShouldBe(new[] { StoreLockFile, "unused-fixture.dpapi" }.Order(),
+                "invalid responses must not publish a bearer or leave temporary files");
     }
 
     [Test]
@@ -309,7 +310,7 @@ public sealed class CapabilityScriptTests
         fixture.AssertSafeOutput(run, canary);
         run.All.ShouldNotContain("AllowedRoots");
         run.Error.Trim().ShouldBe("Capability issue failed (HTTP 422).");
-        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe([StoreLockFile]);
+        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe(new[] { StoreLockFile });
 
         var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", "err-cap", root.Path)) { Location = Collection + "/" + Id });
         var missing = Run(tokenless, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing to seal"), args);
@@ -326,7 +327,7 @@ public sealed class CapabilityScriptTests
         (attempt.Method == "POST" && attempt.Headers.Count == 1
             && attempt.Headers.TryGetValue(OperatorApi.OperatorTokenHeader, out var value) && value == fixture.OperatorToken)
             .ShouldBeTrue("the failing transport must receive the operator credential once");
-        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe([StoreLockFile]);
+        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe(new[] { StoreLockFile });
     }
 
     /// <summary>
