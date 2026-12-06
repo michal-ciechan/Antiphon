@@ -185,7 +185,9 @@ public class TranscriptSinceReadTests
             await using var host = await Host.StartAsync(world.Runtime, herdr);
             var response = await host.Get("/capabilities");
             response.StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await response.Content.ReadAsStringAsync()).ShouldContain(RunnerCapabilityFeatures.TranscriptSinceV1);
+            var capabilities = await response.Content.ReadAsStringAsync();
+            capabilities.ShouldContain(RunnerCapabilityFeatures.TranscriptSinceV1);
+            capabilities.ShouldContain("conditionalInputFenceAttributableReceiptsV1");
         }
     }
 

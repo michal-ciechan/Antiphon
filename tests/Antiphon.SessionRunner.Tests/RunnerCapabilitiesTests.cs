@@ -20,6 +20,7 @@ public class RunnerCapabilitiesTests
     public void Conditional_input_fence_is_additive_on_the_runner_wire()
     {
         PhoneHomeRuntimeAdapter.StaticFeatures.ShouldContain("conditionalInputFenceV1");
+        PhoneHomeRuntimeAdapter.StaticFeatures.ShouldContain("conditionalInputFenceAttributableReceiptsV1");
         ((int)PhoneHomeOperation.ConditionalInput).ShouldBe(10);
         ((int)PhoneHomeOperation.ConditionalInputFence).ShouldBe(54);
         var original = new RunnerConditionalInputRequest(DateTime.UnixEpoch, 2, "/remote-control");

@@ -83,6 +83,13 @@ public class ClaudeDialogInputGuardTests
         }
     }
 
+    [Test, Timeout(10_000)]
+    public async Task C2292_ConditionalInputFenceHoldsOnLaunchVersionConflict()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await AssertNativeReceiptAsync("launch-version-conflict", deadline.Token);
+    }
+
     private static async Task AssertNoHandoffAsync(CancellationToken ct)
     {
         await using var f = new Fixture();
@@ -261,6 +268,8 @@ public class ClaudeDialogInputGuardTests
     private static async Task AssertNativeReceiptAsync(string transition, CancellationToken ct)
     {
         await using var f = new Fixture();
+        if (transition == "launch-version-conflict")
+            f.Session.RenderDialogScreenForTest(" ▐▛███▛█   Claude Code v2.1.280\n" + Clear);
         var commandId = Guid.NewGuid().ToString();
         var stdoutId = Guid.NewGuid().ToString();
         var command = NativeCommand(commandId);
@@ -347,6 +356,7 @@ public class ClaudeDialogInputGuardTests
             "unknown-native-version" => NativePair("2.1.999"),
             "missing-native-version" => NativePair(null),
             "mixed-native-versions" => command + NativeStdout(stdoutId, commandId, version: "2.1.280"),
+            "launch-version-conflict" => pair,
             "partial-suffix" => pair + "{\"type\":",
             "malformed-suffix" => pair + "{bad json}\n",
             "command-candidate-overflow" => string.Concat(Enumerable.Range(0, 65)
