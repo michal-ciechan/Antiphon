@@ -104,6 +104,7 @@ internal sealed class TaskInputSpillFixture : IAsyncDisposable
                 }), backendOverride: "modern"));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<RemoteSpillCourier>();
+        services.AddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
