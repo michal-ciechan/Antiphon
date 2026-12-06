@@ -168,7 +168,8 @@ public sealed class RemoteWorkspaceReadinessTests
             await using var edit = rig.NewDb();
             await using (var transaction = await edit.Database.BeginTransactionAsync())
             {
-                (await RemoteWorkspaceService.CaptureMirrorBindingAsync(edit, setup.Binding, default)).ShouldBeTrue();
+                (await RemoteWorkspaceService.CaptureMirrorBindingAsync(new RemoteWorkspaceStore(edit), new EfUnitOfWork(edit),
+                    new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(edit), new EfUnitOfWork(edit)), setup.Binding, default)).ShouldBeTrue();
                 (await edit.AgentTaskEvents.CountAsync(e => e.Detail == RemoteWorkspaceReadiness.ReadyHold)).ShouldBe(1);
                 await transaction.RollbackAsync();
             }
@@ -180,7 +181,8 @@ public sealed class RemoteWorkspaceReadinessTests
         async Task CaptureAsync()
         {
             await using var db = rig.NewDb();
-            (await RemoteWorkspaceService.CaptureMirrorBindingAsync(db, setup.Binding, default)).ShouldBeTrue();
+            (await RemoteWorkspaceService.CaptureMirrorBindingAsync(new RemoteWorkspaceStore(db), new EfUnitOfWork(db),
+                new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db)), setup.Binding, default)).ShouldBeTrue();
         }
         if (scenario == "concurrent capture") await Task.WhenAll(CaptureAsync(), CaptureAsync());
         if (scenario == "repeated recovery") { await CaptureAsync(); await CaptureAsync(); await CaptureAsync(); }

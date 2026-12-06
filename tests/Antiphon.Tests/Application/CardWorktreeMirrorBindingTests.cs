@@ -209,8 +209,10 @@ public sealed class CardWorktreeMirrorBindingTests
         var bindingB = CaptureBinding(taskId, 2, "runner-b", "store-b", pathB);
         await using (var db = new AppDbContext(options))
         {
-            (await RemoteWorkspaceService.CaptureMirrorBindingAsync(db, bindingA, CancellationToken.None)).ShouldBeTrue();
-            (await RemoteWorkspaceService.CaptureMirrorBindingAsync(db, bindingB, CancellationToken.None)).ShouldBeTrue();
+            (await RemoteWorkspaceService.CaptureMirrorBindingAsync(new RemoteWorkspaceStore(db), new EfUnitOfWork(db),
+                new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db)), bindingA, CancellationToken.None)).ShouldBeTrue();
+            (await RemoteWorkspaceService.CaptureMirrorBindingAsync(new RemoteWorkspaceStore(db), new EfUnitOfWork(db),
+                new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db)), bindingB, CancellationToken.None)).ShouldBeTrue();
         }
 
         await using var after = new AppDbContext(options);

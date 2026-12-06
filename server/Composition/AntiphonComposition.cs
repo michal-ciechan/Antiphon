@@ -506,6 +506,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardWorktreeCleanupService>();
         builder.Services.AddScoped<IRefOnlyPreparationStore, RefOnlyPreparationStore>();
         builder.Services.AddScoped<RefOnlyDesktopProvisioner>();
+        builder.Services.AddScoped<IRemoteWorkspaceStore, RemoteWorkspaceStore>();
         builder.Services.AddScoped<RemoteWorkspaceService>();
         // CARD-0657 D-1: the pre-attribution sync the completion evaluator prepares through.
         builder.Services.AddScoped<IRemoteSettlementSync>(sp => sp.GetRequiredService<RemoteWorkspaceService>());

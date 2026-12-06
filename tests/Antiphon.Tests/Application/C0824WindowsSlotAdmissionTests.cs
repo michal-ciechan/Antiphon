@@ -58,7 +58,7 @@ public sealed class C0824WindowsSlotAdmissionTests
             Guid.Parse("08240000-0000-4000-8000-0000000000bb").ToString("D"),
             "/work/antiphon", "refs/heads/feat/card-task-08240000", new string('a', 40));
 
-        var decision = await service.ResolveSlotDecisionAsync(db, task, expectation, at, CancellationToken.None);
+        var decision = await service.ResolveSlotDecisionAsync(new RemoteWorkspaceStore(db), new EfUnitOfWork(db), task, expectation, at, CancellationToken.None);
 
         decision.ShouldBe(new WorkspaceSlotDecision(false, "windows_roles_none", Recorded: true, At: at));
     }
@@ -89,12 +89,12 @@ public sealed class C0824WindowsSlotAdmissionTests
                 WindowsSlotRunnerIds = ["desktop-win", RunnerPlatformWire.DesktopId],
             }));
         var listedExpectation = Expectation(listedId, "desktop-win");
-        var listed = await service.ResolveSlotDecisionAsync(db, db.AgentTasks.Single(t => t.Id == listedId), listedExpectation, at, CancellationToken.None);
+        var listed = await service.ResolveSlotDecisionAsync(new RemoteWorkspaceStore(db), new EfUnitOfWork(db), db.AgentTasks.Single(t => t.Id == listedId), listedExpectation, at, CancellationToken.None);
         listed.ShouldBe(new WorkspaceSlotDecision(true, WorkspaceSlotRoleVerdict.Listed, Recorded: true, At: at));
         db.AgentTaskEvents.Local.Single(e => e.AgentTaskId == listedId).Detail.ShouldContain("reason=listed");
 
         var desktop = await service.ResolveSlotDecisionAsync(
-            db, db.AgentTasks.Single(t => t.Id == desktopId), Expectation(desktopId, RunnerPlatformWire.DesktopId), at, CancellationToken.None);
+            new RemoteWorkspaceStore(db), new EfUnitOfWork(db), db.AgentTasks.Single(t => t.Id == desktopId), Expectation(desktopId, RunnerPlatformWire.DesktopId), at, CancellationToken.None);
         desktop.Slot.ShouldBeFalse();
         desktop.Reason.ShouldBe(WorkspaceSlotRoleVerdict.WindowsRunnerDesktop);
     }
@@ -135,7 +135,7 @@ public sealed class C0824WindowsSlotAdmissionTests
             WindowsSlotRunnerIds = [],
         };
 
-        var decision = await service.ResolveSlotDecisionAsync(db, task, Expectation(taskId, "desktop-win"), at, CancellationToken.None);
+        var decision = await service.ResolveSlotDecisionAsync(new RemoteWorkspaceStore(db), new EfUnitOfWork(db), task, Expectation(taskId, "desktop-win"), at, CancellationToken.None);
         decision.Slot.ShouldBeFalse();
         decision.Reason.ShouldBe(WorkspaceSlotRoleVerdict.WindowsRunnerNotListed);
 

@@ -7,9 +7,7 @@ using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -24,7 +22,8 @@ namespace Antiphon.Server.Application.Services;
 /// repository/ref binding and an identity-only WorktreePath; no desktop checkout is created.
 /// Both strategies exchange exact commits through origin and use the same publication, ancestry,
 /// reservation and repository-lease engine. Checkout advances by clean FF; RefOnly advances by
-/// expected-old CAS. Neither strategy resets or overwrites divergent work.
+/// expected-old CAS. Neither strategy resets or overwrites divergent work. CARD-1729 Phase 9: the mirror-binding and
+/// slot-decision rows go through the caller's <see cref="IRemoteWorkspaceStore"/> and <see cref="IUnitOfWork"/>.
 /// </summary>
 public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 {
@@ -218,7 +217,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// retargeted, and the live store receives its own preparation.
     /// </summary>
     public async Task<MirrorBindingExpectation?> BeginMirrorPreparationAsync(
-        AppDbContext db, AgentTask task, string sha, string repository, CancellationToken ct)
+        IRemoteWorkspaceStore persistence, IUnitOfWork work, AgentTask task, string sha, string repository, CancellationToken ct)
     {
         if (task.Attempt < 1 || string.IsNullOrWhiteSpace(task.RunnerId) || string.IsNullOrWhiteSpace(task.WorktreeBranch))
             return null;
@@ -227,11 +226,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             return null;
         var storeId = store.Value.ToString("D");
 
-        var existing = await db.TaskWorktreeMirrorBindings.AsNoTracking()
-            .Where(row => row.TaskId == task.Id && row.Attempt == task.Attempt && row.RunnerId == task.RunnerId
-                && row.RunnerStoreId == storeId)
-            .OrderBy(row => row.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        var existing = await persistence.FindPreparationAsync(task.Id, task.Attempt, task.RunnerId!, storeId, ct);
         if (existing is not null)
             return ExpectationFrom(existing);
 
@@ -252,8 +247,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             CreationBaselineSha = sha,
             CreatedAt = DateTime.UtcNow,
         };
-        db.TaskWorktreeMirrorBindings.Add(row);
-        await db.SaveChangesAsync(ct);
+        persistence.AddMirrorBinding(row);
+        await work.SaveAsync(ct);
         return ExpectationFrom(row);
     }
 
@@ -317,19 +312,14 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// (<see cref="RecordSlotDecisionCleared"/>); the next send then decides again.
     /// </summary>
     public async Task<WorkspaceSlotDecision> ResolveSlotDecisionAsync(
-        AppDbContext db, AgentTask task, MirrorBindingExpectation? expectation, DateTime at, CancellationToken ct)
+        IRemoteWorkspaceStore persistence, IUnitOfWork work, AgentTask task, MirrorBindingExpectation? expectation, DateTime at, CancellationToken ct)
     {
         var runner = await _runners.DescribeAsync(task.RunnerId, ct);
         if (!_workspaceSlots || expectation is null || !AdvertisesSlots(runner))
             return new WorkspaceSlotDecision(false, "ineligible");
 
         var preparation = "preparation=" + expectation.PreparationId.ToString("D");
-        var events = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.WorkspaceSlotDecision
-                && e.Detail.Contains(preparation))
-            .OrderBy(e => e.At)
-            .Select(e => new { e.Detail, e.At })
-            .ToListAsync(ct);
+        var events = await persistence.ListSlotDecisionEventsAsync(task.Id, preparation, ct);
         var decided = events.Where(e => !e.Detail.StartsWith(SlotDecisionPrefix + "cleared ", StringComparison.Ordinal)).ToList();
         // A cleared event follows each decision it clears, so a decision is in force while decisions outnumber clears.
         if (decided.Count > events.Count - decided.Count)
@@ -342,7 +332,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         }
 
         var decision = DecideSlot(task, runner) with { Recorded = true, At = at };
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        persistence.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -350,7 +340,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             Detail = $"{SlotDecisionPrefix}{(decision.Slot ? "slot" : "legacy")} {preparation} reason={decision.Reason}",
             At = at,
         });
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return decision;
     }
 
@@ -360,11 +350,11 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// malformed reply keeps it: the runner may have leased. Not saved here; the caller saves with its failure event.
     /// </summary>
     public static void RecordSlotDecisionCleared(
-        AppDbContext db, Guid taskId, MirrorBindingExpectation expectation, WorkspaceSlotDecision decision, string refusal, DateTime now)
+        IRemoteWorkspaceStore store, Guid taskId, MirrorBindingExpectation expectation, WorkspaceSlotDecision decision, string refusal, DateTime now)
     {
         // Ordered after the decision it clears even on a clock that has not moved since.
         var at = decision.At is { } decided && now <= decided ? decided.AddTicks(10) : now;
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = taskId,
@@ -477,15 +467,14 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// An existing row whose store is not the returned store is left unchanged.
     /// </summary>
     public static async Task<bool> CaptureMirrorBindingAsync(
-        AppDbContext db, CompletedCardWorkspaceBinding binding, CancellationToken ct,
+        IRemoteWorkspaceStore store, IUnitOfWork work, RemoteWorkspaceReadiness readiness,
+        CompletedCardWorkspaceBinding binding, CancellationToken ct,
         string? slotId = null, int? slotGeneration = null)
     {
-        await using var owned = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT \"Id\" FROM \"AgentTasks\" WHERE \"Id\" = {binding.TaskId} FOR UPDATE", ct);
-        var row = await db.TaskWorktreeMirrorBindings
-            .FirstOrDefaultAsync(candidate => candidate.PreparationId == binding.PreparationId, ct);
+        // Owns a transaction only when the caller has none, and joins the caller's otherwise, as before.
+        await using var owned = await work.BeginAsync(ct);
+        await store.LockTaskAsync(binding.TaskId, ct);
+        var row = await store.FindBindingByPreparationAsync(binding.PreparationId, ct);
         if (row is null)
         {
             row = new TaskWorktreeMirrorBinding
@@ -493,7 +482,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 Id = Guid.NewGuid(),
                 CreatedAt = DateTime.UtcNow,
             };
-            db.TaskWorktreeMirrorBindings.Add(row);
+            store.AddMirrorBinding(row);
         }
         else if (!string.Equals(row.RunnerStoreId, binding.RunnerStoreId, StringComparison.Ordinal))
         {
@@ -518,11 +507,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         }
 
         ApplyBinding(row, binding);
-        await db.SaveChangesAsync(ct);
-        var readiness = new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db));
+        await work.SaveAsync(ct);
         await readiness.RecordPathAsync(binding.TaskId, binding.Attempt,
             binding.RunnerId, binding.WorktreePath, ct, slotId, slotGeneration);
-        if (owned is not null) await owned.CommitAsync(ct);
+        if (owned.Owned) await owned.CommitAsync(ct);
         return true;
     }
 
