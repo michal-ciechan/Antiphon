@@ -275,6 +275,11 @@ public class TranscriptSinceReadTests
                 return new RunnerTranscriptDto(id, _entries.ToArray(), _entries.Count);
         }
 
+        public long LastSequence
+        {
+            get { lock (_gate) return _entries.Count; }
+        }
+
         public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format)
         {
             lock (_gate)

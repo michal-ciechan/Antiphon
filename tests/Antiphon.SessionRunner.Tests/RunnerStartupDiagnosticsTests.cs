@@ -78,6 +78,7 @@ public class RunnerStartupDiagnosticsTests
         public void NotifyChildExited() { }
         public void NotifyClaimRevoked(string path, Guid newOwner) { }
         public RunnerTranscriptDto Snapshot() => throw new NotSupportedException();
+        public long LastSequence => throw new NotSupportedException();
         public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

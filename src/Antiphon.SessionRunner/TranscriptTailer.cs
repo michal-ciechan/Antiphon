@@ -110,6 +110,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     private int _snapshots;
     private Task? _loop;
     private long _seq;
+    private long? _lastArmReceiptSequence;
     private DateTime? _childExitedAtUtc;
     private readonly TerminalTranscriptCompletion _completion = new();
     private TimeSpan _boundPollDelay = PollInterval;
@@ -259,6 +260,13 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
     /// <summary>Full ordered snapshot of everything parsed so far (for catch-up after a missed stream).</summary>
     public RunnerTranscriptDto Snapshot() => SnapshotAfter(0);
+
+    public long LastSequence => Volatile.Read(ref _seq);
+
+    public NativeArmTranscriptObservation ObserveNativeArmTranscript()
+    {
+        lock (_gate) return new(_sessionId, _seq, _lastArmReceiptSequence, ObserveReadiness());
+    }
 
     public RunnerTranscriptDto SnapshotAfter(long since) => ReadSnapshot(since, paged: false);
 
@@ -720,17 +728,23 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
         foreach (var p in parts)
         {
+            // Classify at ingestion so the input gate never scans command text or transcript rows.
+            var isArmReceipt = !string.IsNullOrEmpty(p.Uuid)
+                && TranscriptKinds.TryReadLocalCommandName(p.Kind, p.Text) == NativeArmTranscriptObservation.Command;
             RunnerTranscriptEvent evt;
             lock (_gate)
             {
                 evt = new RunnerTranscriptEvent(
-                    _sessionId, ++_seq, p.Kind, p.Uuid, p.ParentUuid, p.Timestamp,
+                    _sessionId, _seq + 1, p.Kind, p.Uuid, p.ParentUuid, p.Timestamp,
                     p.Role, p.Text, p.ToolName, p.ToolInput, p.ToolUseId, p.ToolIsError, p.StopReason,
                     p.ApiCallId, p.InputTokens, p.OutputTokens, p.CacheReadTokens, p.CacheCreationTokens,
                     p.IsApiError, p.ApiErrorClass, p.ApiErrorStatus, p.Model, p.ModelCalls,
                     p.ApiErrorTimeZoneId);
                 _entries.Add(evt);
+                if (isArmReceipt)
+                    _lastArmReceiptSequence = evt.Sequence;
                 _working.Observe(evt);
+                Volatile.Write(ref _seq, evt.Sequence);
             }
             _events.Publish(SessionRunnerEventNames.SessionTranscript, evt);
         }
@@ -933,6 +947,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             BindHow = how;
             _bindGeneration++;
             _readinessBindingId = Guid.NewGuid().ToString("N");
+            _lastArmReceiptSequence = null;
             _parsedThrough = 0;
             _pendingBytes = 0;
             _readinessParseFailed = false;

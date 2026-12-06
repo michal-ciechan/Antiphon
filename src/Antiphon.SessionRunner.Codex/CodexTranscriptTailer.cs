@@ -219,6 +219,8 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
 
     public RunnerTranscriptDto Snapshot() => SnapshotAfter(0);
 
+    public long LastSequence => Volatile.Read(ref _seq);
+
     public RunnerTranscriptDto SnapshotAfter(long since) => ReadSnapshot(since, paged: false);
 
     public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
@@ -409,12 +411,13 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
             lock (_gate)
             {
                 evt = new RunnerTranscriptEvent(
-                    _sessionId, ++_seq, p.Kind, p.Uuid, p.ParentUuid, p.Timestamp,
+                    _sessionId, _seq + 1, p.Kind, p.Uuid, p.ParentUuid, p.Timestamp,
                     p.Role, p.Text, p.ToolName, p.ToolInput, p.ToolUseId, p.ToolIsError, p.StopReason,
                     p.ApiCallId, p.InputTokens, p.OutputTokens, p.CacheReadTokens, p.CacheCreationTokens,
                     p.IsApiError, p.ApiErrorClass, p.ApiErrorStatus, p.Model, p.ModelCalls,
                     p.ApiErrorTimeZoneId);
                 _entries.Add(evt);
+                Volatile.Write(ref _seq, evt.Sequence);
             }
             _events.Publish(SessionRunnerEventNames.SessionTranscript, evt);
         }

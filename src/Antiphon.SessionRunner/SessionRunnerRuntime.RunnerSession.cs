@@ -1831,7 +1831,7 @@ public sealed partial class SessionRunnerRuntime
                     // A modal refusal reaches neither the input log nor the backend.
                     _inputRevision = nextRevision;
                     _submittedInput.BeforeWrite(input, _inputRevision, _acceptedStartedAt,
-                        _tailer?.NativeBindingIdentity, _tailer?.Snapshot().LastSequence ?? -1,
+                        _tailer?.NativeBindingIdentity, _tailer?.LastSequence ?? -1,
                         !_adopted && !_terminalInputUncertain && _backend == SessionBackends.PtyHost);
                     _inputLog.Append(input);
                     if (_sidecar?.FirstInputAtUtc is null)

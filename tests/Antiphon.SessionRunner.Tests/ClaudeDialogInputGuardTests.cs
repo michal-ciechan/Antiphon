@@ -195,9 +195,13 @@ public class ClaudeDialogInputGuardTests
             tailer.SetReadiness("Ready");
         }
         var snapshotsBeforeEnter = tailer.SnapshotCount;
+        var sequenceReadsBeforeEnter = tailer.SequenceReads;
         (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
         if (transition == "enter-uses-sequence-metadata")
+        {
             tailer.SnapshotCount.ShouldBe(snapshotsBeforeEnter, "Enter must reach the backend without a full transcript read");
+            tailer.SequenceReads.ShouldBe(sequenceReadsBeforeEnter + 1, "the common handoff must read the tailer sequence");
+        }
         f.Session.RenderDialogScreenForTest(Clear);
         tailer.AppendPrompt(RemoteControl, transition == "later-page-receipt" ? TranscriptPage.MaxRows : 1);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
@@ -208,6 +212,12 @@ public class ClaudeDialogInputGuardTests
         f.Clock.Now += TimeSpan.FromMilliseconds(500);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
         f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
+        if (transition == "enter-floor-unready")
+        {
+            tailer.ReplaceReadinessBinding();
+            tailer.AppendPrompt("<command-name>/remote-control</command-name>");
+            (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
+        }
     }
 
     private static async Task AssertOversizedRowBeforeReceiptAsync(CancellationToken ct)
@@ -227,7 +237,7 @@ public class ClaudeDialogInputGuardTests
         (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
         f.Session.RenderDialogScreenForTest(Clear);
 
-        // The old wrapper below the Enter floor has no authority.
+        // The old wrapper at the Enter floor has no authority.
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
         await File.AppendAllTextAsync(path,
             TranscriptLine("oversized-unrelated", new string('x', TranscriptPage.MaxBytes + 1))
@@ -678,6 +688,8 @@ public class ClaudeDialogInputGuardTests
             _snapshot = _snapshot with { Entries = [CreatePrompt(1, text)], LastSequence = 1 };
         public void SetReadiness(string status) =>
             _snapshot = _snapshot with { Readiness = _snapshot.Readiness! with { Status = status } };
+        public void ReplaceReadinessBinding() =>
+            _snapshot = _snapshot with { Readiness = _snapshot.Readiness! with { BindingId = Guid.NewGuid().ToString("N") } };
         public void AppendPrompt(string text, int count = 1)
         {
             var sequence = _snapshot.LastSequence + 1;
@@ -691,6 +703,21 @@ public class ClaudeDialogInputGuardTests
             new(id, sequence, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("N"), null, DateTimeOffset.UtcNow,
                 "user", text, null, null, null, null, null);
         public int SnapshotCount { get; private set; }
+        public int SequenceReads { get; private set; }
+        public long LastSequence
+        {
+            get
+            {
+                SequenceReads++;
+                return _snapshot.LastSequence;
+            }
+        }
+        public NativeArmTranscriptObservation ObserveNativeArmTranscript()
+        {
+            var receipt = _snapshot.Entries.LastOrDefault(entry => !string.IsNullOrEmpty(entry.Uuid)
+                && TranscriptKinds.TryReadLocalCommandName(entry.Kind, entry.Text) == RemoteControl);
+            return new(id, _snapshot.LastSequence, receipt?.Sequence, _snapshot.Readiness!);
+        }
         public RunnerTranscriptDto Snapshot()
         {
             SnapshotCount++;

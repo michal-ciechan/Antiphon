@@ -45,7 +45,7 @@ public sealed partial class SessionRunnerRuntime
 
     internal sealed partial class RunnerSession
     {
-        private const string AutomaticArmCommand = "/remote-control";
+        private const string AutomaticArmCommand = NativeArmTranscriptObservation.Command;
         private static readonly TimeSpan ArmComposerSettle = TimeSpan.FromMilliseconds(500);
 
         // Dialog custody names this live object. A replacement can reuse a generation or
@@ -60,13 +60,7 @@ public sealed partial class SessionRunnerRuntime
 
         private enum ArmDraftOwner { None, Arm, Operator }
 
-        private sealed class ArmTranscriptReceipt(long floor, string readinessBinding)
-        {
-            public long Floor { get; } = floor;
-            public string ReadinessBinding { get; } = readinessBinding;
-            public long? ScannedThrough { get; set; }
-            public bool Observed { get; set; }
-        }
+        private sealed record ArmTranscriptReceipt(long Floor, string ReadinessBinding);
 
         private sealed class AutomaticArmWriteHistory(RunnerAutomaticArmInput claim, ArmNativeBinding native)
         {
@@ -152,10 +146,10 @@ public sealed partial class SessionRunnerRuntime
             var arm = _automaticArm!;
             if (native != arm.Native)
                 throw new DialogInputRefusedException(ConditionalInputOutcomes.StaleObservation);
-            var page = ReadBoundArmTranscriptPage(native, long.MaxValue);
-            if (page is not { LastSequence: >= 0, Readiness.BindingId: { } binding })
+            var transcript = ReadBoundArmTranscript(native);
+            if (transcript is not { LastSequence: >= 0, Readiness.BindingId: { } binding })
                 throw new DialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
-            arm.Enter = new(write, new(page.LastSequence, binding));
+            arm.Enter = new(write, new(transcript.LastSequence, binding));
             arm.AccountedRevision = write.InputRevision;
         }
 
@@ -205,38 +199,22 @@ public sealed partial class SessionRunnerRuntime
                 return false;
 
             var receipt = enter.Receipt;
-            var cursor = receipt.ScannedThrough ?? receipt.Floor;
-            var page = ReadBoundArmTranscriptPage(arm.Native, receipt.Observed ? long.MaxValue : cursor,
-                receipt.ReadinessBinding);
-            if (page is null || page.LastSequence < cursor) return false;
-            if (receipt.Observed) return true;
-
-            var observed = false;
-            foreach (var entry in page.Entries)
-            {
-                if (entry.SessionId != _sessionId || entry.Sequence <= cursor || entry.Sequence > page.LastSequence)
-                    return false;
-                cursor = entry.Sequence;
-                observed |= !string.IsNullOrEmpty(entry.Uuid)
-                    && TranscriptKinds.TryReadLocalCommandName(entry.Kind, entry.Text) == AutomaticArmCommand;
-            }
-
-            // LastSequence describes the whole stream, including rows after this bounded page.
-            receipt.ScannedThrough = cursor;
-            receipt.Observed = observed;
-            return observed;
+            // The tailer has classified all parsed rows through LastSequence on this binding.
+            // An unrelated row cannot hide a later receipt, regardless of its wire size.
+            return ReadBoundArmTranscript(arm.Native, receipt.ReadinessBinding)
+                is { LastReceiptSequence: { } sequence } transcript
+                && sequence > receipt.Floor && sequence <= transcript.LastSequence;
         }
 
-        private RunnerTranscriptDto? ReadBoundArmTranscriptPage(ArmNativeBinding native, long since,
+        private NativeArmTranscriptObservation? ReadBoundArmTranscript(ArmNativeBinding native,
             string? readinessBinding = null)
         {
-            var page = native.Tailer.SnapshotPage(since, new(_acceptedStartedAt, native.Stream, PhoneHome: false));
-            return page.SessionId == _sessionId && page.PageStart == since && page.Stream == native.Stream
-                && SessionGeneration.Equal(page.AcceptedStartedAt, _acceptedStartedAt) && page.PageRefusal is null
-                && page.Readiness is { Status: "Ready", BindingId: { Length: > 0 } binding } readiness
+            var transcript = native.Tailer.ObserveNativeArmTranscript();
+            return transcript is { } observation && observation.SessionId == _sessionId
+                && observation.Readiness is { Status: "Ready", BindingId: { Length: > 0 } binding } readiness
                 && (readinessBinding is null || binding == readinessBinding)
                 && readiness.ParsedThrough >= 0 && readiness.ParsedThrough == readiness.ObservedLength
-                && ReadArmNativeBinding() == native ? page : null;
+                && ReadArmNativeBinding() == native ? observation : null;
         }
 
         private bool HasObservedArmConsumption(AutomaticArmWriteHistory arm, string screen)

@@ -2,6 +2,12 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
+internal sealed record NativeArmTranscriptObservation(Guid SessionId, long LastSequence,
+    long? LastReceiptSequence, RunnerTranscriptReadiness Readiness)
+{
+    public const string Command = "/remote-control";
+}
+
 /// <summary>
 /// What <c>RunnerSession</c> needs from a transcript tailer, whatever the format: Claude's per-cwd
 /// JSONL (<see cref="TranscriptTailer"/>, discovery + adoption rules), Grok's deterministic ACP
@@ -26,6 +32,12 @@ internal interface ITranscriptTailer : IAsyncDisposable
 
     /// <summary>Full ordered snapshot of everything parsed so far (for catch-up after a missed stream).</summary>
     RunnerTranscriptDto Snapshot();
+
+    /// <summary>The last ingested sequence, without reading or copying transcript rows.</summary>
+    long LastSequence { get; }
+
+    /// <summary>Native arm receipt metadata from the current transcript binding, when supported.</summary>
+    NativeArmTranscriptObservation? ObserveNativeArmTranscript() => null;
 
     /// <summary>
     /// CARD-1764. <see cref="Snapshot"/> with only the entries after <paramref name="since"/>; the
