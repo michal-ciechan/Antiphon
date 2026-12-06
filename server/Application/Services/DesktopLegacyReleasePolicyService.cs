@@ -9,10 +9,8 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -38,6 +36,8 @@ namespace Antiphon.Server.Application.Services;
 /// re-checked) until the task's facts change. Never-checked tasks go first, oldest first, then the least recently
 /// checked, so a held backlog cannot starve a newer eligible tree. An unchanged Held or over-cap row is not rewritten,
 /// and the pause follows only a tick's real filing or removal.
+/// CARD-1729 Phase 9: the reads and adds go through <see cref="IDesktopLegacyReleaseStore"/> and the saves through
+/// <see cref="IUnitOfWork"/>, on the scope's context.
 /// </summary>
 public sealed class DesktopLegacyReleasePolicyService
 {
@@ -52,12 +52,9 @@ public sealed class DesktopLegacyReleasePolicyService
     private static readonly Regex LeafPattern = new(@"^card-task-(?<id>[0-9a-f]{8})\z",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly AgentTaskStatus[] Terminal = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
-    private static readonly AgentTaskStatus[] Open =
-        [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
-    private static readonly SessionStatus[] LiveSession =
-        [SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
-    private readonly AppDbContext _db;
+    private readonly IDesktopLegacyReleaseStore _store;
+    private readonly IUnitOfWork _work;
     private readonly TaskWorktreeRetirementService _retirement;
     private readonly ILandingGit _git;
     private readonly IRepositoryMutationLease _leases;
@@ -67,12 +64,14 @@ public sealed class DesktopLegacyReleasePolicyService
     private readonly TimeProvider _clock;
     private readonly ILogger<DesktopLegacyReleasePolicyService> _logger;
 
-    public DesktopLegacyReleasePolicyService(AppDbContext db, TaskWorktreeRetirementService retirement, ILandingGit git,
+    public DesktopLegacyReleasePolicyService(IDesktopLegacyReleaseStore store, IUnitOfWork work,
+        TaskWorktreeRetirementService retirement, ILandingGit git,
         IRepositoryMutationLease leases, IOptionsMonitor<WorktreeLegacyReleaseSettings> settings,
         IOptionsMonitor<RunnerWorktreeRetentionSettings> retention,
         IOptions<GitSettings> gitSettings, TimeProvider clock, ILogger<DesktopLegacyReleasePolicyService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _retirement = retirement;
         _git = git;
         _leases = leases;
@@ -140,24 +139,18 @@ public sealed class DesktopLegacyReleasePolicyService
             Id = Guid.NewGuid(), StartedAt = tickStarted, Execute = execute, Preview = preview,
             ActionBudget = settings.MaxReleasesPerTick, Scope = Scope,
         };
-        _db.WorktreeResidueRuns.Add(run);
-        await _db.SaveChangesAsync(ct);
+        _store.AddRun(run);
+        await _work.SaveAsync(ct);
 
         var root = ResolveRoot();
         // T-D-7: one DB query; a task whose current attempt is already retired is no candidate.
-        var candidates = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Workspace == WorkspaceMode.Worktree && t.WorktreePath != null
-                && !_db.TaskWorktreeRetirements.Any(r => r.TaskId == t.Id && r.TaskAttempt == t.Attempt
-                    && r.State == WorktreeRetirementState.Complete))
-            .OrderBy(t => t.CompletedAt).ThenBy(t => t.Id)
-            .ToListAsync(ct);
-        var facts = await Facts.LoadAsync(_db, null, ct);
+        var candidates = await _store.ListCandidatesAsync(ct);
+        var facts = await Facts.LoadAsync(_store, null, ct);
         var rowCursors = preview ? new Dictionary<string, WorktreeResidueCandidateCursor>(StringComparer.Ordinal)
             : await LoadCursorsAsync(candidates.Select(t => RowCursorKey(t.Id)).ToList(), ct);
         // The retry (T-D-4) and pre-check (D-2) cursors of every candidate, in one load.
         var taskCursors = await LoadCursorsAsync(candidates.SelectMany(t => new[] { RetryCursorKey(t.Id), CheckCursorKey(t.Id) }).ToList(), ct);
-        var released = await _db.TaskWorktreeRetirements.AsNoTracking().Where(r => r.Active)
-            .Select(r => new { r.TaskId, r.TaskAttempt }).ToListAsync(ct);
+        var released = await _store.ListActiveReleasesAsync(ct);
         var activeRelease = released.Select(r => (r.TaskId, r.TaskAttempt)).ToHashSet();
 
         var eligible = new List<AgentTask>();
@@ -250,7 +243,7 @@ public sealed class DesktopLegacyReleasePolicyService
             stopped = await PruneSalvageAsync(settings, tickStarted, ct);
 
         run.FinishedAt = Now();
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         _logger.LogInformation(
             "Desktop legacy release run {RunId} preview={Preview} execute={Execute} examined {Examined} eligible {Eligible} backedOff {BackedOff} filed {Filed} retired {Retired}{Stopped}",
             run.Id, preview, execute, candidates.Count, eligible.Count, backedOff, filed, retired, stopped is null ? "" : " stopped=" + stopped);
@@ -270,9 +263,9 @@ public sealed class DesktopLegacyReleasePolicyService
         try
         {
             // I-8 (the CARD-1677 rule): re-read the row and every server fact right before acting.
-            var fresh = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == candidate.Id, ct);
+            var fresh = await _store.FindTaskAsync(candidate.Id, ct);
             var recheck = fresh is null ? "task_absent"
-                : Classify(fresh, await Facts.LoadAsync(_db, fresh.Id, ct), settings, root, Now());
+                : Classify(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings, root, Now());
             if (recheck is not null || !string.Equals(fresh!.WorktreePath, candidate.WorktreePath, StringComparison.Ordinal))
             {
                 await CursorRowAsync(run, rowCursors, fresh ?? candidate, WorktreeResidueCandidateOutcome.Held,
@@ -280,8 +273,7 @@ public sealed class DesktopLegacyReleasePolicyService
                 return new(false, false, false);
             }
 
-            var release = await _db.TaskWorktreeRetirements
-                .SingleOrDefaultAsync(r => r.TaskId == fresh.Id && r.TaskAttempt == fresh.Attempt && r.Active, ct);
+            var release = await _store.FindActiveReleaseAsync(fresh.Id, fresh.Attempt, ct);
             // Review 1dcb8d90 A-3: a release someone else filed is theirs, in a dry run too (never would_release).
             if (release is not null
                 && !string.Equals(release.CallerIdentity, TaskWorktreeRetirementService.SystemCallerIdentity, StringComparison.Ordinal))
@@ -322,7 +314,7 @@ public sealed class DesktopLegacyReleasePolicyService
             }
 
             if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:legacy-action", fresh.Id, ct);
-            fresh = await _db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == fresh.Id, ct);
+            fresh = await _store.GetTaskAsync(fresh.Id, ct);
             if (DesktopWorkspaceCleanup.Reason(fresh) is { } desktopReason)
             {
                 await HoldAsync(run, rowCursors, taskCursors, fresh, desktopReason, settled: false, settings, preview, ct);
@@ -353,7 +345,7 @@ public sealed class DesktopLegacyReleasePolicyService
                     var dto = await _retirement.ReleaseSystemAsync(fresh.Id,
                         new SystemReleaseRequest(fresh.ConcurrencyToken, check!.Head!, ReleaseReason, dispositions), ct);
                     filedNow = true;
-                    release = await _db.TaskWorktreeRetirements.SingleAsync(r => r.Id == dto.Id, ct);
+                    release = await _store.GetRetirementAsync(dto.Id, ct);
                 }
                 catch (ConflictException ex)
                 {
@@ -424,7 +416,7 @@ public sealed class DesktopLegacyReleasePolicyService
             row.RegistrationRemoved = removed.Unregistered;
             row.BranchRemoved = removed.BranchDeleted;
             row.RunnerId = fresh.RunnerId;
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             OnRow?.Invoke(fresh.Id);
             return new(true, filedNow, removed.IsClean);
         }
@@ -433,10 +425,7 @@ public sealed class DesktopLegacyReleasePolicyService
             // G-57: one failing row never ends the tick. Whatever the failed unit of work left tracked is dropped
             // so the next row does not replay it; the run, its rows and the cursors stay.
             _logger.LogWarning(ex, "Desktop legacy release of task {TaskId} failed at {Stage}", candidate.Id, stage);
-            foreach (var entry in _db.ChangeTracker.Entries().ToList())
-                if (entry.State != EntityState.Unchanged && entry.Entity is not (WorktreeResidueRun
-                        or WorktreeResidueRunCandidate or WorktreeResidueCandidateCursor))
-                    entry.State = EntityState.Detached;
+            _store.DetachFailedWork();
             StampRetry(taskCursors, candidate.Id, stage, settings);
             await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, stage, candidate, null, ct);
             return new(false, false, false);
@@ -452,7 +441,7 @@ public sealed class DesktopLegacyReleasePolicyService
     private async Task<Precheck> PrecheckAsync(AgentTask task, CancellationToken ct)
     {
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:legacy-precheck", task.Id, ct);
-        var current = await _db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, ct);
+        var current = await _store.GetTaskAsync(task.Id, ct);
         if (DesktopWorkspaceCleanup.Reason(current) is { } desktopReason) return new(desktopReason);
         if (current.ConcurrencyToken != task.ConcurrencyToken) return new("task_changed");
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:legacy-precheck", task.Id, ct);
@@ -609,7 +598,7 @@ public sealed class DesktopLegacyReleasePolicyService
             if (cursor is null)
             {
                 cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
-                _db.WorktreeResidueCandidateCursors.Add(cursor);
+                _store.AddCursor(cursor);
                 cursors[key] = cursor;
             }
             cursor.LastOutcomeKey = outcomeKey;
@@ -640,7 +629,7 @@ public sealed class DesktopLegacyReleasePolicyService
         if (!cursors.TryGetValue(key, out var cursor))
         {
             cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
-            _db.WorktreeResidueCandidateCursors.Add(cursor);
+            _store.AddCursor(cursor);
             cursors[key] = cursor;
         }
         var fingerprint = Fingerprint(task);
@@ -721,10 +710,10 @@ public sealed class DesktopLegacyReleasePolicyService
             case WorktreeResidueCandidateOutcome.Partial: run.Partial++; run.ActionsAccepted++; break;
             case WorktreeResidueCandidateOutcome.Deferred: run.Deferred++; break;
         }
-        _db.WorktreeResidueRunCandidates.Add(row);
+        _store.AddRunCandidate(row);
         if (save)
         {
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             OnRow?.Invoke(task?.Id ?? Guid.Empty);
         }
         return row;
@@ -738,7 +727,7 @@ public sealed class DesktopLegacyReleasePolicyService
         if (!cursors.TryGetValue(key, out var cursor))
         {
             cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
-            _db.WorktreeResidueCandidateCursors.Add(cursor);
+            _store.AddCursor(cursor);
             cursors[key] = cursor;
         }
         var count = Math.Min((RetryState.Parse(cursor)?.Count ?? 0) + 1, 1000);
@@ -774,35 +763,25 @@ public sealed class DesktopLegacyReleasePolicyService
         var cursors = new Dictionary<string, WorktreeResidueCandidateCursor>(StringComparer.Ordinal);
         if (keys.Count == 0) return cursors;
         foreach (var chunk in keys.Chunk(1000))
-            foreach (var cursor in await _db.WorktreeResidueCandidateCursors.Where(c => chunk.Contains(c.CandidateKey)).ToListAsync(ct))
+            foreach (var cursor in await _store.ListCursorsAsync(chunk, ct))
                 cursors[cursor.CandidateKey] = cursor;
         return cursors;
     }
 
     /// <summary>The batch-loaded server facts (all candidates at once; one task for the pre-act re-read).</summary>
-    private sealed record Facts(HashSet<Guid> PendingLand, HashSet<Guid> SyncDebt, List<OpenTask> OpenTasks,
+    private sealed record Facts(HashSet<Guid> PendingLand, HashSet<Guid> SyncDebt, List<DesktopLegacyOpenTaskRow> OpenTasks,
         HashSet<Guid> LiveSessions, HashSet<Guid> LiveSessionTasks)
     {
-        public static async Task<Facts> LoadAsync(AppDbContext db, Guid? taskId, CancellationToken ct)
+        public static async Task<Facts> LoadAsync(IDesktopLegacyReleaseStore store, Guid? taskId, CancellationToken ct)
         {
-            var land = await db.AgentTaskLandRequests.AsNoTracking()
-                .Where(r => r.IsPending && (taskId == null || r.TaskId == taskId)).Select(r => r.TaskId).ToListAsync(ct);
-            var debt = await db.AgentTaskSyncDebts.AsNoTracking()
-                .Where(SyncDebtRetentionPolicy.Unpaid)
-                .Where(d => taskId == null || d.TaskId == taskId).Select(d => d.TaskId).ToListAsync(ct);
-            var open = await db.AgentTasks.AsNoTracking().Where(t => Open.Contains(t.Status))
-                .Select(t => new OpenTask(t.Id, t.WorktreePath, t.ParentTaskId, t.WorktreeBaseRef, t.WorktreeBaseRequestedRef,
-                    t.RequestedWorktreeBaseTaskId)).ToListAsync(ct);
-            var live = await db.AgentSessions.AsNoTracking().Where(s => LiveSession.Contains(s.Status)).Select(s => s.Id).ToListAsync(ct);
-            var liveTasks = live.Count == 0 ? [] : await db.AgentTaskEvents.AsNoTracking()
-                .Where(e => e.AgentSessionId != null && live.Contains(e.AgentSessionId.Value) && (taskId == null || e.AgentTaskId == taskId))
-                .Select(e => e.AgentTaskId).Distinct().ToListAsync(ct);
+            var land = await store.ListPendingLandTaskIdsAsync(taskId, ct);
+            var debt = await store.ListUnpaidSyncDebtTaskIdsAsync(taskId, ct);
+            var open = await store.ListOpenTasksAsync(ct);
+            var live = await store.ListLiveSessionIdsAsync(ct);
+            var liveTasks = live.Count == 0 ? [] : await store.ListLiveSessionTaskIdsAsync(live, taskId, ct);
             return new([.. land], [.. debt], open, [.. live], [.. liveTasks]);
         }
     }
-
-    private sealed record OpenTask(Guid Id, string? WorktreePath, Guid? ParentTaskId, string? WorktreeBaseRef,
-        string? WorktreeBaseRequestedRef, Guid? RequestedWorktreeBaseTaskId);
 
     private static bool Normalized(string path)
     {
@@ -913,9 +892,7 @@ public sealed class DesktopLegacyReleasePolicyService
     {
         var keep = TimeSpan.FromDays(settings.SalvageRefRetentionDays);
         Func<CancellationToken, Task<string?>> live = _ => Task.FromResult(StopReason(false, true, tickStarted));
-        var repositories = await _db.TaskWorktreeRetirements.AsNoTracking()
-            .Where(r => r.CallerIdentity == TaskWorktreeRetirementService.SystemCallerIdentity)
-            .Select(r => r.RepositoryPath).Distinct().ToListAsync(ct);
+        var repositories = await _store.ListSystemReleaseRepositoriesAsync(ct);
         foreach (var repository in repositories.Where(Directory.Exists).Order(StringComparer.Ordinal))
         {
             if (await live(ct) is { } refused) return refused;
@@ -928,10 +905,7 @@ public sealed class DesktopLegacyReleasePolicyService
                     continue;
                 }
                 var cutoff = Now() - keep;
-                var releases = await _db.TaskWorktreeRetirements.AsNoTracking()
-                    .Where(r => _db.TaskWorktreeRetirements.Any(s => s.TaskId == r.TaskId && s.RepositoryPath == repository
-                        && s.CallerIdentity == TaskWorktreeRetirementService.SystemCallerIdentity))
-                    .Select(r => new { r.TaskId, r.State, r.RetirementCompletedAt }).ToListAsync(ct);
+                var releases = await _store.ListSystemReleaseStatesAsync(repository, ct);
                 var prunable = releases.GroupBy(r => r.TaskId)
                     .Where(g => g.All(r => r.State == WorktreeRetirementState.Complete
                         && r.RetirementCompletedAt is { } done && done <= cutoff))

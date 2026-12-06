@@ -46,6 +46,7 @@ internal sealed class DesktopLegacyWorld : IAsyncDisposable
             services.AddSingleton<IOptionsMonitor<WorktreeLegacyReleaseSettings>>(world.Settings);
             services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(world.Retention);
             services.AddSingleton<Antiphon.Server.Application.Interfaces.IWorktreeEvidenceRetention, FileSystemEvidenceRetention>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IDesktopLegacyReleaseStore, Antiphon.Server.Infrastructure.Data.DesktopLegacyReleaseStore>();
             services.AddScoped<DesktopLegacyReleasePolicyService>();
             configure?.Invoke(services);
         });
