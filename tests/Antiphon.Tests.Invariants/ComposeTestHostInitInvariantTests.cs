@@ -1,4 +1,7 @@
+using System.Text;
+using Antiphon.Nightly;
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using YamlDotNet.Core;
@@ -8,6 +11,7 @@ namespace Antiphon.Tests.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ComposeTestHostInitInvariantTests
 {
     private const string Runner = "docker-compose.server2-runner.yml";
@@ -24,13 +28,56 @@ public sealed class ComposeTestHostInitInvariantTests
     [Test]
     public void Test_and_build_services_require_docker_init()
     {
-        var paths = Directory.EnumerateFiles(DockerStackDocuments.RepoRoot, "docker-compose*.yml")
-            .Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray();
-        var failures = RequiredServices.Keys.Except(paths, StringComparer.Ordinal)
-            .Select(file => $"{file} services expected a Compose file, observed missing")
-            .Concat(paths.SelectMany(file => Check(file, DockerStackDocuments.Read(file))))
-            .ToArray();
+        var failures = CheckRepository(DockerStackDocuments.RepoRoot);
         failures.ShouldBeEmpty(string.Join('\n', failures));
+    }
+
+    private static string[] CheckRepository(string root)
+    {
+        var paths = Directory.EnumerateFiles(root, "docker-compose*.yml")
+            .Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray();
+        return RequiredServices.Keys.Except(paths, StringComparer.Ordinal)
+            .Select(file => $"{file} services expected a Compose file, observed missing")
+            .Concat(paths.SelectMany(file => Check(file, File.ReadAllText(Path.Combine(root, file)))))
+            .ToArray();
+    }
+
+    [Test]
+    public void Nested_tracked_compose_files_are_checked()
+    {
+        const string launch = "services:\r\n  new-host:\r\n    command: [dotnet, test]\r\n";
+        var files = new[]
+        {
+            "scripts/x/compose.yaml", "scripts/x/compose.build.yml",
+            "scripts/x/docker-compose.stack.yaml", "scripts/x/docker-compose.stack.yml",
+            "scripts/x/stack.compose.yaml", "scripts/x/stack.compose.yml",
+        };
+        var root = Directory.CreateTempSubdirectory("c2090-compose-").FullName;
+        try
+        {
+            using var git = new RcInputInventory.GitReader(root);
+            git.Run("init", "--quiet");
+            Directory.CreateDirectory(Path.Combine(root, "scripts", "x"));
+            File.WriteAllText(Path.Combine(root, Runner), "services: { session-runner: { init: true }, build-slots: { init: true } }");
+            File.WriteAllText(Path.Combine(root, TempRunner), "services: { session-runner: {} }");
+            File.WriteAllText(Path.Combine(root, Tests), "services: { tests: { init: true } }");
+            foreach (var file in files)
+                File.WriteAllText(Path.Combine(root, file), launch, Encoding.UTF8);
+            git.Run(["-c", "core.safecrlf=false", "add", "--", Runner, TempRunner, Tests, ..files]);
+            File.WriteAllText(Path.Combine(root, "scripts/x/compose.untracked.yaml"), launch);
+            File.WriteAllText(Path.Combine(root, "scripts/x/compose-not-a-file.txt"), launch);
+            git.Run("add", "--", "scripts/x/compose-not-a-file.txt");
+
+            CheckRepository(root).ShouldBe(files.Order(StringComparer.Ordinal)
+                .Select(file => InitRequired(file, "new-host", "missing")));
+            foreach (var file in files)
+                File.WriteAllText(Path.Combine(root, file), launch + "    init: true\r\n", Encoding.UTF8);
+            CheckRepository(root).ShouldBeEmpty();
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(root);
+        }
     }
 
     [Test]
@@ -96,6 +143,60 @@ public sealed class ComposeTestHostInitInvariantTests
               session-runner: {}
               build-slots: { init: true }
             """).ShouldBe([$"{TempRunner} services.build-slots requires classification before it can join the temp overlay"]);
+    }
+
+    [Test]
+    [Arguments("false")]
+    [Arguments("true")]
+    public void Temp_runner_requires_direct_init_when_merging_yaml_defaults(string inheritedInit)
+    {
+        var yaml = $$"""
+            x-defaults: &defaults { init: {{inheritedInit}} }
+            services:
+              session-runner:
+                <<: *defaults
+            """;
+        Check(TempRunner, yaml).ShouldBe([InheritedInitRequired(TempRunner, "session-runner")]);
+        Check(TempRunner, yaml + "\n    init: true").ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("<<: [*host]")]
+    [Arguments("extends: { service: template }")]
+    public void Inherited_launcher_requires_its_own_init(string inheritance)
+    {
+        var yaml = $$"""
+            services:
+              template: &host { command: [dotnet, test], init: true }
+              new-host:
+                {{inheritance}}
+            """;
+        Check(NewStack, yaml).ShouldBe([InheritedInitRequired(NewStack, "new-host")]);
+        Check(NewStack, yaml + "\n    init: true").ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("command: [dotnet, exec, Antiphon.Tests.Invariants.dll]")]
+    [Arguments("entrypoint: dotnet exec ./out/Antiphon.Tests.Invariants.dll")]
+    public void Registered_test_assembly_requires_init(string launch)
+    {
+        var yaml = $$"""
+            services:
+              new-host:
+                image: mcr.microsoft.com/dotnet/sdk:9.0
+                {{launch}}
+            """;
+        Check(NewStack, yaml).ShouldBe([InitRequired(NewStack, "new-host", "missing")]);
+        Check(NewStack, yaml + "\n    init: true").ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Unregistered_assembly_does_not_require_init()
+    {
+        Check(NewStack, """
+            services:
+              other: { image: "mcr.microsoft.com/dotnet/sdk:9.0", command: [dotnet, exec, Other.dll] }
+            """).ShouldBeEmpty();
     }
 
     [Test]
@@ -234,4 +335,7 @@ public sealed class ComposeTestHostInitInvariantTests
 
     private static string InitRequired(string file, string service, string observed) =>
         $"C2090_COMPOSE_INIT_REQUIRED {file} services.{service}.init expected init: true, observed {observed}";
+
+    private static string InheritedInitRequired(string file, string service) =>
+        InitRequired(file, service, "missing; declare init: true directly on the service; inheritance via <<:/extends is not accepted for test hosts");
 }
