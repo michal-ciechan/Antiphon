@@ -33,6 +33,7 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
         await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
         var data = await SeedAsync(db, HeavyRows, ct);
         await using var services = BuildLoaderServices(schema.ConnectionString, capture);
+        var loader = new SessionStateLoader(services.GetRequiredService<IServiceScopeFactory>());
 
         using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "run");
         capture.Commands.Clear();
@@ -41,13 +42,13 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
         var max = capture.Commands.ShouldHaveSingleItem();
 
         capture.Commands.Clear();
-        var seed = await new SessionStateLoader(services).LoadAsync([data.HeavyId], ct);
+        var seed = await loader.LoadAsync([data.HeavyId], ct);
         seed.Values.ShouldHaveSingleItem().ShouldBe(data.Expected);
-        var loader = capture.Commands.ShouldHaveSingleItem();
-        loader.Sql.ShouldContain("session-state.seed");
+        var seedCommand = capture.Commands.ShouldHaveSingleItem();
+        seedCommand.Sql.ShouldContain("session-state.seed");
 
         var missing = new List<string>();
-        foreach (var (name, command) in new[] { ("policy maximum", max), ("seed maximum", loader) })
+        foreach (var (name, command) in new[] { ("policy maximum", max), ("seed maximum", seedCommand) })
         {
             foreach (var generic in new[] { false, true })
             {
@@ -78,7 +79,7 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
         (await policy.ReadNewestTranscriptAtAsync(data.MissingId, ct)).ShouldBeNull();
 
         capture.Commands.Clear();
-        var seed = await new SessionStateLoader(services)
+        var seed = await new SessionStateLoader(services.GetRequiredService<IServiceScopeFactory>())
             .LoadAsync([data.HeavyId, data.EmptyId, data.MissingId], ct);
         seed.Count.ShouldBe(3);
         seed[data.HeavyId].ShouldBe(data.Expected);
@@ -128,7 +129,8 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
             Entry(heavy.Id, suffix + 10, TranscriptKinds.AssistantText, null, At.AddMinutes(3)),
             Entry(rules.Id, 2, TranscriptKinds.AssistantText, At.AddMinutes(8), At),
             Entry(rules.Id, 3, TranscriptKinds.TurnEnd, null, At.AddMinutes(9)),
-            Entry(rules.Id, 4, TranscriptKinds.UserPrompt, null, At.AddMinutes(50)));
+            Entry(rules.Id, 4, TranscriptKinds.AssistantText, At.AddMinutes(6), At),
+            Entry(rules.Id, 5, TranscriptKinds.UserPrompt, null, At.AddMinutes(50)));
         var top = Entry(heavy.Id, suffix + 12, TranscriptKinds.Thinking, At, At.AddHours(1));
         db.TranscriptEntries.Add(top);
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
